@@ -8,6 +8,7 @@
 //  - 草稿里刚选、还没传到服务器上的派系板图，也存在浏览器里（另一项），刷新以后还在
 import { create } from "zustand";
 import { canonicalJson, emptyRecord, normalizeRecord, recordId, validateRecord, type FactionRecord } from "@aoi/community";
+import { useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
 import { artToUpload, keepLocalArt } from "../../aoi/customFactions.ts";
 import { useLocalGame } from "../../aoi/localGame.ts";
@@ -29,6 +30,16 @@ export interface StoredDraft {
     base: string | null;
     /** 最后一次改的时间（ISO） */
     updatedAt: string;
+    /**
+     * 谁的草稿：账户编号（M8-2）。同一个浏览器换账户登录，各看各的。
+     * 没有这一项的是没登录时改的（和 M8-2 以前的），谁先在这个浏览器里登录就归谁（claimDrafts）
+     */
+    owner?: string;
+}
+
+/** 这个账户（没登录是 null）看得到的草稿：自己的；没登录时看没有主人的 */
+export function draftsOf(drafts: readonly StoredDraft[], accountId: string | null): StoredDraft[] {
+    return drafts.filter((d) => (accountId === null ? d.owner === undefined : d.owner === accountId));
 }
 
 const DRAFTS_KEY = "aoi-workshop-drafts";
@@ -136,7 +147,8 @@ export function setWorkshopDraft(next: Draft | ((d: Draft) => Draft)): void {
         if (isDraft(draft)) {
             const key = draft.key ?? newKey();
             draft = { ...draft, key };
-            const stored: StoredDraft = { key, record: draft.record, base: draft.base, updatedAt: new Date().toISOString() };
+            const owner = useAccount.getState().account?.id ?? drafts.find((d) => d.key === key)?.owner;
+            const stored: StoredDraft = { key, record: draft.record, base: draft.base, updatedAt: new Date().toISOString(), ...(owner !== undefined ? { owner } : {}) };
             drafts = drafts.some((d) => d.key === key) ? drafts.map((d) => (d.key === key ? stored : d)) : [...drafts, stored];
         } else if (draft.key !== null) {
             const key = draft.key;
@@ -196,4 +208,35 @@ export const useWorkshopNotice = create<{ notice: WorkshopNotice | null }>(() =>
 
 export function setWorkshopNotice(notice: WorkshopNotice | null): void {
     useWorkshopNotice.setState({ notice });
+}
+
+/**
+ * 登录了（M8-2）：这个浏览器里没有主人的草稿归这个账户；表单里正在改的草稿是别的账户的，表单换成空白的。
+ * 退出登录：表单里正在改的是刚才那个账户的草稿，也换成空白的
+ */
+function claimDrafts(accountId: string | null): void {
+    useWorkshopDraft.setState((s) => {
+        const drafts = accountId === null ? s.drafts : s.drafts.map((d) => (d.owner === undefined ? { ...d, owner: accountId } : d));
+        const current = s.draft.key === null ? undefined : drafts.find((d) => d.key === s.draft.key);
+        const foreign = current !== undefined && (accountId === null ? current.owner !== undefined : current.owner !== accountId);
+        const draft = foreign ? { record: emptyRecord(), base: null, key: null } : s.draft;
+        if (drafts === s.drafts && draft === s.draft) return s;
+        persist(drafts, draft);
+        return { draft, drafts };
+    });
+}
+if (typeof localStorage !== "undefined") {
+    let last: string | null | undefined;
+    const start = useAccount.getState();
+    if (!start.checking) {
+        last = start.account?.id ?? null;
+        claimDrafts(last);
+    }
+    useAccount.subscribe((a) => {
+        if (a.checking) return;   // 还在问"我是谁"：等问回来再看
+        const id = a.account?.id ?? null;
+        if (id === last) return;
+        last = id;
+        claimDrafts(id);
+    });
 }

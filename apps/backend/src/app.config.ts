@@ -14,6 +14,7 @@ import { GameRoom } from "./rooms/GameRoom.js";
 import { adminRoutes } from "./admin.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
+import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
 import { store } from "./rooms/store.js";
 
@@ -64,6 +65,11 @@ const server = defineServer({
      * 账户（M8-1）：注册、登录、改昵称、改密码，见 accounts/accountApi.ts 开头
      */
     accountRoutes(app);
+
+    /**
+     * 派系挂到账户下（M8-2）：已经注册的账户，按注册时的昵称认领还没有主人的派系。只做一次
+     */
+    accounts.claimFactionsOnce();
 
     /**
      * 野牛族、熔岩族（M7-3）：存档里还没有就搬进派系工坊（只搬一次），见 builtinFactions.ts

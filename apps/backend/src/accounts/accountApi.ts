@@ -148,6 +148,7 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
         const account = accounts.create(email, nickname, hash);
         limiter.hit(`register:${ip}`, LIMITS.registerPerIp.windowMs);
         console.log(`新账户 ${account.id}（${account.nickname}）`);
+        accounts.claimFactions(account);   // 派系工坊里作者名和注册的昵称一样、还没有主人的派系，归到这个账户下（M8-2）
         const result: LoginResult = { token: accounts.startSession(account.id), account: view(account) };
         res.json(result);
     });

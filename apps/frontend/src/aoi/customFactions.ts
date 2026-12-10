@@ -13,6 +13,7 @@ import type { FactionApiError, FactionEntry, FactionList, FactionLog, FactionLog
 import { refreshAssets, reportMissing, setAssetUrl } from "./assets.ts";
 
 export type { FactionEntry, FactionLogItem };
+import { sessionToken } from "../app/account.ts";
 
 // ---------- 登记 ----------
 
@@ -206,10 +207,13 @@ export type Reply<T> = { ok: true; data: T } | { ok: false; message: string; pro
 async function call<T>(method: string, path: string, body?: unknown): Promise<Reply<T>> {
     let res: Response;
     try {
+        // 登录了就带上令牌（M8-2：存、传图、删、收录都要登录；服务器认的是这个账户）
+        const token = sessionToken();
+        const auth: Record<string, string> = token !== "" ? { "X-Aoi-Session": token } : {};
         res = await fetch(path, {
             method, cache: "no-store",
-            ...(body instanceof Blob ? { body, headers: { "Content-Type": body.type || "application/octet-stream" } }
-                : body !== undefined ? { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } } : {}),
+            ...(body instanceof Blob ? { body, headers: { "Content-Type": body.type || "application/octet-stream", ...auth } }
+                : body !== undefined ? { body: JSON.stringify(body), headers: { "Content-Type": "application/json", ...auth } } : { headers: auth }),
         });
     } catch {
         return { ok: false, message: "连不上服务器" };
@@ -225,11 +229,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Re
     return { ok: true, data: data as T };
 }
 
-const by = (name: string) => `?by=${encodeURIComponent(name)}`;
-
-/** 保存一份记录。replaces：它是从服务器上哪一份改出来的（那一份会被换下来） */
-export const saveFaction = (record: FactionRecord, author: string, replaces?: string) =>
-    call<FactionEntry>("POST", "/factions", { record, author, ...(replaces !== undefined ? { replaces } : {}) });
+/** 保存一份记录。replaces：它是从服务器上哪一份改出来的（那一份会被换下来）。作者是登录的账户（M8-2） */
+export const saveFaction = (record: FactionRecord, replaces?: string) =>
+    call<FactionEntry>("POST", "/factions", { record, ...(replaces !== undefined ? { replaces } : {}) });
 /** 上传一张派系板图，返回服务器给的文件名。传上去以后记一下，下次保存不用再传 */
 export async function uploadArt(image: Blob): Promise<Reply<{ file: string }>> {
     const reply = await call<{ file: string }>("PUT", "/faction-art", image);
@@ -237,8 +239,17 @@ export async function uploadArt(image: Blob): Promise<Reply<{ file: string }>> {
     if (local !== undefined) local.uploaded = true;
     return reply;
 }
-export const setAdopted = (id: string, adopted: boolean, who: string) => call<FactionEntry>("POST", `/factions/${id}/adopt`, { adopted, by: who });
-export const deleteFaction = (id: string, who: string) => call<{ records: number; art: number }>("DELETE", `/factions/${id}${by(who)}`);
+/** 收录、取消收录（管理员） */
+export const setAdopted = (id: string, adopted: boolean) => call<FactionEntry>("POST", `/factions/${id}/adopt`, { adopted });
+/** 删除（主人、管理员） */
+export const deleteFaction = (id: string) => call<{ records: number; art: number }>("DELETE", `/factions/${id}`);
+/** 转给别的账户（管理员）：写他现在的昵称；空字符串是去掉主人 */
+export const setOwner = (id: string, nickname: string) => call<FactionEntry>("POST", `/factions/${id}/owner`, { nickname });
+
+/** 这个账户能不能改、删这个派系：主人和管理员（服务器也守着，见 apps/backend/src/factionApi.ts） */
+export function canEditFaction(entry: FactionEntry, account: { id: string; admin: boolean } | null): boolean {
+    return account !== null && (account.admin || (entry.owner !== "" && entry.owner === account.id));
+}
 /** 修改记录，新的在前（"改了"的带着改了哪些地方） */
 export const fetchLog = (limit = 200) => call<FactionLog>("GET", `/factions/log?limit=${limit}`);
 
@@ -252,13 +263,11 @@ interface CustomStore {
     loading: boolean;
     /** 上一次没拿到的原因；拿到了是 null */
     error: string | null;
-    /** 服务器让不让保存、收录、删除（部署以后默认不让，派系工坊只能试玩）。还没问到、问不到时当作不让 */
+    /** 服务器让不让保存、收录、删除（部署以后默认不让，派系工坊只能试玩）。还没问到、问不到时当作不让。谁能改哪个看账户（canEditFaction） */
     writable: boolean;
-    /** 服务器让不让收录、取消收录（可以单独关掉：能存、不能收录）。还没问到、问不到时当作不让 */
-    adoptable: boolean;
 }
 
-export const useCustomFactions = create<CustomStore>(() => ({ entries: [], loaded: false, loading: false, error: null, writable: false, adoptable: false }));
+export const useCustomFactions = create<CustomStore>(() => ({ entries: [], loaded: false, loading: false, error: null, writable: false }));
 
 /**
  * 向服务器要一次名单，拿到的派系都登记上（开局设置里才看得到名字）。已经在要了就不再要。
@@ -269,7 +278,7 @@ export async function loadCustomFactions(): Promise<void> {
     useCustomFactions.setState({ loading: true });
     const reply = await call<FactionList>("GET", "/factions");
     if (!reply.ok) {
-        useCustomFactions.setState({ loaded: true, loading: false, error: reply.message, writable: false, adoptable: false });
+        useCustomFactions.setState({ loaded: true, loading: false, error: reply.message, writable: false });
         return;
     }
     const entries = reply.data.factions.filter((f) => {
@@ -282,8 +291,6 @@ export async function loadCustomFactions(): Promise<void> {
     });
     useCustomFactions.setState({
         entries, loaded: true, loading: false, error: null, writable: reply.data.writable === true,
-        // 老的服务器没有这一项：照以前，能写就能收录
-        adoptable: reply.data.adoptable ?? reply.data.writable === true,
     });
 }
 

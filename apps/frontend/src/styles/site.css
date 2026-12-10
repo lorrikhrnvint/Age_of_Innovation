@@ -229,6 +229,11 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .community-pick:hover { background: rgba(255, 255, 255, .04); }
 .community-pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--pick); cursor: pointer; }
 .community-pick b { font-size: 14px; }
+/* "未收录"一栏分组（M8-2）：我的一组，别人的按作者一组、默认收起 */
+.community-group { display: grid; gap: 4px; }
+.community-group-head, .community-group summary { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-3); }
+.community-group summary { cursor: pointer; padding: 2px 0; }
+.community-group summary:hover { color: var(--text-2); }
 /* 两个 DIY 开关都开时的名单：一个派系一行，名字后面二选一（洛瑞 / pyc） */
 .community-picks ul.diy-picks { grid-template-columns: repeat(auto-fill, minmax(188px, 1fr)); gap: 4px 10px; }
 .diy-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px 3px 8px; border-radius: 8px; }

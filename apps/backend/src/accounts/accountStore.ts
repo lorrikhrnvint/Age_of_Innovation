@@ -83,8 +83,7 @@ export class AccountStore {
             );
             CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
         `);
-        // 存档格式的版本记号（M8 起）：以后给表加栏都看它。1 = 有了 users、sessions
-        if (games.getMeta("schema_version") === null) games.setMeta("schema_version", "1");
+        // 存档格式的版本记号在 rooms/store.ts 的 SCHEMA_VERSION
     }
 
     // ---------- 账户 ----------
@@ -119,6 +118,30 @@ export class AccountStore {
     passwordHashOf(id: string): string | null {
         const row = this.db.prepare("SELECT password_hash FROM users WHERE id = ?").get(id) as { password_hash: string } | undefined;
         return row?.password_hash ?? null;
+    }
+
+    /** 现在叫这个昵称的账户（不分大小写、全角半角）；没有是 null */
+    byNickname(name: string): Account | null {
+        const row = this.db.prepare("SELECT * FROM users WHERE nickname_key = ?").get(nameKey(name)) as UserRow | undefined;
+        return row ? toAccount(row) : null;
+    }
+
+    /**
+     * 按注册时的昵称认领还没有主人的派系（M8-2）：第一版的作者名和它相同的，都归这个账户。"内置"的不认领。
+     * 注册时认领一次；M8-2 部署那天对已经注册的账户各认领一次（claimFactionsOnce）
+     */
+    claimFactions(account: Account): string[] {
+        return this.games.claimFactionsByName(account.registeredNickname, account.id, ["内置"]);
+    }
+
+    /** 存档里还没做过就对所有账户认领一次（M8-2 部署以后第一次启动时） */
+    claimFactionsOnce(): void {
+        if (this.games.getMeta("factions-claimed") !== null) return;
+        for (const a of this.list()) {
+            const ids = this.claimFactions(a);
+            if (ids.length > 0) console.log(`派系归到账户 ${a.id}（${a.nickname}）名下：${ids.join("、")}`);
+        }
+        this.games.setMeta("factions-claimed", "1");
     }
 
     emailTaken(email: string): boolean {

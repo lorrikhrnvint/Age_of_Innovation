@@ -103,7 +103,7 @@ describe("账户的存取", () => {
 
     it("记下存档格式的版本", () => {
         const { games } = fresh();
-        expect(games.getMeta("schema_version")).toBe("1");
+        expect(games.getMeta("schema_version")).toBe("2");
     });
 });
 
@@ -156,6 +156,13 @@ describe("账户的接口", () => {
         const dump = JSON.stringify([games.db.prepare("SELECT * FROM users").all(), games.db.prepare("SELECT * FROM sessions").all()]);
         expect(dump).not.toContain("password1");
         expect(dump).not.toContain(result.token);
+    });
+
+    it("注册时，派系工坊里作者名和注册的昵称一样、还没有主人的派系归到这个账户下（M8-2）", async () => {
+        const { register, games } = await serve();
+        games.saveFaction("u-000000000000000a", { name: "甲" }, "老王");
+        const { account } = (await register("a@x.com", "老王")).data as unknown as LoginResult;
+        expect(games.getFaction("u-000000000000000a")?.owner).toBe(account.id);
     });
 
     it("查名字：能不能用、名下有几局老对局", async () => {

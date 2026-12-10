@@ -168,3 +168,7 @@
 .ws-squares button.is-on { border-color: var(--pick); background: var(--pick); color: #1a1408; font-weight: 600; }
 /* "从几样里挑一样"：再加一样 / 去掉最后一样 */
 .ws-group-buttons { display: flex; gap: 6px; }
+
+/* 管理员：把派系转给别的账户（M8-2） */
+.ws-owner { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.ws-owner .field-input { width: 240px; height: 30px; font-size: 13px; }

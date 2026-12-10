@@ -6,6 +6,14 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { CONTRACT_VERSION, type Move, type Seat, type SetupOptions } from "@aoi/engine/aoi";
+import { nameKey } from "../accounts/names.js";
+
+/**
+ * 存档格式是第几版（M8 起，记在 meta 表的 schema_version）。以后给表加栏都在这里加一版。
+ *   1：M8-1，有了 users、sessions（accounts/accountStore.ts 建的）
+ *   2：M8-2，factions 多一栏 readopt（改过、等再收录），faction_log 多一栏 by_account（谁做的：账户编号）
+ */
+export const SCHEMA_VERSION = 2;
 
 /** 开局时坐在一个座位上的人。令牌只存在服务器上，凭它回到这个座位 */
 export interface SavedSeat {
@@ -43,10 +51,12 @@ export interface SavedFaction {
     record: unknown;
     /** 作者：保存的人在网站上起的名字 */
     author: string;
-    /** 属于谁。现在都是空的，给以后的账户留的 */
+    /** 属于谁：账户编号（M8-2 起）。空的是没有主人（"内置"的两个、还没认领的），只有管理员能动 */
     owner: string;
     /** 收录了没有（收录的排进开局设置的"民间"一栏，没收录的在"未收录"一栏） */
     adopted: boolean;
+    /** 收录过、作者改了一下变回了未收录，等管理员再收录（M8-2）。收录、取消收录以后清掉 */
+    readopt: boolean;
     /** 被哪一份换下来了（改一个派系 = 存成新的一份，旧的记上新的编号）；还是最新的就是 null */
     supersededBy: string | null;
     /** 存进来的时间，UTC，"2026-12-08 03:23:25" */
@@ -71,8 +81,10 @@ export interface FactionLogEntry {
     /** 时间，UTC，"2026-12-08 03:23:25" */
     at: string;
     action: FactionLogAction;
-    /** 谁做的：他在网站上起的名字（没有账户，名字是网页报上来的，只能当参考） */
+    /** 谁做的：当时的昵称（M8-2 起是登录的账户的昵称；以前是网页报上来的名字，只能当参考） */
     by: string;
+    /** 谁做的：账户编号（M8-2 起；以前的记录没有） */
+    byAccount?: string;
     /** 派系的编号（edit 是新的那一份）和当时的名字 */
     factionId: string;
     name: string;
@@ -146,6 +158,9 @@ export class GameStore {
                 record TEXT
             );
         `);
+        // M8-2：加栏（老存档没有这几栏，加上；已经有了就跳过）
+        this.ensureColumn("factions", "readopt", "INTEGER NOT NULL DEFAULT 0");
+        this.ensureColumn("faction_log", "by_account", "TEXT");
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS games (
                 code TEXT PRIMARY KEY,
@@ -164,6 +179,13 @@ export class GameStore {
                 PRIMARY KEY (code, seq)
             );
         `);
+        if (Number(this.getMeta("schema_version") ?? 0) < SCHEMA_VERSION) this.setMeta("schema_version", String(SCHEMA_VERSION));
+    }
+
+    /** 表里没有这一栏就加上 */
+    private ensureColumn(table: string, column: string, definition: string): void {
+        const columns = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+        if (!columns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
 
     /** 开局时记下这一局 */
@@ -271,25 +293,72 @@ export class GameStore {
     private factionRow(row: FactionRow): SavedFaction {
         return {
             id: row.id, record: JSON.parse(row.record), author: row.author, owner: row.owner,
-            adopted: row.adopted === 1, supersededBy: row.superseded_by, createdAt: row.created_at,
+            adopted: row.adopted === 1, readopt: row.readopt === 1, supersededBy: row.superseded_by, createdAt: row.created_at,
         };
     }
 
     /**
      * 存一份派系记录。同一个编号的内容永远一样，所以已经有了就不再写一遍（只是把它重新算作"最新的"）。
-     * replaces：这一份是从哪一份改出来的。那一份记上"被这一份换下来了"，名单里不再列它；它收录过的话，新的这一份接着算收录
+     * replaces：这一份是从哪一份改出来的。那一份记上"被这一份换下来了"，名单里不再列它。
+     * 新的这一份属于谁、收录了没有、等不等再收录，由调用的地方定（factionApi.ts：管理员改的接着收录，作者改的变回未收录）。
+     * 不写 state 时：属于空（没有主人），收录跟着换下的那一份（M8-1 以前的规矩，搬野牛族、熔岩族时用）
      */
-    saveFaction(id: string, record: unknown, author: string, replaces?: string): void {
+    saveFaction(id: string, record: unknown, author: string, replaces?: string, state?: { owner: string; adopted: boolean; readopt: boolean }): void {
         this.atomic(() => {
             const old = replaces !== undefined && replaces !== id ? this.getFaction(replaces) : null;
+            const s = state ?? { owner: old?.owner ?? "", adopted: old?.adopted === true, readopt: false };
             if (this.getFaction(id) === null) {
-                this.db.prepare("INSERT INTO factions (id, record, author, adopted) VALUES (?, ?, ?, ?)")
-                    .run(id, JSON.stringify(record), author, old?.adopted === true ? 1 : 0);
+                this.db.prepare("INSERT INTO factions (id, record, author, owner, adopted, readopt) VALUES (?, ?, ?, ?, ?, ?)")
+                    .run(id, JSON.stringify(record), author, s.owner, s.adopted ? 1 : 0, s.readopt ? 1 : 0);
+            } else if (state === undefined) {
+                this.db.prepare("UPDATE factions SET superseded_by = NULL, adopted = MAX(adopted, ?) WHERE id = ?").run(s.adopted ? 1 : 0, id);
             } else {
-                this.db.prepare("UPDATE factions SET superseded_by = NULL, adopted = MAX(adopted, ?) WHERE id = ?").run(old?.adopted === true ? 1 : 0, id);
+                this.db.prepare("UPDATE factions SET superseded_by = NULL, owner = ?, adopted = ?, readopt = ? WHERE id = ?")
+                    .run(s.owner, s.adopted ? 1 : 0, s.readopt ? 1 : 0, id);
             }
             if (old !== null) this.db.prepare("UPDATE factions SET superseded_by = ? WHERE id = ?").run(id, old.id);
         });
+    }
+
+    /** 这一份，加上一路被它换下来的旧版 */
+    private chainIds(id: string): string[] {
+        const ids: string[] = [];
+        for (let todo = [id]; todo.length > 0;) {
+            const next: string[] = [];
+            for (const one of todo) {
+                if (ids.includes(one) || this.db.prepare("SELECT 1 FROM factions WHERE id = ?").get(one) === undefined) continue;
+                ids.push(one);
+                for (const older of this.db.prepare("SELECT id FROM factions WHERE superseded_by = ?").all(one) as { id: string }[]) next.push(older.id);
+            }
+            todo = next;
+        }
+        return ids;
+    }
+
+    /** 把一个派系（连它以前的各版）转给一个账户；owner 是空字符串就是没有主人。没有这一份返回 false */
+    setFactionOwner(id: string, owner: string): boolean {
+        return this.atomic(() => {
+            const ids = this.chainIds(id);
+            for (const one of ids) this.db.prepare("UPDATE factions SET owner = ? WHERE id = ?").run(owner, one);
+            return ids.length > 0;
+        });
+    }
+
+    /** 这个账户名下有几个派系（只算最新的那一份，旧版不算） */
+    countOwnedFactions(owner: string): number {
+        return (this.db.prepare("SELECT COUNT(*) AS n FROM factions WHERE owner = ? AND superseded_by IS NULL").get(owner) as { n: number }).n;
+    }
+
+    /**
+     * 按名字认领还没有主人的派系（M8-2）：第一版的作者名和 name 相同（不分大小写、全角半角）的，都归 owner。
+     * except 里的作者名不认领（"内置"）。返回认领了哪几个（最新那一份的编号）
+     */
+    claimFactionsByName(name: string, owner: string, except: readonly string[]): string[] {
+        const key = nameKey(name);
+        if (key === "" || except.some((x) => nameKey(x) === key)) return [];
+        const claimed = this.listFactions().filter((f) => f.owner === "" && nameKey(f.first?.author ?? f.author) === key).map((f) => f.id);
+        for (const id of claimed) this.setFactionOwner(id, owner);
+        return claimed;
     }
 
     /** 读一份记录（被换下来的旧版也能读到）；没有是 null */
@@ -326,7 +395,7 @@ export class GameStore {
 
     /** 收录、取消收录。没有这一份返回 false */
     setFactionAdopted(id: string, adopted: boolean): boolean {
-        return this.db.prepare("UPDATE factions SET adopted = ? WHERE id = ?").run(adopted ? 1 : 0, id).changes === 1;
+        return this.db.prepare("UPDATE factions SET adopted = ?, readopt = 0 WHERE id = ?").run(adopted ? 1 : 0, id).changes === 1;
     }
 
     /**
@@ -408,6 +477,7 @@ export class GameStore {
     private logRow(row: FactionLogRow, withRecord: boolean): FactionLogEntry {
         return {
             seq: row.seq, at: row.at, action: row.action as FactionLogAction, by: row.by, factionId: row.faction_id, name: row.name,
+            ...(row.by_account ? { byAccount: row.by_account } : {}),
             ...(row.previous !== null ? { previous: row.previous } : {}),
             ...(row.removed !== null ? { removed: JSON.parse(row.removed) } : {}),
             ...(withRecord && row.record !== null ? { record: JSON.parse(row.record) } : {}),
@@ -417,9 +487,9 @@ export class GameStore {
     /** 记一条修改记录，返回它是第几条。超过 keep 条时把最老的去掉 */
     logFaction(entry: Omit<FactionLogEntry, "seq" | "at">, keep = FACTION_LOG_KEEP): number {
         const result = this.db
-            .prepare("INSERT INTO faction_log (action, by, faction_id, name, previous, removed, record) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .prepare("INSERT INTO faction_log (action, by, by_account, faction_id, name, previous, removed, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
             .run(
-                entry.action, entry.by, entry.factionId, entry.name, entry.previous ?? null,
+                entry.action, entry.by, entry.byAccount ?? null, entry.factionId, entry.name, entry.previous ?? null,
                 entry.removed === undefined ? null : JSON.stringify(entry.removed), entry.record === undefined ? null : JSON.stringify(entry.record),
             );
         const seq = Number(result.lastInsertRowid);
@@ -430,7 +500,7 @@ export class GameStore {
     /** 修改记录，新的在前。before：只要比这一条更早的（翻页用）。withRecord：带不带当时的记录内容（默认不带） */
     listFactionLog(limit: number, before?: number, withRecord = false): FactionLogEntry[] {
         const rows = this.db
-            .prepare(`SELECT seq, at, action, by, faction_id, name, previous, removed, ${withRecord ? "record" : "NULL AS record"} FROM faction_log WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
+            .prepare(`SELECT seq, at, action, by, by_account, faction_id, name, previous, removed, ${withRecord ? "record" : "NULL AS record"} FROM faction_log WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
             .all(before ?? Number.MAX_SAFE_INTEGER, limit) as unknown as FactionLogRow[];
         return rows.map((r) => this.logRow(r, withRecord));
     }
@@ -456,6 +526,7 @@ interface FactionLogRow {
     at: string;
     action: string;
     by: string;
+    by_account: string | null;
     faction_id: string;
     name: string;
     previous: string | null;
@@ -470,6 +541,7 @@ interface FactionRow {
     author: string;
     owner: string;
     adopted: number;
+    readopt: number;
     superseded_by: string | null;
     created_at: string;
 }

@@ -6,6 +6,7 @@ import {
 } from "@aoi/engine/aoi";
 import { href } from "../app/router.ts";
 import { customRecords, loadCustomFactions, useCustomFactions } from "./customFactions.ts";
+import { useAccount } from "../app/account.ts";
 import { DIY_SET_NAME, factionAbilityLines } from "./describe.ts";
 import { factionName } from "./labels.ts";
 
@@ -74,6 +75,27 @@ function officialFactions(expansion: boolean): OfficialFactionId[] {
 /** 这局不进随机池的官方派系：开关开着时，名单里去掉的那几个；关着就是空的 */
 export function excludedPicks(rules: Pick<FactionRules, "expansion" | "officialPick" | "officialOff">): OfficialFactionId[] {
     return rules.officialPick ? officialFactions(rules.expansion).filter((id) => rules.officialOff.includes(id)) : [];
+}
+
+/**
+ * "未收录"一栏怎么分组（M8-2）：自己的一组摆在最前面；别人的按作者分组（作者是派系的主人现在的昵称，没有主人的用第一版的作者名），
+ * 按作者名排
+ */
+export function unadoptedGroups(unadopted: readonly FactionId[], me: string | null): { mine: boolean; author: string; ids: FactionId[] }[] {
+    const { entries } = useCustomFactions.getState();
+    const mine: FactionId[] = [];
+    const others = new Map<string, FactionId[]>();
+    for (const id of unadopted) {
+        const e = entries.find((f) => f.id === id);
+        if (e === undefined) continue;
+        if (me !== null && e.owner === me) { mine.push(id); continue; }
+        const author = e.ownerName ?? (e.first?.author || e.author || "没留名字");
+        others.set(author, [...(others.get(author) ?? []), id]);
+    }
+    return [
+        ...(mine.length > 0 ? [{ mine: true, author: "", ids: mine }] : []),
+        ...[...others].sort(([a], [b]) => a.localeCompare(b, "zh-CN")).map(([author, ids]) => ({ mine: false, author, ids })),
+    ];
 }
 
 /** 这局进随机池的民间派系：开关开着时，"民间"一栏里没被去掉的，加上"未收录"一栏里勾上的；关着就是空的 */
@@ -234,6 +256,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
     // 服务器上的自制派系：这一块一出现就去要一次名单（拿不到也没关系，只是两栏里没有它们）
     useEffect(() => { void loadCustomFactions(); }, []);
     useCustomFactions((s) => s.entries);   // 名单到了、变了，这里重画
+    const account = useAccount((s) => s.account);   // "未收录"一栏里我的排在前面（M8-2）
     // 民间派系的两栏（见 communityColumns）。一个派系都没有时这一组不显示
     const { adopted: community, unadopted } = communityColumns();
     const picked = community.filter((id) => !value.communityOff.includes(id));
@@ -337,19 +360,31 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                         <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={customPicked.length === unadopted.length} onClick={() => setCustomOn([...unadopted])}>全选</button>
                         <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={customPicked.length === 0} onClick={() => setCustomOn([])}>全不选</button>
                     </p>
-                    <ul>
-                        {unadopted.map((id) => (
-                            <li key={id}>
-                                <label className="community-pick">
-                                    <input
-                                        type="checkbox" checked={value.customOn.includes(id)}
-                                        onChange={(e) => setCustomOn(e.target.checked ? [...value.customOn, id] : value.customOn.filter((x) => x !== id))}
-                                    />
-                                    <b>{factionName(id)}</b>
-                                </label>
-                            </li>
-                        ))}
-                    </ul>
+                    {unadoptedGroups(unadopted, account?.id ?? null).map((g) => {
+                        const list = (
+                            <ul>
+                                {g.ids.map((id) => (
+                                    <li key={id}>
+                                        <label className="community-pick">
+                                            <input
+                                                type="checkbox" checked={value.customOn.includes(id)}
+                                                onChange={(e) => setCustomOn(e.target.checked ? [...value.customOn, id] : value.customOn.filter((x) => x !== id))}
+                                            />
+                                            <b>{factionName(id)}</b>
+                                        </label>
+                                    </li>
+                                ))}
+                            </ul>
+                        );
+                        const picked = g.ids.filter((id) => value.customOn.includes(id)).length;
+                        // 我的：直接摆出来。别人的：按作者一组，默认收起（勾了的那一组打开）
+                        return g.mine ? <div key="mine" className="community-group"><p className="community-group-head">我的</p>{list}</div> : (
+                            <details key={g.author} className="community-group" open={picked > 0}>
+                                <summary>{g.author}{picked > 0 ? `（勾了 ${picked} / ${g.ids.length}）` : `（${g.ids.length} 个）`}</summary>
+                                {list}
+                            </details>
+                        );
+                    })}
                 </div>
             )}
         </fieldset>

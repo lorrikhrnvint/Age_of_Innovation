@@ -8,10 +8,12 @@ import type { Server } from "node:http";
 import express from "express";
 import { emptyRecord, recordId, type FactionRecord } from "@aoi/community";
 import {
-    ADOPTED_LOCKED_MESSAGE, ADOPT_OFF_MESSAGE, FACTION_LIMITS, WRITES_OFF_MESSAGE, factionAdoptOn, factionRoutes, factionWritesOn, isLocalAddress,
+    ADMIN_ONLY, FACTION_LIMITS, LOGIN_REQUIRED, NOT_YOURS, WRITES_OFF_MESSAGE, factionRoutes, factionWritesOn, isLocalAddress,
     type FactionEntry, type FactionLimits, type FactionList, type FactionLog,
 } from "../src/factionApi.js";
 import { GameStore } from "../src/rooms/store.js";
+import { AccountStore } from "../src/accounts/accountStore.js";
+import { SESSION_HEADER } from "../src/accounts/accountApi.js";
 
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const WEBP = Uint8Array.from([..."RIFF"].map((c) => c.charCodeAt(0)).concat([4, 0, 0, 0], [..."WEBP"].map((c) => c.charCodeAt(0)), [9, 9]));
@@ -26,34 +28,47 @@ const record = (name: string, extra: Partial<FactionRecord> = {}): FactionRecord
 let server: Server | null = null;
 afterEach(() => new Promise<void>((resolve) => (server === null ? resolve() : server.close(() => resolve()))));
 
-/** 开一个小服务，返回几个像浏览器一样发请求的函数 */
-async function serve(limits: Partial<FactionLimits> = {}, guard = false, writable = true, adoptable = true) {
+/**
+ * 开一个小服务，返回几个像浏览器一样发请求的函数。
+ * 存档里先建好两个账户：管理员"秋源"、普通账户"阿明"。call、save 默认带着秋源（管理员）的登录令牌；
+ * 要换人就在最后一个参数里写请求头（as.amin、as.nobody）
+ */
+async function serve(limits: Partial<FactionLimits> = {}, guard = false, writable = true) {
     const db = new GameStore(":memory:");
+    const accounts = new AccountStore(db);
+    const admin = accounts.create("qiu@x.com", "秋源", "h");
+    accounts.setAdmin(admin.id, true);
+    const amin = accounts.create("amin@x.com", "阿明", "h");
+    const as = {
+        admin: { [SESSION_HEADER]: accounts.startSession(admin.id) },
+        amin: { [SESSION_HEADER]: accounts.startSession(amin.id) },
+        nobody: { [SESSION_HEADER]: "" },
+    };
     const app = express();
-    factionRoutes(app, db, { ...FACTION_LIMITS, ...limits }, guard, writable, adoptable);
+    factionRoutes(app, db, { ...FACTION_LIMITS, ...limits }, guard, writable, accounts);
     server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const call = async (method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}) => {
         const res = await fetch(base + path, {
             method,
             ...(body instanceof Uint8Array ? { body: Buffer.from(body) } : body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
-            headers: { ...(body === undefined ? {} : { "Content-Type": body instanceof Uint8Array ? "image/webp" : "application/json" }), ...extraHeaders },
+            headers: { ...(body === undefined ? {} : { "Content-Type": body instanceof Uint8Array ? "image/webp" : "application/json" }), ...as.admin, ...extraHeaders },
         });
         return { status: res.status, data: await res.json() as Record<string, unknown>, headers: res.headers };
     };
-    const save = async (rec: unknown, extra: Record<string, unknown> = {}) => call("POST", "/factions", { record: rec, ...extra });
-    return { db, base, call, save };
+    const save = async (rec: unknown, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}) => call("POST", "/factions", { record: rec, ...extra }, headers);
+    return { db, accounts, admin, amin, as, base, call, save };
 }
 
 describe("自制派系接口：保存和读取", () => {
     it("保存一份记录：编号由服务器照内容算；名单、单份都读得到", async () => {
-        const { call, save } = await serve();
-        expect((await call("GET", "/factions")).data).toEqual({ factions: [], writable: true, adoptable: true });
+        const { call, save, admin } = await serve();
+        expect((await call("GET", "/factions")).data).toEqual({ factions: [], writable: true });
         const rec = record("沙漠商队");
-        const saved = await save(rec, { author: "  秋源  " });
+        const saved = await save(rec, { author: "网页报上来的名字不算" });
         expect(saved.status).toBe(200);
         const id = recordId(rec);
-        expect(saved.data).toMatchObject({ id, author: "秋源", adopted: false, record: { name: "沙漠商队" } });
+        expect(saved.data).toMatchObject({ id, author: "秋源", owner: admin.id, ownerName: "秋源", adopted: false, readopt: false, record: { name: "沙漠商队" } });
         expect(saved.data.createdAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
         const list = (await call("GET", "/factions")).data as unknown as FactionList;
         expect(list.factions.map((f) => f.id)).toEqual([id]);
@@ -68,11 +83,13 @@ describe("自制派系接口：保存和读取", () => {
         expect((a.data as unknown as FactionEntry).record.start).toEqual({ coins: 2 });
         expect(db.countFactions()).toBe(1);
     });
-    it("作者名太长只留前 12 个字；不写就是空的", async () => {
-        const { save } = await serve();
-        expect((await save(record("甲"), { author: "一二三四五六七八九十一二三四五" })).data.author).toBe("一二三四五六七八九十一二");
-        expect((await save(record("乙"))).data.author).toBe("");
-        expect((await save(record("丙"), { author: 42 })).data.author).toBe("");
+    it("作者是登录的账户现在的昵称（M8-2）", async () => {
+        const { save, as, accounts, amin } = await serve();
+        expect((await save(record("甲"), {}, as.amin)).data.author).toBe("阿明");
+        accounts.setNickname(amin.id, "大明");
+        const second = (await save(record("乙"), {}, as.amin)).data as unknown as FactionEntry;
+        expect(second.author).toBe("大明");
+        expect(second.ownerName).toBe("大明");
     });
     it("不合法的记录：拒绝，并说出每一处问题", async () => {
         const { db, call, save } = await serve();
@@ -197,15 +214,16 @@ describe("自制派系接口：换版、收录、删除", () => {
 
 describe("自制派系接口：修改记录", () => {
     it("新建、改、收录、取消收录、删除各记一条：谁、什么时候、哪个派系；新的在前", async () => {
-        const { call, save } = await serve();
-        const v1 = (await save(record("甲"), { author: "秋源" })).data.id as string;
-        const v2 = (await save(record("甲改", { start: { coins: 3 } }), { author: "小明", replaces: v1 })).data.id as string;
-        await call("POST", `/factions/${v2}/adopt`, { adopted: true, by: "秋源" });
-        await call("POST", `/factions/${v2}/adopt`, { adopted: false, by: "小明" });
-        await call("DELETE", `/factions/${v2}?by=${encodeURIComponent("小红")}`);
+        const { call, save, as, admin, amin } = await serve();
+        const v1 = (await save(record("甲"), {}, as.amin)).data.id as string;
+        const v2 = (await save(record("甲改", { start: { coins: 3 } }), { replaces: v1 }, as.amin)).data.id as string;
+        await call("POST", `/factions/${v2}/adopt`, { adopted: true });
+        await call("POST", `/factions/${v2}/adopt`, { adopted: false });
+        await call("DELETE", `/factions/${v2}`, undefined, as.amin);
         const log = (await call("GET", "/factions/log")).data as unknown as FactionLog;
-        expect(log.entries.map((e) => [e.action, e.by, e.factionId, e.name])).toEqual([
-            ["delete", "小红", v2, "甲改"], ["unadopt", "小明", v2, "甲改"], ["adopt", "秋源", v2, "甲改"], ["edit", "小明", v2, "甲改"], ["create", "秋源", v1, "甲"],
+        expect(log.entries.map((e) => [e.action, e.by, e.byAccount, e.factionId, e.name])).toEqual([
+            ["delete", "阿明", amin.id, v2, "甲改"], ["unadopt", "秋源", admin.id, v2, "甲改"], ["adopt", "秋源", admin.id, v2, "甲改"],
+            ["edit", "阿明", amin.id, v2, "甲改"], ["create", "阿明", amin.id, v1, "甲"],
         ]);
         expect(log.entries[0].removed).toEqual({ records: 2, art: 0 });
         expect(log.entries[3].previous).toBe(v1);
@@ -249,14 +267,14 @@ describe("自制派系接口：修改记录", () => {
         const log = (await call("GET", "/factions/log")).data as unknown as FactionLog;
         expect(log.entries.map((e) => [e.action, e.previous])).toEqual([["create", undefined], ["edit", v2], ["edit", v1], ["create", undefined]]);
     });
-    it("翻页：limit 一次要几条，before 要比哪一条更早的；名字太长只留 12 个字", async () => {
+    it("翻页：limit 一次要几条，before 要比哪一条更早的", async () => {
         const { call, save } = await serve();
         for (const name of ["甲", "乙", "丙", "丁"]) await save(record(name), { author: "一二三四五六七八九十一二三四五" });
         const page = async (query: string) => ((await call("GET", `/factions/log${query}`)).data as unknown as FactionLog).entries.map((e) => e.name);
         expect(await page("?limit=2")).toEqual(["丁", "丙"]);
         expect(await page("?limit=2&before=3")).toEqual(["乙", "甲"]);
         expect(await page("?limit=abc&before=xyz")).toEqual(["丁", "丙", "乙", "甲"]);
-        expect(((await call("GET", "/factions/log?limit=1")).data as unknown as FactionLog).entries[0].by).toBe("一二三四五六七八九十一二");
+        expect(((await call("GET", "/factions/log?limit=1")).data as unknown as FactionLog).entries[0].by).toBe("秋源");
     });
 });
 
@@ -336,57 +354,10 @@ describe("自制派系接口：只能试玩（关掉写）", () => {
         const list = await call("GET", "/factions");
         expect(list.status).toBe(200);
         expect(list.data.writable).toBe(false);
-        expect(list.data.adoptable).toBe(false);
         expect((list.data.factions as unknown[]).length).toBe(1);
         expect((await call("GET", "/factions/u-1234567890abcdef")).status).toBe(200);
         expect((await call("GET", "/factions/log")).status).toBe(200);
         expect((await fetch(`${base}/faction-art/${sha(PNG)}.png`)).status).toBe(200);
-    });
-});
-
-describe("自制派系接口：能存、不能收录（12-10）", () => {
-    it("开发、测试时开着；部署以后默认关着，AOI_FACTION_ADOPT=1 才打开；保存关着时收录也关着", () => {
-        expect(factionAdoptOn({})).toBe(true);
-        expect(factionAdoptOn({ NODE_ENV: "production" })).toBe(false);
-        expect(factionAdoptOn({ NODE_ENV: "production", AOI_FACTION_WRITES: "1" })).toBe(false);
-        expect(factionAdoptOn({ NODE_ENV: "production", AOI_FACTION_WRITES: "1", AOI_FACTION_ADOPT: "1" })).toBe(true);
-        expect(factionAdoptOn({ NODE_ENV: "production", AOI_FACTION_ADOPT: "1" })).toBe(false);
-    });
-    it("收录、取消收录回绝，什么都不改；保存、传图、删除照常；名单里说明能写、不能收录", async () => {
-        const { db, call, save } = await serve({}, false, true, false);
-        const id = (await save(record("甲"), { author: "秋源" })).data.id as string;
-        expect((await call("PUT", "/faction-art", WEBP)).status).toBe(200);
-        for (const adopted of [true, false]) {
-            expect(await call("POST", `/factions/${id}/adopt`, { adopted, by: "秋源" })).toMatchObject({ status: 403, data: { error: ADOPT_OFF_MESSAGE } });
-        }
-        expect(db.getFaction(id)?.adopted).toBe(false);
-        expect(db.listFactionLog(10).map((e) => e.action)).toEqual(["create"]);
-        const list = await call("GET", "/factions");
-        expect(list.data).toMatchObject({ writable: true, adoptable: false });
-        expect((await call("DELETE", `/factions/${id}?by=秋源`)).status).toBe(200);
-    });
-});
-
-describe("自制派系接口：收录关着时，收录了的派系不能改、不能删（12-10）", () => {
-    it("改（换下收录了的那一份）、删：回绝，什么都不改；没收录的照常能改、能删", async () => {
-        const { db, call, save } = await serve({}, false, true, false);
-        const adopted = (await save(record("甲"), { author: "秋源" })).data.id as string;
-        db.setFactionAdopted(adopted, true);
-        const plain = (await save(record("乙"), { author: "秋源" })).data.id as string;
-        expect(await save(record("甲", { start: { coins: 5 } }), { replaces: adopted })).toMatchObject({ status: 403, data: { error: ADOPTED_LOCKED_MESSAGE } });
-        expect(await call("DELETE", `/factions/${adopted}?by=秋源`)).toMatchObject({ status: 403, data: { error: ADOPTED_LOCKED_MESSAGE } });
-        expect(db.listFactions().map((f) => f.id)).toEqual([adopted, plain]);
-        const edited = await save(record("乙", { start: { coins: 5 } }), { replaces: plain });
-        expect(edited.status).toBe(200);
-        expect((await call("DELETE", `/factions/${edited.data.id as string}?by=秋源`)).status).toBe(200);
-    });
-    it("收录开着时照常能改、能删", async () => {
-        const { db, call, save } = await serve();
-        const adopted = (await save(record("甲"))).data.id as string;
-        db.setFactionAdopted(adopted, true);
-        const edited = await save(record("甲", { start: { coins: 5 } }), { replaces: adopted });
-        expect(edited.status).toBe(200);
-        expect((await call("DELETE", `/factions/${edited.data.id as string}`)).status).toBe(200);
     });
 });
 
@@ -403,5 +374,127 @@ describe("自制派系接口：名字不能重（12-10）", () => {
         const changed = await save(record("甲", { start: { coins: 9 } }), { replaces: a }); // 甲改了数，名字不变
         expect(changed.status).toBe(200);
         expect(db.listFactions().map((f) => (f.record as { name: string }).name).sort()).toEqual(["乙", "甲"]);
+    });
+});
+
+describe("自制派系挂到账户下（M8-2）", () => {
+    it("没登录：保存、传图、收录、删除、转给别人都要先登录，什么都不改；读照常", async () => {
+        const { db, call, save, as } = await serve();
+        const id = (await save(record("甲"))).data.id as string;
+        for (const res of [
+            await save(record("乙"), {}, as.nobody),
+            await call("PUT", "/faction-art", WEBP, as.nobody),
+            await call("POST", `/factions/${id}/adopt`, { adopted: true }, as.nobody),
+            await call("POST", `/factions/${id}/owner`, { nickname: "阿明" }, as.nobody),
+            await call("DELETE", `/factions/${id}`, undefined, as.nobody),
+        ]) expect(res).toMatchObject({ status: 401, data: { error: LOGIN_REQUIRED } });
+        expect(db.countFactions()).toBe(1);
+        expect(db.countArt()).toBe(0);
+        expect((await call("GET", "/factions", undefined, as.nobody)).status).toBe(200);
+        expect((await call("GET", `/factions/${id}`, undefined, as.nobody)).status).toBe(200);
+    });
+
+    it("自己的能改、能删；别人的不能（只能复制一份去改）；管理员都能", async () => {
+        const { db, accounts, call, save, as, amin } = await serve();
+        const hong = accounts.create("hong@x.com", "小红", "h");
+        const asHong = { [SESSION_HEADER]: accounts.startSession(hong.id) };
+        const v1 = (await save(record("甲"), {}, as.amin)).data as unknown as FactionEntry;
+        expect(v1).toMatchObject({ owner: amin.id, ownerName: "阿明" });
+        // 别人：改、删都不行
+        expect(await save(record("甲", { start: { coins: 3 } }), { replaces: v1.id }, asHong)).toMatchObject({ status: 403, data: { error: NOT_YOURS } });
+        expect(await call("DELETE", `/factions/${v1.id}`, undefined, asHong)).toMatchObject({ status: 403, data: { error: NOT_YOURS } });
+        // 别人存一份一模一样的（没说改它）：也不行，不能借这个把它算成自己的
+        expect((await save(record("甲"), {}, asHong)).status).toBe(409);
+        // 复制一份去改（新建，换个名字）：可以，归自己
+        const copy = (await save(record("甲的改版", { start: { coins: 4 } }), {}, asHong)).data as unknown as FactionEntry;
+        expect(copy.owner).toBe(hong.id);
+        // 自己改：新的一份还是自己的
+        const v2 = (await save(record("甲", { start: { coins: 3 } }), { replaces: v1.id }, as.amin)).data as unknown as FactionEntry;
+        expect(v2.owner).toBe(amin.id);
+        // 管理员改别人的：主人不变
+        const v3 = (await save(record("甲", { start: { coins: 5 } }), { replaces: v2.id })).data as unknown as FactionEntry;
+        expect(v3.owner).toBe(amin.id);
+        expect(db.listFactions().map((f) => f.id).sort()).toEqual([copy.id, v3.id].sort());
+        // 管理员删别人的：可以
+        expect((await call("DELETE", `/factions/${copy.id}`)).status).toBe(200);
+        // 自己删自己的：可以
+        expect((await call("DELETE", `/factions/${v3.id}`, undefined, as.amin)).status).toBe(200);
+        expect(db.countFactions()).toBe(0);
+    });
+
+    it("收录、取消收录、转给别人：只有管理员", async () => {
+        const { call, save, as, amin, admin } = await serve();
+        const id = (await save(record("甲"), {}, as.amin)).data.id as string;
+        expect(await call("POST", `/factions/${id}/adopt`, { adopted: true }, as.amin)).toMatchObject({ status: 403, data: { error: ADMIN_ONLY } });
+        expect(await call("POST", `/factions/${id}/owner`, { nickname: "秋源" }, as.amin)).toMatchObject({ status: 403, data: { error: ADMIN_ONLY } });
+        expect((await call("POST", `/factions/${id}/adopt`, { adopted: true })).data).toMatchObject({ adopted: true, readopt: false });
+        expect((await call("POST", `/factions/${id}/owner`, { nickname: "没这人" })).status).toBe(404);
+        expect((await call("POST", `/factions/${id}/owner`, { nickname: " 秋源 " })).data).toMatchObject({ owner: admin.id, ownerName: "秋源" });
+        expect((await call("POST", `/factions/${id}/owner`, { nickname: "" })).data).toMatchObject({ owner: "", ownerName: null });
+        expect((await call("POST", `/factions/${id}/owner`, { nickname: "阿明" })).data).toMatchObject({ owner: amin.id });
+    });
+
+    it("作者改收录了的派系：新的一份变回未收录、等再收录，修改记录多一条取消收录；管理员再收录以后不再等；管理员改的接着收录", async () => {
+        const { call, save, as } = await serve();
+        const v1 = (await save(record("甲"), {}, as.amin)).data.id as string;
+        await call("POST", `/factions/${v1}/adopt`, { adopted: true });
+        const v2 = (await save(record("甲", { start: { coins: 3 } }), { replaces: v1 }, as.amin)).data as unknown as FactionEntry;
+        expect(v2).toMatchObject({ adopted: false, readopt: true });
+        const log = ((await call("GET", "/factions/log?limit=2")).data as unknown as FactionLog).entries;
+        expect(log.map((e) => [e.action, e.by, e.factionId])).toEqual([["unadopt", "阿明", v2.id], ["edit", "阿明", v2.id]]);
+        // 等再收录的时候作者又改了一次：还是等着
+        const v3 = (await save(record("甲", { start: { coins: 4 } }), { replaces: v2.id }, as.amin)).data as unknown as FactionEntry;
+        expect(v3).toMatchObject({ adopted: false, readopt: true });
+        expect((await call("POST", `/factions/${v3.id}/adopt`, { adopted: true })).data).toMatchObject({ adopted: true, readopt: false });
+        // 管理员改：接着收录，不用再等
+        const v4 = (await save(record("甲", { start: { coins: 5 } }), { replaces: v3.id })).data as unknown as FactionEntry;
+        expect(v4).toMatchObject({ adopted: true, readopt: false });
+        // 作者也能删收录了的
+        expect((await call("DELETE", `/factions/${v4.id}`, undefined, as.amin)).status).toBe(200);
+    });
+
+    it("没有主人的派系（“内置”的、还没人认领的）：只有管理员能改、能删", async () => {
+        const { db, call, save, as } = await serve();
+        db.saveFaction("u-1234567890abcdef", record("野牛"), "内置");
+        expect(db.getFaction("u-1234567890abcdef")?.owner).toBe("");
+        expect((await save(record("野牛", { start: { coins: 3 } }), { replaces: "u-1234567890abcdef" }, as.amin)).status).toBe(403);
+        expect((await call("DELETE", "/factions/u-1234567890abcdef", undefined, as.amin)).status).toBe(403);
+        const edited = (await save(record("野牛", { start: { coins: 3 } }), { replaces: "u-1234567890abcdef" })).data as unknown as FactionEntry;
+        expect(edited.owner).toBe("");
+    });
+
+    it("每个账户最多存几个派系：只算最新的那一份；到了上限新的存不了，改自己的照常", async () => {
+        const { save, as } = await serve({ perAccount: 2 });
+        const a = (await save(record("甲"), {}, as.amin)).data.id as string;
+        await save(record("乙"), {}, as.amin);
+        expect((await save(record("丙"), {}, as.amin)).status).toBe(409);
+        expect((await save(record("甲", { start: { coins: 3 } }), { replaces: a }, as.amin)).status).toBe(200);
+        expect((await save(record("丙"))).status).toBe(200);   // 别人不受影响
+    });
+});
+
+describe("按名字认领派系（M8-2）", () => {
+    it("第一版的作者名和注册时的昵称相同（不分大小写、全角半角）、还没有主人的，归这个账户，连旧版一起；“内置”的不认领；只做一次", async () => {
+        const db = new GameStore(":memory:");
+        const accounts = new AccountStore(db);
+        db.saveFaction("u-000000000000000a", record("甲"), "ＡＢＣ");
+        db.saveFaction("u-000000000000000b", record("甲改"), "别人改的", "u-000000000000000a");   // 第一版的作者还是 ＡＢＣ
+        db.saveFaction("u-000000000000000c", record("乙"), "abc");
+        db.saveFaction("u-000000000000000d", record("丙"), "内置");
+        db.saveFaction("u-000000000000000e", record("丁"), "别人");
+        const someone = accounts.create("x@x.com", "某人", "h");
+        db.setFactionOwner("u-000000000000000c", someone.id);   // 已经有主人的不动
+        const abc = accounts.create("abc@x.com", "Abc", "h");
+        accounts.claimFactionsOnce();
+        expect(db.getFaction("u-000000000000000b")?.owner).toBe(abc.id);
+        expect(db.getFaction("u-000000000000000a")?.owner).toBe(abc.id);
+        expect(db.getFaction("u-000000000000000c")?.owner).toBe(someone.id);
+        expect(db.getFaction("u-000000000000000d")?.owner).toBe("");
+        expect(db.getFaction("u-000000000000000e")?.owner).toBe("");
+        // 只做一次：之后再来的派系不会因为重启被认领（之后注册的账户在注册时认领）
+        db.saveFaction("u-000000000000000f", record("戊"), "abc");
+        accounts.claimFactionsOnce();
+        expect(db.getFaction("u-000000000000000f")?.owner).toBe("");
+        expect(accounts.claimFactions(abc)).toEqual(["u-000000000000000f"]);
     });
 });

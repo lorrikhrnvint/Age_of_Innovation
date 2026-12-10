@@ -96,7 +96,7 @@ describe("GameStore：自制派系（M7-2）", () => {
         const store = new GameStore(":memory:");
         store.saveFaction("u-a", rec("甲"), "Alice");
         store.saveFaction("u-b", rec("乙"), "Bob");
-        expect(store.getFaction("u-a")).toEqual({ id: "u-a", record: rec("甲"), author: "Alice", owner: "", adopted: false, supersededBy: null, createdAt: expect.any(String) });
+        expect(store.getFaction("u-a")).toEqual({ id: "u-a", record: rec("甲"), author: "Alice", owner: "", adopted: false, readopt: false, supersededBy: null, createdAt: expect.any(String) });
         expect(store.listFactions().map((f) => f.id)).toEqual(["u-a", "u-b"]);
         expect(store.getFaction("u-none")).toBeNull();
         expect(store.countFactions()).toBe(2);

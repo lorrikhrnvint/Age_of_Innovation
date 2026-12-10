@@ -1,20 +1,23 @@
-// 派系工坊首页（12-10）：和组件图鉴的"民间"一样一张张卡片（派系板上的人物 + 名字 + 作者、创建时间），列出
-//   - 服务器上收录了的、还没收录的派系
-//   - 这个浏览器里的草稿（还没存到服务器上的，见 draft.ts）
+// 派系工坊首页（12-10）：和组件图鉴的"民间"一样一张张卡片（派系板上的人物 + 名字 + 作者、创建时间）。
+// M8-2 起分这几组（一个派系只出现在一组里，按这个顺序先到先得）：
+//   - 改过、等再收录的（只有管理员看得到）：收录过、作者改了一下变回了未收录的
+//   - 我的：服务器上我名下的派系（收录的、没收录的都在这里）
+//   - 草稿：这个浏览器里、这个账户的草稿（还没存到服务器上的，见 draft.ts）
+//   - 收录的、大家的（没收录的）：别人的派系。点开是只读的，能复制一份去改、能试玩
 // 上面三个按钮：新增派系（到改派系那一页，WorkshopPage.tsx）、批量删除、修改记录。点一张卡片也到改派系那一页
 import "../codex/codex.css";
 import "./workshop.css";
 import { useEffect, useRef, useState } from "react";
 import { emptyRecord, type FactionRecord } from "@aoi/community";
 import { Shell } from "../../app/Shell.tsx";
-import { askName, useProfile } from "../../app/profile.ts";
+import { requireLogin, useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
 import {
-    artUrl, composeBoard, deleteFaction, fetchLog, loadCustomFactions, placeholderBoard, useCustomFactions,
+    artUrl, canEditFaction, composeBoard, deleteFaction, fetchLog, loadCustomFactions, placeholderBoard, useCustomFactions,
     type FactionEntry, type FactionLogItem,
 } from "../../aoi/customFactions.ts";
 import { shortTime } from "../games/data.ts";
-import { deleteDrafts, openDraft, setWorkshopDraft, setWorkshopNotice, useWorkshopDraft, useWorkshopNotice, type StoredDraft } from "./draft.ts";
+import { deleteDrafts, draftsOf, openDraft, setWorkshopDraft, setWorkshopNotice, useWorkshopDraft, useWorkshopNotice, type StoredDraft } from "./draft.ts";
 
 const ACTION_NAME: Record<FactionLogItem["action"], string> = { create: "新建", edit: "改了", adopt: "收录", unadopt: "取消收录", delete: "删除" };
 
@@ -54,6 +57,7 @@ function FactionCard({ card, selecting, selected, disabled, lockedTitle, onClick
         const { entry } = card;
         const first = entry.first ?? { author: entry.author, createdAt: entry.createdAt };
         meta = `${first.author || "没留名字"} · 创建于 ${shortTime(first.createdAt)}`;
+        if (entry.readopt) meta = `改过，等再收录 · ${meta}`;
         // 改过的：鼠标停上去看最后是谁改的
         if (entry.first !== undefined && entry.first.createdAt !== entry.createdAt) title = `最后由${entry.author || "有人"}改于 ${shortTime(entry.createdAt)}`;
     } else {
@@ -76,9 +80,9 @@ function FactionCard({ card, selecting, selected, disabled, lockedTitle, onClick
 }
 
 export function WorkshopHome() {
-    const nickname = useProfile((s) => s.nickname);
-    const { entries, loaded, error: listError, writable, adoptable } = useCustomFactions();
-    const drafts = useWorkshopDraft((s) => s.drafts);
+    const account = useAccount((s) => s.account);
+    const { entries, loaded, error: listError, writable } = useCustomFactions();
+    const drafts = draftsOf(useWorkshopDraft((s) => s.drafts), account?.id ?? null);
     /** 只显示写给首页的提示（批量删除、在改派系那一页删掉了）；改派系那一页的提示（“图裁好了”之类）不带到首页 */
     const notice = useWorkshopNotice((s) => (s.notice?.page === "home" ? s.notice : null));
     /** 批量删除：正在选；选了哪些（卡片的 id：服务器上的是派系编号，草稿是草稿的编号） */
@@ -90,21 +94,28 @@ export function WorkshopHome() {
 
     useEffect(() => { void loadCustomFactions(); }, []);
 
+    const server = (list: FactionEntry[]): Card[] => list.map((f) => ({ kind: "server", id: f.id, entry: f }));
+    const readopt = account?.admin === true ? entries.filter((f) => f.readopt) : [];
+    const rest = entries.filter((f) => !readopt.includes(f));
+    const mine = account === null ? [] : rest.filter((f) => f.owner === account.id);
+    const others = rest.filter((f) => !mine.includes(f));
     const cards: { title: string; note?: string; cards: Card[] }[] = [
-        { title: "收录的", note: "开局设置打开“民间派系”，这一栏的默认都勾着", cards: entries.filter((f) => f.adopted).map((f) => ({ kind: "server", id: f.id, entry: f })) },
-        { title: "未收录", note: "存在服务器上，开局设置的“未收录”一栏里勾上才用", cards: entries.filter((f) => !f.adopted).map((f) => ({ kind: "server", id: f.id, entry: f })) },
+        { title: "改过、等再收录的", note: "收录过、作者改了一下变回了未收录。看过没问题就点开收录", cards: server(readopt) },
+        { title: "我的", note: "服务器上你名下的派系：收录了的在开局设置“民间”一栏，没收录的在“未收录”一栏", cards: server(mine) },
         {
             title: "草稿", note: "还没存到服务器上，只在这个浏览器里，别人看不到",
             cards: [...drafts].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map((d) => ({ kind: "draft", id: d.key, draft: d })),
         },
+        { title: "收录的", note: "开局设置打开“民间派系”，这一栏的默认都勾着", cards: server(others.filter((f) => f.adopted)) },
+        { title: "大家的", note: "别人存在服务器上、还没收录的，开局设置的“未收录”一栏里勾上才用。点开能试玩、复制一份去改", cards: server(others.filter((f) => !f.adopted)) },
     ];
     const all = cards.flatMap((g) => g.cards);
-    /** 批量删除时选不了的卡片：只能试玩时服务器上的都选不了；收录关着时收录了的选不了 */
-    const lockedCard = (c: Card) => c.kind === "server" && (!writable || (c.entry.adopted && !adoptable));
+    /** 批量删除时选不了的卡片：只能试玩时服务器上的都选不了；别人的（不是我的、我也不是管理员）选不了 */
+    const lockedCard = (c: Card) => c.kind === "server" && (!writable || !canEditFaction(c.entry, account));
 
     const open = (card: Card) => {
         if (selecting) {
-            if (card.kind === "server" && (!writable || (card.entry.adopted && !adoptable))) return;
+            if (lockedCard(card)) return;
             setSelected((s) => (s.includes(card.id) ? s.filter((x) => x !== card.id) : [...s, card.id]));
             setConfirming(false);
             return;
@@ -130,13 +141,13 @@ export function WorkshopHome() {
     const pickedDrafts = picked.filter((c): c is Extract<Card, { kind: "draft" }> => c.kind === "draft");
 
     const removePicked = async () => {
-        if (pickedServer.length > 0 && nickname === "") return askName();
+        if (pickedServer.length > 0 && account === null) return requireLogin(() => undefined, "登录以后才能删服务器上的派系");
         setBusy(true);
         deleteDrafts(pickedDrafts.map((c) => c.draft.key));
         const failed: string[] = [];
         let records = 0;
         for (const c of pickedServer) {
-            const reply = await deleteFaction(c.entry.id, nickname);
+            const reply = await deleteFaction(c.entry.id);
             if (reply.ok) records += reply.data.records;
             else failed.push(`${c.entry.record.name}：${reply.message}`);
         }
@@ -182,7 +193,7 @@ export function WorkshopHome() {
                     <div className="ui-panel ui-pad ws-select-bar" role="status">
                         <span>
                             点卡片选上要删的：选了 {picked.length} 个
-                            {!writable ? "（现在只能试玩：只能删草稿，服务器上的派系删不了）" : !adoptable && "（收录了的派系现在不能删）"}
+                            {!writable ? "（现在只能试玩：只能删草稿，服务器上的派系删不了）" : account?.admin === true ? "" : "（只能删自己的派系和草稿）"}
                         </span>
                         <span className="ws-select-buttons">
                             <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => { setSelected(all.filter((c) => !lockedCard(c)).map((c) => c.id)); setConfirming(false); }}>全选</button>
@@ -211,7 +222,7 @@ export function WorkshopHome() {
                             {g.cards.map((card) => (
                                 <FactionCard
                                     key={card.id} card={card} selecting={selecting} selected={selected.includes(card.id)}
-                                    disabled={lockedCard(card)} lockedTitle={!writable ? "现在只能试玩：服务器上的派系删不了" : "收录了的派系现在不能删（服务器上关掉了收录）"}
+                                    disabled={lockedCard(card)} lockedTitle={!writable ? "现在只能试玩：服务器上的派系删不了" : "这是别人的派系，只有作者和管理员能删"}
                                     onClick={() => open(card)}
                                 />
                             ))}
@@ -257,7 +268,7 @@ function LogDialog({ onClose }: { onClose: () => void }) {
                     ))}
                 </ol>
             )}
-            <p className="muted ws-hint">“谁”是他在这个网站上起的名字，没有账户，只能当参考。最多列最近 200 条。</p>
+            <p className="muted ws-hint">“谁”是做这件事的账户当时的昵称（12-11 以前的是他在网站上起的名字，只能当参考）。最多列最近 200 条。</p>
         </dialog>
     );
 }
