@@ -7,9 +7,9 @@ import { href, useRoute } from "./router.ts";
 
 /**
  * 除了游戏桌面以外的页面都套在这个外壳里：上面一条导航栏（品牌、几页、右边是名字），下面是页面内容。
- * 游戏桌面要占满整个屏幕，不套外壳
+ * 游戏桌面要占满整个屏幕，不套外壳。bleed：页面内容贴着两边（首页的横幅），边距由页面自己加
  */
-export function Shell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+export function Shell({ children, wide = false, bleed = false }: { children: ReactNode; wide?: boolean; bleed?: boolean }) {
     const route = useRoute();
     const nickname = useProfile((s) => s.nickname);
     const room = useOnline((s) => s.room);
@@ -50,7 +50,7 @@ export function Shell({ children, wide = false }: { children: ReactNode; wide?: 
                     </button>
                 </div>
             </header>
-            <main className={wide ? "site-main site-main-wide" : "site-main"}>{children}</main>
+            <main className={bleed ? "site-main site-main-bleed" : wide ? "site-main site-main-wide" : "site-main"}>{children}</main>
             <NameDialog />
         </div>
     );
