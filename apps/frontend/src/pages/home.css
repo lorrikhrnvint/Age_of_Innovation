@@ -112,20 +112,34 @@
 .home-other span { font-size: 12px; line-height: 1.5; color: var(--text-2); }
 .home-console .ui-notice { margin: 0 0 16px; }
 
-/* ---------- 下面：左边更新，右边回到房间、测试群 ---------- */
+/* ---------- 标题下面的测试群：白底二维码（扫码要留白边），右边群名、群号 ---------- */
+.home-qq {
+    display: flex; align-items: center; gap: 16px; margin-top: 28px; padding-top: 22px; max-width: 560px;
+    border-top: 1px solid rgba(184, 135, 90, .35);
+}
+.home-qq img { flex: none; width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #FFFFFF; }
+.home-qq-info { min-width: 0; display: grid; gap: 6px; }
+.home-qq-title { font-size: 15px; font-weight: 600; color: var(--paper); }
+.home-qq-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-2); }
+.home-qq-number .num { color: var(--text); font-weight: 700; font-size: 15px; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+.home-qq-note { font-size: 12.5px; color: var(--text-2); }
+/* 电脑上扫码就行，"打开 QQ 加群"只在手机、平板（触屏）上出现 */
+.home-qq-link { display: none; }
+@media (pointer: coarse) { .home-qq-link { display: inline-flex; } }
+
+/* ---------- 下面：左边最近一天的更新，右边回到房间 ---------- */
 .home-lower {
-    display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "updates recent" "updates qq" "updates ."; grid-template-rows: auto auto 1fr;
+    display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "updates recent";
     gap: 36px 56px; align-items: start;
     padding: 40px var(--gutter) 72px;
 }
+.home-lower-single { grid-template-columns: minmax(0, 1fr); grid-template-areas: "updates"; }
 .home-recent { grid-area: recent; }
 .home-updates { grid-area: updates; }
-.home-qq { grid-area: qq; }
 .home-heading { margin-bottom: 14px; font: 700 20px/1.3 var(--display); color: var(--paper); }
+.home-heading time { margin-left: 12px; font: 600 13px var(--sans); color: var(--text-3); font-variant-numeric: tabular-nums; }
 
-.home-day { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 16px; padding: 16px 0; border-top: 1px solid var(--line); }
-.home-day h3 { font: 600 13px/1.65 var(--sans); color: var(--text-3); font-variant-numeric: tabular-nums; }
-.home-day ul { list-style: none; display: grid; gap: 10px; max-width: 64ch; }
+.home-update-list { list-style: none; display: grid; gap: 12px; max-width: 64ch; padding-top: 16px; border-top: 1px solid var(--line); }
 .home-update {
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
     width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
@@ -134,9 +148,8 @@
 .home-update.open { display: block; }
 .home-update:hover { color: var(--text); }
 .home-update b { font-weight: 600; color: var(--text); }
-.home-more { grid-column: 2; justify-self: start; padding: 0; border: 0; background: none; cursor: pointer; font: 12.5px var(--sans); color: var(--accent); }
+.home-more { margin-top: 12px; padding: 0; border: 0; background: none; cursor: pointer; font: 12.5px var(--sans); color: var(--accent); }
 .home-more:hover { text-decoration: underline; }
-.home-earlier { margin-top: 8px; }
 
 .home-rows { list-style: none; }
 .home-rows li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -145,13 +158,6 @@
 .home-rows em { margin-left: 8px; font-style: normal; color: #4ADE80; }
 .home-rows .ui-btn { margin-left: auto; }
 
-.home-qq-body { display: flex; align-items: center; gap: 14px; }
-.home-qq-body img { flex: none; width: 104px; height: 104px; border-radius: 8px; background: #FFFFFF; }
-.home-qq-body b { font-size: 14px; }
-.home-qq-body p { margin-top: 6px; font-size: 13px; line-height: 1.6; }
-.home-qq-number { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text-2); }
-.home-qq-number .num { color: var(--text); font-weight: 700; letter-spacing: .04em; }
-.home-qq-body a { color: var(--accent); }
 
 /* ---------- 窄屏：一列 ---------- */
 @media (max-width: 960px) {
@@ -159,13 +165,16 @@
     .home-hero::before { background-position: 60% 30%; }
     .home-hero::after { background: linear-gradient(180deg, rgba(11, 16, 24, .55), rgba(11, 16, 24, .92) 45%, var(--bg)); }
     .home-console { max-width: 520px; }
-    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "recent" "updates" "qq"; grid-template-rows: none; gap: 40px; padding-top: 12px; }
+    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "recent" "updates"; gap: 40px; padding-top: 12px; }
+    .home-lower-single { grid-template-areas: "updates"; }
 }
 @media (max-width: 520px) {
     .home-console { padding: 20px 16px; }
     .home-title { font-size: min(60px, 14vw); }
-    .home-day { grid-template-columns: minmax(0, 1fr); }
-    .home-more { grid-column: 1; }
+    /* 手机上扫不了自己屏幕上的码：不放二维码，换成"打开 QQ 加群" */
+    .home-qq { margin-top: 20px; padding-top: 16px; }
+    .home-qq img { display: none; }
+    .home-qq-link { display: inline-flex; }
 }
 @media (prefers-reduced-motion: reduce) {
     .hexcode-cell, .hexcode-cell::before { animation: none !important; }

@@ -11,8 +11,8 @@ import { UPDATES } from "./updates.ts";
 import qqGroupQr from "./qq-group.png";
 
 /**
- * 首页：上面是铺满宽度的版图横幅，左边大标题，右边"开一个房间"的框（创建、房间码加入、和电脑打、本地试玩）；
- * 下面左边是更新（按天分组），右边是回到房间、测试群。手机上一列：横幅、开房间的框、回到房间、更新、测试群
+ * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群，右边"开一个房间"的框（创建、房间码加入、和电脑打、本地试玩）；
+ * 下面左边是最近一天的更新，右边是回到房间。手机上一列：标题、测试群、开房间的框、回到房间、更新
  */
 export function HomePage() {
     const joining = useOnline((s) => s.joining);
@@ -27,6 +27,7 @@ export function HomePage() {
                         <p className="home-wordmark" lang="en">Age of Innovation</p>
                         <h1 className="home-title">大创造时代</h1>
                         <p className="home-sub">和朋友在线打一局神秘大地。2～5 人，没人陪也能和电脑打。</p>
+                        <TestGroup />
                     </div>
 
                     <div className="home-console">
@@ -58,10 +59,9 @@ export function HomePage() {
                     </div>
                 </section>
 
-                <div className="home-lower">
+                <div className={recent.length > 0 ? "home-lower" : "home-lower home-lower-single"}>
                     {recent.length > 0 && <RecentRooms seats={recent} />}
                     <Updates />
-                    <TestGroup />
                 </div>
             </div>
         </Shell>
@@ -142,11 +142,10 @@ function RecentRooms({ seats }: { seats: SavedSeat[] }) {
     );
 }
 
-// ---------- 更新：按天分组 ----------
+// ---------- 更新：只显示最近一天 ----------
 
-/** 一次先显示几天；每天先显示几条 */
-const DAYS_STEP = 3;
-const ITEMS_PER_DAY = 4;
+/** 最近一天先显示几条，多的点"还有 N 条"展开 */
+const ITEMS_SHOWN = 4;
 
 /** "12-10" → "12月10日" */
 function dayLabel(date: string) {
@@ -161,68 +160,49 @@ function splitUpdate(text: string): [string, string] {
     return [text.slice(0, at), text.slice(at)];
 }
 
+/** updates.ts 里新的写在最上面：第一条的日期就是最近一天 */
 function Updates() {
-    const days = groupByDay();
-    const [shownDays, setShownDays] = useState(DAYS_STEP);
-    const [openDays, setOpenDays] = useState<Set<string>>(new Set());
-    const [openItems, setOpenItems] = useState<Set<string>>(new Set());
-    const toggle = (set: Set<string>, key: string) => {
-        const next = new Set(set);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
+    const date = UPDATES[0]?.date;
+    const items = UPDATES.filter((u) => u.date === date).map((u) => u.text);
+    const [all, setAll] = useState(false);
+    const [open, setOpen] = useState<Set<string>>(new Set());
+    if (date === undefined) return null;
+    const toggle = (text: string) => setOpen((s) => {
+        const next = new Set(s);
+        if (next.has(text)) next.delete(text);
+        else next.add(text);
         return next;
-    };
+    });
+    const shown = all ? items : items.slice(0, ITEMS_SHOWN);
 
     return (
         <section className="home-block home-updates" aria-labelledby="home-updates-title">
-            <h2 id="home-updates-title" className="home-heading">更新</h2>
-            {days.slice(0, shownDays).map(({ date, items }) => {
-                const dayOpen = openDays.has(date);
-                const shown = dayOpen ? items : items.slice(0, ITEMS_PER_DAY);
-                return (
-                    <div className="home-day" key={date}>
-                        <h3><time>{dayLabel(date)}</time></h3>
-                        <ul>
-                            {shown.map((text) => {
-                                const [title, rest] = splitUpdate(text);
-                                const open = openItems.has(text);
-                                return (
-                                    <li key={text}>
-                                        <button type="button" className={open ? "home-update open" : "home-update"} aria-expanded={open} onClick={() => setOpenItems((s) => toggle(s, text))}>
-                                            {title && <b>{title}</b>}{rest}
-                                        </button>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                        {items.length > ITEMS_PER_DAY && (
-                            <button type="button" className="home-more" onClick={() => setOpenDays((s) => toggle(s, date))}>
-                                {dayOpen ? "收起" : `这天还有 ${items.length - ITEMS_PER_DAY} 条`}
+            <h2 id="home-updates-title" className="home-heading">更新<time>{dayLabel(date)}</time></h2>
+            <ul className="home-update-list">
+                {shown.map((text) => {
+                    const [title, rest] = splitUpdate(text);
+                    const isOpen = open.has(text);
+                    return (
+                        <li key={text}>
+                            <button type="button" className={isOpen ? "home-update open" : "home-update"} aria-expanded={isOpen} onClick={() => toggle(text)}>
+                                {title && <b>{title}</b>}{rest}
                             </button>
-                        )}
-                    </div>
-                );
-            })}
-            {days.length > shownDays && (
-                <button type="button" className="ui-btn ui-btn-sm home-earlier" onClick={() => setShownDays((n) => n + DAYS_STEP)}>看更早的</button>
+                        </li>
+                    );
+                })}
+            </ul>
+            {items.length > ITEMS_SHOWN && (
+                <button type="button" className="home-more" onClick={() => setAll((v) => !v)}>
+                    {all ? "收起" : `还有 ${items.length - ITEMS_SHOWN} 条`}
+                </button>
             )}
         </section>
     );
 }
 
-function groupByDay() {
-    const days: { date: string; items: string[] }[] = [];
-    for (const u of UPDATES) {
-        const last = days[days.length - 1];
-        if (last?.date === u.date) last.items.push(u.text);
-        else days.push({ date: u.date, items: [u.text] });
-    }
-    return days;
-}
-
 // ---------- 测试群 ----------
 
-/** 测试群：QQ 群的二维码、群号（点了复制）、手机上直接点的加群链接 */
+/** 测试群（标题下面）：QQ 群的二维码、群号（点了复制）、手机上直接打开 QQ 的加群链接（电脑上扫码，不显示这个按钮） */
 const QQ_GROUP = { name: "大创aoi测试群", number: "2169073891", link: "https://qm.qq.com/q/O8KLyl9d6e" };
 
 function TestGroup() {
@@ -237,18 +217,16 @@ function TestGroup() {
         }
     };
     return (
-        <section className="home-block home-qq" aria-labelledby="home-qq-title">
-            <h2 id="home-qq-title" className="home-heading">测试群</h2>
-            <div className="home-qq-body">
-                <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={104} height={104} />
-                <div>
-                    <b>{QQ_GROUP.name}</b>
-                    <p className="home-qq-number">
-                        群号 <span className="num">{QQ_GROUP.number}</span>
-                        <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
-                    </p>
-                    <p className="muted">遇到 bug、想要的功能都可以在群里说。手机上可以<a href={QQ_GROUP.link} target="_blank" rel="noreferrer">直接点这里加群</a>。</p>
-                </div>
+        <section className="home-qq" aria-label="测试群">
+            <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
+            <div className="home-qq-info">
+                <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」</p>
+                <p className="home-qq-number">
+                    QQ 群号 <span className="num">{QQ_GROUP.number}</span>
+                    <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
+                    <a className="ui-btn ui-btn-sm home-qq-link" href={QQ_GROUP.link} target="_blank" rel="noreferrer">打开 QQ 加群</a>
+                </p>
+                <p className="home-qq-note">遇到 bug、想要的功能都可以在群里说。</p>
             </div>
         </section>
     );
