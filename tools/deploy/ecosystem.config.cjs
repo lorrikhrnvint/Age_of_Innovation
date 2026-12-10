@@ -2,6 +2,26 @@
 // deploy.sh 会用它：pm2 startOrReload /srv/aoi/current/tools/deploy/ecosystem.config.cjs
 //
 // （apps/backend/ecosystem.config.cjs 是 Colyseus 模板给 Colyseus Cloud 用的，我们不用它）
+const fs = require("fs");
+
+/**
+ * 游戏服务器用哪个账号跑。
+ * 服务器上有 /srv/aoi/service-user 这个文件（run-as-service-user.sh 写的，里面是一个用户名），而且 pm2 是 root 在跑：
+ * 让 pm2 把游戏服务器这个进程降成那个普通用户（pm2 的 uid 功能，只有 root 的 pm2 能用）。
+ * 没有这个文件：照旧，pm2 是谁游戏服务器就是谁。
+ * 为什么要换、怎么换回去，见 docs/改动说明-游戏服务器换成普通用户跑.md
+ */
+function serviceUser() {
+    try {
+        if (typeof process.getuid !== "function" || process.getuid() !== 0) return null;
+        const name = fs.readFileSync("/srv/aoi/service-user", "utf8").trim();
+        return /^[a-z_][a-z0-9_-]*$/.test(name) ? name : null;
+    } catch {
+        return null; // 没有这个文件
+    }
+}
+const runAs = serviceUser();
+
 module.exports = {
     apps: [
         {
@@ -28,6 +48,8 @@ module.exports = {
             max_memory_restart: "500M",
             // 重启时给它 5 秒把房间收尾
             kill_timeout: 5000,
+            // 用普通用户跑（见上面的 serviceUser）。组不用写，pm2 会用这个用户自己的组
+            ...(runAs ? { uid: runAs } : {}),
         },
     ],
 };

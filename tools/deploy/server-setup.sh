@@ -79,7 +79,15 @@ netfilter-persistent save   # 存起来，重启以后还在
 
 step "建目录 $AOI_ROOT"
 mkdir -p "$AOI_ROOT/releases" "$AOI_ROOT/data" "$AOI_ROOT/backups"
-chown -R "$AOI_USER:$AOI_USER" "$AOI_ROOT"
+if [ -s "$AOI_ROOT/service-user" ]; then
+    # 游戏服务器已经换成普通用户跑了（run-as-service-user.sh 写的 service-user）：存档目录是那个用户的。
+    # 不能先整个改成 $AOI_USER 再改回去：中间那一会儿游戏服务器写不了存档
+    chown "$AOI_USER:$AOI_USER" "$AOI_ROOT"
+    chown -R "$AOI_USER:$AOI_USER" "$AOI_ROOT/releases" "$AOI_ROOT/backups"
+    chown -R "$(cat "$AOI_ROOT/service-user"):" "$AOI_ROOT/data"
+else
+    chown -R "$AOI_USER:$AOI_USER" "$AOI_ROOT"
+fi
 chmod 755 "$AOI_ROOT" "$AOI_ROOT/releases"          # Caddy 要能读到网页文件
 chmod 750 "$AOI_ROOT/data" "$AOI_ROOT/backups"      # 存档只有自己能看
 ls -l "$AOI_ROOT"

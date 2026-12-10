@@ -28,5 +28,7 @@ remote "set -e
     cd $AOI_ROOT/data
     rm -f aoi.sqlite-journal aoi.sqlite-wal aoi.sqlite-shm
     mv aoi.sqlite.upload aoi.sqlite
+    # 游戏服务器换成普通用户跑以后（run-as-service-user.sh），新存档要交给那个用户，不然它写不了
+    if [ -s $AOI_ROOT/service-user ]; then chown \"\$(cat $AOI_ROOT/service-user):\" aoi.sqlite; fi
     pm2 start aoi >/dev/null
     echo 换好了，服务器上现在有 \$(sqlite3 aoi.sqlite 'SELECT count(*) FROM games') 局"

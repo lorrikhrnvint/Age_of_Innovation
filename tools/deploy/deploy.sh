@@ -51,7 +51,16 @@ render_caddy
 
 step "检查游戏服务器起来了没有"
 remote "for i in \$(seq 1 30); do
-        if curl -fsS http://localhost:2567/hi >/dev/null 2>&1; then echo 游戏服务器在跑; exit 0; fi
+        if curl -fsS http://localhost:2567/hi >/dev/null 2>&1; then
+            # 是哪个账号在跑（换成普通用户跑以后应该是 service-user 里写的那个，见 run-as-service-user.sh）
+            who=\$(ps -o user= -p \"\$(pm2 pid aoi)\" 2>/dev/null | tr -d ' ' || true)
+            echo \"游戏服务器在跑（账号：\${who:-不知道}）\"
+            want=\$(cat $AOI_ROOT/service-user 2>/dev/null || true)
+            if [ -n \"\$want\" ] && [ -n \"\$who\" ] && [ \"\$who\" != \"\$want\" ]; then
+                echo \"注意：它应该用 \$want 跑，现在不是。在 Mac 上跑一次 ./tools/deploy/run-as-service-user.sh\"
+            fi
+            exit 0
+        fi
         sleep 1
     done
     echo '30 秒还没起来，看看日志：'; pm2 logs aoi --lines 40 --nostream; exit 1"
