@@ -13,6 +13,8 @@ export default defineConfig({
       // 部署以后是 Caddy 带着网站密码转的（tools/deploy/Caddyfile.template）
       "/factions": { target: "http://localhost:2567" },
       "/faction-art": { target: "http://localhost:2567" },
+      // 账户的接口（M8-1）：注册、登录……开发时转给本机的游戏服务器。部署以后也是 Caddy 带着网站密码转的
+      "/api": { target: "http://localhost:2567" },
     },
   },
 });

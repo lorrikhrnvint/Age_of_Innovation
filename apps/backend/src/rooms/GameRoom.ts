@@ -15,6 +15,7 @@ import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta } from "./schema/RoomMeta.js";
 import { store, type SavedSeat } from "./store.js";
+import { accounts } from "../accounts/accountStore.js";
 
 /** 现在只有一张地图 */
 const MAP_ID = "aoi-base";
@@ -59,6 +60,11 @@ const CreateOptions = z.object({
 const JoinOptions = z.object({
     nickname: z.string().trim().min(1).max(12),
     seatToken: z.string().min(16).max(64),
+    /**
+     * 登录了就带上会话令牌（M8-1）。放在加入的参数里（走请求体），不放在连接地址里。
+     * 带了：桌上的名字用账户的昵称，座位上记下账户编号。没带：照旧用 nickname，但不能用别人注册了的昵称
+     */
+    session: z.string().max(200).optional(),
 });
 
 /** 房主开局时选：开局方式（固定组合 / 轮抽 / 全摆轮抽）；用不用派系强化包、DIY@洛瑞、DIY@pyc（不写就是不用） */
@@ -170,6 +176,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private steps: LoggedStep[] = [];
     /** 座位令牌 → 现在坐在这个座位上的 sessionId。只存在服务器上，不同步给客户端 */
     private tokens = new Map<string, string>();
+    /** 座位令牌 → 坐下时登录着的账户编号（M8-1）。没登录的座位没有 */
+    private seatAccounts = new Map<string, string>();
     /** 等着让电脑走下一步的计时器；没有在等是 null */
     private botTimer: Delayed | null = null;
 
@@ -370,6 +378,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const placeholder = `saved-seat-${seat.seat}`;
             this.state.players.set(placeholder, player);
             this.tokens.set(seat.seatToken, placeholder);
+            if (seat.accountId !== undefined) this.seatAccounts.set(seat.seatToken, seat.accountId);
             if (seat.host === true) this.state.hostSessionId = placeholder;
         }
         this.state.phase = "playing";
@@ -379,7 +388,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     onJoin(client: Client, options: unknown) {
-        const { nickname, seatToken } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
+        const { nickname: typed, seatToken, session } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
+        // 带了令牌却认不出来（过期了、退出了、账户停用了）：不当成没登录的人放进来，让网页重新登录
+        const account = session === undefined ? null : accounts.sessionAccount(session);
+        if (session !== undefined && account === null) throw new Error("login-expired");
 
         // 带着认识的令牌：回到原来的座位
         const oldSessionId = this.tokens.get(seatToken);
@@ -391,12 +403,16 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         // 新来的人只能在开局前坐下。抛出的错误信息前端会收到
         if (this.state.phase !== "waiting") throw new Error("game-started");
         if (this.state.players.size >= MAX_PLAYERS) throw new Error("room-full");
+        // 没登录的人不能用别人注册了的昵称：不然他打的局，到时候会按名字归到那个账户下（M8-3）
+        if (account === null && accounts.nameTaken(typed)) throw new Error("name-registered");
+        const nickname = account?.nickname ?? typed;
 
         const player = new PlayerMeta();
         player.nickname = nickname;
         player.seat = this.nextFreeSeat();
         this.state.players.set(client.sessionId, player);
         this.tokens.set(seatToken, client.sessionId);
+        if (account !== null) this.seatAccounts.set(seatToken, account.id);
         if (!this.state.hostSessionId) this.state.hostSessionId = client.sessionId;
         console.log(`${nickname} 加入房间 ${this.roomId}，座位 ${player.seat}`);
     }
@@ -427,7 +443,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 开局前走了：让出座位，令牌作废
             this.state.players.delete(client.sessionId);
             for (const [token, sessionId] of this.tokens) {
-                if (sessionId === client.sessionId) this.tokens.delete(token);
+                if (sessionId === client.sessionId) {
+                    this.tokens.delete(token);
+                    this.seatAccounts.delete(token);
+                }
             }
             if (this.state.hostSessionId === client.sessionId) {
                 // 房主走了，把房主交给剩下的第一个人（电脑不能当房主）
@@ -463,7 +482,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private savedSeats(): SavedSeat[] {
         const seats: SavedSeat[] = [...this.tokens].map(([seatToken, sessionId]) => {
             const player = this.state.players.get(sessionId)!;
-            return { seat: player.seat, nickname: player.nickname, seatToken, ...(sessionId === this.state.hostSessionId ? { host: true } : {}) };
+            const accountId = this.seatAccounts.get(seatToken);
+            return {
+                seat: player.seat, nickname: player.nickname, seatToken,
+                ...(sessionId === this.state.hostSessionId ? { host: true } : {}),
+                ...(accountId !== undefined ? { accountId } : {}),
+            };
         });
         for (const bot of this.bots()) seats.push({ seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true });
         return seats;

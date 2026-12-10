@@ -280,3 +280,34 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 @media (prefers-reduced-motion: reduce) {
     .site *, .site *::before, .site *::after { animation: none !important; transition: none !important; }
 }
+
+/* 账户（M8-1）：右上角的登录按钮、登录后的小菜单、登录 / 注册框 */
+.site-login { height: 32px; padding: 0 14px; }
+.site-account { position: relative; }
+.site-account-menu {
+    position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 180px; padding: 6px; border-radius: 12px;
+    background: rgba(17, 24, 35, .98); border: 1px solid var(--line-strong); box-shadow: 0 16px 40px rgba(0, 0, 0, .5);
+    display: grid; gap: 2px;
+}
+.site-account-email { padding: 6px 10px 8px; font-size: 12px; color: var(--text-3); border-bottom: 1px solid var(--line); margin-bottom: 4px; overflow-wrap: anywhere; }
+.site-account-menu button {
+    text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: 600 13px var(--sans); cursor: pointer;
+}
+.site-account-menu button:hover { background: rgba(255, 255, 255, .06); }
+.site-banner { margin: 10px auto 0; width: min(1100px, calc(100% - 32px)); display: flex; align-items: center; gap: 12px; }
+.site-banner .ui-btn { margin-left: auto; }
+.link-btn { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.name-dialog-account { margin-top: 8px; font-size: 12.5px; }
+.account-dialog { width: min(460px, calc(100vw - 32px)); }
+.account-tabs { margin-bottom: 14px; }
+.account-note { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; background: rgba(245, 196, 81, .1); border: 1px solid rgba(245, 196, 81, .4); font-size: 13px; }
+.account-form { display: grid; gap: 14px; }
+.account-hint { color: var(--text-3); font-weight: 400; }
+.account-good { color: #8FD9A8; }
+.account-bad { color: #FF9B8A; }
+.account-error { color: #FF9B8A; font-size: 13px; }
+.account-small { font-size: 12.5px; }
+.account-check { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.account-check small { grid-column: 2; color: var(--text-3); font-size: 12px; }
+.account-dev { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line-strong); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
+.account-dev .ui-btn { height: 28px; padding: 0 8px; font-size: 12px; }

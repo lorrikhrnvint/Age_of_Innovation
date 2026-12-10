@@ -1,0 +1,11 @@
+/* 账户设置页（M8-1） */
+.account-page { max-width: 560px; margin: 0 auto; display: grid; gap: 16px; }
+.account-page h1 { font-size: 24px; }
+.account-card { display: grid; gap: 12px; padding: 20px; }
+.account-card h2 { font-size: 16px; }
+.account-start { justify-content: flex-start; }
+.account-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; }
+.account-facts dt { color: var(--text-3); }
+.account-facts dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 600; }
+.account-facts small { color: var(--text-3); font-weight: 400; font-size: 12px; }
+.account-badge { font-style: normal; font-size: 11px; padding: 1px 8px; border-radius: 999px; background: rgba(245, 196, 81, .15); color: #F5C451; border: 1px solid rgba(245, 196, 81, .45); }

@@ -15,6 +15,8 @@ export interface SavedSeat {
     seatToken: string;
     /** 电脑玩家；不写就是人 */
     bot?: boolean;
+    /** 坐下时登录着的账户（M8-1 起）。没登录、电脑、以前的存档都没有这一项 */
+    accountId?: string;
     /** 房主（重建房间时房主还是他）；以前的存档没有这一项 */
     host?: boolean;
 }
@@ -100,12 +102,15 @@ export interface GameRow {
 }
 
 export class GameStore {
-    private db: DatabaseSync;
+    /** 账户（accounts/accountStore.ts）和存档用同一个文件，所以这里让它拿得到 */
+    readonly db: DatabaseSync;
 
     /** file 是存档文件的路径；":memory:" 表示存在内存里（测试用，程序结束就没了） */
     constructor(file: string) {
         if (file !== ":memory:") mkdirSync(dirname(file), { recursive: true });
         this.db = new DatabaseSync(file);
+        // 别的程序（比如 account.sh 跑的脚本）正在写的时候，等它最多 5 秒，不要马上报"文件被锁住了"
+        this.db.exec("PRAGMA busy_timeout = 5000");
         // 两张表：games 一局一行；moves 一步一行，(code, seq) 不能重复。
         // 自制派系（M7-2）另外两张：factions 一份记录一行；faction_art 一张派系板图一行（图直接存在这个文件里，备份时一起带走）。
         // 还有 faction_log（修改记录），和 meta（M7-3：记几件"做过了没有"的事，比如野牛族、熔岩族搬过来了没有）

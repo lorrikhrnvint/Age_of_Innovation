@@ -19,9 +19,9 @@ __DOMAIN__ {
 		}
 		respond @adminBlocked "need admin key" 403
 
-		# 自制派系的接口和派系板图要网站密码才能用（走下面那一段），不能从这条不设密码的路走。
+		# 自制派系的接口和派系板图、账户的接口（M8-1）要网站密码才能用（走下面那一段），不能从这条不设密码的路走。
 		# 两道：这几个地址这里不放行；请求里自带的 X-Site-User 去掉（那是下面核对过密码以后才加的记号，游戏服务器认它）
-		@siteOnly path /factions /factions/* /faction-art /faction-art/*
+		@siteOnly path /factions /factions/* /faction-art /faction-art/* /api/*
 		respond @siteOnly 404
 		request_header -X-Site-User
 
@@ -29,8 +29,9 @@ __DOMAIN__ {
 	}
 
 	# 自制派系（派系工坊）：名单、记录、派系板图，保存、传图、收录、删除。存在游戏服务器的存档里，由游戏服务器管。
-	# 和网页、贴图一样要网站密码：能进网站的人都能用。核对过密码以后加上 X-Site-User 再转给游戏服务器
-	@factions path /factions /factions/* /faction-art /faction-art/*
+	# 账户（M8-1）：注册、登录、改昵称、改密码（/api/account/…）。
+	# 和网页、贴图一样要网站密码：能进网站的人都能用（网站密码就是注册的邀请码）。核对过密码以后加上 X-Site-User 再转给游戏服务器
+	@factions path /factions /factions/* /faction-art /faction-art/* /api/*
 	handle @factions {
 		basic_auth {
 			__USER__ __HASH__
@@ -45,6 +46,9 @@ __DOMAIN__ {
 		basic_auth {
 			__USER__ __HASH__
 		}
+		# BP 模拟器是别人做的单文件网页：给它加沙箱（sandbox），让它读不到网站存在浏览器里的东西（比如登录令牌）。
+		# 直接打开、嵌在 BP 模拟器页里都管用。它只用到跑脚本和弹提示框
+		header /game-assets/bp-simulator.html Content-Security-Policy "sandbox allow-scripts allow-modals"
 		root * /srv/aoi/current/web
 		try_files {path} /index.html
 		file_server

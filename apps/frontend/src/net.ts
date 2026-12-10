@@ -19,6 +19,7 @@ import { registerSnapshot } from "./aoi/customFactions.ts";
 import type { default as server } from "@aoi/backend/app.config";
 import type { GameRoom as ServerGameRoom, LoggedStep, Snapshot, SyncReply, Undone } from "@aoi/backend/rooms/GameRoom";
 import { RULE_ERROR_TEXT } from "./aoi/labels.ts";
+import { loginExpired, sessionToken } from "./app/account.ts";
 
 /**
  * 游戏服务器的地址：
@@ -133,13 +134,30 @@ function forget(code: string) {
 /** 开一个房间。bot：首页"和电脑打"，房间里先坐一个随机走的电脑（进去以后房主还能加、能移走，朋友也能进来） */
 export async function createRoom(nickname: string, bot = false) {
     const seat = { code: "", nickname, seatToken: newSeatToken() };
-    await connect(seat, () => sdk.create("game", { nickname, seatToken: seat.seatToken, ...(bot ? { bot: true } : {}) }));
+    await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, ...(bot ? { bot: true } : {}) })));
 }
 
 /** 用房间码加入：新的座位，新的令牌 */
 export async function joinRoom(code: string, nickname: string) {
     const seat = { code: code.trim().toUpperCase(), nickname, seatToken: newSeatToken() };
-    await connect(seat, () => sdk.joinById<ServerGameRoom>(seat.code, { nickname, seatToken: seat.seatToken }));
+    await connect(seat, () => withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { nickname, seatToken: seat.seatToken, ...session })));
+}
+
+/**
+ * 登录了就带上会话令牌（M8-1）：服务器用账户的昵称，座位上记下账户。
+ * 服务器说登录过期了（login-expired）：本地退出、弹登录框，这一次先不带令牌再试一次
+ * （回到原来的座位只凭座位令牌就够；新坐下的用的是这个浏览器里的名字）
+ */
+async function withSession<T>(join: (session: { session?: string }) => Promise<T>): Promise<T> {
+    const token = sessionToken();
+    if (token === "") return join({});
+    try {
+        return await join({ session: token });
+    } catch (e) {
+        if (!errorMessage(e).includes("login-expired")) throw e;
+        loginExpired();
+        return join({});
+    }
 }
 
 /** 带着记下来的令牌回到原来的座位 */
@@ -154,15 +172,15 @@ export async function rejoinRoom(seat: SavedSeat) {
 async function joinOrResume(seat: SavedSeat): Promise<GameRoom> {
     const options = { nickname: seat.nickname, seatToken: seat.seatToken };
     try {
-        return await sdk.joinById<ServerGameRoom>(seat.code, options);
+        return await withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { ...options, ...session }));
     } catch (e) {
         if (!errorMessage(e).includes("not found")) throw e;
     }
     try {
-        return await sdk.create("game", { ...options, resume: seat.code });
+        return await withSession((session) => sdk.create("game", { ...options, ...session, resume: seat.code }));
     } catch (e) {
         // 就在刚才，同一局的别人先把房间建回来了：加入他建的那个
-        if (errorMessage(e).includes("room-exists")) return await sdk.joinById<ServerGameRoom>(seat.code, options);
+        if (errorMessage(e).includes("room-exists")) return await withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { ...options, ...session }));
         throw e;
     }
 }
@@ -270,7 +288,7 @@ async function autoRejoin(seat: SavedSeat) {
             if (run !== rejoinRun) return;
             const message = errorMessage(e);
             // 这几种再试也没用
-            if (["not-found", "game-started", "room-full"].some((reason) => message.includes(reason))) {
+            if (["not-found", "game-started", "room-full", "name-registered"].some((reason) => message.includes(reason))) {
                 if (message.includes("not-found")) forget(seat.code);
                 currentSeat = null;
                 outOfRoom(joinErrorText(message));
@@ -482,6 +500,7 @@ function requestErrorText(e: unknown): string {
 function joinErrorText(message: string): string {
     if (message.includes("game-started")) return "这一局已经开始了，新的人进不来。如果你原来就在这一局里，点下面的\"回到房间\"";
     if (message.includes("room-full")) return "房间满了（最多 5 人）";
+    if (message.includes("name-registered")) return "你的名字已经被注册成账户了：是你的话先登录（右上角）；不是的话点右上角换个名字";
     if (message.includes("not found")) return "没有这个房间：房间码输错了，或者大家都离开以后房间已经关了";
     if (message.includes("not-found")) return "这个房间已经关了：还没开局的房间，所有人离开以后就没有了";
     if (message.includes("ECONNREFUSED") || message.includes("Failed to fetch") || message.includes("NetworkError")) {

@@ -7,6 +7,7 @@ import appConfig from "../src/app.config.js";
 import { GameRoom, SEAT_TAKEN, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
 import { replay } from "../src/rooms/replay.js";
 import { store } from "../src/rooms/store.js";
+import { accounts } from "../src/accounts/accountStore.js";
 
 /** 每个人的座位令牌（真正的浏览器里是随机生成的） */
 const token = (name: string) => `seat-token-of-${name}`;
@@ -936,5 +937,52 @@ describe("GameRoom", () => {
         const resumed = colyseus.getRoomById<GameRoom>(code);
         expect([...resumed.state.players.values()].filter((p) => p.bot).map((p) => [p.nickname, p.seat]).sort()).toEqual(names);
         expect((await back.request("sync")).state).toEqual(state);
+    });
+
+    // ---------- 账户（M8-1） ----------
+    describe("进房间时认账户", () => {
+        let n = 0;
+        /** 在服务器用的那份存档里建一个账户，返回令牌 */
+        const newAccount = (nickname: string) => {
+            const a = accounts.create(`room${++n}@x.com`, nickname, "h");
+            return { account: a, session: accounts.startSession(a.id) };
+        };
+        const seatToken = (name: string) => `seat-token-of-account-test-${name}`;
+
+        it("登录着进房间：桌上用账户的昵称，存档的座位上记下账户编号；房间建回来以后还在", async () => {
+            const { account, session } = newAccount("账户甲");
+            const room = await colyseus.createRoom("game", {});
+            const a = await colyseus.connectTo(room, { nickname: "随便写的", seatToken: seatToken("甲"), session });
+            const b = await colyseus.connectTo(room, { nickname: "路人乙", seatToken: seatToken("乙") });
+            expect(room.state.players.get(a.sessionId)!.nickname).toBe("账户甲");
+            expect(room.state.players.get(b.sessionId)!.nickname).toBe("路人乙");
+            await a.request("start", { setupMode: "sets" });
+            const saved = store.load(room.roomId)!;
+            expect(saved.seats.find((s) => s.seatToken === seatToken("甲"))).toMatchObject({ nickname: "账户甲", accountId: account.id });
+            expect(saved.seats.find((s) => s.seatToken === seatToken("乙"))!.accountId).toBeUndefined();
+
+            // 都走了，建回来：座位上的账户编号还在，下次存档照样带着
+            const code = room.roomId;
+            await a.leave(); await b.leave();
+            for (let i = 0; i < 100 && colyseus.getRoomById(code) !== undefined; i++) await new Promise((r) => setTimeout(r, 20));
+            const back = await colyseus.sdk.create("game", { nickname: "账户甲", seatToken: seatToken("甲"), resume: code, session });
+            const resumed = colyseus.getRoomById<GameRoom>(code);
+            expect((resumed as unknown as { savedSeats(): { accountId?: string; seatToken: string }[] }).savedSeats()
+                .find((s) => s.seatToken === seatToken("甲"))!.accountId).toBe(account.id);
+            await back.leave();
+        });
+
+        it("没登录的人不能用别人注册了的昵称（不分大小写、全角半角）；登录过期了要重新登录", async () => {
+            const { account, session } = newAccount("Dora");
+            const room = await colyseus.createRoom("game", {});
+            await colyseus.connectTo(room, { nickname: "房主", seatToken: seatToken("房主") });   // 先坐一个人，房间才不会因为没人而关掉
+            await expect(colyseus.connectTo(room, { nickname: "ＤＯＲＡ", seatToken: seatToken("冒充") })).rejects.toThrow("name-registered");
+            await expect(colyseus.connectTo(room, { nickname: "Dora", seatToken: seatToken("过期"), session: "乱写的令牌" })).rejects.toThrow("login-expired");
+            accounts.setDisabled(account.id, true);
+            await expect(colyseus.connectTo(room, { nickname: "Dora", seatToken: seatToken("停用"), session })).rejects.toThrow("login-expired");
+            // 别的名字照常能进
+            const c = await colyseus.connectTo(room, { nickname: "Dora2", seatToken: seatToken("路人") });
+            expect(room.state.players.get(c.sessionId)!.nickname).toBe("Dora2");
+        });
     });
 });

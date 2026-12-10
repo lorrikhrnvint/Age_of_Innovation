@@ -1,6 +1,8 @@
 // 玩家自己的名字：存在浏览器里，导航栏右上角显示，点一下可以改。
-// 开房间、加入房间都要用名字。还没起名字时，requireName 先弹出起名字的小框，填好了再接着做
+// 开房间、加入房间都要用名字。还没起名字时，requireName 先弹出起名字的小框，填好了再接着做。
+// 登录了（M8-1）就用账户的昵称，不再用这里存的名字（账户见 account.ts）
 import { create } from "zustand";
+import { useAccount } from "./account.ts";
 
 const NICKNAME_KEY = "aoi-nickname";
 /** 第一次打开、点了"先逛逛"以后，这个标签页里不再自动弹 */
@@ -55,8 +57,10 @@ export function closeNameDialog() {
     useProfile.setState({ asking: false, then: null });
 }
 
-/** 要用名字的事：有名字直接做，没有就先问名字 */
+/** 要用名字的事：登录了用账户的昵称；没登录时有名字直接做，没有就先问名字 */
 export function requireName(action: (nickname: string) => void) {
+    const account = useAccount.getState().account;
+    if (account !== null) return action(account.nickname);
     const { nickname } = useProfile.getState();
     if (nickname !== "") action(nickname);
     else useProfile.setState({ asking: true, then: () => action(useProfile.getState().nickname) });
@@ -64,6 +68,9 @@ export function requireName(action: (nickname: string) => void) {
 
 /** 刚打开网站、还没起过名字、这个标签页里也没点过"先逛逛"：问一次名字 */
 export function askNameOnFirstVisit() {
+    // 存着登录令牌：等"我是谁"问回来，不用问名字
+    const { account, checking } = useAccount.getState();
+    if (account !== null || checking) return;
     const { nickname, asking } = useProfile.getState();
     if (nickname === "" && !asking && load(SKIPPED_KEY, sessionStorage) === "") askName();
 }

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
+import { loadAccount } from "./app/account.ts";
+import { AccountPage } from "./pages/account/AccountPage.tsx";
 import { resumeAfterReload, useOnline } from "./net.ts";
 import { AoiPreview } from "./aoi/AoiPreview.tsx";
 import { BpPage } from "./pages/bp/BpPage.tsx";
@@ -26,6 +28,9 @@ export function App() {
         if (raw === "" || raw === "#" || raw === "#aoi-local" || raw === "#aoi-preview") navigate(route, true);
     }, [raw]);   // eslint-disable-line react-hooks/exhaustive-deps
 
+    // 存着登录令牌：问服务器"我是谁"（M8-1）
+    useEffect(() => { void loadAccount(); }, []);
+
     // 刷新页面以后：这个标签页刚才在一个房间里，自动带着座位令牌回去
     useEffect(() => {
         // 管理页（历史对局、回放、统计）也不回：在那边刷新不要被拉回房间
@@ -49,6 +54,7 @@ export function App() {
         case "games": return <GamesPage />;
         case "replay": return <ReplayPage code={route.code} />;
         case "stats": return <StatsPage />;
+        case "account": return <AccountPage />;
         case "notFound":
             return (
                 <Shell>
