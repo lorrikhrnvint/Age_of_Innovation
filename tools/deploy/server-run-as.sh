@@ -71,7 +71,7 @@ if [ "$(id -u)" != 0 ]; then
     exit 1
 fi
 if [ ! -f "$ECO" ]; then
-    echo "找不到 $ECO：先用 deploy.sh 部署一次"
+    echo "找不到 ${ECO}：先用 deploy.sh 部署一次"
     exit 1
 fi
 if ! grep -q "service-user" "$ECO"; then

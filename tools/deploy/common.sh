@@ -68,7 +68,7 @@ backup_to_mac() {
         return 0
     fi
     if [ "$(head -c 15 "$part")" != "SQLite format 3" ]; then
-        echo "下载下来的不是 SQLite 存档：$part。先不部署，打开这个文件看看服务器回了什么"
+        echo "下载下来的不是 SQLite 存档：${part}。先不部署，打开这个文件看看服务器回了什么"
         exit 1
     fi
     mv "$part" "$out"
@@ -108,5 +108,5 @@ set_password() {
         echo \"\$HASH\" | sudo tee /etc/caddy/aoi-password.hash >/dev/null
         sudo chmod 600 /etc/caddy/aoi-password.hash"
     render_caddy
-    echo "密码设好了。浏览器弹窗里：用户名 $WEB_USER，密码就是你刚才输的"
+    echo "密码设好了。浏览器弹窗里：用户名 ${WEB_USER}，密码就是你刚才输的"
 }

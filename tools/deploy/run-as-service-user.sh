@@ -12,6 +12,9 @@
 # 检查没通过会自动换回 root。
 source "$(dirname "$0")/common.sh"
 
+# 注意：变量后面紧跟着中文（没有空格）时要写成 ${名字}。
+# Mac 上的 bash 会把中文字符的第一个字节也当成变量名的一部分，然后报“unbound variable”
+
 case "${1:-}" in
     "")      action=switch ;;
     --undo)  action=undo ;;
@@ -20,13 +23,13 @@ esac
 
 if [ "$SSH_USER" != "root" ]; then
     echo "这个脚本是给“用 root 登录服务器”的情况用的。"
-    echo "你现在登录用的是 $SSH_USER，pm2 和游戏服务器本来就是 $SSH_USER 在跑，这个脚本管不了，什么都没动"
+    echo "你现在登录用的是 ${SSH_USER}，pm2 和游戏服务器本来就是 $SSH_USER 在跑，这个脚本管不了，什么都没动"
     exit 1
 fi
 
 if [ "$action" = switch ]; then
-    step "让游戏服务器换成普通用户跑（$SERVER_IP）"
+    step "让游戏服务器换成普通用户跑（${SERVER_IP}）"
 else
-    step "让游戏服务器换回 root 跑（$SERVER_IP）"
+    step "让游戏服务器换回 root 跑（${SERVER_IP}）"
 fi
 remote "bash -s -- $action" < "$DEPLOY_DIR/server-run-as.sh"
