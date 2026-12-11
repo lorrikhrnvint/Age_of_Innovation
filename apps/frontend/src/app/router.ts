@@ -17,6 +17,7 @@
 //   #/games/22TFE              回放 22TFE 这一局
 //   #/stats                    数据统计（管理页，和历史对局一样要管理密钥）
 //   #/account                  账户设置：改昵称、改密码、退出登录（M8-1）
+//   #/admin/users              管理账户（管理员，M8-5）：所有账户、重置密码、停用、设管理员
 //
 // 以前的网址 #aoi-local、#aoi-preview 还认，自动换成新的。
 // 加一个新页面：在 Route 里加一种，在 parseRoute 里认出来，在 App.tsx 里渲染，要出现在导航栏就在 nav.ts 里加一项
@@ -35,6 +36,7 @@ export type Route =
     | { name: "replay"; code: string }
     | { name: "stats" }
     | { name: "account" }
+    | { name: "users" }
     | { name: "notFound" };
 
 /** 把网址 # 后面的部分认成一页 */
@@ -57,6 +59,7 @@ export function parseRoute(hash: string): Route {
         case "games": return a ? { name: "replay", code: a.toUpperCase() } : { name: "games" };
         case "stats": return { name: "stats" };
         case "account": return { name: "account" };
+        case "admin": return a === "users" ? { name: "users" } : { name: "notFound" };
         default: return { name: "notFound" };
     }
 }
@@ -76,6 +79,7 @@ export function href(route: Route): string {
         case "replay": return `#/games/${route.code}`;
         case "stats": return "#/stats";
         case "account": return "#/account";
+        case "users": return "#/admin/users";
         case "notFound": return "#/";
     }
 }

@@ -3,6 +3,7 @@ import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
 import { loadAccount, useAccount } from "./app/account.ts";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
+import { UsersPage } from "./pages/admin/UsersPage.tsx";
 import { resumeAfterReload, useOnline } from "./net.ts";
 import { AoiPreview } from "./aoi/AoiPreview.tsx";
 import { BpPage } from "./pages/bp/BpPage.tsx";
@@ -44,7 +45,7 @@ export function App() {
     // 刷新页面以后：这个标签页刚才在一个房间里，自动带着座位令牌回去
     useEffect(() => {
         // 管理页（历史对局、回放、统计）也不回：在那边刷新不要被拉回房间
-        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats") resumeAfterReload();
+        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users") resumeAfterReload();
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     // 进了一个房间（开房间、用房间码加入、回到房间）：网址换成这个房间的，分享出去朋友点开就能进
@@ -65,6 +66,7 @@ export function App() {
         case "replay": return <ReplayPage code={route.code} />;
         case "stats": return <StatsPage />;
         case "account": return <AccountPage />;
+        case "users": return <UsersPage />;
         case "notFound":
             return (
                 <Shell>

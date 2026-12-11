@@ -15,6 +15,7 @@ import { adminRoutes } from "./admin.js";
 import { gamesRoutes } from "./gamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
+import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
 import { store } from "./rooms/store.js";
@@ -55,6 +56,11 @@ const server = defineServer({
      * 管理员看所有对局（前端 #/games 的"所有对局"、#/stats）：M8-3 起看管理员账户，见 admin.ts 开头
      */
     adminRoutes(app);
+
+    /**
+     * 管理账户（M8-5）：所有账户、重置密码、停用、设管理员，见 accounts/adminUsersApi.ts 开头
+     */
+    adminUsersRoutes(app);
 
     /**
      * 自己的对局（M8-3）：我的对局、回放、隐藏、弃局、删除、凭座位令牌认领老对局，见 gamesApi.ts 开头

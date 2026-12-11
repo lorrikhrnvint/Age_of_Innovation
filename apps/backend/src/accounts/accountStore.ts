@@ -32,6 +32,16 @@ export interface Account {
     lastSeenAt: string | null;
 }
 
+/** 管理账户的页面上一行：账户加几个数 */
+export interface AccountStats extends Account {
+    /** 坐过几局（归到他名下的座位，一局算一次） */
+    games: number;
+    /** 名下几个派系（每个派系算最新的那一份） */
+    factions: number;
+    /** 现在有几处登录着（没过期的会话） */
+    sessions: number;
+}
+
 interface UserRow {
     id: string; email: string; nickname: string; registered_nickname: string; password_hash: string;
     is_admin: number; disabled: number; must_change_password: number; created_at: string; last_seen_at: string | null;
@@ -211,6 +221,20 @@ export class AccountStore {
 
     list(): Account[] {
         return (this.db.prepare("SELECT * FROM users ORDER BY created_at, id").all() as unknown as UserRow[]).map(toAccount);
+    }
+
+    /**
+     * 管理账户的页面（M8-5）：所有账户，带上坐过几局、名下几个派系、现在有几处登录着。新注册的在前
+     */
+    adminList(): AccountStats[] {
+        const rows = this.db.prepare(`
+            SELECT u.*,
+                (SELECT COUNT(DISTINCT code) FROM game_players g WHERE g.account_id = u.id) AS games,
+                (SELECT COUNT(*) FROM factions f WHERE f.owner = u.id AND f.superseded_by IS NULL) AS factions,
+                (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > datetime('now')) AS sessions
+            FROM users u ORDER BY u.created_at DESC, u.rowid DESC
+        `).all() as unknown as (UserRow & { games: number; factions: number; sessions: number })[];
+        return rows.map((r) => ({ ...toAccount(r), games: r.games, factions: r.factions, sessions: r.sessions }));
     }
 
     // ---------- 登录 ----------
