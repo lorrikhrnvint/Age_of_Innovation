@@ -1,6 +1,7 @@
-// 管理页几页共用的：对局列表（从服务器拿一次，列表页和统计页都用它）和几个小工具。
+// 对局几页共用的：对局列表（所有对局：列表页的"所有对局"和统计页用；我的对局：列表页、首页用）和几个小工具。
 import { create } from "zustand";
-import { fetchGameList, type AdminGameList, type AdminGameSummary, type Fetched } from "./api.ts";
+import { useAccount } from "../../app/account.ts";
+import { fetchGameList, fetchMyGames, type AdminGameList, type AdminGameSummary, type Fetched, type MyGameList } from "./api.ts";
 
 interface GameListStore {
     /** 还没拿过是 null；拿过一次以后刷新时先照样显示旧的 */
@@ -18,10 +19,30 @@ export async function loadGames() {
     useGameList.setState({ list, loading: false });
 }
 
-/** 忘掉拿到的列表（忘掉密钥时） */
+/** 我坐过的对局（M8-3） */
+export const useMyGames = create<{ list: Fetched<MyGameList> | null; loading: boolean }>(() => ({ list: null, loading: false }));
+
+/** 向服务器要一次我的对局。已经在要了就不再要 */
+export async function loadMyGames() {
+    if (useMyGames.getState().loading) return;
+    useMyGames.setState({ loading: true });
+    const list = await fetchMyGames();
+    useMyGames.setState({ list, loading: false });
+}
+
+/** 忘掉拿到的列表（换账户、退出登录时） */
 export function clearGames() {
     useGameList.setState({ list: null });
+    useMyGames.setState({ list: null });
 }
+
+// 换账户、退出登录：上一个账户的列表不要再显示
+let lastAccount: string | null | undefined;
+useAccount.subscribe((s) => {
+    const id = s.account?.id ?? null;
+    if (lastAccount !== undefined && id !== lastAccount) clearGames();
+    lastAccount = id;
+});
 
 // ---------- 时间 ----------
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Shell } from "../app/Shell.tsx";
-import { requireName, useProfile } from "../app/profile.ts";
+import { requireName } from "../app/profile.ts";
+import { useAccount } from "../app/account.ts";
 import { href, navigate } from "../app/router.ts";
 import { OnlinePlay } from "../aoi/OnlinePlay.tsx";
 import {
@@ -60,12 +61,13 @@ function JoinRoom({ code, auto }: { code: string; auto: { current: boolean } }) 
     const joining = useOnline((s) => s.joining);
     const error = useOnline((s) => s.error);
     const room = useOnline((s) => s.room);
-    const nickname = useProfile((s) => s.nickname);
+    const account = useAccount((s) => s.account);
     const saved = recentSeats().find((s) => s.code === code);
 
     const enter = () => {
+        // 浏览器里记着以前的座位令牌：凭它回去（没登录也行）；登录着的话服务器先看账户
         if (saved) void rejoinRoom(saved);
-        else requireName((n) => void joinRoom(code, n));
+        else requireName((n) => void joinRoom(code, n));   // 没登录先弹登录框（M8-3 起联机要登录）
     };
 
     // 打开这一页时自动试一次。已经在别的房间里就不自动换，让人自己点
@@ -90,7 +92,7 @@ function JoinRoom({ code, auto }: { code: string; auto: { current: boolean } }) 
                             type="button" className="ui-btn ui-btn-primary ui-btn-lg"
                             onClick={() => { if (room !== null) leaveRoom(); clearError(); enter(); }}
                         >
-                            {saved ? `回到房间（${saved.nickname}）` : nickname ? `以「${nickname}」加入` : "加入房间"}
+                            {saved && account === null ? `回到房间（${saved.nickname}）` : account !== null ? `以「${account.nickname}」进入` : "登录后进入"}
                         </button>
                         <a className="ui-btn ui-btn-lg" href={href({ name: "home" })}>回首页</a>
                     </div>

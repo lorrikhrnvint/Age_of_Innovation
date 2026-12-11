@@ -179,3 +179,4 @@
 @media (prefers-reduced-motion: reduce) {
     .hexcode-cell, .hexcode-cell::before { animation: none !important; }
 }
+.home-heading-link { margin-left: 12px; font: 600 13px var(--sans); color: var(--accent); }

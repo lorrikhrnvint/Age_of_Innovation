@@ -12,6 +12,7 @@ import {
  */
 import { GameRoom } from "./rooms/GameRoom.js";
 import { adminRoutes } from "./admin.js";
+import { gamesRoutes } from "./gamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { accounts } from "./accounts/accountStore.js";
@@ -51,10 +52,14 @@ const server = defineServer({
     });
 
     /**
-     * 管理页（前端 #/games）：历史对局列表、单局存档。
-     * 部署以后要带着管理密钥才能从外面访问到（Caddy 核对），见 admin.ts 开头
+     * 管理员看所有对局（前端 #/games 的"所有对局"、#/stats）：M8-3 起看管理员账户，见 admin.ts 开头
      */
     adminRoutes(app);
+
+    /**
+     * 自己的对局（M8-3）：我的对局、回放、隐藏、弃局、删除、凭座位令牌认领老对局，见 gamesApi.ts 开头
+     */
+    gamesRoutes(app);
 
     /**
      * 自制派系（M7-2）：名单、记录、派系板图，保存、传图、收录、删除。能进网站的人（过了网站密码）都能用，见 factionApi.ts 开头
@@ -70,6 +75,11 @@ const server = defineServer({
      * 派系挂到账户下（M8-2）：已经注册的账户，按注册时的昵称认领还没有主人的派系。只做一次
      */
     accounts.claimFactionsOnce();
+
+    /**
+     * 对局挂到账户下（M8-3）：已经注册的账户，按注册时的昵称认领老对局的座位。只做一次
+     */
+    accounts.claimSeatsOnce();
 
     /**
      * 野牛族、熔岩族（M7-3）：存档里还没有就搬进派系工坊（只搬一次），见 builtinFactions.ts

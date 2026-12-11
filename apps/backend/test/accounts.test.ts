@@ -103,7 +103,7 @@ describe("账户的存取", () => {
 
     it("记下存档格式的版本", () => {
         const { games } = fresh();
-        expect(games.getMeta("schema_version")).toBe("2");
+        expect(games.getMeta("schema_version")).toBe("3");
     });
 });
 

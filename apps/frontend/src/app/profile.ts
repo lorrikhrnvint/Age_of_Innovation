@@ -2,7 +2,7 @@
 // 开房间、加入房间都要用名字。还没起名字时，requireName 先弹出起名字的小框，填好了再接着做。
 // 登录了（M8-1）就用账户的昵称，不再用这里存的名字（账户见 account.ts）
 import { create } from "zustand";
-import { useAccount } from "./account.ts";
+import { requireLogin, useAccount } from "./account.ts";
 
 const NICKNAME_KEY = "aoi-nickname";
 /** 第一次打开、点了"先逛逛"以后，这个标签页里不再自动弹 */
@@ -57,10 +57,15 @@ export function closeNameDialog() {
     useProfile.setState({ asking: false, then: null });
 }
 
-/** 要用名字的事：登录了用账户的昵称；没登录时有名字直接做，没有就先问名字 */
+/** 联机（开房间、进房间）：M8-3 起要登录。登着直接做，用账户的昵称；没登录先弹登录框，登好了接着做 */
 export function requireName(action: (nickname: string) => void) {
     const account = useAccount.getState().account;
     if (account !== null) return action(account.nickname);
+    return requireLogin((a) => action(a.nickname), "联机要先登录。还没有账户就注册一个：昵称填你以前用的名字，老对局会归过来");
+}
+
+/** 没登录时起的名字（M8-3 以前联机用；现在只剩"本地试玩"之类不联机的地方用） */
+export function requireLocalName(action: (nickname: string) => void) {
     const { nickname } = useProfile.getState();
     if (nickname !== "") action(nickname);
     else useProfile.setState({ asking: true, then: () => action(useProfile.getState().nickname) });

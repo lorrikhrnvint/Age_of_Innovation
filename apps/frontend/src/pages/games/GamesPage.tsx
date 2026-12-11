@@ -1,20 +1,23 @@
 import "./games.css";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { Shell } from "../../app/Shell.tsx";
 import { href, navigate } from "../../app/router.ts";
 import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
 import { PHASE_NAME, factionName } from "../../aoi/labels.ts";
-import { setAdminKey, type AdminGameSummary } from "./api.ts";
-import { ago, clearGames, humans, loadGames, localDay, modeName, shortTime, useGameList, winners } from "./data.ts";
-import { AdminKey } from "./AdminKey.tsx";
+import { abandonGame, deleteGame, hideGame, type AdminGameSummary, type MyGame } from "./api.ts";
+import { ago, humans, loadGames, loadMyGames, localDay, modeName, shortTime, useGameList, useMyGames, winners } from "./data.ts";
+import { NeedLogin } from "./NeedLogin.tsx";
+import { useAccount } from "../../app/account.ts";
+import { continueGame } from "../../net.ts";
 
-// #/games：历史对局列表（要管理密钥才能看，见 api.ts）。
+// #/games：我的对局（M8-3）。管理员上面多一个切换"所有对局"（就是以前的历史对局列表）。
+// 我的对局每一行后面能继续、隐藏、弃局、删除；上面一块"我的战绩"。
 // 上面一排筛选，下面一局一行，点一行进回放（#/games/房间码）。
 // 列表、筛选条件和翻到第几页记在这个文件的 store 里：看完回放点"返回列表"，还是原来的筛选和那一页。
 // 一页几局记在浏览器里（localStorage）。改了筛选、排序就回到第 1 页。
 
-type Status = "all" | "ended" | "playing" | "broken";
+type Status = "all" | "ended" | "playing" | "abandoned" | "broken";
 type Sort = "created" | "lastMove" | "steps";
 
 interface Filters {
@@ -30,11 +33,15 @@ interface Filters {
     from: string;
     to: string;
     sort: Sort;
+    /** 我的对局：显示我隐藏了的 */
+    showHidden: boolean;
 }
 
-const NO_FILTERS: Filters = { q: "", status: "all", players: 0, map: "all", bots: "all", minSteps: 0, from: "", to: "", sort: "created" };
+const NO_FILTERS: Filters = { q: "", status: "all", players: 0, map: "all", bots: "all", minSteps: 0, from: "", to: "", sort: "created", showHidden: false };
 
 interface GamesStore {
+    /** 看我的对局还是所有对局（管理员） */
+    scope: "mine" | "all";
     filters: Filters;
     /** 第几页，从 1 数 */
     page: number;
@@ -53,7 +60,7 @@ function savedPageSize(): number {
     }
 }
 
-const useGames = create<GamesStore>(() => ({ filters: NO_FILTERS, page: 1, pageSize: savedPageSize() }));
+const useGames = create<GamesStore>(() => ({ scope: "mine", filters: NO_FILTERS, page: 1, pageSize: savedPageSize() }));
 
 function setPageSize(pageSize: number) {
     // 换了一页几局：尽量还停在刚才看的那几局（第一局还在新的那一页上）
@@ -74,7 +81,9 @@ function setFilters(patch: Partial<Filters>) {
 function matches(g: AdminGameSummary, f: Filters): boolean {
     const q = f.q.trim().toLowerCase();
     if (q && !g.code.toLowerCase().includes(q) && !humans(g).some((s) => s.nickname.toLowerCase().includes(q))) return false;
-    if (f.status !== "all" && g.outcome.status !== f.status) return false;
+    const abandoned = g.abandonedAt !== null && g.outcome.status !== "ended";
+    if (f.status === "abandoned" ? !abandoned : f.status !== "all" && (abandoned || g.outcome.status !== f.status)) return false;
+    if (!f.showHidden && (g as Partial<MyGame>).hidden === true) return false;
     if (f.players !== 0 && g.options.playerCount !== f.players) return false;
     if (f.map !== "all" && g.options.mapId !== f.map) return false;
     const hasBot = g.seats.some((s) => s.bot);
@@ -96,17 +105,26 @@ function sortKey(g: AdminGameSummary, sort: Sort): string | number {
 // ---------- 页面 ----------
 
 export function GamesPage() {
-    const list = useGameList((s) => s.list);
-    const loading = useGameList((s) => s.loading);
+    const account = useAccount((s) => s.account);
+    const checking = useAccount((s) => s.checking);
+    const wantedScope = useGames((s) => s.scope);
+    const scope = account?.admin === true ? wantedScope : "mine";
+    const allList = useGameList((s) => s.list);
+    const myList = useMyGames((s) => s.list);
+    const list = scope === "all" ? allList : myList;
+    const loadingAll = useGameList((s) => s.loading);
+    const loadingMine = useMyGames((s) => s.loading);
+    const loading = scope === "all" ? loadingAll : loadingMine;
+    const reload = () => void (scope === "all" ? loadGames() : loadMyGames());
     const filters = useGames((s) => s.filters);
     const pageSize = useGames((s) => s.pageSize);
     const wantedPage = useGames((s) => s.page);
     const panel = useRef<HTMLElement>(null);
 
-    // 每次进这一页都重新拉一次（看看有没有新的对局）；之前拉到的先照样显示
-    useEffect(() => { void loadGames(); }, []);
+    // 每次进这一页、登录、换账户、切换"我的 / 所有"都重新拉一次；之前拉到的先照样显示
+    useEffect(() => { if (account !== null) reload(); }, [account?.id, scope]);   // eslint-disable-line react-hooks/exhaustive-deps
 
-    const games = list?.ok ? list.data.games : [];
+    const games: AdminGameSummary[] = list?.ok ? list.data.games : [];
     const shown = useMemo(() => {
         const out = games.filter((g) => matches(g, filters));
         out.sort((a, b) => {
@@ -127,38 +145,43 @@ export function GamesPage() {
         if (top < 0) window.scrollBy({ top: top - 70 });
     };
 
-    if (list && !list.ok && list.needKey) return <Shell><AdminKey onSaved={() => void loadGames()} /></Shell>;
+    if (checking) return <Shell><p className="muted">正在读…</p></Shell>;
+    if (account === null || (list && !list.ok && list.needLogin)) return <Shell><NeedLogin what="看自己的对局" /></Shell>;
 
     const counts = {
         ended: games.filter((g) => g.outcome.status === "ended").length,
         players: new Set(games.flatMap((g) => humans(g).map((s) => s.nickname))).size,
     };
+    const mineList = scope === "mine" ? games as MyGame[] : null;
 
     return (
         <Shell wide>
             <header className="page-head games-head">
                 <div>
-                    <span className="ui-kicker">只有你能看</span>
-                    <h1>历史对局</h1>
+                    {account.admin && (
+                        <span className="ui-seg games-scope" role="tablist">
+                            <button type="button" className={scope === "mine" ? "on" : ""} onClick={() => useGames.setState({ scope: "mine", page: 1 })}>我的对局</button>
+                            <button type="button" className={scope === "all" ? "on" : ""} onClick={() => useGames.setState({ scope: "all", page: 1 })}>所有对局</button>
+                        </span>
+                    )}
+                    <h1>{scope === "all" ? "所有对局" : "我的对局"}</h1>
                     <p className="muted">
                         {list?.ok
-                            ? <>一共 {games.length} 局，{counts.ended} 局打完了，{counts.players} 个名字玩过。点一局看回放。</>
-                            : "服务器上存档的每一局。点一局看回放。"}
+                            ? scope === "all"
+                                ? <>一共 {games.length} 局，{counts.ended} 局打完了，{counts.players} 个名字玩过。点一局看回放。</>
+                                : <>你坐过 {games.length} 局，{counts.ended} 局打完了。点一局看回放；没打完的点“继续”。</>
+                            : scope === "all" ? "服务器上存档的每一局。点一局看回放。" : "你坐过的每一局。"}
                     </p>
                 </div>
                 <div className="games-head-actions">
-                    <a className="ui-btn ui-btn-quiet" href={href({ name: "stats" })}>数据统计 →</a>
-                    <button
-                        type="button" className="ui-btn ui-btn-quiet" title="这个浏览器不再记着管理密钥（用的是别人的电脑时）"
-                        onClick={() => { setAdminKey(""); clearGames(); void loadGames(); }}
-                    >
-                        忘掉密钥
-                    </button>
-                    <button type="button" className="ui-btn" onClick={() => void loadGames()} disabled={loading}>{loading ? "正在读…" : "刷新"}</button>
+                    {account.admin && <a className="ui-btn ui-btn-quiet" href={href({ name: "stats" })}>数据统计 →</a>}
+                    <button type="button" className="ui-btn" onClick={reload} disabled={loading}>{loading ? "正在读…" : "刷新"}</button>
                 </div>
             </header>
 
             {list && !list.ok && <p className="ui-notice ui-notice-error" role="alert">{list.message}</p>}
+
+            {mineList !== null && mineList.length > 0 && <MyRecord games={mineList} />}
 
             <FilterBar filters={filters} />
 
@@ -194,10 +217,11 @@ export function GamesPage() {
                                 <th>进度</th>
                                 <th className="num-col">步数</th>
                                 <th>最后一步</th>
+                                {scope === "mine" && <th />}
                             </tr>
                         </thead>
                         <tbody>
-                            {pageGames.map((g) => <GameRow key={g.code} game={g} />)}
+                            {pageGames.map((g) => <GameRow key={g.code} game={g} mine={scope === "mine" ? g as MyGame : null} onChanged={reload} />)}
                         </tbody>
                     </table>
                 )}
@@ -220,7 +244,12 @@ function FilterBar({ filters: f }: { filters: Filters }) {
                 <input className="field-input" value={f.q} placeholder="比如 pyc、22TFE" onChange={(e) => setFilters({ q: e.target.value })} />
             </label>
             <Seg label="状态" value={f.status} onChange={(status) => setFilters({ status })}
-                options={[["all", "全部"], ["ended", "打完了"], ["playing", "没打完"], ["broken", "规则改过"]]} />
+                options={[["all", "全部"], ["ended", "打完了"], ["playing", "进行中"], ["abandoned", "弃局"], ["broken", "规则改过"]]} />
+            {useGames.getState().scope === "mine" && (
+                <label className="games-hidden-toggle muted">
+                    <input type="checkbox" checked={f.showHidden} onChange={(e) => setFilters({ showHidden: e.target.checked })} /> 显示我隐藏了的
+                </label>
+            )}
             <Seg label="人数" value={f.players} onChange={(players) => setFilters({ players })}
                 options={[[0, "不限"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]]} />
             <Seg label="地图" value={f.map} onChange={(map) => setFilters({ map })}
@@ -292,7 +321,7 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
     );
 }
 
-function GameRow({ game: g }: { game: AdminGameSummary }) {
+function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: MyGame | null; onChanged: () => void }) {
     const o = g.outcome;
     const won = winners(g);
     const open = () => navigate({ name: "replay", code: g.code });
@@ -306,8 +335,8 @@ function GameRow({ game: g }: { game: AdminGameSummary }) {
                         const faction = o.factions[s.seat];
                         const score = o.scores[s.seat];
                         return (
-                            <li key={s.seat} className={[s.bot ? "is-bot" : "", won.includes(s.seat) ? "is-winner" : ""].join(" ").trim() || undefined}
-                                title={s.bot ? "电脑" : s.host ? "房主" : undefined}>
+                            <li key={s.seat} className={[s.bot ? "is-bot" : "", won.includes(s.seat) ? "is-winner" : "", mine?.mySeat === s.seat ? "is-me" : ""].join(" ").trim() || undefined}
+                                title={s.bot ? "电脑" : [s.host ? "房主" : "", s.account !== undefined && s.account !== s.nickname ? `账户：${s.account}` : s.accountId === undefined ? "还没归到账户下" : ""].filter(Boolean).join(" · ") || undefined}>
                                 <b>{s.nickname}</b>
                                 {faction && <span>{factionName(faction)}</span>}
                                 {score !== null && o.round > 0 && <em className="num">{score}</em>}
@@ -330,7 +359,73 @@ function GameRow({ game: g }: { game: AdminGameSummary }) {
             <td><Progress game={g} /></td>
             <td className="num num-col">{g.steps}</td>
             <td className="nowrap muted" title={g.lastMoveAt ? new Date(g.lastMoveAt).toLocaleString() : undefined}>{g.lastMoveAt ? ago(g.lastMoveAt) : "—"}</td>
+            {mine !== null && <td onClick={(e) => e.stopPropagation()}><MyActions game={mine} onChanged={onChanged} /></td>}
         </tr>
+    );
+}
+
+/** 我的对局一行后面的几个按钮：继续、隐藏、弃局、删除 */
+function MyActions({ game: g, onChanged }: { game: MyGame; onChanged: () => void }) {
+    const [confirm, setConfirm] = useState<"abandon" | "delete" | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const playing = g.outcome.status === "playing" && g.abandonedAt === null;
+    const run = async (work: Promise<{ ok: boolean; message?: string }>) => {
+        const r = await work;
+        setConfirm(null);
+        if (!r.ok) setError(r.message ?? "没成功");
+        else { setError(null); onChanged(); }
+    };
+    if (confirm !== null) {
+        return (
+            <span className="games-actions">
+                <span className="games-confirm">{confirm === "abandon" ? "弃局以后不算进行中，还能看回放" : "真删：回放和统计里都没有了，找不回来"}</span>
+                <button type="button" className="ui-btn ui-btn-sm games-danger" onClick={() => void run(confirm === "abandon" ? abandonGame(g.code) : deleteGame(g.code))}>
+                    {confirm === "abandon" ? "确定弃局" : "确定删除"}
+                </button>
+                <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setConfirm(null)}>算了</button>
+            </span>
+        );
+    }
+    return (
+        <span className="games-actions">
+            {playing && g.outcome.active === g.mySeat && <em className="games-turn">轮到你</em>}
+            {playing && <button type="button" className="ui-btn ui-btn-sm ui-btn-primary" onClick={() => void continueGame(g.code)}>继续</button>}
+            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" title={g.hidden ? "放回列表里" : "只是你自己的列表里不显示，别人不受影响"} onClick={() => void run(hideGame(g.code, !g.hidden))}>
+                {g.hidden ? "放出来" : "隐藏"}
+            </button>
+            {g.canAbandon && <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setConfirm("abandon")}>弃局</button>}
+            {g.canDelete && <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setConfirm("delete")}>删除</button>}
+            {!g.canDelete && g.humans > 1 && !g.live && <span className="muted games-hint" title="多人局不能自己删：可以弃局、隐藏；真要删找管理员">多人局</span>}
+            {error !== null && <span className="games-error">{error}</span>}
+        </span>
+    );
+}
+
+/** 我的战绩（M8-3）：只算我坐过的局；可以不算和电脑打的 */
+function MyRecord({ games }: { games: MyGame[] }) {
+    const [humansOnly, setHumansOnly] = useState(false);
+    const list = games.filter((g) => !humansOnly || g.humans > 1);
+    const ended = list.filter((g) => g.outcome.status === "ended");
+    const wins = ended.filter((g) => winners(g).includes(g.mySeat)).length;
+    const scores = ended.map((g) => g.outcome.scores[g.mySeat]).filter((v): v is number => v !== null);
+    const factions = new Map<string, number>();
+    for (const g of list) {
+        const f = g.outcome.factions[g.mySeat];
+        if (f) factions.set(f, (factions.get(f) ?? 0) + 1);
+    }
+    const top = [...factions].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    return (
+        <section className="ui-panel ui-pad games-record">
+            <h2 className="panel-heading">我的战绩</h2>
+            <dl>
+                <div><dt>打了</dt><dd className="num">{list.length} 局</dd></div>
+                <div><dt>打完</dt><dd className="num">{ended.length} 局</dd></div>
+                <div><dt>赢了</dt><dd className="num">{wins} 局{ended.length > 0 && <small>（{Math.round((wins / ended.length) * 100)}%）</small>}</dd></div>
+                <div><dt>打完的平均分</dt><dd className="num">{scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : "—"}</dd></div>
+                <div><dt>常用派系</dt><dd>{top.length > 0 ? top.map(([f, n]) => `${factionName(f as never)} ${n}`).join("、") : "—"}</dd></div>
+            </dl>
+            <label className="games-record-filter muted"><input type="checkbox" checked={humansOnly} onChange={(e) => setHumansOnly(e.target.checked)} /> 不算和电脑打的（只算有两个以上真人的局）</label>
+        </section>
     );
 }
 

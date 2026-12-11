@@ -76,6 +76,30 @@ export function sessionToken(req: Request): string {
     return typeof v === "string" ? v : "";
 }
 
+/**
+ * 部署以后守的那一道（和派系工坊一样）：只认本机来的（Caddy 转过来的）、Caddy 核对过网站密码的请求。
+ * guard 是 false（开发、测试）时不守
+ */
+export function siteGuard(guard: boolean): RequestHandler {
+    return (req, res, next) => {
+        if (!guard) return next();
+        if (!isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
+        const user = req.headers[SITE_USER_HEADER];
+        if (typeof user !== "string" || user === "") return fail(res, 403, "要先输入网站密码");
+        next();
+    };
+}
+
+/** 要登录的接口：找出是谁，放在 res.locals.account；没登录回 401 */
+export function requireAccount(accounts: AccountStore): RequestHandler {
+    return (req, res, next) => {
+        const account = accounts.sessionAccount(sessionToken(req));
+        if (account === null) return fail(res, 401, "没有登录，或者登录已经过期了");
+        res.locals.account = account;
+        next();
+    };
+}
+
 export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
     const accounts = opts.accounts ?? defaultAccounts;
     const production = process.env.NODE_ENV === "production";
@@ -101,22 +125,10 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
     };
 
     const api = express.Router();
-    api.use("/api/account", (req, res, next) => {
-        if (!guard) return next();
-        if (!isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
-        const user = req.headers[SITE_USER_HEADER];
-        if (typeof user !== "string" || user === "") return fail(res, 403, "要先输入网站密码");
-        next();
-    });
+    api.use("/api/account", siteGuard(guard));
     api.use("/api/account", express.json({ limit: "8kb" }));
 
-    /** 要登录的接口：找出是谁，放在 res.locals.account；没登录回 401 */
-    const loggedIn: RequestHandler = (req, res, next) => {
-        const account = accounts.sessionAccount(sessionToken(req));
-        if (account === null) return fail(res, 401, "没有登录，或者登录已经过期了");
-        res.locals.account = account;
-        next();
-    };
+    const loggedIn = requireAccount(accounts);
 
     api.get("/api/account/name-check", (req, res) => {
         const ip = ipOf(req);
@@ -149,6 +161,7 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
         limiter.hit(`register:${ip}`, LIMITS.registerPerIp.windowMs);
         console.log(`新账户 ${account.id}（${account.nickname}）`);
         accounts.claimFactions(account);   // 派系工坊里作者名和注册的昵称一样、还没有主人的派系，归到这个账户下（M8-2）
+        accounts.claimSeats(account);      // 老对局里名字和注册的昵称一样、还没归人的座位，归到这个账户下（M8-3）
         const result: LoginResult = { token: accounts.startSession(account.id), account: view(account) };
         res.json(result);
     });

@@ -19,7 +19,7 @@ import { registerSnapshot } from "./aoi/customFactions.ts";
 import type { default as server } from "@aoi/backend/app.config";
 import type { GameRoom as ServerGameRoom, LoggedStep, Snapshot, SyncReply, Undone } from "@aoi/backend/rooms/GameRoom";
 import { RULE_ERROR_TEXT } from "./aoi/labels.ts";
-import { loginExpired, sessionToken } from "./app/account.ts";
+import { api, loginExpired, openAccountDialog, sessionToken, useAccount } from "./app/account.ts";
 
 /**
  * 游戏服务器的地址：
@@ -137,10 +137,23 @@ export async function createRoom(nickname: string, bot = false) {
     await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, ...(bot ? { bot: true } : {}) })));
 }
 
-/** 用房间码加入：新的座位，新的令牌 */
+/**
+ * 用房间码加入（M8-3 起要登录）。这个账户在这一局有座位，服务器让他回到那个座位（换了设备也行）；
+ * 房间没开着（大家都离开了），就凭存档把房间建回来。都不是：开局前坐下一个新座位
+ */
 export async function joinRoom(code: string, nickname: string) {
-    const seat = { code: code.trim().toUpperCase(), nickname, seatToken: newSeatToken() };
-    await connect(seat, () => withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { nickname, seatToken: seat.seatToken, ...session })));
+    const upper = code.trim().toUpperCase();
+    const seat = { code: upper, nickname, seatToken: recentSeats().find((s) => s.code === upper)?.seatToken ?? newSeatToken() };
+    await connect(seat, () => joinOrResume(seat));
+}
+
+/** "我的对局"、首页点"继续"：回到这一局自己的座位（登录着，服务器认账户） */
+export async function continueGame(code: string) {
+    const account = useAccount.getState().account;
+    if (account === null) return openAccountDialog("login", "联机要先登录");
+    if (get().room?.roomId === code) return;
+    if (get().room !== null) leaveRoom();
+    await joinRoom(code, account.nickname);
 }
 
 /**
@@ -222,6 +235,7 @@ async function connect(seat: SavedSeat, join: () => Promise<GameRoom>) {
         const message = errorMessage(e);
         // 房间已经没了，也没有存档（还没开局的房间，所有人离开以后就没了）：从"最近的房间"里去掉
         if (message.includes("not found") || message.includes("not-found")) forget(seat.code);
+        if (message.includes("login-required")) openAccountDialog("login", "联机要先登录（12-11 起）");
         set({ error: joinErrorText(message) });
     } finally {
         set({ joining: false });
@@ -288,7 +302,7 @@ async function autoRejoin(seat: SavedSeat) {
             if (run !== rejoinRun) return;
             const message = errorMessage(e);
             // 这几种再试也没用
-            if (["not-found", "game-started", "room-full", "name-registered"].some((reason) => message.includes(reason))) {
+            if (["not-found", "game-started", "room-full", "name-registered", "login-required", "not-your-seat"].some((reason) => message.includes(reason))) {
                 if (message.includes("not-found")) forget(seat.code);
                 currentSeat = null;
                 outOfRoom(joinErrorText(message));
@@ -501,10 +515,33 @@ function joinErrorText(message: string): string {
     if (message.includes("game-started")) return "这一局已经开始了，新的人进不来。如果你原来就在这一局里，点下面的\"回到房间\"";
     if (message.includes("room-full")) return "房间满了（最多 5 人）";
     if (message.includes("name-registered")) return "你的名字已经被注册成账户了：是你的话先登录（右上角）；不是的话点右上角换个名字";
+    if (message.includes("login-required")) return "联机要先登录：点右上角“登录”，还没有账户就注册一个（昵称填你以前用的名字，老对局会归过来）";
+    if (message.includes("not-your-seat")) return "这个座位已经归别的账户了：换成那个账户登录再进来";
     if (message.includes("not found")) return "没有这个房间：房间码输错了，或者大家都离开以后房间已经关了";
     if (message.includes("not-found")) return "这个房间已经关了：还没开局的房间，所有人离开以后就没有了";
     if (message.includes("ECONNREFUSED") || message.includes("Failed to fetch") || message.includes("NetworkError")) {
         return "连不上服务器：服务器开了吗？（npm run dev:server）";
     }
     return `加入失败：${message}`;
+}
+
+// ---------- 登录以后：凭这个浏览器里记着的座位令牌认领老对局（M8-3） ----------
+
+/**
+ * 以前（M8-3 以前）进过的房间，浏览器里记着座位令牌（最近 5 个）。登录以后交给服务器：
+ * 令牌对得上的座位归到这个账户下（令牌优先，按名字归给别人的也挪过来）
+ */
+if (typeof localStorage !== "undefined") {
+    let last: string | null = null;
+    useAccount.subscribe((s) => {
+        const id = s.account?.id ?? null;
+        if (id === last) return;
+        last = id;
+        const seats = recentSeats().map(({ code, seatToken }) => ({ code, seatToken }));
+        if (id === null || seats.length === 0) return;
+        api<{ claimed: string[] }>("POST", "/api/account/claim-seats", { seats }).then(
+            (r) => { if (r.claimed.length > 0) console.log(`凭座位令牌认领了：${r.claimed.join("、")}`); },
+            () => { /* 认领不了就算了：还能凭令牌直接回到座位 */ },
+        );
+    });
 }

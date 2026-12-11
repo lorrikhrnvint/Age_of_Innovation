@@ -7,7 +7,8 @@ import { href } from "../../app/router.ts";
 import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
 import { factionName } from "../../aoi/labels.ts";
 import type { AdminGameSummary } from "./api.ts";
-import { AdminKey } from "./AdminKey.tsx";
+import { NeedLogin } from "./NeedLogin.tsx";
+import { useAccount } from "../../app/account.ts";
 import { BarList, ChartCard, ColumnChart, StatTile, fmt, type Column } from "./charts.tsx";
 import { humans, loadGames, localDay, modeName, shortTime, useGameList, winners } from "./data.ts";
 
@@ -188,7 +189,8 @@ export function StatsPage() {
     const { range, bots } = useStatsFilters();
     const [allPlayers, setAllPlayers] = useState(false);
 
-    useEffect(() => { void loadGames(); }, []);
+    const accountId = useAccount((s) => s.account?.id ?? "");
+    useEffect(() => { void loadGames(); }, [accountId]);   // 登录、换账户以后重新拉
 
     const all = list?.ok ? list.data.games : [];
     const s = useMemo(() => {
@@ -213,7 +215,7 @@ export function StatsPage() {
         };
     }, [all, range, bots]);
 
-    if (list && !list.ok && list.needKey) return <Shell><AdminKey onSaved={() => void loadGames()} /></Shell>;
+    if (list && !list.ok && list.needLogin) return <Shell><NeedLogin what="数据统计只有管理员能看，" /></Shell>;
 
     const shownPlayers = allPlayers ? s.players : s.players.slice(0, 15);
     const maxGames = Math.max(1, ...s.players.map((p) => p.games));

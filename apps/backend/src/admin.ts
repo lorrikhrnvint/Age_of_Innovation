@@ -1,20 +1,22 @@
-// 管理页（前端 #/games）用的两个接口：历史对局列表、一局的完整存档。
+// 管理员看的对局（前端 #/games 的"所有对局"、#/stats）。M8-3 起看管理员账户，不再用管理密钥：
 //
-//   GET /admin/games         所有对局的概要：开局设置、座位上是谁、走了几步、打完了没有、派系和分数
-//   GET /admin/games/:code   一局的存档：开局设置、种子、座位、每一步。前端拿去用引擎从头重放，做回放
+//   GET  /api/admin/games              所有对局的概要：开局设置、座位上是谁（归哪个账户）、走了几步、打完了没有、派系和分数
+//   GET  /api/admin/games/:code        一局的存档：开局设置、种子、座位、每一步。前端拿去用引擎从头重放，做回放
+//   POST /api/admin/games/:code/seat   把一个座位指给一个账户：{ seat, nickname }（nickname 空着是不归任何人）
+//   POST /api/admin/claim-name         把一个名字下还没归人的老对局整批指给一个账户：{ name, nickname }
 //
-// 谁能看：部署以后网页从 https://网址/colyseus/admin/... 来，服务器上的 Caddy 先核对请求头 X-Admin-Key
-// 是不是 server.env 里的 ADMIN_KEY（set-admin-key.sh 生成），不是一律 403（tools/deploy/Caddyfile.template）。
-// 这里本身不查，因为 2567 端口不对外开放，能连到这里的只有本机的 Caddy；开发时（本机）随便看。
+// 一般人看自己的对局走 gamesApi.ts（/api/games/…）。"重放一局得出结果"的那一套两边共用，在这里。
 //
 // 座位令牌不往外发：它相当于座位的密码，拿到了就能冒充那个人回到房间。
-import type { Application } from "express";
 import {
     applyMove, createGame, validateMove,
     type FactionId, type GameState, type Move, type Phase, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { registerCustomFactions } from "./community.js"; // 带民间派系的存档，要先登记了才能重放
-import { store, type GameRow } from "./rooms/store.js";
+import express, { type Application, type Response } from "express";
+import { store, type GamePlayer, type GameRow } from "./rooms/store.js";
+import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
+import { requireAccount, siteGuard } from "./accounts/accountApi.js";
 
 /** 一个座位（不带令牌） */
 export interface AdminSeat {
@@ -22,6 +24,10 @@ export interface AdminSeat {
     nickname: string;
     bot?: boolean;
     host?: boolean;
+    /** 归哪个账户（M8-3）；还没归人的没有这一项 */
+    accountId?: string;
+    /** 那个账户现在的昵称 */
+    account?: string;
 }
 
 /**
@@ -41,6 +47,8 @@ export interface GameOutcome {
     factions: (FactionId | null)[];
     /** 按座位：打完了是终局总分，没打完是现在的分数；还没开始算分（选派系阶段）是 null */
     scores: (number | null)[];
+    /** 没打完的：现在该哪个座位做决定（"是不是轮到我"用）；打完了、坏了是 null */
+    active: Seat | null;
 }
 
 /** 列表里的一局 */
@@ -54,6 +62,8 @@ export interface AdminGameSummary {
     options: Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyFactions" | "expansion" | "communityFactions">;
     seats: AdminSeat[];
     outcome: GameOutcome;
+    /** 弃局的时间（ISO）；没弃是 null（M8-3） */
+    abandonedAt: string | null;
 }
 
 export interface AdminGameList {
@@ -76,9 +86,14 @@ function iso(sqliteTime: string): string {
     return sqliteTime.replace(" ", "T") + "Z";
 }
 
-function stripSeats(seats: GameRow["seats"]): AdminSeat[] {
+/** 座位去掉令牌，带上归哪个账户（players：这一局的 game_players；name：账户编号 → 现在的昵称） */
+export function stripSeats(seats: GameRow["seats"], players: GamePlayer[] = [], name: (id: string) => string | null = () => null): AdminSeat[] {
     return seats
-        .map(({ seat, nickname, bot, host }) => ({ seat, nickname, ...(bot ? { bot } : {}), ...(host ? { host } : {}) }))
+        .map(({ seat, nickname, bot, host }) => {
+            const accountId = bot ? null : players.find((p) => p.seat === seat)?.accountId ?? null;
+            const account = accountId === null ? null : name(accountId);
+            return { seat, nickname, ...(bot ? { bot } : {}), ...(host ? { host } : {}), ...(accountId !== null ? { accountId } : {}), ...(account !== null ? { account } : {}) };
+        })
         .sort((a, b) => a.seat - b.seat);
 }
 
@@ -96,7 +111,7 @@ function outcomeOf(code: string): GameOutcome {
         const seats = Math.max(saved.options.playerCount, ...saved.seats.map((s) => s.seat + 1));
         return {
             status: "broken", round: 0, phase: "setup", brokenAt: 0, error: e instanceof Error ? e.message : String(e),
-            factions: Array.from({ length: seats }, () => null), scores: Array.from({ length: seats }, () => null),
+            factions: Array.from({ length: seats }, () => null), scores: Array.from({ length: seats }, () => null), active: null,
         };
     }
     let brokenAt: number | undefined;
@@ -123,6 +138,7 @@ function outcomeOf(code: string): GameOutcome {
         ...(brokenAt !== undefined ? { brokenAt, error } : {}),
         factions: bySeat((seat) => state.players[seat]?.faction ?? null),
         scores: bySeat((seat) => final?.find((f) => f.seat === seat)?.total ?? state.players[seat]?.vp ?? null),
+        active: brokenAt !== undefined || final !== null ? null : state.pending[0]?.seat ?? state.turn?.seat ?? null,
     };
 }
 
@@ -137,6 +153,12 @@ const yieldToOthers = () => new Promise<void>((resolve) => setImmediate(resolve)
 
 async function buildList(): Promise<AdminGameList> {
     const rows = store.listGames();
+    const players = store.allGamePlayers();
+    const names = new Map<string, string | null>();
+    const name = (id: string) => {
+        if (!names.has(id)) names.set(id, defaultAccounts.byId(id)?.nickname ?? null);
+        return names.get(id)!;
+    };
     const games: AdminGameSummary[] = [];
     for (const row of rows) {
         let cached = outcomes.get(row.code);
@@ -153,47 +175,87 @@ async function buildList(): Promise<AdminGameList> {
             steps: row.steps,
             contractVersion: row.contractVersion,
             options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyFactions, expansion, communityFactions },
-            seats: stripSeats(row.seats),
+            seats: stripSeats(row.seats, players.get(row.code), name),
             outcome: cached.outcome,
+            abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),
         });
     }
     games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { games };
 }
 
-/** 同时来了好几个请求（比如连点刷新）：共用一次 */
-function listGames(): Promise<AdminGameList> {
+/** 所有对局的概要。同时来了好几个请求（比如连点刷新）：共用一次 */
+export function listGames(): Promise<AdminGameList> {
     running ??= buildList().finally(() => { running = null; });
     return running;
 }
 
-export function adminRoutes(app: Application) {
-    app.get("/admin/games", async (_req, res) => {
+/** 一局的存档（回放用）；没有是 null */
+export function gameDetail(code: string, accounts: AccountStore = defaultAccounts): AdminGame | null {
+    const saved = store.load(code);
+    const createdAt = store.createdAt(code);
+    if (saved === null || createdAt === null) return null;
+    return {
+        code,
+        createdAt: iso(createdAt),
+        contractVersion: saved.contractVersion,
+        options: saved.options,
+        seed: saved.seed,
+        seats: stripSeats(saved.seats, store.gamePlayers(code), (id) => accounts.byId(id)?.nickname ?? null),
+        moves: saved.moves,
+    };
+}
+
+function fail(res: Response, status: number, error: string) {
+    res.status(status).json({ error });
+}
+
+/** guard：部署以后守"本机来的、过了网站密码"那一道（accounts/accountApi.ts 的 siteGuard） */
+export function adminRoutes(app: Application, accounts: AccountStore = defaultAccounts, guard: boolean = process.env.NODE_ENV === "production") {
+    const api = express.Router();
+    api.use("/api/admin", siteGuard(guard), requireAccount(accounts), (_req, res, next) => {
+        if (!(res.locals.account as Account).admin) return fail(res, 403, "只有管理员能看");
+        next();
+    });
+    api.use("/api/admin", express.json({ limit: "8kb" }));
+
+    api.get("/api/admin/games", async (_req, res) => {
         try {
             res.json(await listGames());
         } catch (e) {
             console.error("对局列表出错", e);
-            res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+            fail(res, 500, e instanceof Error ? e.message : String(e));
         }
     });
 
-    app.get("/admin/games/:code", (req, res) => {
+    api.get("/api/admin/games/:code", (req, res) => {
         const code = String(req.params.code).toUpperCase();
-        const saved = store.load(code);
-        const createdAt = store.createdAt(code);
-        if (saved === null || createdAt === null) {
-            res.status(404).json({ error: `没有 ${code} 这局` });
-            return;
-        }
-        const game: AdminGame = {
-            code,
-            createdAt: iso(createdAt),
-            contractVersion: saved.contractVersion,
-            options: saved.options,
-            seed: saved.seed,
-            seats: stripSeats(saved.seats),
-            moves: saved.moves,
-        };
+        const game = gameDetail(code, accounts);
+        if (game === null) return fail(res, 404, `没有 ${code} 这局`);
         res.json(game);
     });
+
+    // 把一个座位指给一个账户（写他现在的昵称；空着是不归任何人）
+    api.post("/api/admin/games/:code/seat", (req, res) => {
+        const code = String(req.params.code).toUpperCase();
+        const seat = Number(req.body?.seat);
+        const nickname = typeof req.body?.nickname === "string" ? req.body.nickname.trim() : "";
+        if (!store.gamePlayers(code).some((p) => p.seat === seat)) return fail(res, 404, `${code} 这局没有座位 ${seat + 1}（或者那是电脑）`);
+        const target = nickname === "" ? null : accounts.byNickname(nickname);
+        if (nickname !== "" && target === null) return fail(res, 404, `没有叫“${nickname}”的账户`);
+        if (!store.setSeatAccount(code, seat as Seat, target?.id ?? null, "admin")) return fail(res, 409, `${target?.nickname} 在这一局已经有别的座位了`);
+        res.json(gameDetail(code, accounts));
+    });
+
+    // 把一个名字下还没归人的老对局整批指给一个账户（一个人用过好几个名字时用）
+    api.post("/api/admin/claim-name", (req, res) => {
+        const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+        const nickname = typeof req.body?.nickname === "string" ? req.body.nickname.trim() : "";
+        const target = accounts.byNickname(nickname);
+        if (name === "") return fail(res, 400, "要写明老对局里的名字");
+        if (target === null) return fail(res, 404, `没有叫“${nickname}”的账户`);
+        res.json({ claimed: store.claimSeatsByName(name, target.id, "admin") });
+    });
+
+    app.use(api);
 }

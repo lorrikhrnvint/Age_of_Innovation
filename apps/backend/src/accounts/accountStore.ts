@@ -144,6 +144,24 @@ export class AccountStore {
         this.games.setMeta("factions-claimed", "1");
     }
 
+    /**
+     * 按注册时的昵称认领老对局的座位（M8-3，见 rooms/store.ts 的 claimSeatsByName）。
+     * 注册时认领一次；M8-3 部署那天对已经注册的账户各认领一次（claimSeatsOnce）
+     */
+    claimSeats(account: Account): string[] {
+        return this.games.claimSeatsByName(account.registeredNickname, account.id);
+    }
+
+    /** 存档里还没做过就对所有账户认领一次老对局（M8-3 部署以后第一次启动时）。先注册的先认领 */
+    claimSeatsOnce(): void {
+        if (this.games.getMeta("seats-claimed") !== null) return;
+        for (const a of this.list()) {
+            const codes = this.claimSeats(a);
+            if (codes.length > 0) console.log(`老对局归到账户 ${a.id}（${a.nickname}）名下：${codes.length} 局`);
+        }
+        this.games.setMeta("seats-claimed", "1");
+    }
+
     emailTaken(email: string): boolean {
         return this.db.prepare("SELECT 1 FROM users WHERE email = ?").get(email) !== undefined;
     }

@@ -1,11 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "@fontsource/cinzel/latin-700.css";
 import "./home.css";
 import { Shell } from "../app/Shell.tsx";
 import { requireName } from "../app/profile.ts";
 import { href, navigate } from "../app/router.ts";
 import { assetUrl } from "../aoi/assets.ts";
-import { clearError, createRoom, joinRoom, recentSeats, rejoinRoom, useOnline, type SavedSeat } from "../net.ts";
+import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom, useOnline, type SavedSeat } from "../net.ts";
+import { useAccount } from "../app/account.ts";
+import { loadMyGames, useMyGames } from "./games/data.ts";
+import type { MyGame } from "./games/api.ts";
 import { UPDATES } from "./updates.ts";
 // 二维码图片走 Vite 打包（不放 public/）：打包时重新写出一份带哈希的文件，换了图浏览器也不会用旧缓存
 import qqGroupQr from "./qq-group.png";
@@ -17,7 +20,18 @@ import qqGroupQr from "./qq-group.png";
 export function HomePage() {
     const joining = useOnline((s) => s.joining);
     const error = useOnline((s) => s.error);
-    const recent = recentSeats();
+    const account = useAccount((s) => s.account);
+    const myList = useMyGames((s) => s.list);
+    // 登录了（M8-3）："回到房间"从服务器拿我没打完的局，换设备也看得到；没登录照旧看这个浏览器记着的
+    useEffect(() => { if (account !== null) void loadMyGames(); }, [account?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const mine = account !== null && myList?.ok === true
+        ? myList.data.games
+            .filter((g) => g.outcome.status === "playing" && g.abandonedAt === null && !g.hidden)
+            .sort((a, b) => (b.lastMoveAt ?? b.createdAt).localeCompare(a.lastMoveAt ?? a.createdAt))
+            .slice(0, 5)
+        : null;
+    const recent = account === null ? recentSeats() : [];
+    const hasRecent = mine !== null ? mine.length > 0 : recent.length > 0;
 
     return (
         <Shell bleed>
@@ -59,8 +73,8 @@ export function HomePage() {
                     </div>
                 </section>
 
-                <div className={recent.length > 0 ? "home-lower" : "home-lower home-lower-single"}>
-                    {recent.length > 0 && <RecentRooms seats={recent} />}
+                <div className={hasRecent ? "home-lower" : "home-lower home-lower-single"}>
+                    {mine !== null ? mine.length > 0 && <MyRecentRooms games={mine} /> : recent.length > 0 && <RecentRooms seats={recent} />}
                     <Updates />
                 </div>
             </div>
@@ -137,6 +151,38 @@ function RecentRooms({ seats }: { seats: SavedSeat[] }) {
                         <button type="button" className="ui-btn ui-btn-sm" disabled={joining} onClick={() => rejoin(seat)}>回到房间</button>
                     </li>
                 ))}
+            </ul>
+        </section>
+    );
+}
+
+/** 登录了：我没打完的局（服务器上的，最近的 5 局）。"轮到你"的标出来 */
+function MyRecentRooms({ games }: { games: MyGame[] }) {
+    const joining = useOnline((s) => s.joining);
+    const room = useOnline((s) => s.room);
+    return (
+        <section className="home-block home-recent" aria-labelledby="home-recent-title">
+            <h2 id="home-recent-title" className="home-heading">回到房间 <a className="home-heading-link" href={href({ name: "games" })}>我的对局 →</a></h2>
+            <ul className="home-rows">
+                {games.map((g) => {
+                    const others = g.seats.filter((s) => s.seat !== g.mySeat).map((s) => s.nickname).join("、");
+                    return (
+                        <li key={g.code}>
+                            <b className="home-code">{g.code}</b>
+                            <span>
+                                {g.outcome.round === 0 ? "开局设置" : `第 ${g.outcome.round} 轮`}{others && ` · 和${others}`}
+                                {g.outcome.active === g.mySeat && <em>轮到你</em>}
+                                {room?.roomId === g.code && <em>连着</em>}
+                            </span>
+                            <button
+                                type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                onClick={() => (room?.roomId === g.code ? navigate({ name: "room", code: g.code }) : void continueGame(g.code))}
+                            >
+                                回到房间
+                            </button>
+                        </li>
+                    );
+                })}
             </ul>
         </section>
     );

@@ -11,13 +11,7 @@ __DOMAIN__ {
 	# 这里去掉 /colyseus 前缀，转给本机 2567 端口上的 Colyseus。
 	# 这部分不设密码：这里只有对局数据，没有贴图；而且 Safari 连 WebSocket 时不一定会带上密码。
 	handle_path /colyseus/* {
-		# 管理页的接口（历史对局、回放）：请求头 X-Admin-Key 要等于 server.env 里的 ADMIN_KEY（set-admin-key.sh 生成）。
-		# 管理页第一次打开时让你粘贴密钥，浏览器记住，以后每次请求自动带上。不对或没带：403
-		@adminBlocked {
-			path /admin/*
-			not header X-Admin-Key __ADMIN_KEY__
-		}
-		respond @adminBlocked "need admin key" 403
+		# （以前这里是管理页的接口，要管理密钥。M8-3 起换成 /api/admin/…，看管理员账户，走下面那一段）
 
 		# 自制派系的接口和派系板图、账户的接口（M8-1）要网站密码才能用（走下面那一段），不能从这条不设密码的路走。
 		# 两道：这几个地址这里不放行；请求里自带的 X-Site-User 去掉（那是下面核对过密码以后才加的记号，游戏服务器认它）

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // 大创造时代的房间：一局游戏一个房间。
 // 服务器说了算：客户端只发"我想做什么"，服务器用引擎检查、执行，再把新局面发给所有人。
 import { randomUUID } from "node:crypto";
@@ -42,6 +43,11 @@ type BotSpeed = "slow" | "normal" | "fast";
 /** 这个服务器上现在开着的房间的房间码。同一时间、同一个房间码只能有一个房间 */
 const liveCodes = new Set<string>();
 
+/** 这一局的房间现在开着吗（M8-3：开着的局不能删） */
+export function isLive(code: string): boolean {
+    return liveCodes.has(code);
+}
+
 /**
  * 创建房间时的参数：
  * resume 是要重建的房间码（服务器重启、所有人都离开以后，凭存档把这一局建回来）；
@@ -54,16 +60,15 @@ const CreateOptions = z.object({
 
 /**
  * 加入时带的参数。
- * seatToken：浏览器自己生成的一串随机字符，相当于"这个座位的密码"。
- * 刷新页面、换浏览器以后带着同一个令牌加入，就回到原来的座位
+ * session：登录的会话令牌（M8-1）。放在加入的参数里（走请求体），不放在连接地址里。
+ *   M8-3 起**新坐下要登录**：桌上用账户的昵称，座位归这个账户。这个账户在这一局有座位，哪台设备都回到那个座位。
+ * seatToken：浏览器自己生成的一串随机字符，以前（M8-3 以前）相当于"这个座位的密码"。
+ *   现在只用来让以前的浏览器回到以前的座位；新坐下的照样记一个（没带就服务器生成），存档里座位靠它对上号。
+ * nickname：没登录的人回到以前的座位时用（不会改桌上的名字）
  */
 const JoinOptions = z.object({
-    nickname: z.string().trim().min(1).max(12),
-    seatToken: z.string().min(16).max(64),
-    /**
-     * 登录了就带上会话令牌（M8-1）。放在加入的参数里（走请求体），不放在连接地址里。
-     * 带了：桌上的名字用账户的昵称，座位上记下账户编号。没带：照旧用 nickname，但不能用别人注册了的昵称
-     */
+    nickname: z.string().trim().min(1).max(12).optional(),
+    seatToken: z.string().min(16).max(64).optional(),
     session: z.string().max(200).optional(),
 });
 
@@ -362,6 +367,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const saved = store.load(code);
         if (saved === null) throw new Error("not-found");
         const { state, steps } = replay(saved);
+        const owners = new Map(store.gamePlayers(code).map((p) => [p.seat, p.accountId]));
         this.roomId = code;
         this.game = state;
         this.steps = steps;
@@ -378,7 +384,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const placeholder = `saved-seat-${seat.seat}`;
             this.state.players.set(placeholder, player);
             this.tokens.set(seat.seatToken, placeholder);
-            if (seat.accountId !== undefined) this.seatAccounts.set(seat.seatToken, seat.accountId);
+            // 座位归谁看 game_players（开局以后认领的、管理员指的都在那里），存档的座位里记的是开局那一刻的
+            const accountId = owners.get(seat.seat) ?? null;
+            if (accountId !== null) this.seatAccounts.set(seat.seatToken, accountId);
             if (seat.host === true) this.state.hostSessionId = placeholder;
         }
         this.state.phase = "playing";
@@ -388,31 +396,45 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     onJoin(client: Client, options: unknown) {
-        const { nickname: typed, seatToken, session } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
+        const { seatToken: given, session } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
         // 带了令牌却认不出来（过期了、退出了、账户停用了）：不当成没登录的人放进来，让网页重新登录
         const account = session === undefined ? null : accounts.sessionAccount(session);
         if (session !== undefined && account === null) throw new Error("login-expired");
 
-        // 带着认识的令牌：回到原来的座位
-        const oldSessionId = this.tokens.get(seatToken);
-        if (oldSessionId !== undefined) {
-            this.takeOverSeat(client, seatToken, oldSessionId);
+        // 1. 登录着，这个账户在这一局有座位：回到那个座位（哪台设备都行；别的设备上开着的那个被请出去）
+        if (account !== null) {
+            const token = this.tokenOfAccount(account.id);
+            if (token !== undefined) {
+                this.takeOverSeat(client, token, this.tokens.get(token)!);
+                return;
+            }
+        }
+
+        // 2. 带着认识的座位令牌（以前的浏览器）：回到原来的座位
+        const oldSessionId = given === undefined ? undefined : this.tokens.get(given);
+        if (given !== undefined && oldSessionId !== undefined) {
+            const owner = this.seatAccounts.get(given);
+            if (owner !== undefined && account !== null && owner !== account.id) throw new Error("not-your-seat");
+            // 还没归人的座位，登录着凭令牌回来：归给他（令牌说了算）
+            if (owner === undefined && account !== null) this.attachAccount(given, account.id);
+            this.takeOverSeat(client, given, oldSessionId);
             return;
         }
 
-        // 新来的人只能在开局前坐下。抛出的错误信息前端会收到
+        // 3. 新坐下：M8-3 起要登录。只能在开局前坐下。抛出的错误信息前端会收到
+        if (account === null) throw new Error("login-required");
         if (this.state.phase !== "waiting") throw new Error("game-started");
         if (this.state.players.size >= MAX_PLAYERS) throw new Error("room-full");
-        // 没登录的人不能用别人注册了的昵称：不然他打的局，到时候会按名字归到那个账户下（M8-3）
-        if (account === null && accounts.nameTaken(typed)) throw new Error("name-registered");
-        const nickname = account?.nickname ?? typed;
+        const nickname = account.nickname;
+        let seatToken = given ?? randomBytes(24).toString("hex");
+        while (this.tokens.has(seatToken)) seatToken = randomBytes(24).toString("hex");
 
         const player = new PlayerMeta();
         player.nickname = nickname;
         player.seat = this.nextFreeSeat();
         this.state.players.set(client.sessionId, player);
         this.tokens.set(seatToken, client.sessionId);
-        if (account !== null) this.seatAccounts.set(seatToken, account.id);
+        this.seatAccounts.set(seatToken, account.id);
         if (!this.state.hostSessionId) this.state.hostSessionId = client.sessionId;
         console.log(`${nickname} 加入房间 ${this.roomId}，座位 ${player.seat}`);
     }
@@ -457,6 +479,31 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 开局后：保留座位，等这个人凭令牌回来
             player.connected = false;
         }
+    }
+
+    /**
+     * 这个账户在这一局坐的座位的令牌；没坐是 undefined。
+     * 房间里记着的找不到，再看存档（开局以后在"我的对局"里认领的、管理员指的，房间里还不知道）
+     */
+    private tokenOfAccount(accountId: string): string | undefined {
+        for (const [token, id] of this.seatAccounts) if (id === accountId && this.tokens.has(token)) return token;
+        if (this.state.phase === "waiting") return undefined;
+        const seat = store.seatOf(this.roomId, accountId);
+        if (seat === null) return undefined;
+        for (const [token, sessionId] of this.tokens) {
+            if (this.state.players.get(sessionId)?.seat === seat) {
+                this.seatAccounts.set(token, accountId);
+                return token;
+            }
+        }
+        return undefined;
+    }
+
+    /** 座位归给一个账户：房间里记上；开了局的也写进存档 */
+    private attachAccount(token: string, accountId: string) {
+        this.seatAccounts.set(token, accountId);
+        const seat = this.state.players.get(this.tokens.get(token) ?? "")?.seat;
+        if (this.state.phase !== "waiting" && seat !== undefined) store.setSeatAccount(this.roomId, seat, accountId, "token");
     }
 
     /** 凭令牌回到座位：座位从旧的 sessionId 挪到新的 sessionId 名下 */

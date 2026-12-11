@@ -12,8 +12,23 @@ import { nameKey } from "../accounts/names.js";
  * 存档格式是第几版（M8 起，记在 meta 表的 schema_version）。以后给表加栏都在这里加一版。
  *   1：M8-1，有了 users、sessions（accounts/accountStore.ts 建的）
  *   2：M8-2，factions 多一栏 readopt（改过、等再收录），faction_log 多一栏 by_account（谁做的：账户编号）
+ *   3：M8-3，新表 game_players（一局里每个真人座位归哪个账户、他隐藏了没有）；games 多两栏 abandoned_at（弃局的时间）、allow_spectate（允许旁观）
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+/** 一局里的一个真人座位归谁（M8-3） */
+export interface GamePlayer {
+    code: string;
+    seat: Seat;
+    /** 当时坐在这里的名字（存档里记的） */
+    nickname: string;
+    /** 归哪个账户；还没归的是 null */
+    accountId: string | null;
+    /** 怎么归过来的：live 登录着坐下的；token 凭浏览器里记着的座位令牌；name 注册时按昵称；admin 管理员指的 */
+    how: "live" | "token" | "name" | "admin" | null;
+    /** 他自己在"我的对局"里隐藏了这一局 */
+    hidden: boolean;
+}
 
 /** 开局时坐在一个座位上的人。令牌只存在服务器上，凭它回到这个座位 */
 export interface SavedSeat {
@@ -111,6 +126,8 @@ export interface GameRow {
     steps: number;
     /** 最后一步的时间，UTC；一步都没走是 null */
     lastMoveAt: string | null;
+    /** 弃局的时间，UTC；没弃是 null（M8-3） */
+    abandonedAt: string | null;
 }
 
 export class GameStore {
@@ -179,7 +196,152 @@ export class GameStore {
                 PRIMARY KEY (code, seq)
             );
         `);
+        // M8-3：对局挂到账户下
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS game_players (
+                code TEXT NOT NULL,
+                seat INTEGER NOT NULL,
+                nickname TEXT NOT NULL DEFAULT '',
+                account_id TEXT,
+                how TEXT,
+                hidden INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (code, seat)
+            );
+            CREATE INDEX IF NOT EXISTS game_players_account ON game_players (account_id);
+        `);
+        this.ensureColumn("games", "abandoned_at", "TEXT");
+        this.ensureColumn("games", "allow_spectate", "INTEGER NOT NULL DEFAULT 1");
+        // 老对局：每个真人座位补一行（只做一次）。M8-1 以后登录着坐下的，存档里本来就记着账户
+        if (this.getMeta("game-players-filled") === null) {
+            this.atomic(() => {
+                for (const row of this.db.prepare("SELECT code, seats FROM games").all() as { code: string; seats: string }[]) {
+                    this.insertPlayers(row.code, JSON.parse(row.seats) as SavedSeat[]);
+                }
+                this.setMeta("game-players-filled", "1");
+            });
+        }
         if (Number(this.getMeta("schema_version") ?? 0) < SCHEMA_VERSION) this.setMeta("schema_version", String(SCHEMA_VERSION));
+    }
+
+    private insertPlayers(code: string, seats: SavedSeat[]): void {
+        for (const s of seats) {
+            if (s.bot === true) continue;
+            this.db.prepare("INSERT OR IGNORE INTO game_players (code, seat, nickname, account_id, how) VALUES (?, ?, ?, ?, ?)")
+                .run(code, s.seat, s.nickname, s.accountId ?? null, s.accountId !== undefined ? "live" : null);
+        }
+    }
+
+    // ---------- 对局归谁（M8-3） ----------
+
+    /** 一局里每个真人座位归谁 */
+    gamePlayers(code: string): GamePlayer[] {
+        return (this.db.prepare("SELECT * FROM game_players WHERE code = ? ORDER BY seat").all(code) as unknown as PlayerRow[]).map(toPlayer);
+    }
+
+    /** 所有局的真人座位（列表用），按房间码分好 */
+    allGamePlayers(): Map<string, GamePlayer[]> {
+        const out = new Map<string, GamePlayer[]>();
+        for (const row of this.db.prepare("SELECT * FROM game_players ORDER BY code, seat").all() as unknown as PlayerRow[]) {
+            const p = toPlayer(row);
+            out.set(p.code, [...(out.get(p.code) ?? []), p]);
+        }
+        return out;
+    }
+
+    /** 这个账户坐过哪些局的哪个座位 */
+    gamesOf(accountId: string): GamePlayer[] {
+        return (this.db.prepare("SELECT * FROM game_players WHERE account_id = ?").all(accountId) as unknown as PlayerRow[]).map(toPlayer);
+    }
+
+    /** 这个账户在这一局坐哪个座位；没坐是 null */
+    seatOf(code: string, accountId: string): Seat | null {
+        const row = this.db.prepare("SELECT seat FROM game_players WHERE code = ? AND account_id = ?").get(code, accountId) as { seat: number } | undefined;
+        return row?.seat ?? null;
+    }
+
+    /** 把一个座位归给一个账户（accountId 是 null：不归任何人）。这个账户在这一局已经有别的座位：不动，返回 false */
+    setSeatAccount(code: string, seat: Seat, accountId: string | null, how: GamePlayer["how"]): boolean {
+        if (accountId !== null) {
+            const other = this.seatOf(code, accountId);
+            if (other !== null && other !== seat) return false;
+        }
+        return this.db.prepare("UPDATE game_players SET account_id = ?, how = ? WHERE code = ? AND seat = ?")
+            .run(accountId, accountId === null ? null : how, code, seat).changes === 1;
+    }
+
+    /**
+     * 按名字把老对局归给一个账户（M8-3）：还没归人的真人座位，名字和 name 一样（不分大小写、全角半角）的都归它。
+     * 同一局里有两个座位叫这个名字的不归（分不清是哪个）；这个账户在那一局已经有座位的也不归。返回归了哪几局
+     */
+    claimSeatsByName(name: string, accountId: string, how: "name" | "admin" = "name"): string[] {
+        const key = nameKey(name);
+        if (key === "") return [];
+        const byGame = new Map<string, GamePlayer[]>();
+        for (const p of this.allGamePlayers().values()) {
+            const same = p.filter((x) => nameKey(x.nickname) === key);
+            if (same.length > 0) byGame.set(p[0].code, same);
+        }
+        const claimed: string[] = [];
+        this.atomic(() => {
+            for (const [code, same] of byGame) {
+                if (same.length !== 1 || same[0].accountId !== null) continue;
+                if (this.seatOf(code, accountId) !== null) continue;
+                if (this.setSeatAccount(code, same[0].seat, accountId, how)) claimed.push(code);
+            }
+        });
+        return claimed;
+    }
+
+    /**
+     * 凭浏览器里记着的座位令牌把座位归给一个账户（M8-3，令牌优先）：令牌对得上的座位，没人的、按名字归给别人的，都归它。
+     * 登录着坐下的、凭令牌归的、管理员指的不动。返回 true：归过来了（或者本来就是它的）
+     */
+    claimSeatByToken(code: string, seatToken: string, accountId: string): boolean {
+        if (seatToken === "" || seatToken.length > 64) return false;
+        const saved = this.load(code);
+        const seat = saved?.seats.find((s) => s.bot !== true && s.seatToken === seatToken);
+        if (seat === undefined) return false;
+        const now = this.gamePlayers(code).find((p) => p.seat === seat.seat);
+        if (now === undefined) return false;
+        if (now.accountId === accountId) return true;
+        if (now.accountId !== null && now.how !== "name") return false;
+        // 这个账户按名字在这一局拿到了别的座位：那个座位让出来，令牌说了算
+        const mine = this.seatOf(code, accountId);
+        if (mine !== null && mine !== seat.seat) {
+            const held = this.gamePlayers(code).find((p) => p.seat === mine);
+            if (held?.how !== "name") return false;
+            this.setSeatAccount(code, mine, null, null);
+        }
+        return this.setSeatAccount(code, seat.seat, accountId, "token");
+    }
+
+    /** 在"我的对局"里隐藏、放出来（只影响这个人自己） */
+    setHidden(code: string, accountId: string, hidden: boolean): boolean {
+        return this.db.prepare("UPDATE game_players SET hidden = ? WHERE code = ? AND account_id = ?").run(hidden ? 1 : 0, code, accountId).changes === 1;
+    }
+
+    /** 弃局：没打完的局标成弃局。已经标过不再改时间 */
+    abandon(code: string): void {
+        this.db.prepare("UPDATE games SET abandoned_at = COALESCE(abandoned_at, datetime('now')) WHERE code = ?").run(code);
+    }
+
+    /** 弃局的时间（UTC）；没弃是 null */
+    abandonedAt(code: string): string | null {
+        return (this.db.prepare("SELECT abandoned_at FROM games WHERE code = ?").get(code) as { abandoned_at: string | null } | undefined)?.abandoned_at ?? null;
+    }
+
+    /** 允不允许旁观（M8-4 才有开关；默认允许）。打完的局，允许旁观的登录的人都能看回放 */
+    allowSpectate(code: string): boolean {
+        return (this.db.prepare("SELECT allow_spectate FROM games WHERE code = ?").get(code) as { allow_spectate: number } | undefined)?.allow_spectate !== 0;
+    }
+
+    /** 真删一局：开局设置、每一步、座位都删掉，回放和统计里都没有了 */
+    deleteGame(code: string): boolean {
+        return this.atomic(() => {
+            this.db.prepare("DELETE FROM moves WHERE code = ?").run(code);
+            this.db.prepare("DELETE FROM game_players WHERE code = ?").run(code);
+            return this.db.prepare("DELETE FROM games WHERE code = ?").run(code).changes === 1;
+        });
     }
 
     /** 表里没有这一栏就加上 */
@@ -193,6 +355,7 @@ export class GameStore {
         this.db
             .prepare("INSERT INTO games (code, options, seed, seats, contract_version) VALUES (?, ?, ?, ?, ?)")
             .run(code, JSON.stringify(options), seed, JSON.stringify(seats), CONTRACT_VERSION);
+        this.insertPlayers(code, seats);
     }
 
     /**
@@ -222,11 +385,11 @@ export class GameStore {
      */
     listGames(): GameRow[] {
         const rows = this.db.prepare(`
-            SELECT g.code, g.options, g.seats, g.contract_version, g.created_at,
+            SELECT g.code, g.options, g.seats, g.contract_version, g.created_at, g.abandoned_at,
                    COUNT(m.seq) AS steps, MAX(m.created_at) AS last_move_at
             FROM games g LEFT JOIN moves m ON m.code = g.code
             GROUP BY g.code
-        `).all() as { code: string; options: string; seats: string; contract_version: number; created_at: string; steps: number; last_move_at: string | null }[];
+        `).all() as { code: string; options: string; seats: string; contract_version: number; created_at: string; abandoned_at: string | null; steps: number; last_move_at: string | null }[];
         return rows.map((r) => ({
             code: r.code,
             options: JSON.parse(r.options),
@@ -235,6 +398,7 @@ export class GameStore {
             createdAt: r.created_at,
             steps: r.steps,
             lastMoveAt: r.last_move_at,
+            abandonedAt: r.abandoned_at,
         }));
     }
 
@@ -535,6 +699,19 @@ interface FactionLogRow {
 }
 
 /** factions 表里的一行 */
+interface PlayerRow {
+    code: string;
+    seat: number;
+    nickname: string;
+    account_id: string | null;
+    how: string | null;
+    hidden: number;
+}
+
+const toPlayer = (r: PlayerRow): GamePlayer => ({
+    code: r.code, seat: r.seat, nickname: r.nickname, accountId: r.account_id, how: r.how as GamePlayer["how"], hidden: r.hidden === 1,
+});
+
 interface FactionRow {
     id: string;
     record: string;

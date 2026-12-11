@@ -153,3 +153,21 @@
 .stats-bar-cell .bar-track { flex: 1; }
 .stats-bar-cell .num { min-width: 32px; }
 .stats-more { margin-top: 8px; }
+
+/* 我的对局（M8-3） */
+.games-scope { margin-bottom: 8px; }
+.games-seats li.is-me b { text-decoration: underline; text-underline-offset: 3px; }
+.games-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; white-space: nowrap; }
+.games-turn { font-style: normal; font-size: 11.5px; font-weight: 700; color: #F5C451; margin-right: 2px; }
+.games-confirm { font-size: 12px; color: #FFD9D2; white-space: normal; max-width: 220px; }
+.games-error { font-size: 12px; color: #FF9B8A; white-space: normal; }
+.games-hint { font-size: 12px; }
+.games-hidden-toggle { display: flex; align-items: center; gap: 6px; font-size: 12.5px; align-self: end; padding-bottom: 8px; }
+.games-record { display: grid; gap: 10px; margin-bottom: 14px; }
+.games-record dl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; }
+.games-record dl > div { display: grid; gap: 2px; }
+.games-record dt { font-size: 12px; color: var(--text-3); }
+.games-record dd { margin: 0; font-size: 18px; font-weight: 700; }
+.games-record dd small { font-size: 12px; color: var(--text-3); font-weight: 500; }
+.games-record-filter { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.games-danger { color: #FFE9E4; border-color: var(--danger); background: rgba(150, 40, 30, .7); }

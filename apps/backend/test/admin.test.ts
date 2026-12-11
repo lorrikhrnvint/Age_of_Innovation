@@ -1,4 +1,4 @@
-// 管理页的两个接口（src/admin.ts）：对局列表、单局存档。
+// 管理员看的对局（src/admin.ts）和自己的对局（src/gamesApi.ts，M8-3）。
 // 测试时存档在内存里（store.ts），直接往里写几局，再像浏览器一样用 HTTP 去要。
 //
 // 不用 @colyseus/testing 的 boot()：它不管传什么端口都开在 2568，和 GameRoom.test.ts 同时跑（vitest 默认几个测试文件并行）
@@ -11,6 +11,21 @@ import { applyMove, clearFactions, createGame, getLegalMoves, pickRandomMove, ty
 import { emptyRecord, normalizeRecord, recordId, registerCommunity } from "@aoi/community";
 import { adminRoutes, type AdminGame, type AdminGameList } from "../src/admin.js";
 import { store } from "../src/rooms/store.js";
+import { accounts } from "../src/accounts/accountStore.js";
+import { SESSION_HEADER } from "../src/accounts/accountApi.js";
+import { gamesRoutes, type MyGameList } from "../src/gamesApi.js";
+
+/** 管理员、两个普通账户（服务器用的那份内存存档里） */
+const adminAccount = accounts.create("admin@games.test", "管理员甲", "h");
+accounts.setAdmin(adminAccount.id, true);
+const alice = accounts.create("alice@games.test", "Alice", "h");
+const bob = accounts.create("bob@games.test", "Bob", "h");
+const as = {
+    admin: { [SESSION_HEADER]: accounts.startSession(adminAccount.id) },
+    alice: { [SESSION_HEADER]: accounts.startSession(alice.id) },
+    bob: { [SESSION_HEADER]: accounts.startSession(bob.id) },
+    nobody: {},
+};
 
 const actingSeat = (state: GameState): Seat => state.pending[0]?.seat ?? state.turn!.seat;
 
@@ -35,15 +50,20 @@ function saveGame(code: string, steps: number, extraMove?: { seat: Seat; move: M
 describe("管理页接口", () => {
     let server: Server;
     let base = "";
-    /** GET 一个地址，返回状态码和 JSON */
-    const get = async (path: string) => {
-        const res = await fetch(base + path);
+    /** 发一个请求（默认带着管理员的登录令牌），返回状态码和 JSON */
+    const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = as.admin) => {
+        const res = await fetch(base + path, {
+            method, headers: { ...headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
         return { status: res.status, data: await res.json() as unknown };
     };
+    const get = (path: string, headers?: Record<string, string>) => call("GET", path, undefined, headers);
 
     beforeAll(async () => {
         const app = express();
         adminRoutes(app);
+        gamesRoutes(app);
         server = await new Promise<Server>((resolve) => { const s = app.listen(0, () => resolve(s)); });
         base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         saveGame("ADMA1", 12);
@@ -53,7 +73,7 @@ describe("管理页接口", () => {
     afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
     it("列表：每一局的座位、步数、重放结果，不带座位令牌", async () => {
-        const { data } = await get("/admin/games");
+        const { data } = await get("/api/admin/games");
         const list = data as AdminGameList;
         const a = list.games.find((g) => g.code === "ADMA1")!;
         expect(a.steps).toBe(12);
@@ -68,20 +88,20 @@ describe("管理页接口", () => {
     });
 
     it("同一局多走了一步，列表里的结果跟着更新", async () => {
-        const before = ((await get("/admin/games")).data as AdminGameList).games.find((g) => g.code === "ADMA1")!;
+        const before = ((await get("/api/admin/games")).data as AdminGameList).games.find((g) => g.code === "ADMA1")!;
         const saved = store.load("ADMA1")!;
         let state = createGame(saved.options, saved.seed);
         for (const { seat, move } of saved.moves) state = applyMove(state, seat, move).state;
         const seat = actingSeat(state);
         store.appendMove("ADMA1", 13, seat, pickRandomMove(state, getLegalMoves(state, seat)));
 
-        const after = ((await get("/admin/games")).data as AdminGameList).games.find((g) => g.code === "ADMA1")!;
+        const after = ((await get("/api/admin/games")).data as AdminGameList).games.find((g) => g.code === "ADMA1")!;
         expect(after.steps).toBe(before.steps + 1);
         expect(after.lastMoveAt).not.toBeNull();
     });
 
     it("单局：开局设置、种子、每一步，不带座位令牌", async () => {
-        const { data } = await get("/admin/games/adma1");   // 小写也认
+        const { data } = await get("/api/admin/games/adma1");   // 小写也认
         const game = data as AdminGame;
         expect(game.code).toBe("ADMA1");
         expect(game.seed).toBe("admin-ADMA1");
@@ -103,7 +123,7 @@ describe("管理页接口", () => {
         clearFactions();
         registerCommunity();
 
-        const { status, data } = await get("/admin/games");
+        const { status, data } = await get("/api/admin/games");
         expect(status).toBe(200);
         const list = data as AdminGameList;
         expect(list.games.find((g) => g.code === "ADMC3")!.outcome).toMatchObject({ status: "playing", round: 0, phase: "setup" });
@@ -112,10 +132,134 @@ describe("管理页接口", () => {
         expect(broken.error).toContain("不合法");
         expect(list.games.find((g) => g.code === "ADMA1")!.outcome.status).toBe("playing");
         // 单局存档里带着快照，前端回放时照它登记
-        expect(((await get("/admin/games/ADMC3")).data as AdminGame).options.customFactions).toEqual([record]);
+        expect(((await get("/api/admin/games/ADMC3")).data as AdminGame).options.customFactions).toEqual([record]);
     });
 
     it("没有这一局：404", async () => {
-        expect((await get("/admin/games/NOPE9")).status).toBe(404);
+        expect((await get("/api/admin/games/NOPE9")).status).toBe(404);
+    });
+
+    it("只有管理员能看所有对局：没登录 401，普通账户 403", async () => {
+        expect((await get("/api/admin/games", as.nobody)).status).toBe(401);
+        expect((await get("/api/admin/games", as.alice)).status).toBe(403);
+        expect((await get("/api/admin/games/ADMA1", as.alice)).status).toBe(403);
+    });
+});
+
+describe("对局挂到账户下（M8-3）", () => {
+    let server: Server;
+    let base = "";
+    const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = as.alice) => {
+        const res = await fetch(base + path, {
+            method, headers: { ...headers, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+            ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+        return { status: res.status, data: await res.json() as Record<string, unknown> };
+    };
+    const mine = async (headers = as.alice) => ((await call("GET", "/api/games/mine", undefined, headers)).data as unknown as MyGameList).games;
+    /** 存一局只有座位、没走过的：seats 是名字，"电脑"开头的是电脑；第一个是房主 */
+    const saveSeats = (code: string, names: string[]) => store.createGame(code, { playerCount: names.length, mapId: "aoi-small", setupMode: { kind: "sets" } } as SetupOptions, `s-${code}`,
+        names.map((n, seat) => (n.startsWith("电脑") ? { seat, nickname: n, seatToken: "", bot: true } : { seat, nickname: n, seatToken: `tok-${code}-${seat}-aaaaaaaa`, ...(seat === 0 ? { host: true } : {}) })));
+
+    beforeAll(async () => {
+        const app = express();
+        adminRoutes(app);
+        gamesRoutes(app);
+        server = await new Promise<Server>((resolve) => { const s = app.listen(0, () => resolve(s)); });
+        base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    });
+    afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+    it("按名字认领老对局：不分大小写、全角半角；同一局两个座位同名的不认领；已经归人的不动；一局只认一个座位", () => {
+        saveSeats("NAMA1", ["ａｌｉｃｅ", "电脑 1"]);
+        saveSeats("NAMB2", ["Alice", "Alice"]);
+        saveSeats("NAMC3", ["Alice", "Carol"]);
+        store.setSeatAccount("NAMC3", 0, bob.id, "admin");
+        const claimed = accounts.claimSeats(alice);
+        expect(claimed).toContain("NAMA1");
+        expect(claimed).not.toContain("NAMB2");
+        expect(claimed).not.toContain("NAMC3");
+        expect(store.seatOf("NAMA1", alice.id)).toBe(0);
+        expect(store.gamePlayers("NAMA1")[0].how).toBe("name");
+    });
+
+    it("凭座位令牌认领：令牌优先，按名字归给别人的座位挪过来；登录着坐下的、管理员指的不动；令牌不对不认", async () => {
+        saveSeats("TOKA1", ["Bob", "Zed"]);
+        store.setSeatAccount("TOKA1", 1, alice.id, "name");   // 假装 Alice 按名字拿到了座位 2
+        // Bob 凭令牌认领座位 1；Alice 凭令牌认领她真正坐过的座位 2（本来就是她的）
+        expect((await call("POST", "/api/account/claim-seats", { seats: [{ code: "toka1", seatToken: "tok-TOKA1-0-aaaaaaaa" }, { code: "TOKA1", seatToken: "不对" }] }, as.bob)).data).toEqual({ claimed: ["TOKA1"] });
+        expect(store.seatOf("TOKA1", bob.id)).toBe(0);
+        // 座位 2 是 Alice 按名字拿的：Bob 拿着座位 2 的令牌，令牌优先……但 Bob 在这一局已经有座位了，不动
+        expect((await call("POST", "/api/account/claim-seats", { seats: [{ code: "TOKA1", seatToken: "tok-TOKA1-1-aaaaaaaa" }] }, as.bob)).data).toEqual({ claimed: [] });
+        // 换成一个没座位的人拿着座位 2 的令牌：从 Alice（按名字）那里挪过来
+        const carol = accounts.create("carol@games.test", "Carol2", "h");
+        const asCarol = { [SESSION_HEADER]: accounts.startSession(carol.id) };
+        expect((await call("POST", "/api/account/claim-seats", { seats: [{ code: "TOKA1", seatToken: "tok-TOKA1-1-aaaaaaaa" }] }, asCarol)).data).toEqual({ claimed: ["TOKA1"] });
+        expect(store.seatOf("TOKA1", carol.id)).toBe(1);
+        expect(store.seatOf("TOKA1", alice.id)).toBeNull();
+        // 座位 1 是 Bob 凭令牌拿的：别人拿着令牌也挪不走
+        expect((await call("POST", "/api/account/claim-seats", { seats: [{ code: "TOKA1", seatToken: "tok-TOKA1-0-aaaaaaaa" }] }, as.alice)).data).toEqual({ claimed: [] });
+        expect((await call("POST", "/api/account/claim-seats", { seats: [] }, as.nobody)).status).toBe(401);
+    });
+
+    it("我的对局：只列自己坐过的，带着我坐哪、能不能弃局、能不能删；隐藏只影响自己", async () => {
+        saveSeats("MYGA1", ["Alice", "电脑 1"]);
+        saveSeats("MYGB2", ["Bob", "Alice"]);
+        accounts.claimSeats(alice);
+        accounts.claimSeats(bob);
+        const list = await mine();
+        const solo = list.find((g) => g.code === "MYGA1")!;
+        const duo = list.find((g) => g.code === "MYGB2")!;
+        expect(solo).toMatchObject({ mySeat: 0, humans: 1, canAbandon: true, canDelete: true, hidden: false, live: false });
+        expect(duo).toMatchObject({ mySeat: 1, humans: 2, canAbandon: false, canDelete: false });   // 多人局：房主是 Bob
+        expect((await mine(as.bob)).find((g) => g.code === "MYGB2")).toMatchObject({ canAbandon: true, canDelete: false });
+        expect(list.some((g) => g.code === "NAMB2")).toBe(false);
+        expect(list.every((g) => g.seats.some((s) => s.accountId === alice.id && s.account === "Alice"))).toBe(true);
+        // 隐藏：自己的列表里标着隐藏，Bob 那边不受影响
+        expect((await call("POST", "/api/games/MYGB2/hide", { hidden: true })).status).toBe(200);
+        expect((await mine()).find((g) => g.code === "MYGB2")!.hidden).toBe(true);
+        expect((await mine(as.bob)).find((g) => g.code === "MYGB2")!.hidden).toBe(false);
+        expect((await call("POST", "/api/games/NAMB2/hide", { hidden: true })).status).toBe(404);
+    });
+
+    it("弃局：一个真人的局自己能弃；多人局只有房主；弃了以后不能再弃", async () => {
+        expect((await call("POST", "/api/games/MYGB2/abandon")).data).toEqual({ error: "多人局只有房主能弃局" });
+        expect((await call("POST", "/api/games/MYGB2/abandon", undefined, as.bob)).status).toBe(200);
+        expect((await mine()).find((g) => g.code === "MYGB2")!.abandonedAt).toMatch(/Z$/);
+        expect((await call("POST", "/api/games/MYGB2/abandon", undefined, as.bob)).status).toBe(409);
+    });
+
+    it("删除：一个真人的局自己能删；多人局只有管理员；删了就没了", async () => {
+        expect((await call("DELETE", "/api/games/MYGB2", undefined, as.bob)).status).toBe(403);
+        expect((await call("DELETE", "/api/games/MYGA1", undefined, as.bob)).status).toBe(403);   // 不是他的
+        expect((await call("DELETE", "/api/games/MYGA1")).status).toBe(200);
+        expect(store.has("MYGA1")).toBe(false);
+        expect(store.gamePlayers("MYGA1")).toEqual([]);
+        expect((await call("DELETE", "/api/games/MYGB2", undefined, as.admin)).status).toBe(200);
+    });
+
+    it("看一局的存档：座位上的人、管理员能看；允许旁观的局登录的人都能看；没登录不行", async () => {
+        saveSeats("SEEA1", ["Bob", "电脑 1"]);
+        expect((await call("GET", "/api/games/SEEA1")).status).toBe(200);   // 默认允许旁观
+        store.db.prepare("UPDATE games SET allow_spectate = 0 WHERE code = 'SEEA1'").run();
+        expect((await call("GET", "/api/games/SEEA1")).status).toBe(403);
+        accounts.claimSeats(bob);
+        expect((await call("GET", "/api/games/SEEA1", undefined, as.bob)).status).toBe(200);
+        expect((await call("GET", "/api/games/SEEA1", undefined, as.admin)).status).toBe(200);
+        expect((await call("GET", "/api/games/SEEA1", undefined, as.nobody)).status).toBe(401);
+    });
+
+    it("管理员：把一个座位指给一个账户、整批把一个名字下的老对局指给一个账户", async () => {
+        saveSeats("ADSA1", ["旧名字", "电脑 1"]);
+        saveSeats("ADSB2", ["旧名字", "别人"]);
+        expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 0, nickname: "Bob" }, as.alice)).status).toBe(403);
+        expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 1, nickname: "Bob" }, as.admin)).status).toBe(404);   // 那是电脑
+        expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 0, nickname: "没这人" }, as.admin)).status).toBe(404);
+        expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 0, nickname: "Bob" }, as.admin)).status).toBe(200);
+        expect(store.gamePlayers("ADSA1")[0]).toMatchObject({ accountId: bob.id, how: "admin" });
+        expect((await call("POST", "/api/admin/claim-name", { name: "旧名字", nickname: "Alice" }, as.admin)).data).toEqual({ claimed: ["ADSB2"] });
+        expect(store.seatOf("ADSB2", alice.id)).toBe(0);
+        expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 0, nickname: "" }, as.admin)).status).toBe(200);
+        expect(store.gamePlayers("ADSA1")[0].accountId).toBeNull();
     });
 });

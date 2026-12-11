@@ -8,7 +8,8 @@ import type { LogEntry } from "../../aoi/GameLog.tsx";
 import { RULE_ERROR_TEXT } from "../../aoi/labels.ts";
 import { Table } from "../../aoi/Table.tsx";
 import { fetchGame, type AdminGame, type Fetched } from "./api.ts";
-import { AdminKey } from "./AdminKey.tsx";
+import { NeedLogin } from "./NeedLogin.tsx";
+import { useAccount } from "../../app/account.ts";
 import { shortTime } from "./data.ts";
 
 // #/games/房间码：回放一局。
@@ -61,7 +62,8 @@ type Loaded = { kind: "loading" } | { kind: "failed"; fetched: Fetched<AdminGame
 export function ReplayPage({ code }: { code: string }) {
     const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
     // 输了管理密钥以后再要一次
-    const [attempt, setAttempt] = useState(0);
+    // 登录、换账户以后重新拉一次
+    const attempt = useAccount((s) => s.account?.id ?? "");
 
     useEffect(() => {
         let alive = true;
@@ -80,7 +82,7 @@ export function ReplayPage({ code }: { code: string }) {
     }, [code, attempt]);
 
     if (loaded.kind === "loading") return <div className="loading-root"><p className="loading"><i />正在读 {code} 这一局…</p></div>;
-    if (loaded.kind === "failed" && loaded.fetched.needKey) return <Shell><AdminKey onSaved={() => setAttempt((n) => n + 1)} /></Shell>;
+    if (loaded.kind === "failed" && loaded.fetched.needLogin) return <Shell><NeedLogin what="看回放" /></Shell>;
     if (loaded.kind !== "ready") {
         return (
             <Shell>
