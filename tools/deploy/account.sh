@@ -30,5 +30,5 @@ fi
 remote "set -e
     cd $AOI_ROOT/current/apps/backend
     as=''
-    if [ -s $AOI_ROOT/service-user ]; then as=\"runuser -u \$(cat $AOI_ROOT/service-user) --\"; fi
+    if [ -s $AOI_ROOT/service-user ]; then as=\"sudo runuser -u \$(cat $AOI_ROOT/service-user) --\"; fi
     \$as node --no-warnings=ExperimentalWarning --import tsx scripts/account.ts ${1} ${2:-}"

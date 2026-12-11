@@ -210,7 +210,7 @@ function fail(res: Response, status: number, error: string) {
     res.status(status).json({ error });
 }
 
-/** guard：部署以后守"本机来的、过了网站密码"那一道（accounts/accountApi.ts 的 siteGuard） */
+/** guard：部署以后守"本机来的"那一道（accounts/accountApi.ts 的 siteGuard） */
 export function adminRoutes(app: Application, accounts: AccountStore = defaultAccounts, guard: boolean = process.env.NODE_ENV === "production") {
     const api = express.Router();
     api.use("/api/admin", siteGuard(guard), requireAccount(accounts), (_req, res, next) => {

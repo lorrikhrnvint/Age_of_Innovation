@@ -210,6 +210,7 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .setup-prefs { display: flex; justify-content: flex-end; margin: 0; }
 /* 一行并排的开关（逆序选择和开局方式那排按钮；扩展、派系规则、民间派系），放不下就换行 */
 .setup-form .switch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setup-form .community-login { margin: 6px 0 0; font-size: 13px; }
 /* 派系规则的两个开关（aoi/FactionRulesField.tsx） */
 .setup-form fieldset.rules { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
 .setup-form fieldset.rules legend { margin-bottom: 8px; padding: 0; font: 700 11px/1.2 var(--sans); letter-spacing: .18em; color: var(--text-3); }

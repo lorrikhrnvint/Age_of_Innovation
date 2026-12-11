@@ -4,6 +4,7 @@ import { Shell } from "../../app/Shell.tsx";
 import { href, navigate } from "../../app/router.ts";
 import { useMissingAssets } from "../../aoi/assets.ts";
 import { loadCustomFactions, useCustomFactions } from "../../aoi/customFactions.ts";
+import { openAccountDialog } from "../../app/account.ts";
 import { categoriesOf, groupsOf, itemsOf, viewOf, withCustomFactions, type CodexCategory, type CodexItem } from "./data.ts";
 import { EDITIONS, setCodexEdition, useCodexEdition, type CodexEdition } from "./edition.ts";
 
@@ -17,6 +18,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     // 派系工坊里做的派系：从服务器拿名单（拿过就不再拿），"民间"这一套里列出来
     const entries = useCustomFactions((s) => s.entries);
     const loaded = useCustomFactions((s) => s.loaded);
+    const needLogin = useCustomFactions((s) => s.needLogin);   // 没登录看不到自制的派系（M8-3 第 2 步）
     useEffect(() => { if (!loaded) void loadCustomFactions(); }, [loaded]);
     // 自制派系的派系板是现画的（customFactions.ts 的 composeBoard），画好以后 swapped 会变：重新拿一遍图的地址
     const swapped = useMissingAssets((s) => s.swapped);
@@ -73,6 +75,12 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                         </a>
                     ))}
                 </nav>
+
+                {needLogin && edition === "community" && (
+                    <p className="muted codex-login">
+                        派系工坊里大家做的派系，要<button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后能看民间派系")}>登录</button>以后才看得到
+                    </p>
+                )}
 
                 {results ? (
                     results.length === 0 ? <p className="muted codex-empty">没有找到。换个词试试，比如"工具""学科"。</p> : results.map((r) => (

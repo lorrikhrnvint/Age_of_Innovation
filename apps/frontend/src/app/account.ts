@@ -6,7 +6,7 @@
 //    在别人电脑上登录用它；自己测试时一个浏览器开几个标签页、各登各的账户也用它。
 // 打开网页时先看 sessionStorage，再看 localStorage。
 import { create } from "zustand";
-import type { AccountView, LoginResult, NameCheck } from "@aoi/backend/accounts/accountApi";
+import type { AccountView, LoginResult, NameCheck, RegisterInfo } from "@aoi/backend/accounts/accountApi";
 
 export type { AccountView, NameCheck };
 
@@ -120,8 +120,14 @@ export async function login(email: string, password: string, tabOnly: boolean) {
     loggedIn(await api<LoginResult>("POST", "/api/account/login", { email, password }), tabOnly);
 }
 
-export async function register(email: string, nickname: string, password: string, tabOnly: boolean) {
-    loggedIn(await api<LoginResult>("POST", "/api/account/register", { email, nickname, password }), tabOnly);
+/** invite：邀请码（服务器设了才要填，见 registerInfo） */
+export async function register(email: string, nickname: string, password: string, invite: string, tabOnly: boolean) {
+    loggedIn(await api<LoginResult>("POST", "/api/account/register", { email, nickname, password, invite }), tabOnly);
+}
+
+/** 注册要不要填邀请码 */
+export function registerInfo(): Promise<RegisterInfo> {
+    return api<RegisterInfo>("GET", "/api/account/register-info");
 }
 
 /** 开发时的"测试账户 1～5"：一点就登录，只在这个标签页 */

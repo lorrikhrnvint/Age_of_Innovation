@@ -1,45 +1,35 @@
 # 网页服务器 Caddy 的配置模板。
-# deploy.sh 和 set-password.sh 会把 __DOMAIN__ 这些空填好，写到服务器的 /etc/caddy/Caddyfile。
+# deploy.sh 会把 __DOMAIN__ 填好，写到服务器的 /etc/caddy/Caddyfile。
 # 要改配置就改这个文件再跑 deploy.sh，别直接改服务器上的。
 #
 # Caddy 会自动给网址申请 HTTPS 证书，还会自动续期。
+#
+# M8-3 第 2 步起不再设网站密码（浏览器弹窗）：谁都能打开网页，要玩、要用派系工坊得登录账户，
+# 注册要填邀请码（set-invite-code.sh 设）。谁能做什么由游戏服务器看账户决定。
 
 __DOMAIN__ {
 	encode zstd gzip
 
 	# 游戏服务器：网页（net.ts）连的是 wss://网址/colyseus，
 	# 这里去掉 /colyseus 前缀，转给本机 2567 端口上的 Colyseus。
-	# 这部分不设密码：这里只有对局数据，没有贴图；而且 Safari 连 WebSocket 时不一定会带上密码。
 	handle_path /colyseus/* {
-		# （以前这里是管理页的接口，要管理密钥。M8-3 起换成 /api/admin/…，看管理员账户，走下面那一段）
-
-		# 自制派系的接口和派系板图、账户的接口（M8-1）要网站密码才能用（走下面那一段），不能从这条不设密码的路走。
-		# 两道：这几个地址这里不放行；请求里自带的 X-Site-User 去掉（那是下面核对过密码以后才加的记号，游戏服务器认它）
-		@siteOnly path /factions /factions/* /faction-art /faction-art/* /api/*
-		respond @siteOnly 404
-		request_header -X-Site-User
+		# 自制派系、账户这些接口走下面那一段，不从这条路走（两条路各管各的，免得以后加规则时漏掉一条）
+		@apiOnly path /factions /factions/* /faction-art /faction-art/* /api/*
+		respond @apiOnly 404
 
 		reverse_proxy localhost:2567
 	}
 
-	# 自制派系（派系工坊）：名单、记录、派系板图，保存、传图、收录、删除。存在游戏服务器的存档里，由游戏服务器管。
-	# 账户（M8-1）：注册、登录、改昵称、改密码（/api/account/…）。
-	# 和网页、贴图一样要网站密码：能进网站的人都能用（网站密码就是注册的邀请码）。核对过密码以后加上 X-Site-User 再转给游戏服务器
-	@factions path /factions /factions/* /faction-art /faction-art/* /api/*
-	handle @factions {
-		basic_auth {
-			__USER__ __HASH__
-		}
-		reverse_proxy localhost:2567 {
-			header_up X-Site-User {http.auth.user.id}
-		}
+	# 自制派系（派系工坊）：名单、记录、派系板图，保存、传图、收录、删除。
+	# 账户（M8-1）：注册、登录、改昵称、改密码；自己的对局、管理员的接口（/api/…）。
+	# 都由游戏服务器看登录的账户决定让不让用
+	@api path /factions /factions/* /faction-art /faction-art/* /api/*
+	handle @api {
+		reverse_proxy localhost:2567
 	}
 
-	# 网页和贴图：要密码（浏览器弹窗）
+	# 网页和贴图
 	handle {
-		basic_auth {
-			__USER__ __HASH__
-		}
 		# BP 模拟器是别人做的单文件网页：给它加沙箱（sandbox），让它读不到网站存在浏览器里的东西（比如登录令牌）。
 		# 直接打开、嵌在 BP 模拟器页里都管用。它只用到跑脚本和弹提示框
 		header /game-assets/bp-simulator.html Content-Security-Policy "sandbox allow-scripts allow-modals"

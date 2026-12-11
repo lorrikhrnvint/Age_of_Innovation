@@ -162,6 +162,18 @@ export class AccountStore {
         this.games.setMeta("seats-claimed", "1");
     }
 
+    // ---------- 邀请码（M8-3 第 2 步） ----------
+
+    /** 存着的邀请码（算过的哈希，读不出原文）；没设是 null */
+    inviteHash(): string | null {
+        return this.games.getMeta("invite_code");
+    }
+
+    /** 设邀请码：存算过的哈希（accounts/passwords.ts）。管理员在 Mac 上跑 set-invite-code.sh */
+    setInviteHash(hash: string): void {
+        this.games.setMeta("invite_code", hash);
+    }
+
     emailTaken(email: string): boolean {
         return this.db.prepare("SELECT 1 FROM users WHERE email = ?").get(email) !== undefined;
     }

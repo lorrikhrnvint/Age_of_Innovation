@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-    ApiError, NICKNAME_MAX, PASSWORD_MIN, checkName, closeAccountDialog, devLogin, login, register, useAccount,
+    ApiError, NICKNAME_MAX, PASSWORD_MIN, checkName, closeAccountDialog, devLogin, login, register, registerInfo, useAccount,
     type AccountDialogMode, type NameCheck,
 } from "./account.ts";
 import { useProfile } from "./profile.ts";
@@ -93,6 +93,9 @@ function RegisterForm() {
     // 先填上这个浏览器里现在的名字：老对局是按这个名字归过来的
     const [nickname, setNickname] = useState(() => useProfile.getState().nickname);
     const [password, setPassword] = useState("");
+    const [invite, setInvite] = useState("");
+    // 要不要填邀请码：打开注册框时问一次服务器。没问到就先显示着（填了服务器不需要也不碍事）
+    const [inviteRequired, setInviteRequired] = useState(true);
     const [tabOnly, setTabOnly] = useState(false);
     const [check, setCheck] = useState<{ name: string; result: NameCheck } | null>(null);
     const { busy, error, run } = useSubmit();
@@ -109,11 +112,23 @@ function RegisterForm() {
     }, [name]);
     const result = check?.name === name ? check.result : null;
 
+    useEffect(() => {
+        let live = true;
+        registerInfo().then((info) => { if (live) setInviteRequired(info.inviteRequired); }, () => { /* 问不到就照常显示 */ });
+        return () => { live = false; };
+    }, []);
+
     const short = password !== "" && [...password].length < PASSWORD_MIN;
     return (
-        <form className="account-form" onSubmit={(e) => { e.preventDefault(); void run(() => register(email, name, password, tabOnly)); }}>
+        <form className="account-form" onSubmit={(e) => { e.preventDefault(); void run(() => register(email, name, password, inviteRequired ? invite.trim() : "", tabOnly)); }}>
+            {inviteRequired && (
+                <label className="field"><span>邀请码</span>
+                    <input className="field-input" autoComplete="off" autoFocus value={invite} onChange={(e) => setInvite(e.target.value)} />
+                    <small className="account-hint">向管理员要</small>
+                </label>
+            )}
             <label className="field"><span>邮箱</span>
-                <input className="field-input" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+                <input className="field-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
                 <small className="account-hint">只用来登录，别人看不到，也不会给你发邮件</small>
             </label>
             <label className="field"><span>昵称</span>
@@ -133,7 +148,7 @@ function RegisterForm() {
             {error && <p className="account-error" role="alert">{error}</p>}
             <div className="dialog-actions">
                 <button type="button" className="ui-btn ui-btn-quiet" onClick={closeAccountDialog}>取消</button>
-                <button type="submit" className="ui-btn ui-btn-primary" disabled={busy || email.trim() === "" || name === "" || [...password].length < PASSWORD_MIN || result?.ok === false}>
+                <button type="submit" className="ui-btn ui-btn-primary" disabled={busy || (inviteRequired && invite.trim() === "") || email.trim() === "" || name === "" || [...password].length < PASSWORD_MIN || result?.ok === false}>
                     {busy ? "注册中……" : "注册"}
                 </button>
             </div>

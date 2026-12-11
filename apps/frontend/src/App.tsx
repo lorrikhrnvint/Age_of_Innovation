@@ -1,13 +1,14 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
-import { loadAccount } from "./app/account.ts";
+import { loadAccount, useAccount } from "./app/account.ts";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
 import { resumeAfterReload, useOnline } from "./net.ts";
 import { AoiPreview } from "./aoi/AoiPreview.tsx";
 import { BpPage } from "./pages/bp/BpPage.tsx";
 import { CodexPage } from "./pages/codex/CodexPage.tsx";
 import { GamesPage } from "./pages/games/GamesPage.tsx";
+import { NeedLogin } from "./pages/games/NeedLogin.tsx";
 import { ReplayPage } from "./pages/games/ReplayPage.tsx";
 import { StatsPage } from "./pages/games/StatsPage.tsx";
 import { HomePage } from "./pages/HomePage.tsx";
@@ -16,6 +17,15 @@ import { RoomPage } from "./pages/RoomPage.tsx";
 import { RulesPage } from "./pages/rules/RulesPage.tsx";
 import { WorkshopHome } from "./pages/workshop/WorkshopHome.tsx";
 import { WorkshopPage } from "./pages/workshop/WorkshopPage.tsx";
+
+/** 要登录才能用的页面（M8-3 第 2 步：派系工坊）：没登录时显示"先登录"，登录好了直接换成这一页 */
+function LoginFirst({ what, children }: { what: string; children: ReactNode }) {
+    const account = useAccount((s) => s.account);
+    const checking = useAccount((s) => s.checking);
+    if (checking) return <Shell><p className="muted">正在读…</p></Shell>;
+    if (account === null) return <Shell><NeedLogin what={what} /></Shell>;
+    return children;
+}
 
 /** 网址 # 后面是哪一页就显示哪一页（见 app/router.ts） */
 export function App() {
@@ -48,7 +58,7 @@ export function App() {
         case "local": return <LocalPage />;
         case "codex": return <CodexPage category={route.category} item={route.item} />;
         case "rules": return <RulesPage book={route.book} page={route.page} />;
-        case "workshop": return route.edit === true ? <WorkshopPage /> : <WorkshopHome />;
+        case "workshop": return <LoginFirst what="用派系工坊">{route.edit === true ? <WorkshopPage /> : <WorkshopHome />}</LoginFirst>;
         case "bp": return <BpPage />;
         case "preview": return <AoiPreview />;
         case "games": return <GamesPage />;

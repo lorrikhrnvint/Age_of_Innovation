@@ -1,7 +1,8 @@
 // 自制派系（M7-2）：派系工坊做的、存在服务器上的派系（编号 u-…）。
 // 这里管三件事：
 //   1. 和服务器打交道（apps/backend/src/factionApi.ts）：名单、保存、传图、收录、删除、修改记录。
-//      走 /factions…、/faction-art…：部署以后这条路带网站密码（浏览器进网页时输过，自动带上）；开发时由 Vite 转给本机的 2567。
+//      走 /factions…、/faction-art…：部署以后由 Caddy 转给游戏服务器；开发时由 Vite 转给本机的 2567。
+//      名单要登录才拿得到（M8-3 第 2 步）：没登录时名单是空的（needLogin），登录、退出、换账户以后重新拿。
 //   2. 把派系记录登记进引擎（registerCustom）：登记了，界面才认得它的名字、能力，引擎才能用它开局、重放。
 //      派系板图：这个浏览器里刚选的（还没保存）用刚选的那张；别的用服务器上那张；没图、图取不到的现画一张占位图。
 //   3. 一局用到的自制派系，记录抄在这局的开局设置里（customFactions，快照）。联机收到局面、本地读档、回放之前，
@@ -13,7 +14,7 @@ import type { FactionApiError, FactionEntry, FactionList, FactionLog, FactionLog
 import { refreshAssets, reportMissing, setAssetUrl } from "./assets.ts";
 
 export type { FactionEntry, FactionLogItem };
-import { sessionToken } from "../app/account.ts";
+import { sessionToken, useAccount } from "../app/account.ts";
 
 // ---------- 登记 ----------
 
@@ -202,7 +203,7 @@ export function registerSnapshot(options: Pick<SetupOptions, "customFactions"> |
 
 // ---------- 和服务器打交道 ----------
 
-export type Reply<T> = { ok: true; data: T } | { ok: false; message: string; problems?: string[] };
+export type Reply<T> = { ok: true; data: T } | { ok: false; message: string; problems?: string[]; status?: number };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<Reply<T>> {
     let res: Response;
@@ -224,7 +225,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<Re
     } catch { /* 回的不是 JSON：下面按出错处理 */ }
     if (!res.ok || data === null) {
         const err = (data ?? {}) as Partial<FactionApiError>;
-        return { ok: false, message: err.error ?? `服务器出错了（${res.status}）`, ...(err.problems !== undefined ? { problems: err.problems } : {}) };
+        return { ok: false, message: err.error ?? `服务器出错了（${res.status}）`, status: res.status, ...(err.problems !== undefined ? { problems: err.problems } : {}) };
     }
     return { ok: true, data: data as T };
 }
@@ -265,9 +266,11 @@ interface CustomStore {
     error: string | null;
     /** 服务器让不让保存、收录、删除（部署以后默认不让，派系工坊只能试玩）。还没问到、问不到时当作不让。谁能改哪个看账户（canEditFaction） */
     writable: boolean;
+    /** 没登录，所以没有名单（M8-3 第 2 步：登录了才看得到大家自制的派系） */
+    needLogin: boolean;
 }
 
-export const useCustomFactions = create<CustomStore>(() => ({ entries: [], loaded: false, loading: false, error: null, writable: false }));
+export const useCustomFactions = create<CustomStore>(() => ({ entries: [], loaded: false, loading: false, error: null, writable: false, needLogin: false }));
 
 /**
  * 向服务器要一次名单，拿到的派系都登记上（开局设置里才看得到名字）。已经在要了就不再要。
@@ -275,10 +278,16 @@ export const useCustomFactions = create<CustomStore>(() => ({ entries: [], loade
  */
 export async function loadCustomFactions(): Promise<void> {
     if (useCustomFactions.getState().loading) return;
+    // 没登录：不用问，名单是空的
+    if (sessionToken() === "") {
+        useCustomFactions.setState({ entries: [], loaded: true, loading: false, error: null, writable: false, needLogin: true });
+        return;
+    }
     useCustomFactions.setState({ loading: true });
     const reply = await call<FactionList>("GET", "/factions");
     if (!reply.ok) {
-        useCustomFactions.setState({ loaded: true, loading: false, error: reply.message, writable: false });
+        const needLogin = reply.status === 401;   // 登录过期了
+        useCustomFactions.setState({ entries: needLogin ? [] : useCustomFactions.getState().entries, loaded: true, loading: false, error: needLogin ? null : reply.message, writable: false, needLogin });
         return;
     }
     const entries = reply.data.factions.filter((f) => {
@@ -290,9 +299,15 @@ export async function loadCustomFactions(): Promise<void> {
         }
     });
     useCustomFactions.setState({
-        entries, loaded: true, loading: false, error: null, writable: reply.data.writable === true,
+        entries, loaded: true, loading: false, error: null, writable: reply.data.writable === true, needLogin: false,
     });
 }
+
+// 登录、退出、换了账户：拿过名单的话重新拿一遍（没拿过的，等用到的页面自己去拿）
+useAccount.subscribe((now, before) => {
+    if ((now.account?.id ?? null) === (before.account?.id ?? null)) return;
+    if (useCustomFactions.getState().loaded) void loadCustomFactions();
+});
 
 /** 这几个编号对应的记录（本地试玩开局时抄进开局设置当快照）。名单里没有的跳过 */
 export function customRecords(ids: readonly string[]): Json[] {

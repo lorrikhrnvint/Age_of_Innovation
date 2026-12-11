@@ -6,7 +6,7 @@ import {
 } from "@aoi/engine/aoi";
 import { href } from "../app/router.ts";
 import { customRecords, loadCustomFactions, useCustomFactions } from "./customFactions.ts";
-import { useAccount } from "../app/account.ts";
+import { openAccountDialog, useAccount } from "../app/account.ts";
 import { DIY_SET_NAME, factionAbilityLines } from "./describe.ts";
 import { factionName } from "./labels.ts";
 
@@ -256,6 +256,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
     // 服务器上的自制派系：这一块一出现就去要一次名单（拿不到也没关系，只是两栏里没有它们）
     useEffect(() => { void loadCustomFactions(); }, []);
     useCustomFactions((s) => s.entries);   // 名单到了、变了，这里重画
+    const needLogin = useCustomFactions((s) => s.needLogin);   // 没登录拿不到名单（M8-3 第 2 步）
     const account = useAccount((s) => s.account);   // "未收录"一栏里我的排在前面（M8-2）
     // 民间派系的两栏（见 communityColumns）。一个派系都没有时这一组不显示
     const { adopted: community, unadopted } = communityColumns();
@@ -284,6 +285,11 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                 {one(OFFICIAL_PICK)}
                 {community.length + unadopted.length > 0 && one(COMMUNITY)}
             </div>
+            {needLogin && (
+                <p className="muted community-login">
+                    民间派系（派系工坊做的）要<button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后能用民间派系")}>登录</button>以后才能用
+                </p>
+            )}
             {choices.length > 0 && (
                 <div className="community-picks">
                     <p className="community-picks-head">

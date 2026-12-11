@@ -18,10 +18,6 @@ source "$DEPLOY_DIR/server.env"
 SSH_USER="${SSH_USER:-ubuntu}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/oracle_aoi}"
 SSH_KEY="${SSH_KEY/#\~/$HOME}"            # 把开头的 ~ 换成家目录
-WEB_USER="${WEB_USER:-aoi}"
-# 管理页（历史对局、回放）的密钥，用 set-admin-key.sh 生成。
-# 还没生成时随手编一串谁也不知道的填进 Caddy 配置，等于谁都打不开（每次部署都换，反正没人用得上）
-ADMIN_KEY="${ADMIN_KEY:-locked-$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')}"
 DOMAIN="${DOMAIN:-${SERVER_IP//./-}.sslip.io}"
 case "$DOMAIN" in
     *://*) SITE_URL="$DOMAIN" ;;           # 本地测试时会写成 http://localhost:8080
@@ -75,16 +71,11 @@ backup_to_mac() {
     echo "备份好了：${out#"$REPO_DIR"/}（$(du -h "$out" | cut -f1 | tr -d ' ')）"
 }
 
-# 用 Caddyfile.template + 服务器上存的密码哈希，生成服务器的 /etc/caddy/Caddyfile，
+# 用 Caddyfile.template 生成服务器的 /etc/caddy/Caddyfile，
 # 先检查写得对不对，再让 Caddy 重新加载（不会断开正在玩的人）
 render_caddy() {
     remote "set -e
-        if ! sudo test -s /etc/caddy/aoi-password.hash; then
-            echo '服务器上还没有设网页密码，先跑 tools/deploy/set-password.sh'; exit 1
-        fi
-        HASH=\$(sudo cat /etc/caddy/aoi-password.hash)
-        sed -e 's|__DOMAIN__|$DOMAIN|g' -e 's|__USER__|$WEB_USER|g' -e 's|__ADMIN_KEY__|$ADMIN_KEY|g' -e \"s|__HASH__|\$HASH|g\" \
-            | sudo tee /etc/caddy/Caddyfile.new >/dev/null
+        sed -e 's|__DOMAIN__|$DOMAIN|g' | sudo tee /etc/caddy/Caddyfile.new >/dev/null
         sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile >/dev/null 2>&1 \
             || { sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile; exit 1; }
         if sudo cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
@@ -94,19 +85,4 @@ render_caddy() {
             sudo systemctl reload caddy
             echo 'Caddy 配置已更新'
         fi" < "$DEPLOY_DIR/Caddyfile.template"
-}
-
-# 问两遍密码，在服务器上算成哈希存起来（服务器上不留明文），再生成 Caddyfile
-set_password() {
-    local pw1 pw2
-    read -r -s -p "网页密码（要发给朋友的那个）：" pw1; echo
-    read -r -s -p "再输一遍：" pw2; echo
-    if [ -z "$pw1" ]; then echo "密码不能是空的"; exit 1; fi
-    if [ "$pw1" != "$pw2" ]; then echo "两遍不一样，再来一次"; exit 1; fi
-    printf '%s\n' "$pw1" | remote "set -e
-        HASH=\$(caddy hash-password)
-        echo \"\$HASH\" | sudo tee /etc/caddy/aoi-password.hash >/dev/null
-        sudo chmod 600 /etc/caddy/aoi-password.hash"
-    render_caddy
-    echo "密码设好了。浏览器弹窗里：用户名 ${WEB_USER}，密码就是你刚才输的"
 }

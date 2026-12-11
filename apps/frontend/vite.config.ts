@@ -10,10 +10,10 @@ export default defineConfig({
     proxy: {
       "/colyseus": { target: "http://localhost:2567", ws: true, rewrite: (path) => path.replace(/^\/colyseus/, "") },
       // 自制派系的接口和派系板图（派系工坊、开局设置的名单）：开发时转给本机的游戏服务器。
-      // 部署以后是 Caddy 带着网站密码转的（tools/deploy/Caddyfile.template）
+      // 部署以后是 Caddy 转的（tools/deploy/Caddyfile.template）
       "/factions": { target: "http://localhost:2567" },
       "/faction-art": { target: "http://localhost:2567" },
-      // 账户的接口（M8-1）：注册、登录……开发时转给本机的游戏服务器。部署以后也是 Caddy 带着网站密码转的
+      // 账户的接口（M8-1）：注册、登录……开发时转给本机的游戏服务器。部署以后也是 Caddy 转的
       "/api": { target: "http://localhost:2567" },
     },
   },

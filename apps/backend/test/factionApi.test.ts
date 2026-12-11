@@ -1,6 +1,5 @@
 // 自制派系的接口（src/factionApi.ts）。和 admin.test.ts 一样：单独开一个只挂这些路由的小服务，端口让系统随便给；
-// 每个测试用自己的一份内存存档，互不影响。网站密码是 Caddy 查的，这里测不到（部署配置另外用真的 Caddy 试过）；
-// 这里测得到的是游戏服务器自己守的那一道（最后一组）
+// 每个测试用自己的一份内存存档，互不影响
 import { describe, it, expect, afterEach } from "vitest";
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -278,42 +277,33 @@ describe("自制派系接口：修改记录", () => {
     });
 });
 
-describe("自制派系接口：部署以后游戏服务器自己守的那一道", () => {
-    // Caddy 核对过网站密码才会加 X-Site-User；从不设密码的那条路（/colyseus/…）来的请求，Caddy 会把它去掉
-    const SITE = { "X-Site-User": "aoi" };
-    it("没带“过了网站密码”的记号：读名单、读记录、读图、读修改记录、保存、传图、收录、删除，一律不认", async () => {
-        const { db, call } = await serve({}, true);
+describe("自制派系接口：读也要登录（M8-3 第 2 步）", () => {
+    it("没登录：读名单、读一份、读修改记录都回 401；派系板图照样读得到", async () => {
+        const { db, call, as, base } = await serve();
         db.saveArt(`${sha(PNG)}.png`, PNG);
         db.saveFaction("u-1234567890abcdef", record("甲"), "Alice");
-        const tries: [string, string, unknown?][] = [
-            ["GET", "/factions"], ["GET", "/factions/u-1234567890abcdef"], ["GET", `/faction-art/${sha(PNG)}.png`],
-            ["GET", "/factions/log"],
-            ["POST", "/factions", { record: record("乙") }], ["PUT", "/faction-art", WEBP],
-            ["POST", "/factions/u-1234567890abcdef/adopt", { adopted: true }], ["DELETE", "/factions/u-1234567890abcdef"],
-        ];
-        for (const [method, path, body] of tries) {
-            const res = await call(method, path, body);
-            expect(res.status, `${method} ${path}`).toBe(403);
-            expect(res.data.error, `${method} ${path}`).toBe("要先输入网站密码");
-            expect((await call(method, path, body, { "X-Site-User": "" })).status, `${method} ${path} 空的记号`).toBe(403);
+        for (const path of ["/factions", "/factions/u-1234567890abcdef", "/factions/log"]) {
+            const res = await call("GET", path, undefined, as.nobody);
+            expect(res.status, path).toBe(401);
+            expect(res.data.error, path).toBe(LOGIN_REQUIRED);
+            expect((await call("GET", path, undefined, { [SESSION_HEADER]: "fake-token" })).status, `${path} 假令牌`).toBe(401);
+            expect((await call("GET", path, undefined, as.amin)).status, `${path} 登录了`).toBe(200);
         }
-        // 什么都没被改
-        expect(db.countFactions()).toBe(1);
-        expect(db.countArt()).toBe(1);
-        expect(db.getFaction("u-1234567890abcdef")!.adopted).toBe(false);
+        const art = await fetch(`${base}/faction-art/${sha(PNG)}.png`);
+        expect(art.status).toBe(200);
     });
-    it("带着记号：照常能用", async () => {
+});
+
+describe("自制派系接口：部署以后游戏服务器自己守的那一道", () => {
+    // 只认本机来的请求（Caddy 转过来的）。测试的请求都是本机来的，从外面连进来的那半边由 isLocalAddress 的测试管
+    it("本机来的：照常能用（不再要网站密码的记号）", async () => {
         const { call } = await serve({}, true);
-        const saved = await call("POST", "/factions", { record: record("甲"), author: "秋源" }, SITE);
+        const saved = await call("POST", "/factions", { record: record("甲"), author: "秋源" });
         expect(saved.status).toBe(200);
-        expect(((await call("GET", "/factions", undefined, SITE)).data as unknown as FactionList).factions.map((f) => f.id)).toEqual([saved.data.id]);
-        expect((await call("PUT", "/faction-art", PNG, SITE)).data).toEqual({ file: `${sha(PNG)}.png` });
-        expect((await call("POST", `/factions/${saved.data.id as string}/adopt`, { adopted: true }, SITE)).data.adopted).toBe(true);
-        expect((await call("DELETE", `/factions/${saved.data.id as string}`, undefined, SITE)).data).toEqual({ records: 1, art: 0 });
-    });
-    it("开发、测试时不守这一道（前面几组测试都没带记号）", async () => {
-        const { call } = await serve({}, false);
-        expect((await call("GET", "/factions")).status).toBe(200);
+        expect(((await call("GET", "/factions")).data as unknown as FactionList).factions.map((f) => f.id)).toEqual([saved.data.id]);
+        expect((await call("PUT", "/faction-art", PNG)).data).toEqual({ file: `${sha(PNG)}.png` });
+        expect((await call("POST", `/factions/${saved.data.id as string}/adopt`, { adopted: true })).data.adopted).toBe(true);
+        expect((await call("DELETE", `/factions/${saved.data.id as string}`)).data).toEqual({ records: 1, art: 0 });
     });
 });
 
@@ -378,7 +368,7 @@ describe("自制派系接口：名字不能重（12-10）", () => {
 });
 
 describe("自制派系挂到账户下（M8-2）", () => {
-    it("没登录：保存、传图、收录、删除、转给别人都要先登录，什么都不改；读照常", async () => {
+    it("没登录：保存、传图、收录、删除、转给别人都要先登录，什么都不改", async () => {
         const { db, call, save, as } = await serve();
         const id = (await save(record("甲"))).data.id as string;
         for (const res of [
@@ -390,8 +380,6 @@ describe("自制派系挂到账户下（M8-2）", () => {
         ]) expect(res).toMatchObject({ status: 401, data: { error: LOGIN_REQUIRED } });
         expect(db.countFactions()).toBe(1);
         expect(db.countArt()).toBe(0);
-        expect((await call("GET", "/factions", undefined, as.nobody)).status).toBe(200);
-        expect((await call("GET", `/factions/${id}`, undefined, as.nobody)).status).toBe(200);
     });
 
     it("自己的能改、能删；别人的不能（只能复制一份去改）；管理员都能", async () => {

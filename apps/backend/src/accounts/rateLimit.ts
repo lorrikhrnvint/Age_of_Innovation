@@ -59,6 +59,8 @@ export const LIMITS = {
     registerPerIp: { max: 5, windowMs: 24 * HOUR },
     /** 同一个 IP 查昵称能不能用（注册框里边打字边查）：每小时 300 次 */
     nameCheckPerIp: { max: 300, windowMs: HOUR },
+    /** 同一个 IP 输错邀请码：每小时 10 次 */
+    inviteFailures: { max: 10, windowMs: HOUR },
     /** 改密码时旧密码输错：同一个账户 10 分钟内 5 次 */
     passwordFailures: { max: 5, windowMs: 10 * MINUTE },
 };

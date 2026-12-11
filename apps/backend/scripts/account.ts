@@ -7,14 +7,32 @@
 //   reset 邮箱         重置密码：打出一个临时密码，他用它登录以后必须先改密码；他已经登着的设备都退出
 //   disable 邮箱       停用：登不了，已经登着的马上退出。他的东西都留着
 //   enable 邮箱        恢复
+//   set-invite         设注册用的邀请码：从标准输入读一行（不放在命令行里，别人用 ps 看不到）。存的是算过的哈希
 import { accounts } from "../src/accounts/accountStore.js";
 import { normalizeEmail } from "../src/accounts/names.js";
 import { hashPassword, temporaryPassword } from "../src/accounts/passwords.js";
 
-const USAGE = "用法：account list | admin 邮箱 | unadmin 邮箱 | reset 邮箱 | disable 邮箱 | enable 邮箱";
+const USAGE = "用法：account list | admin 邮箱 | unadmin 邮箱 | reset 邮箱 | disable 邮箱 | enable 邮箱 | set-invite（邀请码从标准输入读）";
+
+/** 从标准输入读一行 */
+async function readLine(): Promise<string> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks).toString("utf8").split(/\r?\n/)[0];
+}
 
 async function main(args: string[]): Promise<number> {
     const [command, rawEmail] = args;
+    if (command === "set-invite") {
+        const code = (await readLine()).trim();
+        if (code === "") {
+            console.error("邀请码不能是空的");
+            return 1;
+        }
+        accounts.setInviteHash(await hashPassword(code));
+        console.log("邀请码设好了。新朋友注册时填它；已经注册的人不受影响");
+        return 0;
+    }
     if (command === "list") {
         const all = accounts.list();
         if (all.length === 0) console.log("还没有账户");

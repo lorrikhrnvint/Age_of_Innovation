@@ -23,13 +23,11 @@
 //   - 收录、取消收录、转给别人：只有管理员
 // 登录的令牌在请求头 X-Aoi-Session 里（accounts/accountApi.ts）。
 //
-// 谁能进来：**能进网站的人**（过了网站密码的），不另设管理密钥。没过网站密码的人读也读不到。
-// 网站密码是服务器上的 Caddy 查的（tools/deploy/Caddyfile.template）：
-//   - https://网址/factions…、/faction-art… 这条路带网站密码，Caddy 核对以后转给这里，并在请求头里加上 X-Site-User；
-//   - https://网址/colyseus/… 那条不设密码的路，Caddy 不放行这几个地址，还会把请求里自带的 X-Site-User 去掉。
-// 这里再守一道（部署以后才守，NODE_ENV=production；开发、测试时不守）：
-//   - 只接受本机来的请求（Caddy 和游戏服务器在同一台机器上）：万一 2567 端口被直接暴露到外面，从外面连进来的一律不认；
-//   - 请求头里要有 X-Site-User：没走"带网站密码"那条路的一律不认。
+// 读名单、读一份、读修改记录也要登录（M8-3 第 2 步：网站密码换成了账户，没登录的人看不到大家自制的派系）。
+// 派系板图不查登录：文件名是照图的内容算出来的 64 位字符，猜不出来，拿得到名单的人才知道。
+//
+// 部署以后再守一道（NODE_ENV=production；开发、测试时不守）：只接受本机来的请求（Caddy 转过来的）。
+// 万一 2567 端口被直接暴露到外面，从外面连进来的一律不认。
 //
 // 服务器不信任网页：保存时照能力清单逐项查（packages/community 的 validateRecord），编号自己算；
 // 图只收 webp、png、jpg，查文件头，限制大小；记录和图的总数有上限。
@@ -92,7 +90,7 @@ export function factionWritesOn(env: NodeJS.ProcessEnv = process.env): boolean {
 
 export const WRITES_OFF_MESSAGE = "派系工坊现在只能试玩：服务器上暂时关掉了保存、收录、删除";
 
-export const LOGIN_REQUIRED = "要先登录才能保存、传图、删除（右上角登录）";
+export const LOGIN_REQUIRED = "要先登录（右上角登录）";
 export const NOT_YOURS = "这是别人的派系：只有作者和管理员能改、能删。可以复制一份去改";
 export const ADMIN_ONLY = "只有管理员能做这件事";
 
@@ -139,12 +137,9 @@ function fail(res: Response, status: number, error: string, problems?: string[])
     res.status(status).json(body);
 }
 
-/** Caddy 核对过网站密码以后加在请求上的记号（值是登录用的用户名） */
-export const SITE_USER_HEADER = "x-site-user";
-
 /**
  * 把接口挂到 express 上。db、limits 只有测试会传别的。
- * guard：要不要守"本机来的、带着过了网站密码的记号"这一道。部署以后守，开发和测试时不守。
+ * guard：要不要守"本机来的"这一道。部署以后守，开发和测试时不守。
  * writable：能不能保存、传图、收录、删除（见 factionWritesOn）。accounts：账户（测试时传和 db 同一个存档上的）
  */
 export function factionRoutes(
@@ -155,10 +150,7 @@ export function factionRoutes(
     const view = (f: SavedFaction) => entry(f, ownerName);
     const api = express.Router();
     const siteOnly: RequestHandler = (req, res, next) => {
-        if (!guard) return next();
-        if (!isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
-        const user = req.headers[SITE_USER_HEADER];
-        if (typeof user !== "string" || user === "") return fail(res, 403, "要先输入网站密码");
+        if (guard && !isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
         next();
     };
     api.use(["/factions", "/faction-art"], siteOnly);
@@ -177,7 +169,7 @@ export function factionRoutes(
     const json = express.json({ limit: "64kb" });
 
     // 修改记录（要写在 /factions/:id 前面，不然 "log" 会被当成编号）
-    api.get("/factions/log", (req, res) => {
+    api.get("/factions/log", loggedIn, (req, res) => {
         const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 100, 1), 500);
         const before = Math.trunc(Number(req.query.before));
         const entries = db.listFactionLog(limit, before > 0 ? before : undefined, true);
@@ -197,12 +189,12 @@ export function factionRoutes(
         }
     };
 
-    api.get("/factions", (_req, res) => {
+    api.get("/factions", loggedIn, (_req, res) => {
         const list: FactionList = { factions: db.listFactions().map(view), writable };
         res.json(list);
     });
 
-    api.get("/factions/:id", (req, res) => {
+    api.get("/factions/:id", loggedIn, (req, res) => {
         const saved = db.getFaction(String(req.params.id));
         if (saved === null) return fail(res, 404, "没有这个派系");
         res.json(view(saved));

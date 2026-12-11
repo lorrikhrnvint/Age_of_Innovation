@@ -7,10 +7,10 @@ import type { Server } from "node:http";
 import express from "express";
 import { GameStore } from "../src/rooms/store.js";
 import { AccountStore } from "../src/accounts/accountStore.js";
-import { MUST_CHANGE_PASSWORD, NAME_TAKEN, SESSION_HEADER, accountRoutes, type AccountView, type LoginResult, type NameCheck } from "../src/accounts/accountApi.js";
+import { INVITE_NOT_SET, INVITE_WRONG, MUST_CHANGE_PASSWORD, NAME_TAKEN, SESSION_HEADER, accountRoutes, type AccountView, type LoginResult, type NameCheck } from "../src/accounts/accountApi.js";
 import { nameKey, nicknameProblem } from "../src/accounts/names.js";
 import { hashPassword, temporaryPassword, verifyPassword } from "../src/accounts/passwords.js";
-import { RateLimiter } from "../src/accounts/rateLimit.js";
+import { LIMITS, RateLimiter } from "../src/accounts/rateLimit.js";
 
 describe("昵称、密码的规矩", () => {
     it("比较昵称时不分大小写、全角半角，前后空格不算", () => {
@@ -111,13 +111,14 @@ let server: Server | null = null;
 afterEach(() => new Promise<void>((resolve) => (server === null ? resolve() : server.close(() => { server = null; resolve(); }))));
 
 /** 开一个只挂账户路由的小服务 */
-async function serve(opts: { guard?: boolean; devAccounts?: boolean; maxUsers?: number } = {}) {
+async function serve(opts: { guard?: boolean; devAccounts?: boolean; maxUsers?: number; openWithoutInvite?: boolean } = {}) {
     const games = new GameStore(":memory:");
     const db = new AccountStore(games);
     let clock = Date.now();
     const limiter = new RateLimiter(() => clock);
     const app = express();
-    accountRoutes(app, { accounts: db, limiter, guard: opts.guard ?? false, devAccounts: opts.devAccounts ?? false, maxUsers: opts.maxUsers });
+    accountRoutes(app, { accounts: db, limiter, guard: opts.guard ?? false, devAccounts: opts.devAccounts ?? false, maxUsers: opts.maxUsers,
+        openWithoutInvite: opts.openWithoutInvite ?? true });
     server = await new Promise<Server>((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
@@ -257,9 +258,50 @@ describe("账户的接口", () => {
         expect((await on.call("POST", "/api/account/dev-login", { n: 6 })).status).toBe(400);
     });
 
-    it("部署以后：没带过了网站密码的记号，一律不认", async () => {
+    it("部署以后：本机来的请求照常能用（不再要网站密码的记号）", async () => {
         const { call } = await serve({ guard: true });
-        expect((await call("GET", "/api/account/name-check?name=a")).data).toEqual({ error: "要先输入网站密码" });
-        expect((await call("GET", "/api/account/name-check?name=a", undefined, { "X-Site-User": "aoi" })).status).toBe(200);
+        expect((await call("GET", "/api/account/name-check?name=a")).status).toBe(200);
+    });
+});
+
+describe("注册的邀请码（M8-3 第 2 步）", () => {
+    it("没设邀请码：开发、测试时随便注册；部署以后不让注册", async () => {
+        const open = await serve();
+        expect((await open.call("GET", "/api/account/register-info")).data).toEqual({ inviteRequired: false });
+        expect((await open.register("a@x.com", "阿明")).status).toBe(200);
+        await new Promise<void>((resolve) => server!.close(() => { server = null; resolve(); }));
+        const closed = await serve({ openWithoutInvite: false });
+        expect((await closed.call("GET", "/api/account/register-info")).data).toEqual({ inviteRequired: true });
+        const res = await closed.register("a@x.com", "阿明");
+        expect(res.status).toBe(403);
+        expect(res.data.error).toBe(INVITE_NOT_SET);
+    });
+
+    it("设了邀请码：要填对；存的是算过的哈希", async () => {
+        const { db, call } = await serve();
+        db.setInviteHash(await hashPassword("春天来了"));
+        expect(db.inviteHash()).not.toContain("春天来了");
+        expect((await call("GET", "/api/account/register-info")).data).toEqual({ inviteRequired: true });
+        const reg = (invite?: string) => call("POST", "/api/account/register",
+            { email: "a@x.com", nickname: "阿明", password: "password1", ...(invite !== undefined ? { invite } : {}) });
+        for (const wrong of [undefined, "", "春天"]) {
+            const res = await reg(wrong);
+            expect(res.status, String(wrong)).toBe(403);
+            expect(res.data.error, String(wrong)).toBe(INVITE_WRONG);
+        }
+        expect(db.list()).toHaveLength(0);
+        expect((await reg("春天来了")).status).toBe(200);
+    });
+
+    it("同一个网络输错邀请码太多次：先歇一会儿", async () => {
+        const { db, call, tick } = await serve();
+        db.setInviteHash(await hashPassword("春天来了"));
+        const reg = (invite: string, n: number) => call("POST", "/api/account/register",
+            { email: `a${n}@x.com`, nickname: `阿明${n}`, password: "password1", invite });
+        for (let i = 0; i < LIMITS.inviteFailures.max; i++) expect((await reg("错的", i)).data.error).toBe(INVITE_WRONG);
+        const blocked = await reg("春天来了", 99);
+        expect(blocked.status).toBe(429);
+        tick(LIMITS.inviteFailures.windowMs + 1);
+        expect((await reg("春天来了", 99)).status).toBe(200);
     });
 });

@@ -8,14 +8,15 @@
 //   PATCH  /api/account/me                 改昵称
 //   POST   /api/account/password           改密码（别的设备上的登录都作废）
 //   POST   /api/account/dev-login          开发时才有：一点就登录"测试账户 1～5"
+//   GET    /api/account/register-info      注册要不要填邀请码
 //
 // 登录以后，网页每个请求在请求头 X-Aoi-Session 里带上会话令牌。
-// （没用 Authorization：网站密码现在占着它，见计划书 3.5 节）
+// （没用 Authorization：当初网站密码占着它，见计划书 3.5 节）
 //
-// 谁能用：和派系工坊一样，部署以后只认"本机来的、Caddy 核对过网站密码"的请求（tools/deploy/Caddyfile.template 的 /api/*）。
-// 所以 M8-1 到 M8-3 之间，网站密码就是注册的邀请码，不用另做。
+// 谁能用：谁都能打开网站（M8-3 第 2 步去掉了网站密码），注册要填邀请码（管理员在 Mac 上跑 set-invite-code.sh 设，
+// 存的是算过的哈希）。部署以后只认本机来的请求（Caddy 转过来的）。
 import express, { type Application, type Request, type RequestHandler, type Response } from "express";
-import { isLocalAddress, SITE_USER_HEADER } from "../factionApi.js";
+import { isLocalAddress } from "../factionApi.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accountStore.js";
 import { emailProblem, nicknameProblem, normalizeEmail, passwordProblem } from "./names.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "./passwords.js";
@@ -51,16 +52,25 @@ export interface NameCheck {
 export const view = (a: Account): AccountView => ({ id: a.id, email: a.email, nickname: a.nickname, admin: a.admin, mustChangePassword: a.mustChangePassword });
 
 export const NAME_TAKEN = "这个名字已经有人注册了";
+export const INVITE_WRONG = "邀请码不对";
+export const INVITE_NOT_SET = "还没开放注册（管理员还没设邀请码）";
+
+/** 注册要不要填邀请码 */
+export interface RegisterInfo {
+    inviteRequired: boolean;
+}
 export const MUST_CHANGE_PASSWORD = "先改密码：管理员给你重置过密码";
 
 export interface AccountApiOptions {
     accounts?: AccountStore;
-    /** 部署以后守"本机来的、过了网站密码"这一道（同 factionApi.ts） */
+    /** 部署以后守"本机来的"这一道（同 factionApi.ts） */
     guard?: boolean;
     /** 开发时的"测试账户 1～5" */
     devAccounts?: boolean;
     /** 账户总数上限 */
     maxUsers?: number;
+    /** 没设邀请码时能不能注册：开发、测试时能（不用设），部署以后不能 */
+    openWithoutInvite?: boolean;
     limiter?: RateLimiter;
 }
 
@@ -77,15 +87,12 @@ export function sessionToken(req: Request): string {
 }
 
 /**
- * 部署以后守的那一道（和派系工坊一样）：只认本机来的（Caddy 转过来的）、Caddy 核对过网站密码的请求。
+ * 部署以后守的那一道（和派系工坊一样）：只认本机来的请求（Caddy 转过来的）。万一 2567 端口被直接暴露到外面也不认。
  * guard 是 false（开发、测试）时不守
  */
 export function siteGuard(guard: boolean): RequestHandler {
     return (req, res, next) => {
-        if (!guard) return next();
-        if (!isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
-        const user = req.headers[SITE_USER_HEADER];
-        if (typeof user !== "string" || user === "") return fail(res, 403, "要先输入网站密码");
+        if (guard && !isLocalAddress(req.socket.remoteAddress)) return fail(res, 403, "这个接口只能从服务器本机访问");
         next();
     };
 }
@@ -107,6 +114,7 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
     const devAccounts = opts.devAccounts ?? !production;
     const maxUsers = opts.maxUsers ?? (Number(process.env.AOI_MAX_USERS) || 500);
     const limiter = opts.limiter ?? new RateLimiter();
+    const openWithoutInvite = opts.openWithoutInvite ?? !production;
 
     /** 请求是从哪个 IP 来的：部署以后都是 Caddy 转过来的，真正的 IP 在 Caddy 加的 X-Forwarded-For 里 */
     const ipOf = (req: Request): string => {
@@ -142,9 +150,22 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
         res.json(body);
     });
 
+    api.get("/api/account/register-info", (_req, res) => {
+        const body: RegisterInfo = { inviteRequired: accounts.inviteHash() !== null || !openWithoutInvite };
+        res.json(body);
+    });
+
     api.post("/api/account/register", async (req, res) => {
         const ip = ipOf(req);
         if (limited(res, `register:${ip}`, LIMITS.registerPerIp, "这个网络今天注册的账户太多了")) return;
+        if (limited(res, `invite:${ip}`, LIMITS.inviteFailures, "邀请码输错太多次了")) return;
+        // 邀请码（M8-3 第 2 步）：设了就要对；没设时部署以后不让注册，开发、测试时随便
+        const invite = accounts.inviteHash();
+        if (invite === null && !openWithoutInvite) return fail(res, 403, INVITE_NOT_SET);
+        if (invite !== null && !(await verifyPassword(str(req.body?.invite), invite))) {
+            limiter.hit(`invite:${ip}`, LIMITS.inviteFailures.windowMs);
+            return fail(res, 403, INVITE_WRONG);
+        }
         const email = normalizeEmail(str(req.body?.email));
         const nickname = str(req.body?.nickname).trim();
         const password = str(req.body?.password);
