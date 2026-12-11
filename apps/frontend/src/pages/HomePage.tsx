@@ -6,7 +6,7 @@ import { requireName } from "../app/profile.ts";
 import { href, navigate } from "../app/router.ts";
 import { assetUrl } from "../aoi/assets.ts";
 import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom, useOnline, type SavedSeat } from "../net.ts";
-import { useAccount } from "../app/account.ts";
+import { requireLogin, useAccount } from "../app/account.ts";
 import { loadMyGames, useMyGames } from "./games/data.ts";
 import type { MyGame } from "./games/api.ts";
 import { UPDATES } from "./updates.ts";
@@ -68,6 +68,14 @@ export function HomePage() {
                             <a className="home-other" href={href({ name: "local" })}>
                                 <b>本地试玩</b>
                                 <span>一台电脑轮流操作，测规则用</span>
+                            </a>
+                            {/* 我的对局（M8-3）：没登录先弹登录框，登好了再过去 */}
+                            <a
+                                className="home-other home-other-wide" href={href({ name: "games" })}
+                                onClick={(e) => { if (account === null) { e.preventDefault(); requireLogin(() => navigate({ name: "games" }), "登录以后看自己的对局"); } }}
+                            >
+                                <b>我的对局</b>
+                                <span>打过的每一局：接着打、看回放，还有我的战绩</span>
                             </a>
                         </div>
                     </div>

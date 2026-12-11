@@ -110,6 +110,8 @@
 .home-other:disabled { opacity: .45; cursor: not-allowed; }
 .home-other b { font-size: 14px; }
 .home-other span { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+/* 占满一行：名字和说明排在一行里 */
+.home-other-wide { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; }
 .home-console .ui-notice { margin: 0 0 16px; }
 
 /* ---------- 标题下面的测试群：白底二维码（扫码要留白边），右边群名、群号 ---------- */
