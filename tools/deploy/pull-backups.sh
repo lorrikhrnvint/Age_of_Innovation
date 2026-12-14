@@ -23,7 +23,7 @@ if [ -z "${OSS_BUCKET:-}" ]; then
 fi
 
 OSS="ossutil -c $AOI_ROOT/ossutil.conf"
-PREFIX="oss://$OSS_BUCKET/backups"
+PREFIX="oss://$OSS_BUCKET/${OSS_PREFIX:-backups}"
 
 case "${1:-}" in
     --now)
@@ -37,8 +37,8 @@ case "${1:-}" in
     *) sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
 
-step "OSS 上的备份（oss://$OSS_BUCKET/backups/）"
-names=$(remote "$OSS ls $PREFIX/ -s" | grep -o 'aoi-[0-9]\{8\}-[0-9]\{6\}\.sqlite' | sort -r || true)
+step "OSS 上的备份（$PREFIX/）"
+names=$(remote "$OSS ls $PREFIX/" | grep -o 'aoi-[0-9]\{8\}-[0-9]\{6\}\.sqlite' | sort -r || true)
 if [ -z "$names" ]; then
     echo "OSS 上还没有备份"
     exit 1

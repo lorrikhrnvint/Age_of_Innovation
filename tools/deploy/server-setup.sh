@@ -9,6 +9,9 @@ AOI_USER="${1:-ubuntu}"     # 平时登录、跑游戏服务器的用户（setup
 NPM_REGISTRY="${NPM_REGISTRY:-}"   # npm 从哪下载依赖；空着就用默认的 npmjs
 OSS_BUCKET="${OSS_BUCKET:-}"       # 存档备份放到哪个 OSS 存储空间（bucket）
 OSS_REGION="${OSS_REGION:-}"       # 它在哪个地域，比如 cn-shanghai（要和这台服务器同一个地域，走内网）
+OSS_PREFIX="${OSS_PREFIX:-backups}"  # 放在存储空间的哪个文件夹：新服务器 backups，旧服务器 old-backups
+OSS_PUBLIC="${OSS_PUBLIC:-}"       # yes：这台服务器和存储空间不在同一个地域，走外网地址（旧服务器）
+BACKUP_CRON="${BACKUP_CRON:-0 4 */3 * *}"   # 定时备份多久一次（cron 写法）。旧服务器过渡期每 10 分钟：*/10 * * * *
 OSSUTIL_VERSION=2.4.1
 OSSUTIL_SHA256=57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f
 AOI_ROOT=/srv/aoi
@@ -127,23 +130,29 @@ else
 [default]
 mode = $1
 region = $OSS_REGION
-endpoint = https://oss-$OSS_REGION-internal.aliyuncs.com
+endpoint = $endpoint
 CONF
         chown "$AOI_USER:" "$AOI_ROOT/ossutil.conf"
         chmod 600 "$AOI_ROOT/ossutil.conf"
     }
+    if [ "$OSS_PUBLIC" = yes ]; then
+        endpoint="https://oss-$OSS_REGION.aliyuncs.com"             # 外网：不在同一个地域
+    else
+        endpoint="https://oss-$OSS_REGION-internal.aliyuncs.com"    # 内网：同一个地域，不花流量费
+    fi
     echo "$OSS_BUCKET" > "$AOI_ROOT/oss-bucket"
+    echo "$OSS_PREFIX" > "$AOI_ROOT/oss-prefix"
     ok=""
     # 两种取角色的方式都试一下：新实例有的只认加固模式（Ali-EcsRamRole）
     for mode in EcsRamRole Ali-EcsRamRole; do
         write_conf "$mode"
-        if ossutil -c "$AOI_ROOT/ossutil.conf" ls "oss://$OSS_BUCKET/backups/" -s >/dev/null 2>"$AOI_ROOT/ossutil.err"; then
+        if ossutil -c "$AOI_ROOT/ossutil.conf" ls "oss://$OSS_BUCKET/$OSS_PREFIX/" >/dev/null 2>"$AOI_ROOT/ossutil.err"; then
             ok=$mode; break
         fi
     done
     if [ -n "$ok" ]; then
         rm -f "$AOI_ROOT/ossutil.err"
-        echo "连上 OSS 了：oss://$OSS_BUCKET（$ok）"
+        echo "连上 OSS 了：oss://$OSS_BUCKET/$OSS_PREFIX/（$ok，$endpoint）"
     else
         echo "连不上 OSS，报错是："
         cat "$AOI_ROOT/ossutil.err"
@@ -153,10 +162,14 @@ CONF
     fi
 fi
 
-# 第三格 */3：每个月的 1、4、7 … 28、31 号。月底到下个月 1 号会隔得短一点（多备份一次，没坏处）
-step "每 3 天凌晨 4 点备份一次存档"
-cron_line="0 4 */3 * * bash $AOI_ROOT/current/tools/deploy/server-backup.sh >> $AOI_ROOT/backups/backup.log 2>&1"
-( crontab -u "$AOI_USER" -l 2>/dev/null | grep -v 'server-backup.sh' || true; echo "$cron_line" ) | crontab -u "$AOI_USER" -
+# 默认 0 4 */3 * *：每 3 天凌晨 4 点（第三格 */3：每个月的 1、4、7 … 28、31 号，月底到下个月 1 号会隔得短一点）
+step "定时备份存档（$BACKUP_CRON），以及换服务器过渡期的看门狗"
+backup_line="$BACKUP_CRON bash $AOI_ROOT/current/tools/deploy/server-backup.sh >> $AOI_ROOT/backups/backup.log 2>&1"
+# 看门狗：只在“转给旧服务器”模式下干活，平时一启动就退出（见 server-watchdog.sh）
+watchdog_line="* * * * * bash $AOI_ROOT/current/tools/deploy/server-watchdog.sh >> $AOI_ROOT/backups/watchdog.log 2>&1"
+( crontab -u "$AOI_USER" -l 2>/dev/null | grep -v -e 'server-backup.sh' -e 'server-watchdog.sh' || true
+  echo "$backup_line"
+  echo "$watchdog_line" ) | crontab -u "$AOI_USER" -
 crontab -u "$AOI_USER" -l
 
 step "服务器准备好了"
