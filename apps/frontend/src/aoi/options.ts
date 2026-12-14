@@ -246,10 +246,12 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     if (distance === 0) {
         // 蜥蜴的免费工坊：可以直接建在家园地形上；铲子还没用的话，等于放弃铲子
         if (!free) return [choice(state, seat, "这里已经是家园地形，铲子用不上", move)];
-        return [choice(state, seat, spades > 0 ? "放弃免费铲子，在这里建免费工坊（不花钱）" : "建免费工坊（不花钱）",
-            { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
+        // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，工坊放到任意一个空的家园地形格上，够不着的也行
+        const label = d.anyHome === true ? (spades > 0 ? "不用免费铲子，把工坊放在这里（不花钱，不用在范围内）" : "把工坊放在这里（不花钱，不用在范围内）")
+            : spades > 0 ? "放弃免费铲子，在这里建免费工坊（不花钱）" : "建免费工坊（不花钱）";
+        return [choice(state, seat, label, { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
     }
-    if (spades === 0) return []; // 蜥蜴的铲子已经用掉了，免费工坊只能建在家园地形上
+    if (spades === 0) return []; // 蜥蜴的铲子已经用掉（或者放弃）了，免费工坊只能建在家园地形上
     const most = Math.min(spades, distance);
     // 这一格改成家园地形了，多的才能用到下一格，不然作废
     const leftText = (used: number) => {

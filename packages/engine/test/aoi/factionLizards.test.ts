@@ -33,6 +33,65 @@ describe("蜥蜴组成城市以后", () => {
     it("别的派系组成城市不拿", () => {
         expect(factionTriggers(game, [{ ...founded, seat: swamp }]).state.pending).toEqual(game.pending);
     });
+    it("DIY@洛瑞 是二选一：铲子决策带 anyHome（也可以把工坊放到任意一个空的家园地形格上）；官方版不带", () => {
+        expect(factionTriggers(diy(game), [founded]).state.pending.slice(1)).toEqual([
+            { id: expect.any(String), seat: plains, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true, anyHome: true },
+        ]);
+        expect(factionTriggers(game, [founded]).state.pending[1]).not.toHaveProperty("anyHome");
+    });
+});
+
+describe("DIY@洛瑞 的二选一：不用铲子，把工坊放到任意一个空的家园地形格上", () => {
+    // 够不着的一个空格，改成平原；另一个够不着的空格不是平原
+    const far = Object.keys(game.hexes).filter((h) => game.hexes[h].structure === null && !isInReach(game, plains, h)
+        && terrainDistance(game.hexes[h].terrain, "plains") > 0);
+    const [home, other] = far;
+    const p = game.players[plains];
+    const withDecision = (d: Partial<Extract<GameState["pending"][number], { kind: "spades" }>>): GameState => ({
+        ...game,
+        hexes: { ...game.hexes, [home]: { ...game.hexes[home], terrain: "plains" } },
+        pending: [{ id: "s", seat: plains, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true, ...d }],
+    });
+    const s = withDecision({ anyHome: true });
+    const use = (id: string, hex: HexId, build: boolean) => ({ t: "decide", id, choice: { kind: "spades", hex, build } }) as const;
+
+    it("够不着的家园地形格也能放：不花钱、不改造，铲子就不用了；算建了一座工坊", () => {
+        expect(isInReach(s, plains, home)).toBe(false);
+        expect(validateMove(s, plains, use("s", home, true))).toBeNull();
+        const { state, events } = applyMove(s, plains, use("s", home, true));
+        expect(state.hexes[home].structure).toMatchObject({ owner: plains, type: "workshop", neutral: false });
+        expect(events.some((e) => e.type === "terraformed")).toBe(false);
+        expect(events).toContainEqual({ type: "built", seat: plains, hex: home, structure: "workshop" });
+        expect(state.players[plains]).toMatchObject({ coins: p.coins, tools: p.tools, buildingsLeft: { workshop: p.buildingsLeft.workshop - 1 } });
+        expect(state.turn!.builtHexes).toContain(home);
+        expect(state.pending).toEqual([]);
+    });
+    it("不能改造：够不着的格子不是家园地形还是 not-in-reach；家园地形上只改造不建不行", () => {
+        expect(validateMove(s, plains, use("s", other, true))).toBe("not-in-reach");
+        expect(validateMove(s, plains, use("s", other, false))).toBe("not-in-reach");
+        expect(validateMove(s, plains, use("s", home, false))).toBe("invalid-choice");
+    });
+    it("没有 anyHome（官方、pyc 的蜥蜴）：够不着的家园地形格放不了", () => {
+        expect(validateMove(withDecision({}), plains, use("s", home, true))).toBe("not-in-reach");
+    });
+    it("用了铲子就选定了：留着的免费工坊不带 anyHome，只能建在可达范围内", () => {
+        const dig = Object.keys(s.hexes).find((h) => s.hexes[h].structure === null && isInReach(s, plains, h)
+            && terrainDistance(s.hexes[h].terrain, "plains") === 1)!;
+        const { state } = applyMove(s, plains, use("s", dig, false));
+        expect(state.pending).toEqual([{ id: "s-rest", seat: plains, kind: "spades", spades: 0, canBuild: true, freeWorkshop: true }]);
+        expect(validateMove(state, plains, use("s-rest", home, true))).toBe("not-in-reach");
+        expect(validateMove(state, plains, use("s-rest", dig, true))).toBeNull();
+    });
+    it("放弃铲子：还是可以放到任意一个空的家园地形格上", () => {
+        const { state } = applyMove(s, plains, { t: "decide", id: "s", choice: { kind: "spades", skip: true } });
+        expect(state.pending).toEqual([{ id: "s-rest", seat: plains, kind: "spades", spades: 0, canBuild: true, freeWorkshop: true, anyHome: true }]);
+        expect(validateMove(state, plains, use("s-rest", home, true))).toBeNull();
+        expect(applyMove(state, plains, use("s-rest", home, true)).state.pending).toEqual([]);
+    });
+    it("规划板上没有工坊了：放不了", () => {
+        const none = withPlayer(s, plains, { buildingsLeft: { ...p.buildingsLeft, workshop: 0 } });
+        expect(validateMove(none, plains, use("s", home, true))).toBe("limit-reached");
+    });
 });
 
 describe("这一次改造并建造", () => {

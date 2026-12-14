@@ -148,13 +148,16 @@ export function workshopsOnMap(state: GameState, seat: Seat): number {
 }
 
 /**
- * 组成城市时的派系能力：任选学科前进几次、几本任选颜色的书（猫人族）；几能量，再来一次改造并建造（蜥蜴）。
+ * 组成城市时的派系能力：任选学科前进几次、几本任选颜色的书（猫人族）；几能量，再来一次改造并建造（蜥蜴）；
+ * 把一座工坊放到任意一个空的家园地形格上（cityHomeWorkshop；和"再来一次改造并建造"都有时二选一，蜥蜴 DIY@洛瑞）。
  * 能力板块"建城"的 4 分、1 本书，创新板块"老桥"城里每座桥的金币和学科（过去与未来扩展）也在这里给。
  * 地图上组成城市时由 factionTriggers 调用；宫殿板块 11 直接拿城市板块（算组成了一座城市，cityId 是 -1）时由 palaceBonus 调用。
  * 要选的排在这座城市"选城市板块"的决策后面
  */
 export function factionCityRewards(state: GameState, seat: Seat, cityId: number, id: string): Applied {
-    const def = factionOf(state, seat).city ?? {};
+    const faction = factionOf(state, seat);
+    const def = faction.city ?? {};
+    const homeWorkshop = faction.cityHomeWorkshop === true;
     let player = state.players[seat];
     const events: GameEvent[] = [];
     const decisions: Decision[] = [];
@@ -178,11 +181,11 @@ export function factionCityRewards(state: GameState, seat: Seat, cityId: number,
         events.push({ type: "resources", seat, delta: { coins: reward.coins * n }, reason: "innovationCity" });
         for (let k = 0; k < n; k++) decisions.push({ id: `${id}-${i}-${k}`, seat, kind: "scienceLevels", levels: reward.levels });
     }
-    if (events.length === 0 && decisions.length === 0 && Object.keys(def).length === 0) return { state, events: [] };
+    if (events.length === 0 && decisions.length === 0 && Object.keys(def).length === 0 && !homeWorkshop) return { state, events: [] };
     const reward = factionReward(player, def, id);
     player = reward.player;
     events.push(...reward.events);
-    decisions.push(...reward.decisions);
+    decisions.push(...homeWorkshopChoice(reward.decisions, homeWorkshop, seat, id));
     return {
         state: {
             ...state,
@@ -191,6 +194,18 @@ export function factionCityRewards(state: GameState, seat: Seat, cityId: number,
         },
         events,
     };
+}
+
+/**
+ * 组成城市时"把一座工坊放到任意一个空的家园地形格上"（FactionDef.cityHomeWorkshop，蜥蜴 DIY@洛瑞）。没有这一项时原样返回。
+ *  - 这次的奖励里有"免费铲子 + 免费工坊"（编号 `${id}-spade`）：二选一，给那个铲子决策带上 anyHome
+ *  - 没有：单独排一个放工坊的决策（和宫殿板块 16 放行会同一种，编号 `${id}-workshop`）
+ */
+function homeWorkshopChoice(decisions: Decision[], homeWorkshop: boolean, seat: Seat, id: string): Decision[] {
+    if (!homeWorkshop) return decisions;
+    const both = (d: Decision) => d.kind === "spades" && d.freeWorkshop === true && d.id === `${id}-spade`;
+    if (decisions.some(both)) return decisions.map((d) => (both(d) ? { ...d, anyHome: true as const } : d));
+    return [...decisions, { id: `${id}-workshop`, seat, kind: "placeBuilding", structure: "workshop" }];
 }
 
 /** 派系数值表里"组成城市时"的那一组奖励（猫人族、蜥蜴、城市规划师） */

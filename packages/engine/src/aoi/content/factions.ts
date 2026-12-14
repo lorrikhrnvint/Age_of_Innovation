@@ -57,6 +57,11 @@ export interface FactionDef {
      */
     city?: { levels?: number; books?: number; power?: number; spadeAndWorkshop?: boolean; freeGuild?: boolean; schoolGuildVp?: number; reach?: number };
     /**
+     * 组成城市时：可以把一座工坊放到任意一个空的家园地形格上（不用在可达范围内，不能改造，不花钱；和宫殿板块 16 放行会一样，可以不放）。
+     * city 里也有 spadeAndWorkshop 时是二选一：要么用那 1 把免费铲子改造并免费建工坊，要么不用铲子这样放一座（蜥蜴，DIY@洛瑞）
+     */
+    cityHomeWorkshop?: boolean;
+    /**
      * 版图上自己的建筑（中立的也算）能量值合计（附楼 +1）第一次到达或越过 every 的每个倍数时，拿 reward
      * （和"组成城市时"同一组奖励；reach：铲子和免费工坊的可达范围再 +N）。每个倍数一局一次（猫人族、蜥蜴、城市规划师 pyc）
      */
@@ -219,7 +224,7 @@ export const DIY_FACTIONS: Partial<Record<FactionId, Partial<FactionDef>>> = {
     felines: { startAnnexes: 1 },
     goblins: { perSpade: { coins: 2, power: 1 } },
     illusionists: { powerAction: { discount: 1, vp: byCount(() => 2), anyOccupied: true } },
-    lizards: { start: { tools: 1 }, city: { power: 3, spadeAndWorkshop: true } },
+    lizards: { start: { tools: 1 }, city: { power: 3, spadeAndWorkshop: true }, cityHomeWorkshop: true },
     moles: { tunnel: { tools: 1, vp: byCount(() => 4), levels: 1 } },
     monks: { startScience: {}, scienceChoices: 1, allWorkshopsCompetency: true },
     navigators: { start: { scholars: 1 }, startScience: { law: 2 }, riverWorkshop: { vp: 2, coins: 1 } },

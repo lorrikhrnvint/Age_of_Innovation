@@ -546,7 +546,7 @@ function lastTurnText(log: LogEntry[], state: GameState, namer: Namer): string |
     const seat = log[i].seat;
     const moves: string[] = [];
     for (; i >= 0 && log[i].seat === seat; i--) {
-        if (log[i].move.t !== "endTurn") moves.unshift(describeMove(log[i].move, namer, state.players[seat]?.free?.resources === true));
+        if (log[i].move.t !== "endTurn") moves.unshift(describeMove(log[i].move, namer, state.players[seat]?.free?.resources === true, log[i].events));
     }
     if (moves.length === 0) return null;
     return `上一回合 · ${namer.name(seat)}：${moves.join("；")}`;

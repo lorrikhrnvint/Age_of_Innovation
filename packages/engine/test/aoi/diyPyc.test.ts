@@ -739,12 +739,12 @@ describe("第 3b 步：猫人族、蜥蜴、城市规划师（建筑能量值每
             s = applyMove(s, swamp, { t: "decide", id: s.pending[0].id, choice: { kind: "spades", skip: true } }).state;
             expect(s.pending[0]).toMatchObject({ kind: "spades", spades: 0, freeWorkshop: true, reach: 1 });
         });
-        it("官方、DIY@洛瑞 的蜥蜴组城那一次：决定还是原来的样子，没有 reach", () => {
-            for (const g of [base, withDiyTiles(base)]) {
+        it("官方、DIY@洛瑞 的蜥蜴组城那一次：决定还是原来的样子，没有 reach（12-15：洛瑞版多了二选一的 anyHome）", () => {
+            for (const [g, more] of [[base, {}], [withDiyTiles(base), { anyHome: true }]] as const) {
                 const s = withPlayer(g, swamp, { faction: "lizards" });
                 const { state } = factionCityRewards({ ...s, pending: [] }, swamp, -1, "city-test");
                 const spade = state.pending.find((d) => d.kind === "spades")!;
-                expect(spade).toEqual({ id: "city-test-spade", seat: swamp, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true });
+                expect(spade).toEqual({ id: "city-test-spade", seat: swamp, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true, ...more });
             }
         });
         it("pyc 蜥蜴组成城市：没有派系奖励了", () => {

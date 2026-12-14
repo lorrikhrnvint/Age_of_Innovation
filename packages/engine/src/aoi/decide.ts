@@ -310,6 +310,8 @@ export function validateSpades(
     if (lastBuild && (!build || hex !== d.firstHex || flight || tunnel)) return "invalid-choice";
     // 已经是家园地形，铲子没地方用。蜥蜴的免费工坊可以直接建在家园地形上：铲子还没用的话，等于放弃铲子
     const directWorkshop = distance === 0 && build && d.freeWorkshop === true;
+    // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，把工坊放到任意一个空的家园地形格上，不用在可达范围内
+    const anywhere = directWorkshop && d.anyHome === true && !flight && !tunnel;
     if (distance === 0 && !lastBuild && !directWorkshop) return "invalid-choice";
     // 蜥蜴的铲子已经用在别的格子上了，剩下的免费工坊只能建在家园地形上
     if (d.spades === 0 && distance > 0) return "invalid-choice";
@@ -338,7 +340,7 @@ export function validateSpades(
         if (d.flown === true) return "invalid-choice";
         const flightError = validateFlight(state, seat, hex);
         if (flightError !== null) return flightError;
-    } else if (!lastBuild && !isInReach(state, seat, hex, d.reach ?? 0)) { // reach：蜥蜴 pyc 那一次范围 +N，平常是 0
+    } else if (!lastBuild && !anywhere && !isInReach(state, seat, hex, d.reach ?? 0)) { // reach：蜥蜴 pyc 那一次范围 +N，平常是 0
         return "not-in-reach";
     }
     const tools = tunnel ? { tools: tunnelTools(state, seat) } : {};
@@ -418,7 +420,8 @@ export function applySpades(
     // 蜥蜴的那一次：先用铲子（或者放弃铲子），再放免费工坊。用铲子的这一格可以顺带建；
     // 没建的话免费工坊留着（spades 为 0），可以建在可达范围内任意一格家园地形上
     const keepWorkshop = d.freeWorkshop === true && !build;
-    const { freeWorkshop: _free, ...base } = d;
+    // 铲子用了，二选一就选定了：anyHome 不往下带，留着的免费工坊只能建在可达范围内
+    const { freeWorkshop: _free, anyHome: _any, ...base } = d;
     const marks = {
         ...(firstHex !== undefined ? { firstHex } : {}), ...(flight ? { flown: true } : {}), ...(tunnel ? { tunneled: true } : {}),
     };
@@ -453,7 +456,8 @@ function spadesBuildQuestion(d: Extract<Decision, { kind: "spades" }>, empty: bo
 }
 
 /**
- * 放弃免费铲子。蜥蜴那一次还没用铲子时，放弃的只是铲子：免费工坊留着，接着在家园地形上放（spades 为 0 的决策）；
+ * 放弃免费铲子。蜥蜴那一次还没用铲子时，放弃的只是铲子：免费工坊留着，接着在家园地形上放（spades 为 0 的决策；
+ * 带 anyHome 的照样带着：铲子没用，还是可以放到任意一个空的家园地形格上）；
  * 放弃的是多的那几把（第一格已经改成家园地形了）：行动阶段的铲子接着问要不要在第一格建工坊；
  * 别的情况和 applySkip 一样，整个决策移出队列
  */

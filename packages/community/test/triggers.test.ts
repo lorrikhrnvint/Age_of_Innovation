@@ -3,7 +3,7 @@
 // 这 6 份记录只在测试里（和 M7-2 一样不进游戏）：在派系工坊里照着录，编号就是一样的。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionModule, getLegalMoves, validateMove,
+    applyMove, clearFactions, factionModule, getLegalMoves, isInReach, validateMove,
     type Decision, type FactionId, type GameEvent, type GameState, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, acceptFaction, defaultParams, recordToModule, registerRecord, validateRecord, type FactionRecord, type Params } from "../src/index.ts";
@@ -322,6 +322,59 @@ describe("同时等着两个选能力板块的决策", () => {
         const first = applyMove(after.state, seat, { t: "decide", id: both[0].id, choice: { kind: "competency", tile } }).state;
         const again = { t: "decide" as const, id: both[1].id, choice: { kind: "competency" as const, tile } };
         expect(validateMove(first, seat, again)).not.toBeNull();
+    });
+});
+
+// 12-15：蜥蜴（DIY@洛瑞）组城的二选一进了清单（cityHomeWorkshop，引擎会处理的一项）
+describe("组成城市时，把一座工坊放到任意一个空的家园地形格上", () => {
+    const cityParams = (over: Params): Params => params("city", over);
+    /** 够不着的一个空格，改成 seat 的家园地形 */
+    const farHome = (state: GameState, seat: Seat): { state: GameState; hex: string } => {
+        const home = state.players[seat].homeTerrain;
+        const hex = Object.keys(state.hexes).find((h) => state.hexes[h].structure === null && state.hexes[h].terrain !== home && !isInReach(state, seat, h))!;
+        return { state: { ...state, hexes: { ...state.hexes, [hex]: { ...state.hexes[hex], terrain: home } } }, hex };
+    };
+    // 宫殿、学校、行会 + 新建工坊：4 座 8 点组成城市
+    const found = (id: FactionId) => scene(id, ["palace", "school", "guild"], (_s, row) => ({ t: "terraformAndBuild", hex: row[3], spades: 0, build: true }));
+
+    it("只选这一项：选城市板块后面排一个放工坊的决策，哪块空的家园地形都行，不花钱，可以不放", () => {
+        const id = registerRecord({ ...blank("游侠"), abilities: [{ item: "cityHomeWorkshop", params: {} }] });
+        const { after, seat } = found(id);
+        const place = decisionsOf(after.state, seat, "placeBuilding");
+        expect(place).toEqual([{ id: expect.any(String), seat, kind: "placeBuilding", structure: "workshop" }]);
+        expect(decisionsOf(after.state, seat, "spades")).toEqual([]);
+        const { state, hex } = farHome(after.state, seat);
+        const before = state.players[seat];
+        const move = { t: "decide" as const, id: place[0].id, choice: { kind: "placeBuilding" as const, hex } };
+        expect(validateMove(state, seat, move)).toBeNull();
+        const placed = applyMove(state, seat, move).state;
+        expect(placed.hexes[hex].structure).toMatchObject({ owner: seat, type: "workshop", neutral: false });
+        expect(placed.players[seat]).toMatchObject({ coins: before.coins, tools: before.tools, buildingsLeft: { workshop: before.buildingsLeft.workshop - 1 } });
+        expect(validateMove(state, seat, { t: "decide", id: place[0].id, choice: { kind: "placeBuilding", skip: true } })).toBeNull();
+    });
+    it("和“免费铲子并免费建工坊”一起选：二选一，一个铲子决策带 anyHome，够不着的家园地形格也能放", () => {
+        const id = registerRecord({
+            ...blank("洛瑞蜥蜴"),
+            abilities: [{ item: "city", params: cityParams({ power: 3, spadeAndWorkshop: true }) }, { item: "cityHomeWorkshop", params: {} }],
+        });
+        const { after, seat } = found(id);
+        expect(decisionsOf(after.state, seat, "placeBuilding")).toEqual([]);
+        const spades = decisionsOf(after.state, seat, "spades");
+        expect(spades).toEqual([{ id: expect.any(String), seat, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true, anyHome: true }]);
+        const { state, hex } = farHome(after.state, seat);
+        const move = { t: "decide" as const, id: spades[0].id, choice: { kind: "spades" as const, hex, build: true } };
+        expect(validateMove(state, seat, move)).toBeNull();
+        const placed = applyMove(state, seat, move).state;
+        expect(placed.hexes[hex].structure).toMatchObject({ owner: seat, type: "workshop" });
+        expect(decisionsOf(placed, seat, "spades")).toEqual([]);
+    });
+    it("只选“免费铲子并免费建工坊”（官方蜥蜴）：没有 anyHome，够不着的家园地形格放不了", () => {
+        const id = registerRecord({ ...blank("官方蜥蜴"), abilities: [{ item: "city", params: cityParams({ spadeAndWorkshop: true }) }] });
+        const { after, seat } = found(id);
+        const spades = decisionsOf(after.state, seat, "spades");
+        expect(spades).toEqual([{ id: expect.any(String), seat, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true }]);
+        const { state, hex } = farHome(after.state, seat);
+        expect(validateMove(state, seat, { t: "decide", id: spades[0].id, choice: { kind: "spades", hex, build: true } })).toBe("not-in-reach");
     });
 });
 

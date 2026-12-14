@@ -22,7 +22,7 @@ export function GameLog({ entries, state, namer }: { entries: LogEntry[]; state:
                 <li key={i} style={{ ["--seat-color" as string]: color(e.seat) }}>
                     <p>
                         <span className="log-step num">{i + 1}</span>
-                        <strong>{namer.name(e.seat)}</strong>　{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true)}
+                        <strong>{namer.name(e.seat)}</strong>　{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true, e.events)}
                     </p>
                     {e.events.length > 0 && (
                         <ul>

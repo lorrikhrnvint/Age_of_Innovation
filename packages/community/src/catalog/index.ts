@@ -438,6 +438,10 @@ export const CATALOG: readonly CatalogItem[] = [
             };
         },
     },
+    // 12-15：蜥蜴（DIY@洛瑞）组城的二选一。单独一项，不往上面"组成城市时"里加参数（加了参数，已经存在服务器上的派系编号会变）
+    flagItem("cityHomeWorkshop", "ability",
+        "组成城市时，可以把一座工坊放到任意一个空的家园地形格上（不用在可达范围内，不能改造，不花钱，可以不放）。上面“组成城市时”里也勾了“免费铲子的改造并免费建工坊”的话是二选一：用了铲子就不能这样放",
+        "蜥蜴（DIY@洛瑞）"),
     {
         kind: "code", key: "cityExtra", group: "ability", label: "组成城市时，另外得到（和上面那项“组成城市时”可以一起选）", from: "狸猫族、深海领主、河精灵（DIY）",
         params: [
@@ -717,7 +721,7 @@ const ITEM_CATEGORY: Record<string, CategoryKey> = {
     income: "income", incomePerBridge: "income", bridgeEndIncome: "income", incomePer: "income",
     perSpade: "build", perSpadeLevels: "build", riverWorkshop: "build", riverWorkshopLevels: "build", buildExtra: "build",
     bigBuilding: "build", allWorkshopsCompetency: "build", swapTowerOnUniversity: "build", tunnel: "build",
-    cityMin: "city", cityBridges: "city", city: "city", cityExtra: "city",
+    cityMin: "city", cityBridges: "city", city: "city", cityHomeWorkshop: "city", cityExtra: "city",
     buildingPower: "power", milestone: "power",
     competencyBook: "competency", competencyExtra: "competency",
     trackStep: "track", sailingBonus: "track",

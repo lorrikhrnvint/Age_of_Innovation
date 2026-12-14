@@ -40,13 +40,26 @@ describe("清单和代码对得上", () => {
         const ids: string[] = [];
         for (const id of ALL_FACTION_IDS) {
             for (const r of rules) {
-                const copy = defToRecord(factionDef(id, r), "复制品");
+                // 12-15：DIY@洛瑞 的蜥蜴多了一项 cityHomeWorkshop（组城二选一）。以前复制的是没有这一项的那一份，照那一份算
+                const { cityHomeWorkshop: _added, ...def } = factionDef(id, r);
+                const copy = defToRecord(def, "复制品");
                 if (copy !== null) ids.push(recordId(copy));
             }
         }
         expect(ids).toHaveLength(64);
         // 这个数是在 M7-2 第 4 步的代码上算的
         expect(sha256(ids.join(","))).toBe("1b313f06defcb96a0aee6e87a3ef926894aaffb298e35eb80629b6daa8c4be84");
+    });
+    it("12-15 加的“组成城市时，把一座工坊放到任意一个空的家园地形格上”：现在复制 DIY@洛瑞 的蜥蜴带这一项，编号和以前复制的不一样", () => {
+        const now = factionDef("lizards", { diyBalance: true, diyTiles: true });
+        const { cityHomeWorkshop: _added, ...old } = now;
+        expect(now.cityHomeWorkshop).toBe(true);
+        const copy = defToRecord(now, "复制品")!;
+        expect(copy.abilities.map((a) => a.item)).toEqual(["city", "cityHomeWorkshop"]);
+        expect(recordId(copy)).not.toBe(recordId(defToRecord(old, "复制品")!));
+        // 官方、DIY@pyc 的蜥蜴没有这一项
+        expect(factionDef("lizards").cityHomeWorkshop).toBeUndefined();
+        expect(factionDef("lizards", { diyBalance: true, diyTiles: true, diyFactions: diyFactionsOf({ luorui: false, pyc: true }) }).cityHomeWorkshop).toBeUndefined();
     });
     it("开局变体多了“最后放宫殿”", () => {
         expect(SETUP_VARIANTS).toContain("palace");

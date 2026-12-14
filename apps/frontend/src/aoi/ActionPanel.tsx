@@ -190,7 +190,16 @@ function DecisionControls({ state, d, hexName, send }: {
             }
             if (d.spades === 0) {
                 // 蜥蜴组成城市以后的免费工坊：铲子用掉或者放弃了
-                return <span className="prompt-buttons">{hint("在地图上点一个亮框的家园地形格子，免费建工坊")}{option("skip", { kind: "spades", skip: true }, "不建工坊")}</span>;
+                return <span className="prompt-buttons">{hint(d.anyHome === true ? "在地图上点任意一个亮框的家园地形格子，放一座工坊（不花钱，不用在范围内）" : "在地图上点一个亮框的家园地形格子，免费建工坊")}{option("skip", { kind: "spades", skip: true }, "不建工坊")}</span>;
+            }
+            if (d.anyHome === true && d.canBuild) {
+                // 蜥蜴（DIY@洛瑞）组成城市：二选一
+                return (
+                    <span className="prompt-buttons">
+                        {hint("二选一：① 点一个够得着的亮框格子，用免费铲子改造，可以顺带建工坊（工坊不花钱；只改造不建的话，接着还能把免费工坊建在够得着的家园地形上）；② 不用铲子，直接点任意一个空的家园地形格子放一座工坊（不花钱，不用在范围内）")}
+                        {option("skip", { kind: "spades", skip: true }, "放弃铲子")}
+                    </span>
+                );
             }
             return (
                 <span className="prompt-buttons">

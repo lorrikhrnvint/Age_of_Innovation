@@ -221,8 +221,9 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
 }
 
 /** 把一条指令写成一句话（日志里用）。不含"谁"，调用的地方自己加 */
-export function describeMove(m: Move, n: Namer, noPay = false): string {
+export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly GameEvent[]): string {
     // noPay：走这一步的是开了"无视资源"的电脑，书没有真的付，不写"付几本书"
+    // events：这一步引擎返回的事件（日志里有）。只用来分清免费铲子那一步有没有真的改造
     const paid = (books: Extract<Move, { t: "bookAction" }>["books"]) => (noPay ? "" : `，付 ${describeBundle({ books })}`);
     switch (m.t) {
         case "convert":
@@ -268,7 +269,10 @@ export function describeMove(m: Move, n: Namer, noPay = false): string {
                 case "spades":
                     // 多的铲子都用完以后的那一步（决策编号以 -build 结尾）：在第一格建工坊，或者不建
                     if (m.id.endsWith("-build")) return "skip" in c ? "不建工坊" : `在 ${n.hex(c.hex)} 建工坊`;
-                    return "skip" in c ? "不用免费铲子" : `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? "并建工坊" : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
+                    if ("skip" in c) return "不用免费铲子";
+                    // 蜥蜴的免费工坊直接放在家园地形上（没用铲子，或者铲子已经用在别的格子上了）：这一步没有改造
+                    if (c.build && events !== undefined && !events.some((e) => e.type === "terraformed")) return `直接在 ${n.hex(c.hex)} 建免费工坊`;
+                    return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? "并建工坊" : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
                 case "bridge": return "skip" in c ? "放弃建桥" : `在 ${n.hex(c.a)} 和 ${n.hex(c.b)} 之间建桥`;
                 case "scienceLevels": return "skip" in c ? "放弃学科前进" : `选学科：${DISCIPLINE_NAME[c.discipline]}`;
                 case "bookColor": return `选书：${describeBundle({ books: c.books })}`;
@@ -308,20 +312,29 @@ function spadesText(d: Extract<Decision, { kind: "spades" }>): string {
         if (d.spades === 0) return "铲子都用完了：决定要不要在第一格建工坊";
         return `还多 ${d.spades} 把免费铲子，可以用在别的格子（只能改造）${d.canBuild ? "；用完再决定要不要在第一格建工坊" : ""}`;
     }
+    // 二选一（蜥蜴 DIY@洛瑞 组成城市）：铲子还没用，也可以不用铲子、把工坊放到任意一个空的家园地形格上
+    if (d.anyHome === true && d.canBuild) {
+        if (d.spades === 0) return "把一座工坊放到任意一个空的家园地形格上（不用在范围内，不花钱）";
+        return `二选一：使用 ${d.spades} 把免费铲子，可以顺带建工坊（工坊不花钱）；或者不用铲子，把一座工坊放到任意一个空的家园地形格上（不用在范围内，不能改造）`;
+    }
     if (d.spades === 0) return "免费建一座工坊（建在可达范围内的家园地形上，不花钱）";
     return `使用 ${d.spades} 把免费铲子${d.canBuild ? (d.freeWorkshop === true ? "，可以顺带建工坊（工坊不花钱）" : "，可以顺带建工坊") : ""}`;
 }
 
-/** 派系的一组奖励（组成城市时、建筑能量值合计到 N 的倍数时给的）写成一句话 */
-function factionRewardText(r: FactionReward): string {
+/**
+ * 派系的一组奖励（组成城市时、建筑能量值合计到 N 的倍数时给的）写成一句话。
+ * orInstead：和"再来一次改造并建造"二选一的另一样（蜥蜴 DIY@洛瑞 组成城市时放工坊），写了就接在那一样后面
+ */
+function factionRewardText(r: FactionReward, orInstead?: string): string {
     const parts: string[] = [];
     if (r.power !== undefined) parts.push(`${r.power} 能量`);
     if (r.levels !== undefined) parts.push(`任选学科前进 ${r.levels} 次（每次 1 级）`);
     if (r.books !== undefined) parts.push(`${r.books} 本任选颜色的书`);
     if (r.spadeAndWorkshop === true) {
-        parts.push((r.reach ?? 0) > 0
+        const spade = (r.reach ?? 0) > 0
             ? `再来一次改造并建造：1 把免费铲子（不够再用工具买），建工坊不花钱，铲子和工坊可以用在不同的格子，这一次可达范围 +${r.reach}`
-            : "再来一次改造并建造：1 把免费铲子（不够再用工具买），建工坊不花钱");
+            : "再来一次改造并建造：1 把免费铲子（不够再用工具买），建工坊不花钱";
+        parts.push(orInstead === undefined ? spade : `二选一（可以都不做）：${spade}；或者不用铲子，${orInstead}`);
     }
     if (r.freeGuild === true) {
         parts.push(r.schoolGuildVp === undefined
@@ -463,7 +476,15 @@ export function factionAbilityLines(id: FactionId, options: Pick<SetupOptions, "
     }
     const riverWorkshop = gainAndLevels(f.riverWorkshop, f.riverWorkshopLevels);
     if (riverWorkshop !== null) lines.push(`在河边建工坊，${riverWorkshop}`);
-    if (f.city !== undefined) lines.push(`组成城市时：${factionRewardText(f.city)}`);
+    // 把一座工坊放到任意一个空的家园地形格上（cityHomeWorkshop）：和"再来一次改造并建造"都有时是二选一（蜥蜴 DIY@洛瑞）
+    const homeWorkshop = "把一座工坊放到任意一个空的家园地形格上（不用在可达范围内，不能改造，不花钱）";
+    if (f.city !== undefined) {
+        const choice = f.cityHomeWorkshop === true && f.city.spadeAndWorkshop === true;
+        lines.push(`组成城市时：${factionRewardText(f.city, choice ? homeWorkshop : undefined)}`);
+        if (f.cityHomeWorkshop === true && !choice) lines.push(`组成城市时：可以${homeWorkshop}`);
+    } else if (f.cityHomeWorkshop === true) {
+        lines.push(`组成城市时：可以${homeWorkshop}`);
+    }
     if (f.milestone !== undefined) {
         const m = f.milestone;
         lines.push(`版图上自己的建筑（中立的也算）能量值合计（附楼 +1）第一次到达或越过 ${m.every} 的每个倍数（${m.every}、${m.every * 2}、${m.every * 3}……）时：${factionRewardText(m.reward)}`);

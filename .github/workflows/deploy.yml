@@ -4,7 +4,11 @@
 #   SERVER_ENV       新服务器的 server.env 全文
 #   SERVER_ENV_OLD   旧服务器的 server.env 全文（过渡期才有；切到新服务器以后把这个 Secret 删掉，就只部署新服务器）
 # “批准”靠仓库 Settings → Environments → production 里设的 Required reviewers。
-# 也可以在 Actions 页面手动点 Run workflow 重新部署一次。
+#
+# 部署别的分支：Actions 页面 → Deploy → Run workflow → “Use workflow from” 选那个分支 → Run workflow。
+#   一样先跑 CI、等你批准。那个分支里要有这两个 workflow 文件（从 main 合并过去）。
+#   分支 push 不会自动部署，只有 main 会。
+#   部署分支以后，线上跑的就是那个分支的代码；下次 main 部署时换回 main。
 name: Deploy
 
 on:
@@ -37,6 +41,11 @@ jobs:
           cache: npm
       - name: 装依赖（打包网页要用）
         run: npm ci --no-audit --no-fund
+
+      - name: 要部署的是哪个分支
+        run: |
+          echo "分支：$GITHUB_REF_NAME，提交：$(git log -1 --format='%h %s')"
+          echo "### 部署 \`$GITHUB_REF_NAME\`：$(git log -1 --format='%h %s')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: 准备登录服务器的钥匙和配置
         env:

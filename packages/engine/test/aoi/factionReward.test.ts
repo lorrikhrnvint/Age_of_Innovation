@@ -164,8 +164,14 @@ describe("factionCityRewards：挪之前、挪之后返回的局面和事件一�
                         ],
                     };
                     const id = `faction-${s.version}-0`;
+                    // 12-15：DIY@洛瑞 的蜥蜴组城改成二选一（cityHomeWorkshop），那个铲子决策多一个 anyHome；别的一模一样
+                    const old = oldFactionCityRewards(s, plains, cityId, id);
+                    const expected = factionOf(s, plains).cityHomeWorkshop !== true ? old : {
+                        ...old,
+                        state: { ...old.state, pending: old.state.pending.map((d) => (d.id === `${id}-spade` ? { ...d, anyHome: true } : d)) },
+                    };
                     expect(factionCityRewards(s, plains, cityId, id), `${faction} ${JSON.stringify(rules)} ${competencies} ${innovations} ${tile} ${cityId}`)
-                        .toEqual(oldFactionCityRewards(s, plains, cityId, id));
+                        .toEqual(expected);
                     n++;
                 }
         expect(n).toBe(18 * 6 * 2 * 2 * 2 * 2);

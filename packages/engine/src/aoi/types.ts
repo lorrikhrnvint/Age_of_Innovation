@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 47; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）
+export const CONTRACT_VERSION = 48; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）
 
 // ---------- 基础 ----------
 
@@ -672,8 +672,11 @@ export type Decision =
      * firstHex：第一格（改成家园地形以后还有多的铲子才记）。带 firstHex、spades 大于 0：多的铲子用在别的格子；
      * 带 firstHex、spades 为 0：只剩"要不要在 firstHex 建工坊"，回应 { hex: firstHex, build: true } 或者 skip。
      * reach：这一次的可达范围再 +N（蜥蜴 pyc 的 7 的倍数，铲子和免费工坊都算）；平常不写
+     * anyHome：二选一（蜥蜴 DIY@洛瑞 组成城市的那一次，和 freeWorkshop 一起带）。铲子还没用时，也可以不用铲子，
+     * 把这座免费工坊放到任意一个空的家园地形格上，不用在可达范围内（回应还是 { hex: 家园地形格, build: true }）；
+     * 用了铲子就没有这个标记了，免费工坊只能建在可达范围内
      */
-    | (DecisionBase & { kind: "spades"; spades: number; canBuild: boolean; firstHex?: HexId; flown?: boolean; tunneled?: boolean; freeWorkshop?: boolean; reach?: number })
+    | (DecisionBase & { kind: "spades"; spades: number; canBuild: boolean; firstHex?: HexId; flown?: boolean; tunneled?: boolean; freeWorkshop?: boolean; reach?: number; anyHome?: true })
     | (DecisionBase & { kind: "bridge"; neutral?: true })   // 建桥；neutral：建的是白桥（创新板块"老桥"），不占名额
     | (DecisionBase & { kind: "scienceLevels"; levels: number })    // 选科学轨前进
     /** 选能力板块。extra：拿到的这块那一格的学科多前进几级、那种颜色的书多拿几本（宫殿板块 5 的 DIY 版）；平常不写 */
