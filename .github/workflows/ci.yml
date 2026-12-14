@@ -1,0 +1,29 @@
+# CI（持续集成）：每次 push、每个 PR 都跑一遍测试、类型检查、打包网页。
+# main 分支的 push 不在这里跑：deploy.yml 会先调用这个文件跑一遍，过了才部署（免得同一次提交跑两遍）。
+name: CI
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:        # 给 deploy.yml 用
+
+jobs:
+  check:
+    name: 测试、类型检查、打包
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 装依赖
+        run: npm ci --no-audit --no-fund
+      - name: 测试
+        run: npm test
+      - name: 类型检查
+        run: npm run typecheck
+      - name: 打包网页（贴图不在 git 里，这里打包出来没有贴图，只看能不能打包成功）
+        run: npm run build -w apps/frontend

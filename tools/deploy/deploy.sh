@@ -22,6 +22,15 @@ echo "要部署的提交：$(git log -1 --format='%h %s')"
 # step "跑一遍测试"
 # npm test --silent
 
+step "检查：服务器上有贴图吗"
+# 贴图（官方美术）不进 git，GitHub 上部署时也拿不到，所以单独放在服务器的 $AOI_ROOT/shared/game-assets，
+# 每个版本的网页里链接过去。贴图有变化时在 Mac 上跑 ./tools/deploy/upload-assets.sh
+if ! remote "[ -d $AOI_ROOT/shared/game-assets ]"; then
+    echo "服务器上还没有贴图（$AOI_ROOT/shared/game-assets）。先在 Mac 上跑一次：./tools/deploy/upload-assets.sh"
+    exit 1
+fi
+echo "有"
+
 step "打包网页"
 npm run build -w apps/frontend
 
@@ -32,8 +41,10 @@ step "上传代码和网页 → $AOI_ROOT/releases/$release"
 remote "mkdir -p $AOI_ROOT/releases/$release/web"
 git archive --format=tar HEAD | remote "tar -x -C $AOI_ROOT/releases/$release"
 # COPYFILE_DISABLE=1：别让 Mac 的 tar 夹带 ._ 开头的隐藏文件
-COPYFILE_DISABLE=1 tar -c -C apps/frontend/dist . \
+# 贴图不传（服务器上有共用的一份），下面链接过去
+COPYFILE_DISABLE=1 tar -c --exclude=./game-assets -C apps/frontend/dist . \
     | remote "tar -x --warning=no-unknown-keyword -C $AOI_ROOT/releases/$release/web"
+remote "ln -sfn $AOI_ROOT/shared/game-assets $AOI_ROOT/releases/$release/web/game-assets"
 
 step "在服务器上装依赖，切换到新版本，重启游戏服务器"
 remote "set -e

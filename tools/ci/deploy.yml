@@ -1,0 +1,83 @@
+# CD（持续部署）：push 到 main 以后，先跑一遍 CI，过了再等你在 GitHub 上点“批准”，然后部署。
+# 用的就是 Mac 上那套脚本（tools/deploy/deploy.sh），服务器配置从仓库的 Secrets 里拿：
+#   DEPLOY_SSH_KEY   专门给 GitHub 用的登录私钥（ci 用的那把，不是你自己的）
+#   SERVER_ENV       新服务器的 server.env 全文
+#   SERVER_ENV_OLD   旧服务器的 server.env 全文（过渡期才有；切到新服务器以后把这个 Secret 删掉，就只部署新服务器）
+# “批准”靠仓库 Settings → Environments → production 里设的 Required reviewers。
+#
+# 部署别的分支：Actions 页面 → Deploy → Run workflow → “Use workflow from” 选那个分支 → Run workflow。
+#   一样先跑 CI、等你批准。那个分支里要有这两个 workflow 文件（从 main 合并过去）。
+#   分支 push 不会自动部署，只有 main 会。
+#   部署分支以后，线上跑的就是那个分支的代码；下次 main 部署时换回 main。
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一时间只部署一个；新的排队等着，不打断正在部署的
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: 部署
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://aoi.ayuana.top
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: 装依赖（打包网页要用）
+        run: npm ci --no-audit --no-fund
+
+      - name: 要部署的是哪个分支
+        run: |
+          echo "分支：$GITHUB_REF_NAME，提交：$(git log -1 --format='%h %s')"
+          echo "### 部署 \`$GITHUB_REF_NAME\`：$(git log -1 --format='%h %s')" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 准备登录服务器的钥匙和配置
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SERVER_ENV: ${{ secrets.SERVER_ENV }}
+          SERVER_ENV_OLD: ${{ secrets.SERVER_ENV_OLD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DEPLOY_SSH_KEY" ] || [ -z "$SERVER_ENV" ]; then
+            echo "仓库 Secrets 里缺 DEPLOY_SSH_KEY 或者 SERVER_ENV，见 docs/改动说明-CICD.md"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/aoi_ci
+          chmod 600 ~/.ssh/aoi_ci
+          # server.env 里写的是你 Mac 上的钥匙，这里在最后加一行换成 ci 的钥匙（后面的覆盖前面的）
+          { printf '%s\n' "$SERVER_ENV"; echo 'SSH_KEY=~/.ssh/aoi_ci'; } > tools/deploy/server.env
+          if [ -n "$SERVER_ENV_OLD" ]; then
+            { printf '%s\n' "$SERVER_ENV_OLD"; echo 'SSH_KEY=~/.ssh/aoi_ci'; } > tools/deploy/server.env.old
+          fi
+
+      - name: 部署到旧服务器（过渡期；没有 SERVER_ENV_OLD 就跳过）
+        run: |
+          if [ -f tools/deploy/server.env.old ]; then
+            AOI_ENV=server.env.old ./tools/deploy/deploy.sh
+          else
+            echo "没有 SERVER_ENV_OLD，不部署旧服务器"
+          fi
+
+      - name: 部署到新服务器
+        run: ./tools/deploy/deploy.sh
+
+      - name: 清掉钥匙
+        if: always()
+        run: rm -f ~/.ssh/aoi_ci tools/deploy/server.env tools/deploy/server.env.old
