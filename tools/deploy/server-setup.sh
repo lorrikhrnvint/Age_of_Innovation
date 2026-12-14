@@ -5,7 +5,12 @@
 set -euo pipefail
 
 AOI_USER="${1:-ubuntu}"     # 平时登录、跑游戏服务器的用户（setup-server.sh 传进来）
-NPM_REGISTRY="${2:-}"       # npm 从哪下载依赖；空着就用默认的 npmjs（setup-server.sh 从 server.env 传进来）
+# 下面三个由 setup-server.sh 从 server.env 传进来（环境变量），空着就跳过对应的步骤
+NPM_REGISTRY="${NPM_REGISTRY:-}"   # npm 从哪下载依赖；空着就用默认的 npmjs
+OSS_BUCKET="${OSS_BUCKET:-}"       # 存档备份放到哪个 OSS 存储空间（bucket）
+OSS_REGION="${OSS_REGION:-}"       # 它在哪个地域，比如 cn-shanghai（要和这台服务器同一个地域，走内网）
+OSSUTIL_VERSION=2.4.1
+OSSUTIL_SHA256=57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f
 AOI_ROOT=/srv/aoi
 NODE_MAJOR=22
 export DEBIAN_FRONTEND=noninteractive
@@ -32,7 +37,7 @@ fi
 step "装基础工具"
 apt-get update -y
 apt-get install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring \
-    apt-transport-https sqlite3 iptables-persistent netfilter-persistent
+    apt-transport-https sqlite3 unzip iptables-persistent netfilter-persistent
 
 step "装 Node.js $NODE_MAJOR"
 if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR" ]; then
@@ -99,6 +104,54 @@ fi
 chmod 755 "$AOI_ROOT" "$AOI_ROOT/releases"          # Caddy 要能读到网页文件
 chmod 750 "$AOI_ROOT/data" "$AOI_ROOT/backups"      # 存档只有自己能看
 ls -l "$AOI_ROOT"
+
+step "存档备份传到 OSS（阿里云对象存储）"
+if [ -z "$OSS_BUCKET" ]; then
+    echo "server.env 里没写 OSS_BUCKET，跳过：备份只存在服务器上"
+else
+    : "${OSS_REGION:?server.env 里写了 OSS_BUCKET，也要写 OSS_REGION（比如 cn-shanghai）}"
+    if command -v ossutil >/dev/null && ossutil version 2>/dev/null | grep -q "$OSSUTIL_VERSION"; then
+        echo "ossutil 已经有了"
+    else
+        tmp=$(mktemp -d)
+        curl -fsSL -o "$tmp/ossutil.zip" "https://gosspublic.alicdn.com/ossutil/v2/$OSSUTIL_VERSION/ossutil-$OSSUTIL_VERSION-linux-amd64.zip"
+        echo "$OSSUTIL_SHA256  $tmp/ossutil.zip" | sha256sum -c --quiet   # 下载下来的和官网写的一样才装
+        unzip -q "$tmp/ossutil.zip" -d "$tmp"
+        install -m 755 "$tmp/ossutil-$OSSUTIL_VERSION-linux-amd64/ossutil" /usr/local/bin/ossutil
+        rm -rf "$tmp"
+        echo "装好了：$(ossutil version 2>/dev/null | head -1)"
+    fi
+    # 用这台服务器绑的 RAM 角色登录 OSS：服务器上不放 AccessKey。走内网，不花流量费
+    write_conf() {
+        cat > "$AOI_ROOT/ossutil.conf" <<CONF
+[default]
+mode = $1
+region = $OSS_REGION
+endpoint = https://oss-$OSS_REGION-internal.aliyuncs.com
+CONF
+        chown "$AOI_USER:" "$AOI_ROOT/ossutil.conf"
+        chmod 600 "$AOI_ROOT/ossutil.conf"
+    }
+    echo "$OSS_BUCKET" > "$AOI_ROOT/oss-bucket"
+    ok=""
+    # 两种取角色的方式都试一下：新实例有的只认加固模式（Ali-EcsRamRole）
+    for mode in EcsRamRole Ali-EcsRamRole; do
+        write_conf "$mode"
+        if ossutil -c "$AOI_ROOT/ossutil.conf" ls "oss://$OSS_BUCKET/backups/" -s >/dev/null 2>"$AOI_ROOT/ossutil.err"; then
+            ok=$mode; break
+        fi
+    done
+    if [ -n "$ok" ]; then
+        rm -f "$AOI_ROOT/ossutil.err"
+        echo "连上 OSS 了：oss://$OSS_BUCKET（$ok）"
+    else
+        echo "连不上 OSS，报错是："
+        cat "$AOI_ROOT/ossutil.err"
+        echo "多半是 RAM 角色没绑到这台服务器、角色没给这个存储空间的权限、或者存储空间名字/地域写错了。"
+        echo "照《改动说明-存档备份放到OSS》检查一遍，改好再跑一次 setup-server.sh"
+        exit 1
+    fi
+fi
 
 # 第三格 */3：每个月的 1、4、7 … 28、31 号。月底到下个月 1 号会隔得短一点（多备份一次，没坏处）
 step "每 3 天凌晨 4 点备份一次存档"

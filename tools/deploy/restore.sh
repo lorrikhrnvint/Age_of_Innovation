@@ -1,28 +1,54 @@
 #!/usr/bin/env bash
-# 在你的 Mac 上运行：用一个备份文件替换服务器上的存档。换服务器（搬家）的时候用。
-#   ./tools/deploy/restore.sh backups/aoi-20261201-040000.sqlite
+# 在你的 Mac 上运行：用一个备份替换服务器上的存档。换服务器（搬家）、或者存档坏了的时候用。
+#   ./tools/deploy/restore.sh backups/aoi-20261201-040000.sqlite     用 Mac 上的一份
+#   ./tools/deploy/restore.sh oss:aoi-20261201-040000.sqlite         用 OSS 上的一份（服务器直接从 OSS 拿）
+# 看 OSS 上有哪些：./tools/deploy/pull-backups.sh --list
 # 要先 deploy.sh 部署过一次。替换前会先把服务器现在的存档备份一份。
 source "$(dirname "$0")/common.sh"
 
-file="${1:-}"
-if [ -z "$file" ] || [ ! -f "$file" ]; then
-    echo "用法：./tools/deploy/restore.sh backups/aoi-某个时间.sqlite"
+src="${1:-}"
+UPLOAD="$AOI_ROOT/data/aoi.sqlite.upload"
+
+case "$src" in
+    oss:*)
+        name="${src#oss:}"
+        [[ "$name" =~ ^aoi-[0-9]{8}-[0-9]{6}\.sqlite$ ]] || { echo "文件名不对：${name}（应该像 aoi-20261215-040000.sqlite）"; exit 1; }
+        [ -n "${OSS_BUCKET:-}" ] || { echo "server.env 里没写 OSS_BUCKET，用不了 oss:"; exit 1; }
+        step "服务器从 OSS 拿 $name"
+        remote "ossutil -c $AOI_ROOT/ossutil.conf cp oss://$OSS_BUCKET/backups/$name $UPLOAD -f >/dev/null"
+        ;;
+    "")
+        echo "用法："
+        echo "  ./tools/deploy/restore.sh backups/aoi-某个时间.sqlite"
+        echo "  ./tools/deploy/restore.sh oss:aoi-某个时间.sqlite"
+        exit 1
+        ;;
+    *)
+        [ -f "$src" ] || { echo "找不到 ${src}"; exit 1; }
+        step "把 $src 传到服务器"
+        remote "cat > $UPLOAD" < "$src"
+        ;;
+esac
+
+# 在服务器上看一眼：是不是游戏的存档、里面有多少
+counts=$(remote "sqlite3 $UPLOAD 'SELECT (SELECT count(*) FROM games), (SELECT count(*) FROM moves)' 2>/dev/null" || true)
+if ! [[ "$counts" =~ ^[0-9]+\|[0-9]+$ ]]; then
+    remote "rm -f $UPLOAD"
+    echo "$src 看起来不是游戏的存档（读不出 games 表），没动"
     exit 1
 fi
-if ! sqlite3 "$file" "SELECT count(*) FROM games" >/dev/null 2>&1; then
-    echo "$file 看起来不是游戏的存档（读不出 games 表）"
-    exit 1
-fi
-echo "要用 $file 替换服务器 $SERVER_IP 上的存档。"
-echo "里面有 $(sqlite3 "$file" "SELECT count(*) FROM games") 局、$(sqlite3 "$file" "SELECT count(*) FROM moves") 步。"
+echo "要用 $src 替换服务器 $SERVER_IP 上的存档。里面有 ${counts%%|*} 局、${counts##*|} 步。"
 read -r -p "正在进行的对局会断开一下。输入 yes 继续：" ok
-[ "$ok" = "yes" ] || { echo "没动"; exit 1; }
+if [ "$ok" != "yes" ]; then
+    remote "rm -f $UPLOAD"
+    echo "没动"
+    exit 1
+fi
 
 step "先备份服务器现在的存档"
-remote "bash $AOI_ROOT/current/tools/deploy/server-backup.sh"
+remote "bash -s" < "$DEPLOY_DIR/server-backup.sh"
 
 step "停游戏服务器，换存档，再启动"
-remote "cat > $AOI_ROOT/data/aoi.sqlite.upload" < "$file"
 remote "set -e
     pm2 stop aoi >/dev/null
     cd $AOI_ROOT/data

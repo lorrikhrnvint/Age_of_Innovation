@@ -25,8 +25,8 @@ echo "要部署的提交：$(git log -1 --format='%h %s')"
 step "打包网页"
 npm run build -w apps/frontend
 
-# step "部署前先把服务器上的存档备份到这台 Mac 的 backups/"
-# backup_to_mac
+step "部署前先备份存档（服务器上留一份，再传到 OSS）"
+backup_before_deploy
 
 step "上传代码和网页 → $AOI_ROOT/releases/$release"
 remote "mkdir -p $AOI_ROOT/releases/$release/web"
