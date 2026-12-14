@@ -23,6 +23,8 @@
     --gutter: max(clamp(18px, 3vw, 40px), calc((100vw - 1200px) / 2));
     /* 盖住外壳那层模糊的背景图：横幅底下渐变到纯色，下面接得上 */
     position: relative; min-height: calc(100vh - var(--nav-h)); background: var(--bg);
+    /* 竖着排：内容少的时候备案号也待在最底下 */
+    display: flex; flex-direction: column;
 }
 
 /* ---------- 横幅：整张版图铺满，左边压暗放标题 ---------- */
@@ -136,6 +138,14 @@
     padding: 40px var(--gutter) 72px;
 }
 .home-lower-single { grid-template-columns: minmax(0, 1fr); grid-template-areas: "updates"; }
+
+/* ---------- 最底下：备案号（管局要求挂在首页底部、链接到工信部网站） ---------- */
+.home-filing {
+    margin-top: auto; padding: 18px var(--gutter) 28px; border-top: 1px solid var(--line);
+    text-align: center; font-size: 12.5px; color: var(--text-3);
+}
+.home-filing a { color: inherit; text-decoration: none; }
+.home-filing a:hover { color: var(--text-2); text-decoration: underline; }
 .home-recent { grid-area: recent; }
 .home-updates { grid-area: updates; }
 .home-heading { margin-bottom: 14px; font: 700 20px/1.3 var(--display); color: var(--paper); }

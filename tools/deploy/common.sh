@@ -6,13 +6,16 @@ set -euo pipefail
 DEPLOY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$DEPLOY_DIR/../.." && pwd)"
 
-if [ ! -f "$DEPLOY_DIR/server.env" ]; then
-    echo "找不到 tools/deploy/server.env"
+# 平时读 server.env。换服务器的时候想对旧服务器做事，前面加 AOI_ENV=那个文件名，比如：
+#   AOI_ENV=server.env.old ./tools/deploy/pull-backups.sh
+ENV_NAME="${AOI_ENV:-server.env}"
+if [ ! -f "$DEPLOY_DIR/$ENV_NAME" ]; then
+    echo "找不到 tools/deploy/${ENV_NAME}"
     echo "先复制一份：cp tools/deploy/server.env.example tools/deploy/server.env，再把里面的 IP 改成你的服务器"
     exit 1
 fi
 # shellcheck source=/dev/null
-source "$DEPLOY_DIR/server.env"
+source "$DEPLOY_DIR/$ENV_NAME"
 
 : "${SERVER_IP:?server.env 里要写 SERVER_IP}"
 SSH_USER="${SSH_USER:-ubuntu}"

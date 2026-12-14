@@ -12,6 +12,9 @@ Claude outputs
 apps/backend/data/
 大创造时代开局工具（含DIY种族+能力板等）1126.html
 tools/deploy/server.env
+# 换服务器时临时放的新旧两份（搬家清单里用到）
+tools/deploy/server.env.new
+tools/deploy/server.env.old
 backups/
 # 素材：官方美术、TTS 模型（Images 也挪到了这里面），只在自己电脑上用
 素材/

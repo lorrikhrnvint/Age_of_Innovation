@@ -9,6 +9,6 @@ remote "echo 连上了：\$(hostname)，\$(lsb_release -ds 2>/dev/null || uname 
 
 step "把准备脚本传上去，用 sudo 运行（要几分钟）"
 remote "cat > /tmp/aoi-server-setup.sh" < "$DEPLOY_DIR/server-setup.sh"
-remote "sudo bash /tmp/aoi-server-setup.sh $SSH_USER"
+remote "sudo bash /tmp/aoi-server-setup.sh $SSH_USER ${NPM_REGISTRY:-}"
 
 step "全部好了。下一步：./tools/deploy/deploy.sh 把游戏传上去，再用 ./tools/deploy/set-invite-code.sh 设注册的邀请码"

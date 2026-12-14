@@ -85,8 +85,26 @@ export function HomePage() {
                     {mine !== null ? mine.length > 0 && <MyRecentRooms games={mine} /> : recent.length > 0 && <RecentRooms seats={recent} />}
                     <Updates />
                 </div>
+
+                <Filing />
             </div>
         </Shell>
+    );
+}
+
+// ---------- 底部：备案号 ----------
+
+/**
+ * ICP 备案号：管局要求挂在网站首页底部，并链接到工信部的备案查询网站。
+ * 以后拿到公安联网备案号，也加在这里（它要链接到 beian.mps.gov.cn 上自己的那一页）
+ */
+const ICP_FILING = "鄂ICP备2026075600号-1";
+
+function Filing() {
+    return (
+        <footer className="home-filing">
+            <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">{ICP_FILING}</a>
+        </footer>
     );
 }
 

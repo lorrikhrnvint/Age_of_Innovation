@@ -5,6 +5,7 @@
 set -euo pipefail
 
 AOI_USER="${1:-ubuntu}"     # 平时登录、跑游戏服务器的用户（setup-server.sh 传进来）
+NPM_REGISTRY="${2:-}"       # npm 从哪下载依赖；空着就用默认的 npmjs（setup-server.sh 从 server.env 传进来）
 AOI_ROOT=/srv/aoi
 NODE_MAJOR=22
 export DEBIAN_FRONTEND=noninteractive
@@ -41,6 +42,13 @@ else
     apt-get install -y nodejs
     node -v
 fi
+
+step "npm 下载依赖用哪个源"
+if [ -n "$NPM_REGISTRY" ]; then
+    # 国内的服务器连 npmjs 很慢，换成国内的镜像。写在全局配置里，root 和别的用户、以后 deploy.sh 装依赖都用它
+    npm config set registry "$NPM_REGISTRY" --location=global
+fi
+echo "$(npm config get registry)"
 
 step "装 pm2（让游戏服务器一直跑着），并设成开机自动启动"
 command -v pm2 >/dev/null || npm install -g pm2
