@@ -2,10 +2,10 @@
 // M8-3 起看登录的账户：请求带着登录令牌（app/account.ts 的 api），不再用管理密钥。
 import { api, ApiError } from "../../app/account.ts";
 import type { AdminGame, AdminGameList } from "@aoi/backend/admin";
-import type { MyGame, MyGameList } from "@aoi/backend/gamesApi";
+import type { LobbyGame, LobbyList, MyGame, MyGameList } from "@aoi/backend/gamesApi";
 
 export type { AdminGame, AdminGameList, AdminGameSummary, AdminSeat, GameOutcome } from "@aoi/backend/admin";
-export type { MyGame, MyGameList };
+export type { LobbyGame, LobbyList, MyGame, MyGameList };
 
 export type Fetched<T> =
     | { ok: true; data: T }
@@ -25,6 +25,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const fetchGameList = () => request<AdminGameList>("GET", "/api/admin/games");
 /** 我坐过的对局 */
 export const fetchMyGames = () => request<MyGameList>("GET", "/api/games/mine");
+/** 现在开着、正在打的对局（M8-4，首页"正在进行的对局"） */
+export const fetchLobby = () => request<LobbyList>("GET", "/api/lobby");
 /** 一局的存档（回放用） */
 export const fetchGame = (code: string) => request<AdminGame>("GET", `/api/games/${encodeURIComponent(code)}`);
 /** 在自己的列表里隐藏、放出来 */

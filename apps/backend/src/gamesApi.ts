@@ -6,6 +6,7 @@
 //   POST   /api/games/:code/abandon     弃局：只有一个真人的局是这个人；多人局是房主
 //   DELETE /api/games/:code             真删：只有一个真人的局，这个人能删；多人局只有管理员能删。房间开着时不能删
 //   POST   /api/account/claim-seats     凭浏览器里记着的座位令牌认领老对局：{ seats: [{ code, seatToken }] }
+//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。不让旁观的局只有管理员和座位上的人自己看得到
 //
 // 都要登录。管理员看所有对局走 admin.ts（/api/admin/…）。
 import express, { type Application, type Response } from "express";
@@ -13,7 +14,7 @@ import type { Seat } from "@aoi/engine/aoi";
 import { gameDetail, listGames, type AdminGameSummary } from "./admin.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
-import { isLive } from "./rooms/GameRoom.js";
+import { isLive, lobbyGames, type LobbyGame } from "./rooms/GameRoom.js";
 import { store } from "./rooms/store.js";
 
 /** "我的对局"里的一局 */
@@ -33,6 +34,12 @@ export interface MyGame extends AdminGameSummary {
 
 export interface MyGameList {
     games: MyGame[];
+}
+
+export type { LobbyGame };
+
+export interface LobbyList {
+    games: LobbyGame[];
 }
 
 function fail(res: Response, status: number, error: string) {
@@ -117,6 +124,11 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         store.deleteGame(code);
         console.log(`${me(res).nickname} 删了对局 ${code}`);
         res.json({ ok: true });
+    });
+
+    api.get("/api/lobby", ...auth, (_req, res) => {
+        const body: LobbyList = { games: lobbyGames(me(res)) };
+        res.json(body);
     });
 
     api.post("/api/account/claim-seats", ...auth, json, (req, res) => {

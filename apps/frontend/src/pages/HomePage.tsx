@@ -5,17 +5,19 @@ import { Shell } from "../app/Shell.tsx";
 import { requireName } from "../app/profile.ts";
 import { href, navigate } from "../app/router.ts";
 import { assetUrl } from "../aoi/assets.ts";
-import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom, useOnline, type SavedSeat } from "../net.ts";
+import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom, spectateRoom, useOnline, type SavedSeat } from "../net.ts";
 import { requireLogin, useAccount } from "../app/account.ts";
 import { loadMyGames, useMyGames } from "./games/data.ts";
-import type { MyGame } from "./games/api.ts";
+import { fetchLobby, type LobbyGame, type MyGame } from "./games/api.ts";
+import { factionName } from "../aoi/labels.ts";
 import { UPDATES } from "./updates.ts";
 // 二维码图片走 Vite 打包（不放 public/）：打包时重新写出一份带哈希的文件，换了图浏览器也不会用旧缓存
 import qqGroupQr from "./qq-group.png";
 
 /**
  * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群，右边"开一个房间"的框（创建、房间码加入、和电脑打、本地试玩）；
- * 下面左边是最近一天的更新，右边是回到房间。手机上一列：标题、测试群、开房间的框、回到房间、更新
+ * 下面左边是最近一天的更新，右边是回到房间、正在进行的对局（M8-4，登录了才有，能点进去旁观）。
+ * 手机上一列：标题、测试群、开房间的框、回到房间、正在进行的对局、更新
  */
 export function HomePage() {
     const joining = useOnline((s) => s.joining);
@@ -32,6 +34,9 @@ export function HomePage() {
         : null;
     const recent = account === null ? recentSeats() : [];
     const hasRecent = mine !== null ? mine.length > 0 : recent.length > 0;
+    // 正在进行的对局（M8-4）：自己坐着的局不列在这里（它在"回到房间"里）
+    const live = useLobby(account?.id ?? null).filter((g) => !g.mine);
+    const hasSide = hasRecent || live.length > 0;
 
     return (
         <Shell bleed>
@@ -81,8 +86,13 @@ export function HomePage() {
                     </div>
                 </section>
 
-                <div className={hasRecent ? "home-lower" : "home-lower home-lower-single"}>
-                    {mine !== null ? mine.length > 0 && <MyRecentRooms games={mine} /> : recent.length > 0 && <RecentRooms seats={recent} />}
+                <div className={hasSide ? "home-lower" : "home-lower home-lower-single"}>
+                    {hasSide && (
+                        <div className="home-side">
+                            {mine !== null ? mine.length > 0 && <MyRecentRooms games={mine} /> : recent.length > 0 && <RecentRooms seats={recent} />}
+                            {live.length > 0 && <LiveGames games={live} />}
+                        </div>
+                    )}
                     <Updates />
                 </div>
 
@@ -209,6 +219,80 @@ function MyRecentRooms({ games }: { games: MyGame[] }) {
                         </li>
                     );
                 })}
+            </ul>
+        </section>
+    );
+}
+
+// ---------- 正在进行的对局（M8-4） ----------
+
+/** 多久问一次服务器 */
+const LOBBY_EVERY_MS = 10_000;
+
+/**
+ * 现在开着、正在打的对局：登录了才问（accountId 是 null 就不问），每 10 秒问一次；页面切到后台时不问，切回来马上问一次。
+ * 不让旁观的局服务器只发给管理员和座位上的人
+ */
+function useLobby(accountId: string | null): LobbyGame[] {
+    const [games, setGames] = useState<LobbyGame[]>([]);
+    useEffect(() => {
+        if (accountId === null) {
+            setGames([]);
+            return;
+        }
+        let alive = true;
+        const load = async () => {
+            if (document.hidden) return;
+            const fetched = await fetchLobby();
+            if (alive && fetched.ok) setGames(fetched.data.games);
+        };
+        void load();
+        const timer = setInterval(() => void load(), LOBBY_EVERY_MS);
+        document.addEventListener("visibilitychange", load);
+        return () => {
+            alive = false;
+            clearInterval(timer);
+            document.removeEventListener("visibilitychange", load);
+        };
+    }, [accountId]);
+    return games;
+}
+
+/** 派系的名字；这个浏览器还不认识的自制派系写"自制派系" */
+function liveFaction(id: NonNullable<LobbyGame["players"][number]["faction"]>): string {
+    const name = factionName(id);
+    return name === id ? "自制派系" : name;
+}
+
+function LiveGames({ games }: { games: LobbyGame[] }) {
+    const joining = useOnline((s) => s.joining);
+    const room = useOnline((s) => s.room);
+    return (
+        <section className="home-block home-live" aria-labelledby="home-live-title">
+            <h2 id="home-live-title" className="home-heading">正在进行的对局</h2>
+            <ul className="home-rows">
+                {games.map((g) => (
+                    <li key={g.code}>
+                        <b className="home-code">{g.code}</b>
+                        <span className="home-live-info">
+                            <span title={g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、")}>
+                                {g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、")}
+                            </span>
+                            <small>
+                                {g.round === 0 ? "开局设置" : `第 ${g.round} 轮`}
+                                {g.spectators > 0 && ` · ${g.spectators} 人在看`}
+                                {!g.allowSpectate && <em className="home-live-locked" title="房主关了旁观：只有管理员看得到这一行、进得去">不让旁观</em>}
+                                {room?.roomId === g.code && <em>连着</em>}
+                            </small>
+                        </span>
+                        <button
+                            type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                            onClick={() => (room?.roomId === g.code ? navigate({ name: "room", code: g.code }) : void spectateRoom(g.code))}
+                        >
+                            旁观
+                        </button>
+                    </li>
+                ))}
             </ul>
         </section>
     );

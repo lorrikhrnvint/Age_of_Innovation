@@ -13,6 +13,13 @@ export const PlayerMeta = schema({
 
 export type PlayerMeta = SchemaType<typeof PlayerMeta>;
 
+/** 旁观的人（M8-4）：不占座位，只能看 */
+export const SpectatorMeta = schema({
+    nickname: t.string().default(""),
+});
+
+export type SpectatorMeta = SchemaType<typeof SpectatorMeta>;
+
 export const RoomMeta = schema({
     players: t.map(PlayerMeta),  // key = sessionId
     phase: t.string().default("waiting"),    // "waiting" | "playing" | "ended"
@@ -20,6 +27,8 @@ export const RoomMeta = schema({
     activeSeat: t.int8().default(-1),    // -1 = 没人在行动
     version: t.uint32().default(0),
     botSpeed: t.string().default("normal"),  // 电脑走得多快："slow" | "normal" | "fast"（房主开局时选）
+    allowSpectate: t.boolean().default(true),   // 允许旁观（M8-4）：房主在开局设置里选，开局以后也能改。关了只有管理员能看
+    spectators: t.map(SpectatorMeta),   // 旁观的人，key = sessionId
 });
 
 export type RoomMeta = SchemaType<typeof RoomMeta>;

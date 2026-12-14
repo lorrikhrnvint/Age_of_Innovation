@@ -5,14 +5,15 @@ import { useAccount } from "../app/account.ts";
 import { href, navigate } from "../app/router.ts";
 import { OnlinePlay } from "../aoi/OnlinePlay.tsx";
 import {
-    addBot, clearError, joinRoom, leaveRoom, recentSeats, rejoinRoom, removeBot, setBot, startGame, useOnline, type BotSpeed, type BotStrength, type StartMode,
+    NO_SPECTATE_TEXT, SPECTATE_OFF_TEXT, addBot, clearError, isSpectating, joinRoom, leaveRoom, recentSeats, rejoinRoom, removeBot, setBot, setSpectate, startGame, tabSeat, useOnline,
+    type BotSpeed, type BotStrength, type StartMode,
 } from "../net.ts";
 import { BOT_ACTIONS_PER_ROUND } from "@aoi/engine/aoi";
 import { GameSetupForm, SETUP_MODES, SetupHelp } from "../ui/GameSetupForm.tsx";
 import { communityPicks, excludedPicks, factionShortage } from "../aoi/FactionRulesField.tsx";
 import { isDefaultSetup, resetSetupPrefs, setSetupPrefs, useSetupPrefs } from "../ui/setupPrefs.ts";
 
-/** 一个房间最多几个人（和服务器 GameRoom 的 maxClients 一样） */
+/** 一个房间最多几个座位（和服务器 GameRoom.ts 的 MAX_PLAYERS 一样；旁观的人另算） */
 const MAX_SEATS = 5;
 
 /** 电脑走得多快：慢 / 中 / 快（服务器上每步停 1.5 / 0.8 / 0.2 秒） */
@@ -31,11 +32,20 @@ const BOT_STRENGTHS: { id: BotStrength; name: string }[] = [
 const FREE_RESOURCES_TEXT = "无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
 const FREE_TRACKS_TEXT = "无视航行轨 / 改造轨：这个电脑的这两条轨一直按推到头算：航行 3 级（够得着的范围、终局区域计分都按 3 级），每把铲子 1 个工具；它不用花行动去推轨道，建造时多半挑挨着别人建筑的格子。不是哪里都能建";
 const strengthText = (id: BotStrength) => `强度${BOT_STRENGTHS.find((s) => s.id === id)!.name}：每轮做 ${BOT_ACTIONS_PER_ROUND[id]} 个主行动就 pass`;
+/** "开局设置说明"里旁观那一组（M8-4） */
+const SPECTATE_HELP = {
+    title: "旁观",
+    items: [{
+        name: "允许旁观",
+        text: "开着（默认）：登录了的人能在首页“正在进行的对局”里看到这一局、进来看，打完以后也能看回放；旁观的人只能看，不能替谁走，最多 20 个。关掉：只有座位上的人和管理员能看。开局以后房主还能在桌面右上角改；关掉时正在看的人会被请出去",
+    }],
+};
 
 /**
  * #/room/房间码 这一页：
  *  - 已经在这个房间里：开局前是等人的房间，开局以后是整张桌面（OnlinePlay）
  *  - 还不在（朋友点开了分享的链接、刷新了页面……）：自动进去一次；进不去就显示原因和按钮
+ *  - 坐不下（开局了、满了）：服务器让你旁观（M8-4），看到的是只读的桌面
  */
 export function RoomPage({ code }: { code: string }) {
     const room = useOnline((s) => s.room);
@@ -62,12 +72,15 @@ function JoinRoom({ code, auto }: { code: string; auto: { current: boolean } }) 
     const error = useOnline((s) => s.error);
     const room = useOnline((s) => s.room);
     const account = useAccount((s) => s.account);
-    const saved = recentSeats().find((s) => s.code === code);
+    // 这个标签页刚才就在这个房间里（刷新了页面；旁观的也算）：照原样回去。不然看浏览器里记着的座位
+    const here = tabSeat();
+    const saved = here?.code === code ? here : recentSeats().find((s) => s.code === code);
 
     const enter = () => {
         // 浏览器里记着以前的座位令牌：凭它回去（没登录也行）；登录着的话服务器先看账户
         if (saved) void rejoinRoom(saved);
-        else requireName((n) => void joinRoom(code, n));   // 没登录先弹登录框（M8-3 起联机要登录）
+        // 没登录先弹登录框（M8-3 起联机要登录）。等登录的这会儿已经进了这个房间（比如别处点了"回到房间"）就不用再进
+        else requireName((n) => { if (useOnline.getState().room?.roomId !== code) void joinRoom(code, n); });
     };
 
     // 打开这一页时自动试一次。已经在别的房间里就不自动换，让人自己点
@@ -92,8 +105,10 @@ function JoinRoom({ code, auto }: { code: string; auto: { current: boolean } }) 
                             type="button" className="ui-btn ui-btn-primary ui-btn-lg"
                             onClick={() => { if (room !== null) leaveRoom(); clearError(); enter(); }}
                         >
-                            {saved && account === null ? `回到房间（${saved.nickname}）` : account !== null ? `以「${account.nickname}」进入` : "登录后进入"}
+                            {saved && !saved.spectate && account === null ? `回到房间（${saved.nickname}）` : account !== null ? `以「${account.nickname}」进入` : "登录后进入"}
                         </button>
+                        {/* 进不去（没人在打、没开旁观……）：开了局的可以看回放，能不能看由服务器定 */}
+                        {error && error !== NO_SPECTATE_TEXT && error !== SPECTATE_OFF_TEXT && account !== null && <a className="ui-btn ui-btn-lg" href={href({ name: "replay", code })}>看回放</a>}
                         <a className="ui-btn ui-btn-lg" href={href({ name: "home" })}>回首页</a>
                     </div>
                 </>
@@ -115,7 +130,14 @@ function WaitingRoom() {
 
     const seats = Object.entries(meta.players).sort(([, a], [, b]) => a.seat - b.seat);
     const isHost = meta.hostSessionId === room.sessionId;
+    const watching = isSpectating(room, meta);
+    const spectators = Object.values(meta.spectators ?? {}).map((s) => s.nickname);
     const botCount = seats.filter(([, p]) => p.bot).length;
+    // 允许旁观（M8-4）：房主在开局设置里选的（记在浏览器里），房间里的跟着它走，等人的时候大家就看得到
+    const { allowSpectate } = prefs;
+    useEffect(() => {
+        if (isHost && meta.phase === "waiting" && meta.allowSpectate !== allowSpectate) void setSpectate(allowSpectate);
+    }, [isHost, meta.phase, meta.allowSpectate, allowSpectate]);
     // 自选官方派系去掉太多时，剩下的不够摆：不让开始（服务器也会挡，GameRoom.ts 的 too-few-factions）
     const shortage = factionShortage(rules, Math.max(2, seats.length), SETUP_MODES[mode]);
     const link = `${location.origin}${location.pathname}${href({ name: "room", code: room.roomId })}`;
@@ -141,7 +163,7 @@ function WaitingRoom() {
                 <div className="invite">
                     <input className="field-input" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="邀请链接" />
                     <button type="button" className="ui-btn" onClick={() => void copy()}>复制邀请</button>
-                    <p className="muted">{copied ?? "朋友点开链接、起个名字就能进来；也可以在首页输入房间码。"}</p>
+                    <p className="muted">{copied ?? "朋友点开链接、登录了就能进来；也可以在首页输入房间码。"}</p>
                 </div>
 
                 <h2 className="ui-kicker seats-title">座位 {seats.length} / {MAX_SEATS}</h2>
@@ -198,9 +220,18 @@ function WaitingRoom() {
                 {isHost && seats.length < MAX_SEATS && (
                     <button type="button" className="ui-btn add-bot" onClick={() => void addBot()}>＋ 加一个电脑</button>
                 )}
+                {(spectators.length > 0 || !meta.allowSpectate) && (
+                    <p className="waitroom-spectators">
+                        <span className="ui-kicker">旁观</span>
+                        {!meta.allowSpectate && <span className="ui-tag" title="房主在开局设置里关了旁观：只有座位上的人和管理员能看">不让旁观</span>}
+                        {spectators.length > 0 && <span>{spectators.length} 人在看：{spectators.join("、")}</span>}
+                    </p>
+                )}
                 <p className="muted waitroom-note">
                     {botCount > 0 ? "电脑随机走：自己选派系、做决定、行动；开局放初始工坊时由房主替它放。想让电脑更难对付，房主可以给它开「无视资源」「无视航行轨 / 改造轨」（鼠标停在开关上看说明），开局以后不能再改。" : ""}
-                    开局以后新的人就进不来了。刷新页面不会丢座位；关掉了也能在首页"回到房间"。
+                    {watching
+                        ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
+                        : `开局以后新的人就坐不下了${meta.allowSpectate ? "，只能旁观" : ""}。刷新页面不会丢座位；关掉了也能在首页"回到房间"。`}
                 </p>
                 <button type="button" className="ui-btn ui-btn-quiet" onClick={leave}>离开房间</button>
             </section>
@@ -212,13 +243,14 @@ function WaitingRoom() {
                     <>
                         <div className="panel-heading-row">
                             <h2 className="panel-heading">开局设置</h2>
-                            <SetupHelp extra={[{ title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
+                            <SetupHelp extra={[SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
                         </div>
                         <GameSetupForm
                             mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
                             reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                             shortage={shortage}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["mapId", "mode", "reverse", "rules", "botSpeed"])}
+                            allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
+                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate"])}
                         />
                         {botCount > 0 && (
                             <section className="bot-speed">
@@ -234,7 +266,7 @@ function WaitingRoom() {
                         )}
                         <button
                             type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn" disabled={seats.length < 2 || shortage !== null}
-                            onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules))}
+                            onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules), allowSpectate)}
                         >
                             {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
                                 : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
@@ -244,8 +276,8 @@ function WaitingRoom() {
                 ) : (
                     <div className="waitroom-guest">
                         <i className="loading-dot" aria-hidden />
-                        <h2>等房主开始…</h2>
-                        <p className="muted">开局方式和派系规则由房主选。开局以后这里会自动换成游戏桌面。</p>
+                        <h2>{watching ? "旁观中，等房主开始…" : "等房主开始…"}</h2>
+                        <p className="muted">开局方式和派系规则由房主选。开局以后这里会自动换成游戏桌面{watching ? "（只能看）" : ""}。</p>
                     </div>
                 )}
             </section>

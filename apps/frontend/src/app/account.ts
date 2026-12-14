@@ -167,9 +167,18 @@ export function closeAccountDialog() {
 
 /** 要登录的事：登着直接做，没登录先弹登录框，登好了接着做 */
 export function requireLogin(action: (account: AccountView) => void, note: string | null = null) {
-    const { account } = useAccount.getState();
-    if (account !== null) action(account);
-    else useAccount.setState({ dialog: "login", dialogNote: note, then: action });
+    const { account, checking } = useAccount.getState();
+    if (account !== null) return action(account);
+    // 页面刚打开、还在问服务器"我是谁"：等问完再说。不然登录着的人点开一个房间的链接，也会先看到登录框
+    if (checking) {
+        const stop = useAccount.subscribe((s) => {
+            if (s.checking) return;
+            stop();
+            requireLogin(action, note);
+        });
+        return;
+    }
+    useAccount.setState({ dialog: "login", dialogNote: note, then: action });
 }
 
 /** 进房间时服务器说登录过期了：本地退出，弹登录框说一声 */

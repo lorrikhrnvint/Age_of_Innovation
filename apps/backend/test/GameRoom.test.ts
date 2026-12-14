@@ -4,7 +4,7 @@ import { ALL_FACTION_IDS, clearFactions, diyFactionsOf, factionModule, getLegalM
 import { emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
-import { GameRoom, SEAT_TAKEN, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
+import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
 import { replay } from "../src/rooms/replay.js";
 import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
@@ -401,12 +401,13 @@ describe("GameRoom", () => {
         expect(room.state.players.get(carol.sessionId)!.seat).toBe(1);
     });
 
-    it("开局后新的人进不来；带着令牌能回到原来的座位", async () => {
+    it("开局后新的人坐不下（关了旁观就进不来）；带着令牌能回到原来的座位", async () => {
         const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
-        await alice.request("start", { setupMode: "sets" });
+        await alice.request("start", { setupMode: "sets", allowSpectate: false });
         const bobSeat = room.state.players.get(bob.sessionId)!.seat;
 
-        await expect(colyseus.connectTo(room, join("Carol"))).rejects.toThrow("game-started");
+        await expect(colyseus.connectTo(room, join("Carol"))).rejects.toThrow("no-spectate");
+        expect(room.state.players.size).toBe(2);
 
         // Bob 走了：座位还在，标成离线
         await bob.leave();
@@ -767,6 +768,12 @@ describe("GameRoom", () => {
         await alice.request("addBot");
         expect(bots()).toEqual([["电脑 2", 3], ["电脑 1", 2], ["电脑 3", 4]]);
         await expect(alice.request("addBot")).rejects.toMatchObject({ reason: "room-full" });
+        // 坐满了再来人：坐不下，进去旁观（M8-4）；关了旁观就是"满了"
+        const carol = await colyseus.connectTo(room, join("Carol"));
+        expect(room.state.players.size).toBe(5);
+        expect(room.state.spectators.get(carol.sessionId)!.nickname).toBe("Carol");
+        await carol.leave();
+        await alice.request("setSpectate", { allow: false });
         await expect(colyseus.connectTo(room, join("Carol"))).rejects.toThrow("room-full");
         await alice.request("start", { setupMode: "sets" });
         expect((await alice.request("sync")).state!.options.playerCount).toBe(5);
@@ -952,6 +959,232 @@ describe("GameRoom", () => {
     });
 
     // ---------- 账户（M8-1、M8-3） ----------
+    describe("旁观（M8-4）", () => {
+        /** 等到 check() 成立（服务器处理连接关上要一小会儿） */
+        const until = async (check: () => boolean) => {
+            for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+            expect(check()).toBe(true);
+        };
+        const leftWith = (client: { onLeave: (cb: (code: number) => void) => void }) => new Promise<number>((resolve) => client.onLeave((code) => resolve(code)));
+        /** 管理员账户的进房间参数 */
+        const adminJoin = () => {
+            const options = join("管理员看看");
+            accounts.setAdmin(accounts.sessionAccount(options.session)!.id, true);
+            return { session: options.session };
+        };
+        const viewer = (name: string, admin = false) => ({ id: accounts.sessionAccount(sessionOf(name))!.id, admin });
+
+        it("旁观的人不占座位、不算开局人数、看得到局面、发不了指令", async () => {
+            const { room, clients: [alice] } = await roomWith("Alice");
+            // 点"旁观"进来：有空座位也不坐
+            const carol = await colyseus.connectTo(room, { ...join("Carol"), spectate: true });
+            expect(room.state.players.size).toBe(1);
+            expect([...room.state.spectators.values()].map((s) => s.nickname)).toEqual(["Carol"]);
+            await expect(alice.request("start", { setupMode: "sets" })).rejects.toMatchObject({ reason: "need-2-players" });
+            await expect(carol.request("start", { setupMode: "sets" })).rejects.toMatchObject({ reason: "not-host" });
+            await expect(carol.request("addBot")).rejects.toMatchObject({ reason: "not-host" });
+            await expect(carol.request("setSpectate", { allow: false })).rejects.toMatchObject({ reason: "not-host" });
+
+            const bob = await colyseus.connectTo(room, join("Bob"));
+            const snapshot = carol.waitForMessage("snapshot");
+            await alice.request("start", { setupMode: "sets" });
+            expect(((await snapshot) as Snapshot).state.options.playerCount).toBe(2);   // 旁观的人不算人数
+            expect(store.load(room.roomId)!.seats.map((s) => s.nickname).sort()).toEqual(["Alice", "Bob"]);
+            expect(store.allowSpectate(room.roomId)).toBe(true);
+
+            // 开局以后新来的人：坐不了，进去旁观
+            const dave = await colyseus.connectTo(room, join("Dave"));
+            expect(room.state.players.size).toBe(2);
+            expect(room.state.spectators.size).toBe(2);
+            const reply: SyncReply = await dave.request("sync");
+            expect(reply.state!.version).toBe(0);
+
+            // 发不了指令：他不在座位上
+            const state = reply.state!;
+            const move = getLegalMoves(state, actingSeat(state))[0];
+            await expect(dave.request("move", { move, version: 0 })).rejects.toMatchObject({ reason: "not-seated" });
+            await expect(dave.request("undo", { version: 0 })).rejects.toMatchObject({ reason: "not-seated" });
+            expect(room.state.version).toBe(0);
+
+            // 玩家走一步，旁观的人也收到
+            const next = dave.waitForMessage("snapshot");
+            const acting = [alice, bob].find((c) => room.state.players.get(c.sessionId)!.seat === actingSeat(state))!;
+            await acting.request("move", { move, version: 0 });
+            expect(((await next) as Snapshot).state.version).toBe(1);
+
+            // 走了就从名单里去掉；断线也一样（不留名额）
+            await carol.leave();
+            await until(() => room.state.spectators.size === 1);
+            dave.connection.close();
+            await until(() => room.state.spectators.size === 0);
+            expect(room.state.players.size).toBe(2);
+        });
+
+        it("同一个账户再开一个窗口来看：旧的被请出去，只占一个名额", async () => {
+            const { room, clients: [alice] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets" });
+            const first = await colyseus.connectTo(room, join("Carol"));
+            const left = leftWith(first);
+            const second = await colyseus.connectTo(room, join("Carol"));
+            expect(await left).toBe(SEAT_TAKEN);
+            expect([...room.state.spectators.keys()]).toEqual([second.sessionId]);
+        });
+
+        it("座位上的人点了旁观：照样回到自己的座位", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets" });
+            const seat = room.state.players.get(bob.sessionId)!.seat;
+            await bob.leave();
+            const back = await colyseus.connectTo(room, { ...join("Bob"), spectate: true });
+            expect(room.state.players.get(back.sessionId)!.seat).toBe(seat);
+            expect(room.state.spectators.size).toBe(0);
+        });
+
+        it("开局设置里关了旁观：别人进不来，管理员照样能看；存档记着，房间建回来以后还是关的", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets", allowSpectate: false });
+            expect(room.state.allowSpectate).toBe(false);
+            expect(store.allowSpectate(code)).toBe(false);
+            await expect(colyseus.connectTo(room, join("Carol"))).rejects.toThrow("no-spectate");
+            await expect(colyseus.connectTo(room, { ...join("Carol"), spectate: true })).rejects.toThrow("no-spectate");
+            const admin = await colyseus.connectTo(room, adminJoin());
+            expect([...room.state.spectators.values()].map((s) => s.nickname)).toEqual(["管理员看看"]);
+            // 管理员也只能看
+            await expect(admin.request("undo", { version: 0 })).rejects.toMatchObject({ reason: "not-seated" });
+
+            // 首页的列表：别人看不到这一局，管理员和座位上的人自己看得到
+            expect(lobbyGames(viewer("Carol")).map((g) => g.code)).not.toContain(code);
+            expect(lobbyGames(viewer("管理员看看", true)).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: false, spectators: 1 });
+            expect(lobbyGames(viewer("Alice")).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: true });
+
+            await admin.leave();
+            await alice.leave();
+            await bob.leave();
+            await waitUntilGone(code);
+            const back = await colyseus.sdk.create("game", { ...join("Alice"), resume: code });
+            const resumed = colyseus.getRoomById<GameRoom>(code);
+            expect(resumed.state.allowSpectate).toBe(false);
+            await expect(colyseus.connectTo(resumed, join("Carol"))).rejects.toThrow("no-spectate");
+            await back.leave();
+        });
+
+        it("房主开局以后改：关掉时正在看的人被请出去（管理员留着），再打开又能进；不是房主不能改", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets" });
+            const carol = await colyseus.connectTo(room, join("Carol"));
+            const admin = await colyseus.connectTo(room, adminJoin());
+            expect(room.state.spectators.size).toBe(2);
+            await expect(bob.request("setSpectate", { allow: false })).rejects.toMatchObject({ reason: "not-host" });
+
+            const left = leftWith(carol);
+            await alice.request("setSpectate", { allow: false });
+            expect(await left).toBe(SPECTATE_OFF);
+            expect([...room.state.spectators.keys()]).toEqual([admin.sessionId]);
+            expect(store.allowSpectate(code)).toBe(false);
+            await expect(colyseus.connectTo(room, join("Carol"))).rejects.toThrow("no-spectate");
+
+            await alice.request("setSpectate", { allow: true });
+            expect(store.allowSpectate(code)).toBe(true);
+            await colyseus.connectTo(room, join("Carol"));
+            expect(room.state.spectators.size).toBe(2);
+        });
+
+        it("等人的时候就关了旁观：开局时照房间里现在的存", async () => {
+            const { room, clients: [alice] } = await roomWith("Alice", "Bob");
+            const carol = await colyseus.connectTo(room, { ...join("Carol"), spectate: true });
+            const left = leftWith(carol);
+            await alice.request("setSpectate", { allow: false });
+            expect(await left).toBe(SPECTATE_OFF);
+            expect(room.state.spectators.size).toBe(0);
+            await alice.request("start", { setupMode: "sets" });   // 开局消息里没写 allowSpectate
+            expect(store.allowSpectate(room.roomId)).toBe(false);
+        });
+
+        it(`最多 ${MAX_SPECTATORS} 个人旁观；管理员不占这个数`, async () => {
+            const { room, clients: [alice] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets" });
+            for (let i = 0; i < MAX_SPECTATORS; i++) await colyseus.connectTo(room, join(`看客${i}`));
+            expect(room.state.spectators.size).toBe(MAX_SPECTATORS);
+            await expect(colyseus.connectTo(room, join("来晚了"))).rejects.toThrow("spectators-full");
+            await colyseus.connectTo(room, adminJoin());
+            expect(room.state.spectators.size).toBe(MAX_SPECTATORS + 1);
+            // 座位上的人还回得来（房间没有因为人多锁上）
+            await alice.leave();
+            const back = await colyseus.connectTo(room, join("Alice"));
+            expect(room.state.players.get(back.sessionId)!.connected).toBe(true);
+        });
+
+        it("座位上的人都走了：旁观的人被请出去，房间关掉（不会因为有人开着旁观的页面一直开着）", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets" });
+            const carol = await colyseus.connectTo(room, join("Carol"));
+            const left = leftWith(carol);
+            await alice.leave();
+            await until(() => [...room.state.players.values()].filter((p) => p.connected).length === 1);
+            expect(room.state.spectators.size).toBe(1);   // Bob 还在：照常看
+            expect(lobbyGames(viewer("Carol")).map((g) => g.code)).toContain(code);
+            await bob.leave();
+            expect(await left).toBe(ROOM_EMPTY);
+            await waitUntilGone(code);
+
+            // 等人的房间也一样：坐着的人都走了，旁观的人不会把房间撑着
+            const waiting = await roomWith("Alice");
+            const dave = await colyseus.connectTo(waiting.room, { ...join("Dave"), spectate: true });
+            const daveLeft = leftWith(dave);
+            await waiting.clients[0].leave();
+            expect(await daveLeft).toBe(ROOM_EMPTY);
+            await waitUntilGone(waiting.room.roomId);
+        });
+
+        it("没人在打的局（房间没开着）：没座位的人不能把房间建回来，管理员也不能；座位上的人能", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets" });
+            await alice.leave();
+            await bob.leave();
+            await waitUntilGone(code);
+            await expect(colyseus.sdk.create("game", { ...join("Carol"), resume: code })).rejects.toThrow("not-live");
+            await expect(colyseus.sdk.create("game", { ...adminJoin(), resume: code })).rejects.toThrow("not-live");
+            await expect(colyseus.sdk.create("game", { resume: code })).rejects.toThrow("not-live");
+            expect(colyseus.getRoomById(code)).toBeUndefined();
+            const back = await colyseus.sdk.create("game", { ...join("Bob"), resume: code });
+            expect(colyseus.getRoomById<GameRoom>(code).state.players.get(back.sessionId)!.nickname).toBe("Bob");
+        });
+
+        it("首页的列表：只列开了局、没打完、没弃局的；带着谁在打、派系、第几轮、几个人在看；最近有人走的在前", async () => {
+            const waiting = await roomWith("等人甲");
+            const first = await roomWith("Alice", "Bob");
+            const second = await roomWith("Carol", "Dave");
+            await first.clients[0].request("start", { setupMode: "sets" });
+            await second.clients[0].request("start", { setupMode: "sets" });
+            await colyseus.connectTo(first.room, join("Erin"));
+
+            const codes = () => lobbyGames(viewer("Erin")).map((g) => g.code);
+            expect(codes()).not.toContain(waiting.room.roomId);
+            expect(codes().filter((c) => c === first.room.roomId || c === second.room.roomId)).toEqual([second.room.roomId, first.room.roomId]);
+
+            // first 走一步：排到前面
+            const state = (await first.clients[0].request("sync")).state!;
+            const acting = first.clients.find((c) => first.room.state.players.get(c.sessionId)!.seat === actingSeat(state))!;
+            await new Promise((r) => setTimeout(r, 5));
+            await acting.request("move", { move: getLegalMoves(state, actingSeat(state))[0], version: 0 });
+            expect(codes().filter((c) => c === first.room.roomId || c === second.room.roomId)).toEqual([first.room.roomId, second.room.roomId]);
+
+            const row = lobbyGames(viewer("Erin")).find((g) => g.code === first.room.roomId)!;
+            expect(row).toMatchObject({ round: 0, steps: 1, spectators: 1, allowSpectate: true, mine: false });
+            expect(row.players.map((p) => [p.seat, p.nickname, p.bot, p.connected])).toEqual([[0, "Alice", false, true], [1, "Bob", false, true]]);
+            expect(row.active).toBe(first.room.state.activeSeat);
+            expect(lobbyGames(viewer("Bob")).find((g) => g.code === first.room.roomId)!.mine).toBe(true);
+
+            // 弃局了的不列
+            store.abandon(second.room.roomId);
+            expect(codes()).not.toContain(second.room.roomId);
+        });
+    });
+
     describe("进房间时认账户", () => {
         let n = 0;
         /** 在服务器用的那份存档里建一个账户，返回令牌 */

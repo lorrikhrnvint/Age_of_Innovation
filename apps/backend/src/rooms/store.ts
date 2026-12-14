@@ -330,9 +330,14 @@ export class GameStore {
         return (this.db.prepare("SELECT abandoned_at FROM games WHERE code = ?").get(code) as { abandoned_at: string | null } | undefined)?.abandoned_at ?? null;
     }
 
-    /** 允不允许旁观（M8-4 才有开关；默认允许）。打完的局，允许旁观的登录的人都能看回放 */
+    /** 允不允许旁观（M8-4：房主在开局设置里选，默认允许）。打完的局，允许旁观的登录的人都能看回放 */
     allowSpectate(code: string): boolean {
         return (this.db.prepare("SELECT allow_spectate FROM games WHERE code = ?").get(code) as { allow_spectate: number } | undefined)?.allow_spectate !== 0;
+    }
+
+    /** 房主开局以后改"允许旁观"（M8-4） */
+    setAllowSpectate(code: string, allow: boolean): void {
+        this.db.prepare("UPDATE games SET allow_spectate = ? WHERE code = ?").run(allow ? 1 : 0, code);
     }
 
     /** 真删一局：开局设置、每一步、座位都删掉，回放和统计里都没有了 */
@@ -350,11 +355,11 @@ export class GameStore {
         if (!columns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
 
-    /** 开局时记下这一局 */
-    createGame(code: string, options: SetupOptions, seed: string, seats: SavedSeat[]): void {
+    /** 开局时记下这一局。allowSpectate：房主在开局设置里选的"允许旁观"（M8-4），不写是允许 */
+    createGame(code: string, options: SetupOptions, seed: string, seats: SavedSeat[], allowSpectate = true): void {
         this.db
-            .prepare("INSERT INTO games (code, options, seed, seats, contract_version) VALUES (?, ?, ?, ?, ?)")
-            .run(code, JSON.stringify(options), seed, JSON.stringify(seats), CONTRACT_VERSION);
+            .prepare("INSERT INTO games (code, options, seed, seats, contract_version, allow_spectate) VALUES (?, ?, ?, ?, ?, ?)")
+            .run(code, JSON.stringify(options), seed, JSON.stringify(seats), CONTRACT_VERSION, allowSpectate ? 1 : 0);
         this.insertPlayers(code, seats);
     }
 

@@ -14,7 +14,7 @@ import z from "zod";
 import { registerCustomFactions } from "../community.js"; // 登记民间派系
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
-import { PlayerMeta, RoomMeta } from "./schema/RoomMeta.js";
+import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
 import { store, type SavedSeat } from "./store.js";
 import { accounts } from "../accounts/accountStore.js";
 
@@ -29,6 +29,12 @@ const RECONNECT_SECONDS = 60;
  * 前端看到它就知道"不是断线，是座位在别的窗口打开了"，不要自动重连（不然两个窗口会来回抢）
  */
 export const SEAT_TAKEN = 4100;
+/** 一个房间最多几个人旁观（M8-4）。管理员不占这个数 */
+export const MAX_SPECTATORS = 20;
+/** 房主关了旁观，正在看的人被请出去时收到的关闭代码。前端看到它不要自动回来 */
+export const SPECTATE_OFF = 4101;
+/** 座位上的真人都离开了，旁观的人被请出去时收到的关闭代码（没人在打的局不能旁观；房间跟着就关了） */
+export const ROOM_EMPTY = 4102;
 /**
  * 电脑玩家在 RoomMeta.players 里的键：bot-编号（人的键是 sessionId，不会和它重复）。
  * 以前一个房间只有一个电脑，键是 "bot"，以前的存档重建时照样认（resume 里按座位重新起键）
@@ -40,12 +46,43 @@ const BOT_NAME = "电脑";
 const BOT_DELAY: Record<BotSpeed, number> = { slow: 1500, normal: 800, fast: 200 };
 type BotSpeed = "slow" | "normal" | "fast";
 
-/** 这个服务器上现在开着的房间的房间码。同一时间、同一个房间码只能有一个房间 */
-const liveCodes = new Set<string>();
+/** 这个服务器上现在开着的房间：房间码 → 房间。同一时间、同一个房间码只能有一个房间 */
+const liveRooms = new Map<string, GameRoom>();
 
 /** 这一局的房间现在开着吗（M8-3：开着的局不能删） */
 export function isLive(code: string): boolean {
-    return liveCodes.has(code);
+    return liveRooms.has(code);
+}
+
+/** 首页"正在进行的对局"里的一局（M8-4） */
+export interface LobbyGame {
+    code: string;
+    /** 第几轮（0 是开局设置：选派系、放初始工坊） */
+    round: number;
+    /** 走了几步 */
+    steps: number;
+    /** 座位上的人，按座位号排。faction：还没选是 null；vp：现在的分数 */
+    players: { seat: Seat; nickname: string; bot: boolean; connected: boolean; faction: FactionId | null; vp: number | null }[];
+    /** 现在该哪个座位；没有是 null */
+    active: Seat | null;
+    /** 几个人在看 */
+    spectators: number;
+    /** 允许旁观吗。不允许的，只有管理员和座位上的人自己看得到这一行 */
+    allowSpectate: boolean;
+    /** 看的这个人在这一局有座位（按钮是"回到房间"） */
+    mine: boolean;
+}
+
+/**
+ * 现在开着、正在打的对局（M8-4，首页"正在进行的对局"）：最近有人走的排前面。
+ * 只列开了局、没打完、没弃局、座位上至少有一个真人在线的。不让旁观的局只有管理员和座位上的人自己看得到
+ */
+export function lobbyGames(viewer: { id: string; admin: boolean }): LobbyGame[] {
+    return [...liveRooms.values()]
+        .map((room) => ({ room, game: room.lobbyInfo(viewer.id) }))
+        .filter((x): x is { room: GameRoom; game: LobbyGame } => x.game !== null && (x.game.allowSpectate || x.game.mine || viewer.admin))
+        .sort((a, b) => b.room.lastActivity - a.room.lastActivity)
+        .map((x) => x.game);
 }
 
 /**
@@ -56,6 +93,9 @@ export function isLive(code: string): boolean {
 const CreateOptions = z.object({
     resume: z.string().regex(/^[A-Z2-9]{5}$/).optional(),
     bot: z.boolean().optional(),
+    // 重建房间时看是谁要建：这一局座位上的人才能把房间建回来（M8-4，见 resume）。和加入时带的是同一份参数
+    seatToken: z.string().max(64).optional(),
+    session: z.string().max(200).optional(),
 });
 
 /**
@@ -65,11 +105,14 @@ const CreateOptions = z.object({
  * seatToken：浏览器自己生成的一串随机字符，以前（M8-3 以前）相当于"这个座位的密码"。
  *   现在只用来让以前的浏览器回到以前的座位；新坐下的照样记一个（没带就服务器生成），存档里座位靠它对上号。
  * nickname：没登录的人回到以前的座位时用（不会改桌上的名字）
+ * spectate：旁观（M8-4），有空座位也不坐。不写的话：能坐就坐，坐不了（开局了、满了）就旁观。
+ *   这个账户在这一局有座位时不看这一项，照样回到座位
  */
 const JoinOptions = z.object({
     nickname: z.string().trim().min(1).max(12).optional(),
     seatToken: z.string().min(16).max(64).optional(),
     session: z.string().max(200).optional(),
+    spectate: z.boolean().optional(),
 });
 
 /** 房主开局时选：开局方式（固定组合 / 轮抽 / 全摆轮抽）；用不用派系强化包、DIY@洛瑞、DIY@pyc（不写就是不用） */
@@ -94,6 +137,13 @@ const StartMessage = z.object({
     communityFactions: z.array(z.string().regex(COMMUNITY_FACTION_ID)).max(100).optional(),
     /** 自选官方派系：这局不进随机池的官方派系。不写或空的就是都进 */
     excludedFactions: z.array(z.enum(ALL_FACTION_IDS)).max(ALL_FACTION_IDS.length).optional(),
+    /** 允许旁观（M8-4）。不写就照房间里现在的（默认允许） */
+    allowSpectate: z.boolean().optional(),
+});
+
+/** 房主开、关旁观（M8-4）：开局前、开局后都能改 */
+const SetSpectateMessage = z.object({
+    allow: z.boolean(),
 });
 
 /** 房主加一个电脑：不用带什么 */
@@ -164,7 +214,7 @@ function makeRoomCode(): string {
     do {
         code = "";
         for (let i = 0; i < 5; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-    } while (liveCodes.has(code) || store.has(code));
+    } while (liveRooms.has(code) || store.has(code));
     return code;
 }
 
@@ -172,9 +222,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     /** 测试用：不是 null 时电脑每一步都等这么多毫秒，不看房主选的速度。测试里改成 0 */
     static botDelayMs: number | null = null;
     // 5 个座位，再给断线的人留 5 个名额：断线的人在等重连的时候也占一个名额，
-    // 房间满了会被自动锁上，锁上以后谁都加不进来，带令牌的人也不行
-    maxClients = MAX_PLAYERS * 2;
+    // 房间满了会被自动锁上，锁上以后谁都加不进来，带令牌的人也不行。
+    // 旁观的人（M8-4）另算：最多 20 个，再给管理员留 2 个。座位和旁观各有几个人由房间自己数（onJoin）
+    maxClients = MAX_PLAYERS * 2 + MAX_SPECTATORS + 2;
     state = new RoomMeta();
+    /** 最近一次有人走棋（或者开局、重建）是什么时候。首页"正在进行的对局"按它排 */
+    lastActivity = Date.now();
 
     private game: GameState | null = null;
     /** 从开局到现在执行过的每一步 */
@@ -185,6 +238,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private seatAccounts = new Map<string, string>();
     /** 等着让电脑走下一步的计时器；没有在等是 null */
     private botTimer: Delayed | null = null;
+    /** 旁观的人（M8-4）：sessionId → 是哪个账户、是不是管理员。名字在 state.spectators 里（同步给大家看） */
+    private watchers = new Map<string, { accountId: string; admin: boolean }>();
+    /** 刚被请出去、连接还没关完的旁观的人（onDrop、onLeave 里认出来，不当成玩家掉线） */
+    private leaving = new Set<string>();
 
     messages = {
         // 房主开始游戏
@@ -219,6 +276,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const pool = factionPoolOf({ expansion, excludedFactions: excluded, communityFactions: community });
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
             this.state.botSpeed = msg.botSpeed ?? "normal";
+            // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
+            if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
 
             // 等人的时候有人走了，座位号会有空当（比如 0、2）。引擎要求座位号是 0、1、2……，重新排一遍
             [...this.state.players.values()]
@@ -247,16 +306,32 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const game = createGame(options, seed);
             // 先存档，存成功了才算开局
             try {
-                store.createGame(this.roomId, options, seed, this.savedSeats());
+                store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate);
             } catch (e) {
                 console.error(e);
                 return ctx.reject("save-failed");
             }
             this.game = game;
             this.state.phase = "playing";
+            this.lastActivity = Date.now();
             this.syncMeta();
             this.broadcastSnapshot(null);
             this.scheduleBot();
+            return { ok: true };
+        }),
+
+        // 房主开、关旁观（M8-4）。开局前只记在房间里（开局时存档）；开局后马上写进存档
+        setSpectate: validate(SetSpectateMessage, (client, msg, ctx) => {
+            if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
+            if (msg.allow !== this.state.allowSpectate && this.state.phase !== "waiting") {
+                try {
+                    store.setAllowSpectate(this.roomId, msg.allow);
+                } catch (e) {
+                    console.error(e);
+                    return ctx.reject("save-failed");
+                }
+            }
+            this.setAllowSpectate(msg.allow);
             return { ok: true };
         }),
 
@@ -343,29 +418,35 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     };
 
     onCreate(options: unknown) {
-        const { resume, bot } = CreateOptions.parse(options ?? {});
+        const { resume, bot, seatToken, session } = CreateOptions.parse(options ?? {});
         if (resume !== undefined) {
-            this.resume(resume);
+            this.resume(resume, { seatToken, session });
         } else {
             this.roomId = makeRoomCode();
             // 和电脑打：电脑先坐在 1 号座位，创建的人进来坐 0 号
             if (bot === true) this.addBot(1);
         }
-        liveCodes.add(this.roomId);
+        liveRooms.set(this.roomId, this);
     }
 
     onDispose() {
-        liveCodes.delete(this.roomId);
+        if (liveRooms.get(this.roomId) === this) liveRooms.delete(this.roomId);
     }
 
     /**
      * 用存档把这一局建回来：局面用种子和指令重放；座位都在，所有人先算离线，
      * 每个座位先用一个假的 sessionId 占着，等这个人带着令牌回来（onJoin → takeOverSeat）
      */
-    private resume(code: string) {
-        if (liveCodes.has(code)) throw new Error("room-exists");   // 别人已经建回来了，直接加入就行
+    private resume(code: string, by: { seatToken?: string; session?: string }) {
+        if (liveRooms.has(code)) throw new Error("room-exists");   // 别人已经建回来了，直接加入就行
         const saved = store.load(code);
         if (saved === null) throw new Error("not-found");
+        // 只有这一局座位上的人能把房间建回来（M8-4）：凭账户，或者凭以前的座位令牌。
+        // 不然谁都能把一局没人在打的对局建回来旁观（电脑还会接着走）。没人在打的局看回放
+        const account = by.session === undefined ? null : accounts.sessionAccount(by.session);
+        const seated = (account !== null && store.seatOf(code, account.id) !== null)
+            || (by.seatToken !== undefined && by.seatToken !== "" && saved.seats.some((s) => s.bot !== true && s.seatToken === by.seatToken));
+        if (!seated) throw new Error("not-live");
         const { state, steps } = replay(saved);
         const owners = new Map(store.gamePlayers(code).map((p) => [p.seat, p.accountId]));
         this.roomId = code;
@@ -390,13 +471,14 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (seat.host === true) this.state.hostSessionId = placeholder;
         }
         this.state.phase = "playing";
+        this.state.allowSpectate = store.allowSpectate(code);
         this.syncMeta();
         this.scheduleBot();   // 轮到电脑的时候存的档：建回来以后电脑接着走
         console.log(`房间 ${code} 从存档重建：${saved.moves.length} 步`);
     }
 
     onJoin(client: Client, options: unknown) {
-        const { seatToken: given, session } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
+        const { seatToken: given, session, spectate } = JoinOptions.parse(options);  // 不合法会抛错，加入失败
         // 带了令牌却认不出来（过期了、退出了、账户停用了）：不当成没登录的人放进来，让网页重新登录
         const account = session === undefined ? null : accounts.sessionAccount(session);
         if (session !== undefined && account === null) throw new Error("login-expired");
@@ -421,10 +503,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return;
         }
 
-        // 3. 新坐下：M8-3 起要登录。只能在开局前坐下。抛出的错误信息前端会收到
+        // 3. 新来的：M8-3 起要登录。抛出的错误信息前端会收到
         if (account === null) throw new Error("login-required");
-        if (this.state.phase !== "waiting") throw new Error("game-started");
-        if (this.state.players.size >= MAX_PLAYERS) throw new Error("room-full");
+        // 旁观（M8-4）：点了"旁观"进来的；或者坐不了（开局了、满了）。不占座位
+        if (spectate === true || this.state.phase !== "waiting" || this.state.players.size >= MAX_PLAYERS) {
+            // 不让旁观时告诉他为什么进不来：本来想坐下、房间满了的，还是说"满了"
+            this.addSpectator(client, account, spectate !== true && this.state.phase === "waiting" ? "room-full" : "no-spectate");
+            return;
+        }
+        // 新坐下：只能在开局前
         const nickname = account.nickname;
         let seatToken = given ?? randomBytes(24).toString("hex");
         while (this.tokens.has(seatToken)) seatToken = randomBytes(24).toString("hex");
@@ -441,6 +528,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     // 非主动断线（网络抖动、合上笔记本、刷新页面……）
     onDrop(client: Client, code: CloseCode) {
+        // 旁观的人断线不留名额（接着就会走到 onLeave），回来重新进
+        if (this.watchers.has(client.sessionId) || this.leaving.has(client.sessionId)) return;
         const player = this.state.players.get(client.sessionId);
         if (player) player.connected = false;
         this.allowReconnection(client, RECONNECT_SECONDS).catch(() => { });
@@ -458,6 +547,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     // 真正离开（主动离开，或者重连超时）
     onLeave(client: Client, code: CloseCode) {
+        if (this.leaving.delete(client.sessionId)) return;
+        if (this.watchers.delete(client.sessionId)) {
+            this.state.spectators.delete(client.sessionId);
+            return;
+        }
         const player = this.state.players.get(client.sessionId);
         if (!player) return;   // 座位已经被同一个令牌的新连接接走了
 
@@ -479,6 +573,83 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 开局后：保留座位，等这个人凭令牌回来
             player.connected = false;
         }
+        this.dismissIfNobodySeated();
+    }
+
+    // ---------- 旁观（M8-4） ----------
+
+    /**
+     * 进来旁观：不占座位，只能看（发指令会被拒绝：他不在座位上）。
+     * 房主关了旁观就进不来，管理员除外；最多 MAX_SPECTATORS 个，管理员不占这个数。
+     * 同一个账户再开一个窗口来看：旧的那个请出去（一个账户只占一个名额）
+     */
+    private addSpectator(client: Client, account: { id: string; nickname: string; admin: boolean }, refused: "room-full" | "no-spectate") {
+        if (!this.state.allowSpectate && !account.admin) throw new Error(refused);
+        for (const [sessionId, w] of this.watchers) {
+            if (w.accountId === account.id) this.dismiss(sessionId, SEAT_TAKEN);
+        }
+        const others = [...this.watchers.values()].filter((w) => !w.admin).length;
+        if (!account.admin && others >= MAX_SPECTATORS) throw new Error("spectators-full");
+        const spectator = new SpectatorMeta();
+        spectator.nickname = account.nickname;
+        this.watchers.set(client.sessionId, { accountId: account.id, admin: account.admin });
+        this.state.spectators.set(client.sessionId, spectator);
+        console.log(`${account.nickname} 进房间 ${this.roomId} 旁观`);
+    }
+
+    /** 开、关旁观。关掉时正在看的人请出去（管理员留着） */
+    private setAllowSpectate(allow: boolean) {
+        this.state.allowSpectate = allow;
+        if (allow) return;
+        for (const [sessionId, w] of this.watchers) {
+            if (!w.admin) this.dismiss(sessionId, SPECTATE_OFF);
+        }
+    }
+
+    /** 座位上有没有真人在线 */
+    private anyoneSeated(): boolean {
+        return [...this.state.players.values()].some((p) => !p.bot && p.connected);
+    }
+
+    /**
+     * 座位上的真人都走了（离开了、掉线太久）：旁观的人也请出去，房间跟着就关了。
+     * 不然只要有一个人开着旁观的页面，这个没人在打的房间就一直关不掉
+     */
+    private dismissIfNobodySeated() {
+        if (this.anyoneSeated()) return;
+        for (const sessionId of [...this.watchers.keys()]) this.dismiss(sessionId, ROOM_EMPTY);
+    }
+
+    /** 把一个旁观的人请出去：名单里马上去掉，连接带着 code 关上（前端看 code 知道为什么） */
+    private dismiss(sessionId: string, code: number) {
+        this.watchers.delete(sessionId);
+        this.state.spectators.delete(sessionId);
+        const client = this.clients.getById(sessionId);
+        if (client === undefined) return;
+        this.leaving.add(sessionId);
+        client.leave(code);
+    }
+
+    /**
+     * 首页"正在进行的对局"里这一局的那一行（M8-4）；没开局、打完了、弃局了、座位上没有真人在线的不列，返回 null。
+     * accountId：看的这个人，用来算 mine（他在这一局有没有座位）
+     */
+    lobbyInfo(accountId: string): LobbyGame | null {
+        const game = this.game;
+        if (game === null || this.state.phase !== "playing" || store.abandonedAt(this.roomId) !== null) return null;
+        if (!this.anyoneSeated()) return null;   // 座位上的人都掉线了（还在等他们重连）：不算正在打
+        const players = [...this.state.players.values()]
+            .sort((a, b) => a.seat - b.seat)
+            .map((p) => ({
+                seat: p.seat, nickname: p.nickname, bot: p.bot, connected: p.connected,
+                faction: game.players[p.seat]?.faction ?? null, vp: game.players[p.seat]?.vp ?? null,
+            }));
+        return {
+            code: this.roomId, round: game.round, steps: game.version, players,
+            active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,
+            spectators: this.state.spectators.size, allowSpectate: this.state.allowSpectate,
+            mine: [...this.seatAccounts.values()].includes(accountId) || store.seatOf(this.roomId, accountId) !== null,
+        };
     }
 
     /**
@@ -577,6 +748,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         }
         const step: LoggedStep = { seat, move, events };
         this.game = state;
+        this.lastActivity = Date.now();
         this.steps.push(step);
         this.syncMeta();
         this.broadcastSnapshot(step);

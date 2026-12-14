@@ -241,12 +241,30 @@ describe("对局挂到账户下（M8-3）", () => {
     it("看一局的存档：座位上的人、管理员能看；允许旁观的局登录的人都能看；没登录不行", async () => {
         saveSeats("SEEA1", ["Bob", "电脑 1"]);
         expect((await call("GET", "/api/games/SEEA1")).status).toBe(200);   // 默认允许旁观
-        store.db.prepare("UPDATE games SET allow_spectate = 0 WHERE code = 'SEEA1'").run();
+        store.setAllowSpectate("SEEA1", false);   // 房主在开局设置里关了旁观（M8-4）
         expect((await call("GET", "/api/games/SEEA1")).status).toBe(403);
         accounts.claimSeats(bob);
         expect((await call("GET", "/api/games/SEEA1", undefined, as.bob)).status).toBe(200);
         expect((await call("GET", "/api/games/SEEA1", undefined, as.admin)).status).toBe(200);
         expect((await call("GET", "/api/games/SEEA1", undefined, as.nobody)).status).toBe(401);
+    });
+
+    it("开局时选的允许旁观存进存档（M8-4）：不写是允许", () => {
+        const options = { playerCount: 2, mapId: "aoi-small", setupMode: { kind: "sets" } } as SetupOptions;
+        const seats = [{ seat: 0, nickname: "甲", seatToken: "tok-spec-aaaaaaaaaaaa", host: true }, { seat: 1, nickname: "电脑 1", seatToken: "", bot: true }];
+        store.createGame("SPEA1", options, "s", seats);
+        store.createGame("SPEB2", options, "s", seats, false);
+        expect(store.allowSpectate("SPEA1")).toBe(true);
+        expect(store.allowSpectate("SPEB2")).toBe(false);
+        store.setAllowSpectate("SPEB2", true);
+        expect(store.allowSpectate("SPEB2")).toBe(true);
+    });
+
+    it("首页的对局列表（M8-4）：要登录；这个测试里没有开着的房间，是空的", async () => {
+        expect((await call("GET", "/api/lobby", undefined, as.nobody)).status).toBe(401);
+        const res = await call("GET", "/api/lobby");
+        expect(res.status).toBe(200);
+        expect(res.data).toEqual({ games: [] });
     });
 
     it("管理员：把一个座位指给一个账户、整批把一个名字下的老对局指给一个账户", async () => {

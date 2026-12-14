@@ -1,4 +1,4 @@
-// 开局设置：人数（只有本地试玩要选，联机看房间里几个人）、地图、开局方式（轮抽可以选逆序）、派系规则。
+// 开局设置：人数（只有本地试玩要选，联机看房间里几个人）、地图、开局方式（轮抽可以选逆序）、派系规则、允许旁观（只有联机房间有）。
 // 联机房间的房主、本地试玩的开始页都用这一块。
 // 选项旁边不写说明：每个选项是什么意思，都放在"开局设置说明"弹窗里（SetupHelp，放在"开局设置"标题旁边）
 import { useRef } from "react";
@@ -94,12 +94,15 @@ interface Props {
     /** 不传就不显示人数 */
     playerCount?: number;
     onPlayerCount?: (n: number) => void;
+    /** 允许旁观（M8-4，只有联机房间有）：不传就不显示这个开关 */
+    allowSpectate?: boolean;
+    onAllowSpectate?: (allow: boolean) => void;
     /** 传了就在最下面显示"恢复默认"（设置和默认的一样时不显示按钮） */
     onReset?: () => void;
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, onReset, isDefault }: Props) {
+export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, allowSpectate, onAllowSpectate, onReset, isDefault }: Props) {
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -147,6 +150,18 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
             <section>
                 <FactionRulesField value={rules} onChange={onRules} shortage={shortage} />
             </section>
+            {allowSpectate !== undefined && onAllowSpectate && (
+                <section>
+                    <h3 className="ui-kicker">旁观</h3>
+                    <div className="switch-row">
+                        <label className="switch">
+                            <input type="checkbox" role="switch" checked={allowSpectate} onChange={(e) => onAllowSpectate(e.target.checked)} />
+                            <span className="switch-track" aria-hidden />
+                            <strong className="switch-text">允许旁观</strong>
+                        </label>
+                    </div>
+                </section>
+            )}
             {onReset && !isDefault && (
                 <p className="setup-prefs">
                     <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={onReset}>恢复默认</button>

@@ -12,6 +12,10 @@
 // 房间没了也能回来：开了局的房间服务器都有存档。服务器重启过、所有人都离开过，
 // 房间码就找不到房间了，这时带上 resume 让服务器凭存档把房间建回来（joinOrResume）。
 // 被意外断开（服务器重启、断线太久）以后，前端自己隔一会儿试一次，直到回到房间（autoRejoin）。
+//
+// 旁观（M8-4）：不占座位，只收局面、不能发指令。首页"正在进行的对局"点"旁观"（spectateRoom）；
+// 或者打开一个坐不下的房间（开局了、满了），服务器直接让你旁观。是不是在旁观看 meta.spectators 里有没有自己（isSpectating）。
+// 旁观的人不能把没开着的房间建回来；断线了不等重连，直接重新进。
 import { ColyseusSDK, type Room } from "@colyseus/sdk";
 import { create } from "zustand";
 import { diyBothFactionIds, type DiySet, type GameState, type Move, type OfficialFactionId } from "@aoi/engine/aoi";
@@ -51,6 +55,10 @@ type Meta = ReturnType<GameRoom["state"]["toJSON"]>;
  * 和服务器 GameRoom.ts 里的 SEAT_TAKEN 是同一个数。看到它不要自动重连，不然两个窗口会来回抢
  */
 const SEAT_TAKEN = 4100;
+/** 房主关了旁观，正在看的人被请出去。和服务器 GameRoom.ts 里的 SPECTATE_OFF 是同一个数 */
+const SPECTATE_OFF = 4101;
+/** 座位上的人都离开了，旁观的人被请出去（房间跟着就关了）。和服务器 GameRoom.ts 里的 ROOM_EMPTY 是同一个数 */
+const ROOM_EMPTY = 4102;
 /** 被意外断开以后，最多自动重试多久 */
 const REJOIN_FOR_MS = 2 * 60 * 1000;
 
@@ -84,6 +92,8 @@ export interface SavedSeat {
     code: string;
     nickname: string;
     seatToken: string;
+    /** 不是座位，是在旁观（M8-4）。令牌没用；只记在这个标签页里（刷新以后接着看），不进"最近的房间" */
+    spectate?: boolean;
 }
 
 /** 这个标签页现在在哪个房间（刷新页面时自动回去）。每个标签页各存各的 */
@@ -114,6 +124,11 @@ function writeJSON(storage: Storage, key: string, value: unknown) {
     }
 }
 
+/** 这个标签页现在记着的那个房间（刷新以前在的；旁观的也记在这里）。没有是 null */
+export function tabSeat(): SavedSeat | null {
+    return readJSON<SavedSeat>(sessionStorage, CURRENT_KEY);
+}
+
 /** 最近进过的房间，最新的在前面 */
 export function recentSeats(): SavedSeat[] {
     return readJSON<SavedSeat[]>(localStorage, RECENT_KEY) ?? [];
@@ -121,6 +136,7 @@ export function recentSeats(): SavedSeat[] {
 
 function remember(seat: SavedSeat) {
     writeJSON(sessionStorage, CURRENT_KEY, seat);
+    if (seat.spectate) return;
     writeJSON(localStorage, RECENT_KEY, [seat, ...recentSeats().filter((s) => s.code !== seat.code)].slice(0, 5));
 }
 
@@ -156,6 +172,29 @@ export async function continueGame(code: string) {
     await joinRoom(code, account.nickname);
 }
 
+/** 现在是不是在旁观：房间的旁观名单里有自己 */
+export function isSpectating(room: GameRoom | null, meta: Meta | null): boolean {
+    return room !== null && meta?.spectators?.[room.sessionId] !== undefined;
+}
+
+/**
+ * 旁观一局（M8-4，首页"正在进行的对局"）：不占座位。要登录。
+ * 这个账户在这一局有座位的话，服务器照样让他回到座位
+ */
+export async function spectateRoom(code: string) {
+    const account = useAccount.getState().account;
+    if (account === null) return openAccountDialog("login", "登录以后才能旁观");
+    if (get().room?.roomId === code) return;
+    if (get().room !== null) leaveRoom();
+    const seat: SavedSeat = { code, nickname: account.nickname, seatToken: "", spectate: true };
+    await connect(seat, () => joinOrResume(seat));
+}
+
+/** 房主开、关旁观（M8-4）：开局前、开局后都能改。关掉时正在看的人被请出去（管理员除外） */
+export async function setSpectate(allow: boolean) {
+    await request((room) => room.request("setSpectate", { allow }));
+}
+
 /**
  * 登录了就带上会话令牌（M8-1）：服务器用账户的昵称，座位上记下账户。
  * 服务器说登录过期了（login-expired）：本地退出、弹登录框，这一次先不带令牌再试一次
@@ -183,6 +222,14 @@ export async function rejoinRoom(seat: SavedSeat) {
  * 就让服务器凭存档把房间建回来，房间码不变
  */
 async function joinOrResume(seat: SavedSeat): Promise<GameRoom> {
+    // 旁观：只进开着的房间，不把没开着的建回来（服务器也不让）
+    if (seat.spectate) {
+        try {
+            return await withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { spectate: true, ...session }));
+        } catch (e) {
+            throw errorMessage(e).includes("not found") ? new Error("not-live") : e;
+        }
+    }
     const options = { nickname: seat.nickname, seatToken: seat.seatToken };
     try {
         return await withSession((session) => sdk.joinById<ServerGameRoom>(seat.code, { ...options, ...session }));
@@ -215,8 +262,8 @@ function outOfRoom(error: string | null) {
 export function leaveRoom() {
     const { room, meta } = get();
     if (!room) return;
-    // 开局前离开就让出了座位，令牌作废；开局后座位还留着，以后还能"回到房间"
-    if (meta?.phase === "waiting") forget(room.roomId);
+    // 开局前离开就让出了座位，令牌作废；开局后座位还留着，以后还能"回到房间"。旁观的本来就没有座位
+    if (meta?.phase === "waiting" && !currentSeat?.spectate) forget(room.roomId);
     else writeJSON(sessionStorage, CURRENT_KEY, null);
     stopRejoin();
     currentSeat = null;
@@ -235,7 +282,7 @@ async function connect(seat: SavedSeat, join: () => Promise<GameRoom>) {
         const message = errorMessage(e);
         // 房间已经没了，也没有存档（还没开局的房间，所有人离开以后就没了）：从"最近的房间"里去掉
         if (message.includes("not found") || message.includes("not-found")) forget(seat.code);
-        if (message.includes("login-required")) openAccountDialog("login", "联机要先登录（12-11 起）");
+        if (message.includes("login-required")) openAccountDialog("login", seat.spectate ? "登录以后才能旁观" : "联机要先登录（12-11 起）");
         set({ error: joinErrorText(message) });
     } finally {
         set({ joining: false });
@@ -248,7 +295,18 @@ function attach(room: GameRoom, seat: SavedSeat) {
     remember(currentSeat);
     set({ room, meta: null, state: null, steps: [], reconnecting: false });
 
-    room.onStateChange((meta) => set({ meta: meta.toJSON() }));
+    if (seat.spectate) room.reconnection.enabled = false;   // 旁观的断线不留名额：不等重连，直接重新进（autoRejoin）
+    room.onStateChange((meta) => {
+        const json = meta.toJSON();
+        set({ meta: json });
+        // 本来想坐下，服务器让我旁观了（开局了、满了）：记成旁观，"最近的房间"里不留
+        if (get().room === room && currentSeat !== null && !currentSeat.spectate && json.spectators?.[room.sessionId] !== undefined) {
+            currentSeat = { ...currentSeat, seatToken: "", spectate: true };
+            writeJSON(localStorage, RECENT_KEY, recentSeats().filter((s) => s.code !== room.roomId));
+            writeJSON(sessionStorage, CURRENT_KEY, currentSeat);
+            room.reconnection.enabled = false;
+        }
+    });
     room.onMessage("snapshot", onSnapshot);
     room.onMessage("undone", onUndone);
     room.onDrop(() => set({ reconnecting: true }));   // SDK 自己会先试着重连
@@ -261,9 +319,18 @@ function attach(room: GameRoom, seat: SavedSeat) {
         if (get().room !== room) return;
         if (code === SEAT_TAKEN) {
             // 这个座位在别的窗口打开了。这个标签页不再自动回去，免得刷新一下又把座位抢回来
+            const watching = currentSeat?.spectate === true;
             writeJSON(sessionStorage, CURRENT_KEY, null);
             currentSeat = null;
-            outOfRoom("这个座位在别的窗口打开了，这里就断开了。要在这个窗口继续，点下面的\"回到房间\"");
+            outOfRoom(watching
+                ? "你在别的窗口也打开了这一局，这里就断开了"
+                : "这个座位在别的窗口打开了，这里就断开了。要在这个窗口继续，点下面的\"回到房间\"");
+            return;
+        }
+        if (code === SPECTATE_OFF || code === ROOM_EMPTY) {
+            writeJSON(sessionStorage, CURRENT_KEY, null);
+            currentSeat = null;
+            outOfRoom(code === SPECTATE_OFF ? SPECTATE_OFF_TEXT : "座位上的人都离开了，这一局现在没有人在打。等他们回来再来看；打到哪了可以看回放");
             return;
         }
         // 意外断开（服务器重启了、断线太久……）：页面先照旧显示，自己隔一会儿试一次
@@ -301,8 +368,11 @@ async function autoRejoin(seat: SavedSeat) {
         } catch (e) {
             if (run !== rejoinRun) return;
             const message = errorMessage(e);
-            // 这几种再试也没用
-            if (["not-found", "game-started", "room-full", "name-registered", "login-required", "not-your-seat"].some((reason) => message.includes(reason))) {
+            // 这几种再试也没用。旁观的"房间没开着"除外：可能是服务器刚重启，等座位上的人把房间建回来
+            // （他们的网页要先自己试着重连一阵，大约一分钟以后才会把房间建回来）
+            const final = ["not-found", "game-started", "room-full", "name-registered", "login-required", "not-your-seat", "no-spectate", "spectators-full"];
+            if (!seat.spectate) final.push("not-live");
+            if (final.some((reason) => message.includes(reason))) {
                 if (message.includes("not-found")) forget(seat.code);
                 currentSeat = null;
                 outOfRoom(joinErrorText(message));
@@ -312,7 +382,8 @@ async function autoRejoin(seat: SavedSeat) {
         }
     }
     currentSeat = null;
-    outOfRoom("一直连不上服务器。服务器开着的话，可以在下面点\"回到房间\"");
+    if (seat.spectate) writeJSON(sessionStorage, CURRENT_KEY, null);
+    outOfRoom(seat.spectate ? joinErrorText("not-live") : "一直连不上服务器。服务器开着的话，可以在下面点\"回到房间\"");
 }
 
 // ---------- 局面 ----------
@@ -381,12 +452,14 @@ export type BotSpeed = "slow" | "normal" | "fast";
 /**
  * 房主开局：开局方式，规则开关（派系强化包、DIY@洛瑞、DIY@pyc、过去与未来扩展），逆序选择（轮抽时后手先拿），电脑走得多快，地图，
  * 两个 DIY 开关都开时两套都改了的派系各用哪一套（diyPicks，只把选成洛瑞的发过去，没写的服务器按 pyc 版算），
- * 民间派系（这局进随机池的派系编号，一个都没有就是不用），自选官方派系（这局不进随机池的官方派系，一个都没有就是都进）
+ * 民间派系（这局进随机池的派系编号，一个都没有就是不用），自选官方派系（这局不进随机池的官方派系，一个都没有就是都进），
+ * 允许旁观（M8-4，开局设置里的开关）
  */
 export async function startGame(
     setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean },
     reverse = false, botSpeed: BotSpeed = "normal",
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
+    allowSpectate = true,
 ) {
     const { enhanced, diyBalance, diyPyc, expansion } = rules;
     // 只在两个 DIY 开关都开时才有得选；记在浏览器里的选择可能有别的派系、旧的编号，只发两套都改了的那几个
@@ -394,7 +467,7 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, botSpeed, mapId, communityFactions, excludedFactions,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate,
     }));
 }
 
@@ -488,7 +561,7 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "already-started": "游戏已经开始了",
     "need-2-players": "至少要 2 个人才能开始",
     "not-started": "游戏还没开始",
-    "not-seated": "你不在座位上",
+    "not-seated": "你不在座位上（旁观的人只能看）",
     "stale-version": "局面刚刚变了，请再点一次",
     "save-failed": "服务器存档失败，刚才这一下没有算数。请再点一次；一直这样的话，看看服务器窗口里的报错",
     "unknown-faction": "勾的民间派系里有服务器不认识的。刷新一下页面再试；还不行的话，服务器和网页不是同一个版本",
@@ -511,9 +584,16 @@ function requestErrorText(e: unknown): string {
     return `服务器没有接受这条指令：${message.slice(0, 120)}`;
 }
 
+/** 房主没开旁观、关了旁观时的提示（房间页看到它们就不给"看回放"的按钮：这样的局别人也看不了回放） */
+export const NO_SPECTATE_TEXT = "这一局房主没开旁观，不在座位上的人进不来。你原来就在这一局里的话，换成那个账户登录再进来";
+export const SPECTATE_OFF_TEXT = "房主关了旁观，这里就断开了";
+
 function joinErrorText(message: string): string {
     if (message.includes("game-started")) return "这一局已经开始了，新的人进不来。如果你原来就在这一局里，点下面的\"回到房间\"";
-    if (message.includes("room-full")) return "房间满了（最多 5 人）";
+    if (message.includes("no-spectate")) return NO_SPECTATE_TEXT;
+    if (message.includes("spectators-full")) return "这一局旁观的人满了（最多 20 人），过一会儿再来";
+    if (message.includes("not-live")) return "这一局现在没有人在打（房间没开着），旁观不了。打到哪了可以看回放";
+    if (message.includes("room-full")) return "房间满了（最多 5 人），房主也没开旁观";
     if (message.includes("name-registered")) return "你的名字已经被注册成账户了：是你的话先登录（右上角）；不是的话点右上角换个名字";
     if (message.includes("login-required")) return "联机要先登录：点右上角“登录”，还没有账户就注册一个（昵称填你以前用的名字，老对局会归过来）";
     if (message.includes("not-your-seat")) return "这个座位已经归别的账户了：换成那个账户登录再进来";

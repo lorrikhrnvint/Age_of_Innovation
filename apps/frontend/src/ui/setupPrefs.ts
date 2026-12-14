@@ -1,6 +1,6 @@
-// 开局设置的偏好：人数、地图、开局方式、逆序选择、派系规则、电脑速度。
+// 开局设置的偏好：人数、地图、开局方式、逆序选择、派系规则、电脑速度、允许旁观。
 // 改了就记在这个浏览器里（localStorage），下次打开本地试玩或者当房主开局，还是上次选的；
-// 本地试玩和联机房间共用一份（人数只有本地试玩用，电脑速度只有联机房间用）。
+// 本地试玩和联机房间共用一份（人数只有本地试玩用，电脑速度、允许旁观只有联机房间用）。
 // "恢复默认"把它清回官方规则的默认值
 import { create } from "zustand";
 import { OFFICIAL_RULES, type FactionRules } from "../aoi/FactionRulesField.tsx";
@@ -14,6 +14,8 @@ export interface SetupPrefs {
     reverse: boolean;
     rules: FactionRules;
     botSpeed: BotSpeed;
+    /** 允许旁观（M8-4）：只有联机房间用。关了以后只有座位上的人和管理员能看 */
+    allowSpectate: boolean;
 }
 
 export const DEFAULT_SETUP_PREFS: SetupPrefs = {
@@ -23,6 +25,7 @@ export const DEFAULT_SETUP_PREFS: SetupPrefs = {
     reverse: false,
     rules: OFFICIAL_RULES,
     botSpeed: "normal",
+    allowSpectate: true,
 };
 
 const KEY = "aoi.setupPrefs";
@@ -56,6 +59,7 @@ function load(): SetupPrefs {
             customOn: Array.isArray(rules.customOn) ? rules.customOn.filter((id): id is string => typeof id === "string") : [],
         },
         botSpeed: oneOf(raw.botSpeed, ["slow", "normal", "fast"] as const, d.botSpeed),
+        allowSpectate: raw.allowSpectate !== false,
     };
 }
 
