@@ -1,0 +1,21 @@
+/* 网站搬家的提示框（app/MovedNotice.tsx）。颜色照 site.css 的那一套，写死在这里：桌面页没有网站外壳，变量拿不到 */
+.moved-dialog {
+    width: min(440px, calc(100vw - 32px)); padding: 24px; border-radius: 16px;
+    color: #E6EBF2; background: rgba(17, 24, 35, .98); border: 1px solid rgba(148, 178, 220, .26);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+}
+.moved-dialog::backdrop { background: rgba(5, 8, 12, .65); backdrop-filter: blur(4px); }
+.moved-dialog h2 { margin: 0 0 10px; font-size: 20px; }
+.moved-dialog p { margin: 0 0 10px; font-size: 14px; line-height: 1.6; }
+.moved-dialog a:not(.moved-btn) { color: #5CC8F0; }
+.moved-dialog .moved-note { color: #9AA8BB; font-size: 13px; }
+.moved-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.moved-btn {
+    display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: 8px;
+    font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1; cursor: pointer; text-decoration: none; border: 1px solid transparent;
+}
+.moved-btn-quiet { background: transparent; color: #9AA8BB; }
+.moved-btn-quiet:hover { color: #E6EBF2; background: rgba(255, 255, 255, .05); }
+.moved-btn-primary { color: #1A1405; background: linear-gradient(#FFD978, #E8A936); border-color: #F5C451; box-shadow: 0 0 18px rgba(245, 196, 81, .3); }
+.moved-btn-primary:hover { background: linear-gradient(#FFE394, #F0B444); }

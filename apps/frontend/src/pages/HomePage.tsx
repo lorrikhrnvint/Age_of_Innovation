@@ -40,7 +40,7 @@ export function HomePage() {
                     <div className="home-hero-copy">
                         <p className="home-wordmark" lang="en">Age of Innovation</p>
                         <h1 className="home-title">大创造时代</h1>
-                        <p className="home-sub">和朋友在线打一局神秘大地。2～5 人，没人陪也能和电脑打。</p>
+                        <p className="home-sub">和朋友在线打一局大创造时代。2～5 人，没人陪也能和电脑打。</p>
                         <TestGroup />
                     </div>
 
