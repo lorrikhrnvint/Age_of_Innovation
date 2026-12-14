@@ -127,9 +127,9 @@ export function InnovationBoard({ state, name, actor = null, picking }: Props) {
                             </g>
                         );
                     }
-                    const cost = me === undefined ? null : innovationCost(me, space);
+                    const cost = me === undefined ? null : innovationCost(me, space, state.hexes);
                     const costText = cost === null ? innovationBooksText(space.books) : innovationBooksText(cost.books)
-                        + (cost.coins > 0 ? `，另付 ${cost.coins} 金币（还没建宫殿）` : "");
+                        + (cost.coins > 0 ? `，另付 ${cost.coins} 金币（还没有宫殿）` : "");
                     const text = `${innovationTitle(tile, state.options)}。研发：${costText}`;
                     const can = picking !== null && picking.tiles.includes(tile);
                     const picked = picking?.selected === tile;

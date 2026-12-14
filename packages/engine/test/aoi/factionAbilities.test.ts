@@ -70,6 +70,24 @@ describe("哥布林：每用一把铲子 2 金币（DIY 再加 1 能量）", () 
         expect(events).toContainEqual({ type: "resources", seat: plains, delta: { coins: 2 }, reason: "faction" });
         expect(state.players[plains].coins).toBe(rich.players[plains].coins - 2 + 2); // 工坊 2 金币，又拿回 2 金币
     });
+    it("0 金币也能建：铲子一用马上拿到 2 金币，正好付工坊；1 金币、1 工具（不够买铲子）不行", () => {
+        const poor = withPlayer(s, plains, { tools: 4, coins: 0 }); // 改造轨 0 级：1 铲 3 工具，工坊 1 工具 2 金币
+        const move = { t: "terraformAndBuild", hex: "D5", spades: 1, build: true } as const;
+        expect(validateMove(poor, plains, move)).toBeNull();
+        const { state } = applyMove(poor, plains, move);
+        expect(state.hexes.D5.structure).toMatchObject({ owner: plains, type: "workshop" });
+        expect(state.players[plains]).toMatchObject({ coins: 0, tools: 0 });
+        expect(validateMove(withPlayer(poor, plains, { tools: 3 }), plains, move)).toBe("insufficient-resources"); // 工坊的工具不够
+        expect(validateMove(withFaction(poor, plains, "inventors"), plains, move)).toBe("insufficient-resources"); // 别的派系没有这 2 金币
+    });
+    it("免费铲子也一样：0 金币用 1 把免费铲子改 D5 并建工坊", () => {
+        const poor: GameState = { ...withPlayer(s, plains, { tools: 1, coins: 0 }), pending: [{ id: "sp", seat: plains, kind: "spades", spades: 1, canBuild: true }] };
+        const move = { t: "decide", id: "sp", choice: { kind: "spades", hex: "D5", build: true } } as const;
+        expect(validateMove(poor, plains, move)).toBeNull();
+        const { state } = applyMove(poor, plains, move);
+        expect(state.hexes.D5.structure).toMatchObject({ owner: plains, type: "workshop" });
+        expect(state.players[plains]).toMatchObject({ coins: 0, tools: 0 });
+    });
 });
 
 describe("航海家：在河边建工坊 2 分（强化包再加 1 金币）", () => {

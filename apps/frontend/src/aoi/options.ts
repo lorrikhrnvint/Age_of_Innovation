@@ -244,9 +244,10 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         return hex === d.firstHex ? [choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST)] : [];
     }
     if (distance === 0) {
-        // 蜥蜴的免费工坊：铲子用掉或者放弃了以后，才能直接建在家园地形上
-        if (!free || spades > 0) return [choice(state, seat, free ? "先用掉或者放弃免费铲子，才能在这里建免费工坊" : "这里已经是家园地形，铲子用不上", move)];
-        return [choice(state, seat, "建免费工坊（不花钱）", { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
+        // 蜥蜴的免费工坊：可以直接建在家园地形上；铲子还没用的话，等于放弃铲子
+        if (!free) return [choice(state, seat, "这里已经是家园地形，铲子用不上", move)];
+        return [choice(state, seat, spades > 0 ? "放弃免费铲子，在这里建免费工坊（不花钱）" : "建免费工坊（不花钱）",
+            { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
     }
     if (spades === 0) return []; // 蜥蜴的铲子已经用掉了，免费工坊只能建在家园地形上
     const most = Math.min(spades, distance);

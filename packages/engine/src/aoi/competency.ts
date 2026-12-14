@@ -87,7 +87,34 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
         events.push({ type: "resources", seat, delta: { books: { [discipline]: reward.books } }, reason: "competency" });
     }
     const bonus = competencyBonus(result.state, seat, tile);
-    return { state: bonus.state, events: [...events, ...result.events, ...bonus.events] };
+    const city = cityRewardForPendingCities(bonus.state, seat, tile);
+    return { state: city.state, events: [...events, ...result.events, ...bonus.events, ...city.events] };
+}
+
+/**
+ * 同一步里既组成了城市、又要拿能力板块（比如升级成学校，正好组城）：几件事先做哪件自己定。
+ * 先拿了"每组成一座城市……"的能力板块（cityVpBook），这座城市还没做完（选城市板块的决定还在队列里），
+ * 就当作拿了板块以后才组的城：这座城市也给这块板块的奖励。先选了城市板块再拿能力板块的，不给。
+ * 宫殿板块 11 直接给的城市板块（cityId -1）也算组了一座城市，一样
+ */
+function cityRewardForPendingCities(state: GameState, seat: Seat, tile: CompetencyId): Applied {
+    const reward = COMPETENCIES[tile].city;
+    if (reward === undefined) return { state, events: [] };
+    const cities = state.pending.filter((d) => d.kind === "cityTile" && d.seat === seat);
+    if (cities.length === 0) return { state, events: [] };
+    let player = state.players[seat];
+    const events: GameEvent[] = [];
+    const decisions: Decision[] = [];
+    for (const city of cities) {
+        const gained = gainResources(player, reward);
+        player = gained.player;
+        events.push({ type: "resources", seat, delta: reward, reason: "competencyCity" });
+        if (gained.bookChoices > 0) decisions.push({ id: `${city.id}-${tile}-books`, seat, kind: "bookColor", count: gained.bookChoices });
+    }
+    return {
+        state: { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)), pending: [...decisions, ...state.pending] },
+        events,
+    };
 }
 
 /**

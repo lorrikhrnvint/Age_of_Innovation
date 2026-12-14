@@ -1,7 +1,7 @@
 // 决策：玩家回应待决策队列里的第一个决定。按决策的种类分给各自的函数处理。
 // 这里还放着两种决策：选书的颜色、免费铲子（沙漠开局、能量行动、书本行动、特殊行动都会给）。
 import { applyBridge, validateBridge } from "./bridge.js";
-import { spadeCost } from "./build.js";
+import { payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
@@ -308,14 +308,15 @@ export function validateSpades(
     // 多的铲子都用完了：只剩在第一格建工坊（那一格当初怎么够着的不再查）
     const lastBuild = d.firstHex !== undefined && d.spades === 0;
     if (lastBuild && (!build || hex !== d.firstHex || flight || tunnel)) return "invalid-choice";
-    // 已经是家园地形，铲子没地方用。蜥蜴的免费工坊要等铲子用掉或者放弃了（spades 为 0）才能直接建在家园地形上
-    if (distance === 0 && !lastBuild && !(build && d.freeWorkshop === true && d.spades === 0)) return "invalid-choice";
+    // 已经是家园地形，铲子没地方用。蜥蜴的免费工坊可以直接建在家园地形上：铲子还没用的话，等于放弃铲子
+    const directWorkshop = distance === 0 && build && d.freeWorkshop === true;
+    if (distance === 0 && !lastBuild && !directWorkshop) return "invalid-choice";
     // 蜥蜴的铲子已经用在别的格子上了，剩下的免费工坊只能建在家园地形上
     if (d.spades === 0 && distance > 0) return "invalid-choice";
     if (flight && tunnel) return "bad-move";
     if (!lastBuild) {
         // 第一格改成家园地形还有多的铲子：先把多的用完（或放弃），再决定建不建
-        if (d.firstHex === undefined && build && distance < d.spades) return "invalid-choice";
+        if (d.firstHex === undefined && build && distance < d.spades && !directWorkshop) return "invalid-choice";
         // 多的铲子用在别的格子：只能改造，不能建，不能另外买铲子
         if (d.firstHex !== undefined && (build || how.toHome === true)) return "invalid-choice";
     }
@@ -343,7 +344,10 @@ export function validateSpades(
     const tools = tunnel ? { tools: tunnelTools(state, seat) } : {};
     if (build) {
         if (p.buildingsLeft.workshop === 0) return "limit-reached";
-        if (payResources(p, addBundles(spadesBuildCost(p, d.spades, distance, d.freeWorkshop === true), tools)) === null) return "insufficient-resources";
+        // 买铲子、挖隧道的工具先付，用铲子马上拿到的派系奖励（哥布林的金币）可以拿来付工坊的钱
+        const first = addBundles(spadeCost(p, Math.max(0, distance - d.spades)), tools);
+        const then = d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST;
+        if (payWithSpadeGain(p, first, then, spadeGain(state, seat, distance)) === null) return "insufficient-resources";
     } else if (how.toHome === true) {
         if (payResources(p, addBundles(spadeCost(p, Math.max(0, distance - d.spades)), tools)) === null) return "insufficient-resources";
     } else if (payResources(p, tools) === null) {
@@ -374,9 +378,25 @@ export function applySpades(
     let player = p;
     let structure: Structure | null = null;
     let turn = state.turn;
+    // 飞行、挖隧道先付：建工坊时可能先借了用铲子马上拿到的金币（payWithSpadeGain），金币会暂时是负的
+    let rest = state.pending.slice(1);
+    const extra: GameEvent[] = [];
+    if (flight) {
+        const flown = payFlight(state, player, d.id);
+        player = flown.player;
+        extra.push(flown.event);
+        rest = [...flown.decisions, ...rest];
+    }
+    if (tunnel) {
+        const dug = payTunnel(state, player, d.id);
+        player = dug.player;
+        extra.push(dug.event);
+        rest = [...dug.decisions, ...rest];
+    }
     if (build) {
         const cost = spadesBuildCost(p, d.spades, distance, d.freeWorkshop === true);
-        player = payResources(p, cost)!;
+        player = payWithSpadeGain(player, spadeCost(p, Math.max(0, distance - d.spades)),
+            d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST, spadeGain(state, seat, steps))!;
         player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
         structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: null };
         turn = { ...turn!, builtHexes: [...turn!.builtHexes, hex] };
@@ -384,25 +404,14 @@ export function applySpades(
         events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "build" });
     } else if (how.toHome === true) {
         const cost = spadeCost(p, steps - used);
-        player = payResources(p, cost)!;
+        player = payResources(player, cost)!;
         if (steps > used) events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "terraform" });
     }
-    let rest = state.pending.slice(1);
-    if (flight) {
-        const flown = payFlight(state, player, d.id);
-        player = flown.player;
-        events.push(flown.event);
-        rest = [...flown.decisions, ...rest];
-    }
-    if (tunnel) {
-        const dug = payTunnel(state, player, d.id);
-        player = dug.player;
-        events.push(dug.event);
-        rest = [...dug.decisions, ...rest];
-    }
+    events.push(...extra);
 
-    // 这一格改成家园地形了，多的铲子才能用到下一格；没改到家园地形，没用的作废
-    const left = steps < distance ? 0 : d.spades - used;
+    // 这一格改成家园地形了，多的铲子才能用到下一格；没改到家园地形，没用的作废。
+    // 蜥蜴把免费工坊直接建在家园地形上（distance 为 0）：铲子还没用的话就放弃了
+    const left = steps < distance || (build && distance === 0) ? 0 : d.spades - used;
     // 第一格：改成家园地形以后还有多的铲子才记。多的铲子都用完以后，问要不要在这一格建工坊。
     // （没有多的铲子时，建不建在这一步就选了：build 是建，只改造、toHome 是不建，不用再问）
     const firstHex = d.firstHex ?? (left > 0 ? hex : undefined);

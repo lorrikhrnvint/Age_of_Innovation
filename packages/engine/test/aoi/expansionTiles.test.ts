@@ -127,6 +127,24 @@ describe("能力板块", () => {
         expect(events).toContainEqual({ type: "resources", seat: plains, delta: { vp: 4, books: { gray: 1 } }, reason: "competencyCity" });
         expect(state.pending.some((d) => d.kind === "bookColor" && d.seat === plains && d.count === 1)).toBe(true);
     });
+    it("同一步里组城、拿能力板块：先拿建城板块，还没选城市板块的这座城市也给 4 分、1 本书；先选城市板块的不给", () => {
+        const s = ready({ competencies: [] });
+        const board = { ...s.board, competencyGrid: { ...s.board.competencyGrid, banking: ["cityVpBook" as const, ...s.board.competencyGrid.banking.slice(1)] }, competenciesLeft: { ...s.board.competenciesLeft, cityVpBook: 4 } };
+        const both: GameState = {
+            ...s, board, phase: "actions",
+            pending: [
+                { id: "city-0", seat: plains, kind: "cityTile", cityId: 0, options: ["tools", "coins"] } as Decision,
+                { id: "c", seat: plains, kind: "competency", options: ["cityVpBook"] } as Decision,
+            ],
+        };
+        const first = applyMove(both, plains, { t: "decide", id: "c", choice: { kind: "competency", tile: "cityVpBook" } });
+        expect(first.events).toContainEqual({ type: "resources", seat: plains, delta: { vp: 4, books: { gray: 1 } }, reason: "competencyCity" });
+        expect(first.state.pending.some((d) => d.kind === "bookColor" && d.id === "city-0-cityVpBook-books")).toBe(true);
+        expect(first.state.pending.some((d) => d.kind === "cityTile")).toBe(true); // 城市板块照样还要选
+        const later = applyMove(applyMove(both, plains, { t: "decide", id: "city-0", choice: { kind: "cityTile", tile: "tools" } }).state, plains,
+            { t: "decide", id: "c", choice: { kind: "competency", tile: "cityVpBook" } });
+        expect(later.events.some((e) => e.type === "resources" && e.reason === "competencyCity")).toBe(false);
+    });
     it("没有这块板块、派系也没有组城能力：什么都不给", () => {
         const s = ready({ competencies: [] });
         expect(factionCityRewards(s, plains, -1, "city-test")).toEqual({ state: s, events: [] });

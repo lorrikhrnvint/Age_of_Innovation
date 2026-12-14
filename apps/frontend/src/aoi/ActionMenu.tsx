@@ -356,7 +356,7 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                         const space = innovationSpace(state, tile)!;
                         return (
                             <button key={tile} type="button" className="btn btn-small" title={innovationTitle(tile, state.options)} onClick={() => onMenu({ ...NO_MENU, kind, innovation: tile })}>
-                                {innovationLabel(tile, state.options).name}<small>{innovationBooksText(innovationCost(p, space).books)}</small>
+                                {innovationLabel(tile, state.options).name}<small>{innovationBooksText(innovationCost(p, space, state.hexes).books)}</small>
                             </button>
                         );
                     })}
@@ -407,7 +407,7 @@ function InnovationForm({ state, me, tile, legal, send, onCancel }: InnovationFo
     const space = innovationSpace(state, tile);
     if (space === undefined) return null;
 
-    const cost = innovationCost(p, space);
+    const cost = innovationCost(p, space, state.hexes);
     const need = Object.values(cost.books).reduce((sum, n) => sum + n, 0);
     const total = DISCIPLINES.reduce((sum, x) => sum + books[x], 0);
     const payment = Object.fromEntries(DISCIPLINES.filter((x) => books[x] > 0).map((x) => [x, books[x]]));

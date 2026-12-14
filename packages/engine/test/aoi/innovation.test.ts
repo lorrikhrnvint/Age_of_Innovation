@@ -34,6 +34,14 @@ describe("费用", () => {
     it("宫殿建好了就不用付金币", () => {
         expect(innovationCost(withPalace.players[plains], census).coins).toBe(0);
     });
+    it("版图上有自己的中立宫殿（规划板上的还没建）：也不用付金币；别人的中立宫殿不算", () => {
+        const mine = { ...game.hexes.D5, structure: { owner: plains, type: "palace" as const, neutral: true, annex: false, city: null } };
+        const hexes = { ...game.hexes, D5: mine };
+        expect(innovationCost(game.players[plains], census, hexes).coins).toBe(0);
+        const others = { ...game.hexes, D5: { ...mine, structure: { ...mine.structure, owner: (plains + 1) % game.players.length } } };
+        expect(innovationCost(game.players[plains], census, others).coins).toBe(5);
+        expect(innovationCost(game.players[plains], census).coins).toBe(5); // 不传版图：只看规划板
+    });
     it("第 2、3 块：规划板上那一格另付 1、2 本任选颜色的书", () => {
         const second = withPlayer(game, plains, { innovations: ["steel"] });
         const third = withPlayer(game, plains, { innovations: ["steel", "guild"] });

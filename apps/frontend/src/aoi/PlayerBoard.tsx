@@ -272,7 +272,7 @@ function Income({ p, color, base, note, bonus, options }: {
 }
 
 /**
- * 当前拥有：能量碗、金币、工具、手上的学者、钥匙、四色书；回合奖励板块、能力板块、城市板块；手上的附楼。
+ * 当前拥有：能量碗、工具、金币、手上的学者、钥匙、四色书；回合奖励板块、能力板块、城市板块；手上的附楼。
  * 和右边的供应区（还没拿到手的）分开放
  */
 function Owned({ p, color, options }: { p: PlayerState; color: string; options: SetupOptions }) {
@@ -299,10 +299,11 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
                         <i>可用 {p.power[2]}</i>
                     </span>
                     {conv && <PowerConversions p={p} />}
-                    <span title="金币"><CoinIcon size={20} /><b className="num"><AnimatedNumber value={p.coins} /></b></span>
+                    {/* 工具在前、金币在后：和上面"收入"那一栏的顺序一样 */}
                     <span title="工具" className="conv-host"><ToolIcon size={20} /><b className="num"><AnimatedNumber value={p.tools} /></b>
                         {conv && <ConvChip move={{ t: "convert", conversion: "toolToCoin", times: 1 }} label="1 工具 → 1 金币" to={<CoinIcon size={12} />} hover />}
                     </span>
+                    <span title="金币"><CoinIcon size={20} /><b className="num"><AnimatedNumber value={p.coins} /></b></span>
                     <span title="手上的学者" className="conv-host"><ScholarIcon color={color} size={20} /><b className="num"><AnimatedNumber value={p.scholars} /></b>
                         {conv && <ConvChip move={{ t: "convert", conversion: "scholarToTool", times: 1 }} label="1 学者 → 1 工具" to={<ToolIcon size={12} />} hover />}
                     </span>

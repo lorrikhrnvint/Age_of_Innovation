@@ -62,10 +62,16 @@ describe("这一次改造并建造", () => {
         expect(state.players[plains].tools).toBe(p.tools - TOOLS_PER_SPADE[p.terraforming]);
         expect(state.players[plains].coins).toBe(p.coins);
     });
-    it("铲子还没用：不能直接在家园地形上建工坊，要先用掉或者放弃铲子", () => {
+    it("铲子还没用：可以直接在家园地形上建免费工坊，铲子就放弃了；只改造（不建）家园地形不行", () => {
         const s = at("plains");
         expect(validateMove(s, plains, use("D5", false))).toBe("invalid-choice");
-        expect(validateMove(s, plains, use("D5", true))).toBe("invalid-choice");
+        expect(validateMove(s, plains, use("D5", true))).toBeNull();
+        const { state, events } = applyMove(s, plains, use("D5", true));
+        expect(state.hexes.D5.structure).toMatchObject({ owner: plains, type: "workshop", neutral: false });
+        expect(events.some((e) => e.type === "terraformed")).toBe(false);
+        expect(state.players[plains]).toMatchObject({ coins: p.coins, tools: p.tools, buildingsLeft: { workshop: p.buildingsLeft.workshop - 1 } });
+        expect(state.turn!.builtHexes).toContain("D5");
+        expect(state.pending).toEqual([]); // 铲子放弃了
     });
     it("放弃铲子：免费工坊还在，接着建在家园地形上（不花钱）；再放弃就什么都不要了", () => {
         const s = at("plains");

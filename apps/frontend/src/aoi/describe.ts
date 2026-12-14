@@ -134,9 +134,9 @@ export function innovationBooksText(books: Partial<Record<BookColor, number>>): 
     return same ? `${list}${least}，一共 ${total} 本` : `${least}，一共 ${total} 本`;
 }
 
-/** 研发创新的全部费用：书，另外没建宫殿的话 5 金币 */
+/** 研发创新的全部费用：书，另外还没有宫殿（规划板上的、版图上自己的中立宫殿都没有）的话 5 金币 */
 export function innovationCostText(cost: { books: Partial<Record<BookColor, number>>; coins: number }): string {
-    return innovationBooksText(cost.books) + (cost.coins > 0 ? `；还没建宫殿，另付 ${INNOVATION_COINS_WITHOUT_PALACE} 金币` : "");
+    return innovationBooksText(cost.books) + (cost.coins > 0 ? `；还没有宫殿，另付 ${INNOVATION_COINS_WITHOUT_PALACE} 金币` : "");
 }
 
 /** 创新板块的说明：名字和效果，鼠标悬停时显示 */

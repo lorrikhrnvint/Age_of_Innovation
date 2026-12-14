@@ -27,12 +27,17 @@ export function innovationSpace(state: GameState, tile: InnovationId): Innovatio
 /**
  * 这位玩家研发 space 这一格的板块要付多少：
  *  - 书：这一格印的，再加上规划板下一个空格要另付的任选颜色的书
- *  - 金币：还没建宫殿的话 5 金币
+ *  - 金币：还没有宫殿的话 5 金币。版图上有自己的中立宫殿（贵族、创新板块给的等）也算有宫殿；
+ *    要看中立宫殿得传 hexes（局面的 state.hexes），不传就只看规划板上的宫殿建了没有
  */
-export function innovationCost(p: PlayerState, space: InnovationSpace): { books: Partial<Record<BookColor, number>>; coins: number } {
+export function innovationCost(
+    p: PlayerState, space: InnovationSpace, hexes?: GameState["hexes"],
+): { books: Partial<Record<BookColor, number>>; coins: number } {
     const extra = PLANNING_DISPLAYS[p.planning].innovationBooks[p.innovations.length] ?? 0;
     const books = { ...space.books, gray: (space.books.gray ?? 0) + extra };
-    const coins = p.buildingsLeft.palace > 0 ? INNOVATION_COINS_WITHOUT_PALACE : 0;
+    const hasPalace = p.buildingsLeft.palace === 0
+        || (hexes !== undefined && Object.values(hexes).some((h) => h.structure?.owner === p.seat && h.structure.type === "palace"));
+    const coins = hasPalace ? 0 : INNOVATION_COINS_WITHOUT_PALACE;
     return modified("innovationCost", p, { books, coins }, { player: p, space }); // 登记的派系（M7-1）可以改
 }
 
@@ -62,7 +67,7 @@ export function validateDevelopInnovation(state: GameState, seat: Seat, tile: In
     if (space === undefined) return "tile-unavailable";
     const p = state.players[seat];
     if (p.innovations.length >= MAX_INNOVATIONS) return "limit-reached";
-    const cost = innovationCost(p, space);
+    const cost = innovationCost(p, space, state.hexes);
     if (!isBookPaymentFor(books, cost.books)) return "bad-move";
     if (payResources(p, { books, coins: cost.coins }) === null) return "insufficient-resources";
     return null;
@@ -71,7 +76,7 @@ export function validateDevelopInnovation(state: GameState, seat: Seat, tile: In
 /** 研发创新：付钱、拿走板块，再拿板块立刻生效的效果。调用前先用 validateDevelopInnovation 检查 */
 export function applyDevelopInnovation(state: GameState, seat: Seat, tile: InnovationId, books: BookPayment): Applied {
     const p = state.players[seat];
-    const paid: ResourceBundle = { books, coins: innovationCost(p, innovationSpace(state, tile)!).coins };
+    const paid: ResourceBundle = { books, coins: innovationCost(p, innovationSpace(state, tile)!, state.hexes).coins };
     const player: PlayerState = { ...payResources(p, paid)!, innovations: [...p.innovations, tile] };
     const taken: GameState = {
         ...state,

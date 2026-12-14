@@ -222,10 +222,10 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     // 研发创新：展示区上每一块，每一种付法
     for (const space of state.board.innovationDisplay) {
         if (space.takenBy !== null) continue;
-        const total = Object.values(innovationCost(p, space).books).reduce((sum, n) => sum + n, 0);
+        const total = Object.values(innovationCost(p, space, state.hexes).books).reduce((sum, n) => sum + n, 0);
         if (p.free?.resources === true) {
             // 不用真的付：指定颜色的照数写，任选的那几本算在第一种指定的颜色上（没有指定颜色就算银行）
-            const { gray = 0, ...colored } = innovationCost(p, space).books;
+            const { gray = 0, ...colored } = innovationCost(p, space, state.hexes).books;
             const first = (Object.keys(colored)[0] ?? "banking") as Discipline;
             const books = { ...colored, [first]: ((colored as BookPayment)[first] ?? 0) + gray } as BookPayment;
             moves.push({ t: "developInnovation", tile: space.tile, books });

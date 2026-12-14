@@ -194,7 +194,7 @@ function DecisionControls({ state, d, hexName, send }: {
             }
             return (
                 <span className="prompt-buttons">
-                    {hint(`在地图上点一个亮框格子${!d.canBuild ? "" : d.freeWorkshop === true ? "，可以顺带建工坊（工坊不花钱）；只改造不建，或者放弃铲子，接着还能把免费工坊建在家园地形上" : "，可以顺带建工坊"}${d.spades > 1 ? `；先把一格改成家园地形，多的铲子才能用到下一格${d.canBuild ? "，全部用完再决定要不要在第一格建工坊" : ""}` : ""}`)}
+                    {hint(`在地图上点一个亮框格子${!d.canBuild ? "" : d.freeWorkshop === true ? "，可以顺带建工坊（工坊不花钱）；也可以直接点一个家园地形格子建免费工坊（铲子就不用了）；只改造不建的话，接着还能把免费工坊建在家园地形上" : "，可以顺带建工坊"}${d.spades > 1 ? `；先把一格改成家园地形，多的铲子才能用到下一格${d.canBuild ? "，全部用完再决定要不要在第一格建工坊" : ""}` : ""}`)}
                     {option("skip", { kind: "spades", skip: true }, d.freeWorkshop === true ? "放弃铲子" : "放弃")}
                 </span>
             );
