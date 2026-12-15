@@ -323,13 +323,22 @@ describe("GameRoom", () => {
         let state = (await clients[0].request("sync")).state!;
         // 第一个轮到拿的人拿这个自制派系；别的随机
         const take = (m: Move) => m.t === "decide" && m.choice.kind === "draftPick" && m.choice.item.category === "faction" && m.choice.item.id === custom.id;
+        let lobbyChecked = false;
         for (let i = 0; state.phase !== "ended"; i++) {
             const seat = actingSeat(state);
             const moves = getLegalMoves(state, seat);
             await bySeat.get(seat)!.request("move", { move: moves.find(take) ?? pick(state, moves, random), version: state.version });
             state = (await clients[0].request("sync")).state!;
             expect(i).toBeLessThan(5000);
+            // 派系都选好了：首页“正在进行的对局”那一行，自制派系带着名字（网页没登记过它也能显示），别的是 null
+            if (!lobbyChecked && state.players.length === 3 && state.players.every((p) => p.faction !== null)) {
+                const row = lobbyGames({ id: "nobody", admin: true }).find((g) => g.code === code)!;
+                expect(row.players.map((p) => p.factionName)).toEqual(row.players.map((p) => (p.faction === custom.id ? "沙漠商队" : null)));
+                expect(row.players.some((p) => p.factionName === "沙漠商队")).toBe(true);
+                lobbyChecked = true;
+            }
         }
+        expect(lobbyChecked).toBe(true);
         expect(state.players.map((p) => p.faction)).toContain(custom.id);
 
         store.deleteFaction(custom.id);

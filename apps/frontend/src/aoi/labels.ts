@@ -106,9 +106,20 @@ export const FUTURIST_PROFIT_LABEL: Record<FuturistProfit30 | FuturistProfit40, 
     levels: { short: "任选学科一共前进 4 级", art: "futuristProfit40levels" },
 };
 
-/** 派系的名字：官方的查上面的表；登记的派系（民间派系）用它自己写的名字 */
+/**
+ * 服务器在列表里顺带发来的自制派系的名字（编号 u-… → 名字）。对局列表、统计页、首页只拿到编号，
+ * 这个浏览器又没登记过那些派系（登记要整份记录），就靠这里认名字。编号由记录的内容算出来，同一个编号就是同一个名字
+ */
+const KNOWN_NAMES = new Map<string, string>();
+
+/** 记下服务器发来的自制派系名字（在把列表交给页面显示之前调） */
+export function learnFactionName(id: FactionId | null | undefined, name: string | null | undefined): void {
+    if (id != null && name != null && name !== "") KNOWN_NAMES.set(id, name);
+}
+
+/** 派系的名字：官方的查上面的表；登记的派系（民间派系）用它自己写的名字；都没有的用服务器发来过的名字；再没有就是编号 */
 export function factionName(id: FactionId): string {
-    return FACTION_NAME[id as OfficialFactionId] ?? factionModule(id)?.text.name ?? id;
+    return FACTION_NAME[id as OfficialFactionId] ?? factionModule(id)?.text.name ?? KNOWN_NAMES.get(id) ?? id;
 }
 
 /** 违规原因 → 中文提示（对应接口约定第 8 节） */

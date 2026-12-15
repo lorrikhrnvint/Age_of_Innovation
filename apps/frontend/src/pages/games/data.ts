@@ -1,7 +1,13 @@
 // 对局几页共用的：对局列表（所有对局：列表页的"所有对局"和统计页用；我的对局：列表页、首页用）和几个小工具。
 import { create } from "zustand";
 import { useAccount } from "../../app/account.ts";
+import { learnFactionName } from "../../aoi/labels.ts";
 import { fetchGameList, fetchMyGames, type AdminGameList, type AdminGameSummary, type Fetched, type MyGameList } from "./api.ts";
+
+/** 记下列表里自制派系的名字：这个浏览器没登记过那些派系，不记的话页面上显示的是编号 u-… */
+function learnNames(games: readonly AdminGameSummary[]): void {
+    for (const g of games) g.outcome.factions.forEach((id, seat) => learnFactionName(id, g.outcome.names?.[seat]));
+}
 
 interface GameListStore {
     /** 还没拿过是 null；拿过一次以后刷新时先照样显示旧的 */
@@ -16,6 +22,7 @@ export async function loadGames() {
     if (useGameList.getState().loading) return;
     useGameList.setState({ loading: true });
     const list = await fetchGameList();
+    if (list.ok) learnNames(list.data.games);
     useGameList.setState({ list, loading: false });
 }
 
@@ -27,6 +34,7 @@ export async function loadMyGames() {
     if (useMyGames.getState().loading) return;
     useMyGames.setState({ loading: true });
     const list = await fetchMyGames();
+    if (list.ok) learnNames(list.data.games);
     useMyGames.setState({ list, loading: false });
 }
 

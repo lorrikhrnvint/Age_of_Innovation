@@ -11,7 +11,7 @@ import {
 } from "@aoi/engine/aoi";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
-import { registerCustomFactions } from "../community.js"; // 登记民间派系
+import { customFactionName, registerCustomFactions } from "../community.js"; // 登记民间派系
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
@@ -61,8 +61,11 @@ export interface LobbyGame {
     round: number;
     /** 走了几步 */
     steps: number;
-    /** 座位上的人，按座位号排。faction：还没选是 null；vp：现在的分数 */
-    players: { seat: Seat; nickname: string; bot: boolean; connected: boolean; faction: FactionId | null; vp: number | null }[];
+    /**
+     * 座位上的人，按座位号排。faction：还没选是 null；vp：现在的分数。
+     * factionName：自制派系（u-…）的名字，网页没登记过它时靠这个显示；官方、内置的派系是 null
+     */
+    players: { seat: Seat; nickname: string; bot: boolean; connected: boolean; faction: FactionId | null; factionName: string | null; vp: number | null }[];
     /** 现在该哪个座位；没有是 null */
     active: Seat | null;
     /** 几个人在看 */
@@ -642,7 +645,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             .sort((a, b) => a.seat - b.seat)
             .map((p) => ({
                 seat: p.seat, nickname: p.nickname, bot: p.bot, connected: p.connected,
-                faction: game.players[p.seat]?.faction ?? null, vp: game.players[p.seat]?.vp ?? null,
+                faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
+                vp: game.players[p.seat]?.vp ?? null,
             }));
         return {
             code: this.roomId, round: game.round, steps: game.version, players,

@@ -12,7 +12,7 @@ import {
     applyMove, createGame, validateMove,
     type FactionId, type GameState, type Move, type Phase, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
-import { registerCustomFactions } from "./community.js"; // 带民间派系的存档，要先登记了才能重放
+import { customFactionName, registerCustomFactions } from "./community.js"; // 带民间派系的存档，要先登记了才能重放
 import express, { type Application, type Response } from "express";
 import { store, type GamePlayer, type GameRow } from "./rooms/store.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
@@ -45,6 +45,11 @@ export interface GameOutcome {
     error?: string;
     /** 按座位：派系（还在选派系的时候是 null） */
     factions: (FactionId | null)[];
+    /**
+     * 按座位：自制派系（编号 u-…）的名字，照这一局存档里抄的那一份。官方、内置的派系，和还没选派系的是 null（网页自己认得）。
+     * 网页没登记过这些自制派系，列表里靠它显示名字
+     */
+    names: (string | null)[];
     /** 按座位：打完了是终局总分，没打完是现在的分数；还没开始算分（选派系阶段）是 null */
     scores: (number | null)[];
     /** 没打完的：现在该哪个座位做决定（"是不是轮到我"用）；打完了、坏了是 null */
@@ -111,7 +116,8 @@ function outcomeOf(code: string): GameOutcome {
         const seats = Math.max(saved.options.playerCount, ...saved.seats.map((s) => s.seat + 1));
         return {
             status: "broken", round: 0, phase: "setup", brokenAt: 0, error: e instanceof Error ? e.message : String(e),
-            factions: Array.from({ length: seats }, () => null), scores: Array.from({ length: seats }, () => null), active: null,
+            factions: Array.from({ length: seats }, () => null), names: Array.from({ length: seats }, () => null),
+            scores: Array.from({ length: seats }, () => null), active: null,
         };
     }
     let brokenAt: number | undefined;
@@ -137,6 +143,8 @@ function outcomeOf(code: string): GameOutcome {
         phase: state.phase,
         ...(brokenAt !== undefined ? { brokenAt, error } : {}),
         factions: bySeat((seat) => state.players[seat]?.faction ?? null),
+        // 上面开局前登记过这一局的快照，这里问到的就是这一局用的那一份
+        names: bySeat((seat) => customFactionName(state.players[seat]?.faction)),
         scores: bySeat((seat) => final?.find((f) => f.seat === seat)?.total ?? state.players[seat]?.vp ?? null),
         active: brokenAt !== undefined || final !== null ? null : state.pending[0]?.seat ?? state.turn?.seat ?? null,
     };

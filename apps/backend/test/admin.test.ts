@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import { applyMove, clearFactions, createGame, getLegalMoves, pickRandomMove, type GameState, type Json, type Move, type Seat, type SetupOptions } from "@aoi/engine/aoi";
-import { emptyRecord, normalizeRecord, recordId, registerCommunity } from "@aoi/community";
+import { emptyRecord, normalizeRecord, recordId, registerCommunity, registerRecord } from "@aoi/community";
 import { adminRoutes, type AdminGame, type AdminGameList } from "../src/admin.js";
 import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
@@ -133,6 +133,50 @@ describe("管理页接口", () => {
         expect(list.games.find((g) => g.code === "ADMA1")!.outcome.status).toBe("playing");
         // 单局存档里带着快照，前端回放时照它登记
         expect(((await get("/api/admin/games/ADMC3")).data as AdminGame).options.customFactions).toEqual([record]);
+    });
+
+    it("自制派系的名字：列表里按座位带着这一局快照里的名字（网页没登记过这些派系，靠它显示名字）；官方派系是 null", async () => {
+        const desert = normalizeRecord({ ...emptyRecord("沙漠商队"), start: { coins: 2 } });
+        const snow = normalizeRecord({ ...emptyRecord("雪山矿工"), start: { coins: 3 } });
+        const ids = [recordId(desert), recordId(snow)];
+        const options: SetupOptions = {
+            playerCount: 2, mapId: "aoi-small", setupMode: { kind: "draft", order: "snake", all: true }, communityFactions: ids,
+            customFactions: [desert as unknown as Json, snow as unknown as Json],
+        };
+        store.createGame("ADME5", options, "admin-ADME5", [
+            { seat: 0, nickname: "Alice", seatToken: "secret-e-0", host: true }, { seat: 1, nickname: "电脑 1", seatToken: "", bot: true },
+        ]);
+        // 走到两个座位都选了派系：能选自制派系的时候就选自制派系
+        clearFactions();
+        registerCommunity();
+        for (const record of [desert, snow]) registerRecord(record);
+        let state = createGame(options, "admin-ADME5");
+        const chosen = (s: GameState) => s.players.length === 2 && s.players.every((p) => p.faction !== null);
+        for (let step = 1; step <= 80 && !chosen(state); step++) {
+            const seat = actingSeat(state);
+            const legal = getLegalMoves(state, seat);
+            const move = legal.find((m) => ids.some((id) => JSON.stringify(m).includes(id))) ?? pickRandomMove(state, legal);
+            state = applyMove(state, seat, move).state;
+            store.appendMove("ADME5", step, seat, move);
+        }
+        const picked = state.players.map((p) => p.faction);
+        expect([...picked].sort()).toEqual([...ids].sort());
+        // 服务器刚重启：这两个派系都还没登记过，名字只能从这一局的快照里来
+        clearFactions();
+        registerCommunity();
+
+        const list = (await get("/api/admin/games")).data as AdminGameList;
+        const e = list.games.find((g) => g.code === "ADME5")!;
+        expect(e.outcome.factions).toEqual(picked);
+        expect(e.outcome.names).toEqual(picked.map((id) => (id === ids[0] ? "沙漠商队" : "雪山矿工")));
+        // 官方派系的局：都是 null
+        const official = list.games.find((g) => g.code === "ADMA1")!.outcome;
+        expect(official.factions.every((f) => f !== null && !f.startsWith("u-"))).toBe(true);
+        expect(official.names).toEqual([null, null]);
+        // 我的对局用的是同一份（座位按名字归到 Alice 的账户下）
+        accounts.claimSeats(alice);
+        const mine = (await get("/api/games/mine", as.alice)).data as MyGameList;
+        expect(mine.games.find((g) => g.code === "ADME5")?.outcome.names).toEqual(e.outcome.names);
     });
 
     it("没有这一局：404", async () => {

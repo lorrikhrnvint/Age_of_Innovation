@@ -9,7 +9,7 @@ import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom
 import { requireLogin, useAccount } from "../app/account.ts";
 import { loadMyGames, useMyGames } from "./games/data.ts";
 import { fetchLobby, type LobbyGame, type MyGame } from "./games/api.ts";
-import { factionName } from "../aoi/labels.ts";
+import { factionName, learnFactionName } from "../aoi/labels.ts";
 import { UPDATES } from "./updates.ts";
 // 二维码图片走 Vite 打包（不放 public/）：打包时重新写出一份带哈希的文件，换了图浏览器也不会用旧缓存
 import qqGroupQr from "./qq-group.png";
@@ -244,7 +244,9 @@ function useLobby(accountId: string | null): LobbyGame[] {
         const load = async () => {
             if (document.hidden) return;
             const fetched = await fetchLobby();
-            if (alive && fetched.ok) setGames(fetched.data.games);
+            if (!alive || !fetched.ok) return;
+            for (const g of fetched.data.games) for (const p of g.players) learnFactionName(p.faction, p.factionName);
+            setGames(fetched.data.games);
         };
         void load();
         const timer = setInterval(() => void load(), LOBBY_EVERY_MS);
@@ -258,7 +260,7 @@ function useLobby(accountId: string | null): LobbyGame[] {
     return games;
 }
 
-/** 派系的名字；这个浏览器还不认识的自制派系写"自制派系" */
+/** 派系的名字；服务器没发名字、这个浏览器也不认识的自制派系写"自制派系" */
 function liveFaction(id: NonNullable<LobbyGame["players"][number]["faction"]>): string {
     const name = factionName(id);
     return name === id ? "自制派系" : name;
