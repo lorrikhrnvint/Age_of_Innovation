@@ -16,12 +16,16 @@ afterAll(() => clearFactions());
 
 describe("每一项都拉满的派系", () => {
     // “派系特殊行动”只有一个位置，三种占法各来一个；开局变体四种各配一次。这种派系一局要走很多步（东西多、能做的事多），每个只打一局。
-    // 平常只打后两个（最慢的两个留给彻底版）
+    // 平常只打没标 full 的两个（别的留给彻底版）
     const cases: { special: string; setup: FactionRecord["setup"]; players: number; mode: SetupMode; full?: true }[] = [
         { special: "special", setup: "tower", players: 2, mode: MODES[0], full: true },
         { special: "occupiedActions", setup: "university", players: 2, mode: MODES[2], full: true },
         { special: "powerAction", setup: "competency", players: 3, mode: MODES[1] },
         { special: "special", setup: null, players: 5, mode: MODES[2] },
+        // M7-5 的两个特殊行动（能力文件）：它们在清单最后面，随机拼的时候位置多半被前面的项占了，这里专门各给一次。
+        // 这种派系能做的事太多，随机走的电脑一局里不一定挑到这个行动；"轮到就先做它"的整局在 scienceDown.test.ts 最后
+        { special: "scienceSwap", setup: "lateWorkshop", players: 4, mode: MODES[0], full: true },
+        { special: "scienceShift", setup: "guildSwap", players: 2, mode: MODES[1], full: true },
     ];
     for (const [i, { special, setup, players, mode, full }] of cases.entries()) {
         if (full === true && !FULL) continue;
@@ -35,8 +39,8 @@ describe("每一项都拉满的派系", () => {
         }
         it(`特殊行动的位置给“${special}”，开局变体 ${setup ?? "没有"}：选了 ${record.abilities.length} 项，${players} 人打一局`, () => {
             expect(validateRecord(record)).toEqual([]);
-            // 除了抢位置的（一定占八边形的有 5 项，M7-4 起多了两个特殊行动）、缺塔楼的，别的都选上了
-            expect(record.abilities.length).toBeGreaterThanOrEqual(CATALOG.length - 6);
+            // 除了抢位置的（一定占八边形的有 7 项：M7-4 多了两个特殊行动，M7-5 又多了两个）、缺塔楼的，别的都选上了
+            expect(record.abilities.length).toBeGreaterThanOrEqual(CATALOG.length - 8);
             const id = registerRecord(record);
             expect(factionDef(id).start).toMatchObject({ coins: 10, tools: 5 });
             const report = acceptFaction(id, { playerCounts: [players], modes: [mode], options: { expansion: true, diyBalance: true, diyTiles: true }, seed: `max-${i}` });

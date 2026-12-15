@@ -4,6 +4,7 @@
 //    每一项对应派系数值表（FactionDef）里的一个字段，toDef 把填的参数变成那个字段的值，fromDef 反过来（"从官方派系复制"用）。
 //  - "code"：引擎不认识、由这个包自己写代码实现的能力（清单 v1，M7-3 起）。每一项在 src/bricks/ 里有一段代码，
 //    照填的参数生成派系模块（FactionModule）的一部分：改数（modify）、某件事发生时给东西（afterMove、roundStart）、能力说明。
+//    M7-5 起新加的 "code" 项不再写在这个文件里：一项能力一个文件，放在 src/abilities/，登记时加到清单后面（addCatalogItem）。
 // 表单照这份清单自动画，服务器照它校验；加积木就是往 CATALOG 里加项。
 import type { ByPlayerCount, FactionDef, ResourceBundle, StructureType } from "@aoi/engine/aoi";
 
@@ -709,6 +710,7 @@ export const ABILITY_CATEGORIES = [
     { key: "power", label: "建筑能量值" },
     { key: "competency", label: "拿能力板块时" },
     { key: "track", label: "航行、升轨" },
+    { key: "science", label: "学科" },
     { key: "reach", label: "第一次达成时" },
     { key: "action", label: "行动（特殊行动、能量行动、书本行动）" },
     { key: "pass", label: "pass 和轮末" },
@@ -740,6 +742,24 @@ export function categoryOf(item: Pick<CatalogItem, "key">): CategoryKey {
 /** 按名字找清单里的一项 */
 export function catalogItem(key: string): CatalogItem | undefined {
     return CATALOG.find((item) => item.key === key);
+}
+
+/** 写在这个文件里的项有几个（v0~v2）。后面登记进来的（能力文件）排在它们后面 */
+const BUILT_IN = CATALOG.length;
+
+/**
+ * 登记一项能力文件里的能力（M7-5）：加到清单后面，记下它归哪一类。
+ * 同一个名字再登记一次是换成新的（开发时改了文件重新加载、试跑的能力换新版）；和这个文件里写的项重名不行。
+ * 登记进来的项按名字排：加一个新文件，原来几项之间的先后不变（规整记录、算编号要用清单的顺序）
+ */
+export function addCatalogItem(item: CodeItem, category: CategoryKey): void {
+    const list = CATALOG as CatalogItem[];
+    const at = list.findIndex((i) => i.key === item.key);
+    if (at >= 0 && at < BUILT_IN) throw new Error(`清单里已经有“${item.key}”这一项`);
+    if (at >= 0) list.splice(at, 1);
+    const after = list.findIndex((i, index) => index >= BUILT_IN && i.key > item.key);
+    list.splice(after < 0 ? list.length : after, 0, item);
+    ITEM_CATEGORY[item.key] = category;
 }
 
 // ---------- 开局 ----------

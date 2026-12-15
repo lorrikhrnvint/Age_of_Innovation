@@ -10,18 +10,20 @@ import type { Brick, ModulePart } from "./part.js";
 /** 记在玩家的 ext 里：这一轮做过派系特殊行动了 */
 const USED = "specialUsed";
 
-const used = (p: PlayerState): boolean => p.ext?.[USED] === true;
-const markUsed = (state: GameState, seat: Seat, value: boolean): GameState =>
+/** 这一轮做过派系特殊行动了没有（M7-5 起能力文件也用，从工具箱 kit.special 拿） */
+export const used = (p: PlayerState): boolean => p.ext?.[USED] === true;
+/** 记上（或清掉）"这一轮做过了" */
+export const markUsed = (state: GameState, seat: Seat, value: boolean): GameState =>
     ({ ...state, players: state.players.map((q) => (q.seat === seat ? { ...q, ext: { ...q.ext, [USED]: value } } : q)) });
 
-/** 两项共用：每轮开始清掉"用过了"、玩家卡片上的一行 */
-const common: Pick<ModulePart, "roundStart" | "status"> = {
+/** 占八边形的项共用：每轮开始清掉"用过了"、玩家卡片上的一行 */
+export const common: Pick<ModulePart, "roundStart" | "status"> = {
     roundStart: (state, seat) => (used(state.players[seat]) ? { state: markUsed(state, seat, false), events: [] } : { state, events: [] }),
     status: (p) => [{ label: "派系特殊行动", value: used(p) ? "这一轮用过了" : "这一轮还能用" }],
 };
 
 /** 能力说明开头："派系特殊行动（每轮一次）" 或 "……（每轮一次，不算主行动）" */
-const head = (main: boolean) => `派系特殊行动（每轮一次${main ? "" : "，不算主行动"}）`;
+export const head = (main: boolean) => `派系特殊行动（每轮一次${main ? "" : "，不算主行动"}）`;
 
 /** 付出……，从 n 样里挑一样（圣禽族：付 5 金币，2 工具或一门学科前进 3 级） */
 export const specialPick: Brick = (p: Params): ModulePart => {

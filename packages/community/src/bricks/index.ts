@@ -25,7 +25,10 @@ import { assemble, type Brick, type ModulePart } from "./part.js";
 
 export { assemble, type Brick, type ModulePart, type PartDecision } from "./part.js";
 
-/** 清单里每一项 "code" 积木的代码：清单的 key → 照参数生成一部分。和清单对不上由测试查（test/bricks.test.ts） */
+/**
+ * 清单里每一项 "code" 积木的代码：清单的 key → 照参数生成一部分。和清单对不上由测试查（test/bricks.test.ts）。
+ * 下面写的是 M7-3、M7-4 的；M7-5 起的能力文件（src/abilities/）登记时加进来（addBrick）
+ */
 export const CODE_BRICKS: Readonly<Record<string, Brick>> = {
     // 修正项（modifiers.ts）
     buildingPower,
@@ -47,6 +50,11 @@ export const CODE_BRICKS: Readonly<Record<string, Brick>> = {
     specialPick,
     specialRefill,
 };
+
+/** 登记一项能力文件的代码（M7-5）。同一个名字再登记一次是换成新的 */
+export function addBrick(key: string, brick: Brick): void {
+    (CODE_BRICKS as Record<string, Brick>)[key] = brick;
+}
 
 const isEngineSetup = (setup: SetupVariant): setup is EngineSetupVariant => (ENGINE_SETUP_VARIANTS as readonly string[]).includes(setup);
 
@@ -131,5 +139,5 @@ export function registerRecord(input: unknown): FactionId {
     return id;
 }
 
-/** 清单里一共有哪些项（给界面和测试用） */
-export const CATALOG_KEYS: readonly string[] = CATALOG.map((item) => item.key);
+/** 清单里现在一共有哪些项（能力文件登记进来的也算，所以是现算的） */
+export const catalogKeys = (): string[] => CATALOG.map((item) => item.key);

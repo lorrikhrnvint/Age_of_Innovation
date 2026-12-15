@@ -8,6 +8,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "resolveJsonModule": true,
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
