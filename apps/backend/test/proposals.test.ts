@@ -13,8 +13,8 @@ import { hashPassword } from "../src/accounts/passwords.js";
 import { RateLimiter } from "../src/accounts/rateLimit.js";
 import { ProposalStore } from "../src/proposalStore.js";
 import {
-    PROPOSAL_NOTE_MAX, PROPOSAL_OPEN_MAX, PROPOSAL_PER_HOUR, PROPOSAL_TEXTS_MAX, proposalRoutes,
-    type ProposalDetail, type ProposalList, type ProposalSubmitted, type ProposalView,
+    PROPOSAL_NOTE_MAX, PROPOSAL_OPEN_MAX, PROPOSAL_PER_HOUR, PROPOSAL_SEEN_MAX, PROPOSAL_TEXTS_MAX, proposalRoutes,
+    type ProposalDetail, type ProposalList, type ProposalSubmitted, type ProposalUnseen, type ProposalView,
 } from "../src/proposalApi.js";
 
 let server: Server | null = null;
@@ -68,6 +68,7 @@ describe("投稿（M7-5）", () => {
         for (const [method, path, body] of [
             ["POST", "/api/proposals", { code: codeOf("myExtra"), note: "" }], ["GET", "/api/proposals/mine"], ["GET", "/api/proposals/a-xxxxxxxxxx"],
             ["DELETE", "/api/proposals/a-xxxxxxxxxx"], ["GET", "/api/admin/proposals"], ["POST", "/api/admin/proposals/a-xxxxxxxxxx", { status: "doing", reply: "" }],
+            ["GET", "/api/admin/proposals/unseen"], ["POST", "/api/admin/proposals/seen"],
         ] as [string, string, unknown?][]) {
             expect((await call(method, path, body, {})).status, `${method} ${path}`).toBe(401);
         }
@@ -265,6 +266,97 @@ describe("提案箱（M7-5）", () => {
     });
 });
 
+describe("提案箱的提醒：管理员还没看过的投稿（M7-6）", () => {
+    const unseen = async (call: Awaited<ReturnType<typeof serve>>["call"], headers: Record<string, string>) =>
+        ((await call("GET", "/api/admin/proposals/unseen", undefined, headers)).data as unknown as ProposalUnseen).count;
+
+    it("刚投的算没看过：管理员数得到、列表里标着；普通账户问不到，作者那边看不到这个标记", async () => {
+        const { call, submit, as } = await serve();
+        expect(await unseen(call, as.boss)).toBe(0);
+        const one = (await submit("myExtra")).proposal;
+        expect(one.news).toBe("");
+        expect(await unseen(call, as.boss)).toBe(1);
+        expect(listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data)[0].news).toBe("new");
+        expect(listOf((await call("GET", "/api/proposals/mine")).data)[0].news).toBe("");
+        expect(((await call("GET", `/api/proposals/${one.id}`)).data as unknown as ProposalDetail).news).toBe("");
+        expect((await call("GET", "/api/admin/proposals/unseen")).status).toBe(403);
+        expect((await call("POST", "/api/admin/proposals/seen")).status).toBe(403);
+        expect(await unseen(call, as.boss)).toBe(1);
+    });
+
+    it("打开提案箱都标成看过：数字清零，“最后一次变动”的时间不动；作者又投一版重新算，标的是“又投了一版”", async () => {
+        const { proposals, call, submit, as } = await serve();
+        const one = (await submit("myExtra")).proposal;
+        await submit("lanExtra", "", as.lan);
+        expect(await unseen(call, as.boss)).toBe(2);
+        const before = proposals.byId(one.id)!.updatedAt;
+        // "seen" 不会被当成一份投稿的编号（那样回的是 404）；回的是还剩几份没看过
+        expect(await call("POST", "/api/admin/proposals/seen", undefined, as.boss)).toEqual({ status: 200, data: { count: 0 } });
+        expect(await unseen(call, as.boss)).toBe(0);
+        expect(listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data).map((p) => p.news)).toEqual(["", ""]);
+        expect(proposals.byId(one.id)).toMatchObject({ updatedAt: before, status: "received" });
+        expect((await submit("myExtra", "改了一处")).replaced).toBe(true);
+        expect(await unseen(call, as.boss)).toBe(1);
+        const again = listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data);
+        expect(again.find((p) => p.id === one.id)!.news).toBe("version");
+        expect(again.find((p) => p.key === "lanExtra")!.news).toBe("");
+    });
+
+    it("还没看过就又投一版的，还是“刚投的”；改了状态、留言的那一份算看过；撤回的不再数", async () => {
+        const { call, submit, as } = await serve();
+        const a = (await submit("myExtra")).proposal;
+        await submit("myExtra", "第二版");
+        const b = (await submit("lanExtra", "", as.lan)).proposal;
+        const all = listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data);
+        expect(all.find((p) => p.id === a.id)!.news).toBe("new");
+        expect(await unseen(call, as.boss)).toBe(2);
+        const reviewed = await call("POST", `/api/admin/proposals/${a.id}`, { status: "doing", reply: "在看" }, as.boss);
+        expect(reviewed.data).toMatchObject({ status: "doing", news: "" });
+        expect(await unseen(call, as.boss)).toBe(1);
+        // 状态是“在做”的，作者又投一版也算
+        await submit("myExtra", "第三版");
+        expect(await unseen(call, as.boss)).toBe(2);
+        expect((await call("DELETE", `/api/proposals/${b.id}`, undefined, as.lan)).status).toBe(200);
+        expect(await unseen(call, as.boss)).toBe(1);
+    });
+
+    it("只标列表里看到的那几份：列表读出来以后才投上来的还算新的；ids 写得不对的不收", async () => {
+        const { call, submit, as } = await serve();
+        const a = (await submit("myExtra")).proposal;
+        const shown = listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data).map((p) => p.id);
+        const late = (await submit("lanExtra", "", as.lan)).proposal;
+        expect(await call("POST", "/api/admin/proposals/seen", { ids: [...shown, "a-nobody0000"] }, as.boss)).toEqual({ status: 200, data: { count: 1 } });
+        const after = listOf((await call("GET", "/api/admin/proposals", undefined, as.boss)).data);
+        expect(after.find((p) => p.id === a.id)!.news).toBe("");
+        expect(after.find((p) => p.id === late.id)!.news).toBe("new");
+        for (const ids of ["a-xxxxxxxxxx", [1, 2], Array.from({ length: PROPOSAL_SEEN_MAX + 1 }, () => "a-xxxxxxxxxx")]) {
+            expect((await call("POST", "/api/admin/proposals/seen", { ids }, as.boss)).status).toBe(400);
+        }
+        expect(await unseen(call, as.boss)).toBe(1);
+    });
+
+    it("表是没有这一栏的时候建的：打开时补上，还停在“收到”的当成没看过，别的当成看过", () => {
+        const games = new GameStore(":memory:");
+        games.db.exec(`
+            CREATE TABLE ability_proposals (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, key TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', code TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'received', reply TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                texts TEXT NOT NULL DEFAULT ''
+            );
+            INSERT INTO ability_proposals (id, owner, key, code) VALUES ('a-old0000000', 'p-someone000', 'oldOne', '代码');
+            INSERT INTO ability_proposals (id, owner, key, code, status) VALUES ('a-old0000001', 'p-someone000', 'oldTwo', '代码', 'doing');
+            INSERT INTO ability_proposals (id, owner, key, code, status) VALUES ('a-old0000002', 'p-someone000', 'oldThree', '代码', 'live');
+        `);
+        const proposals = new ProposalStore(games);
+        expect(proposals.listAll().map((row) => [row.key, row.news]).sort()).toEqual([["oldOne", "new"], ["oldThree", ""], ["oldTwo", ""]]);
+        expect(proposals.unseenCount()).toBe(1);
+        // 再打开一次（服务器重启）：不会把看过的又标回去
+        proposals.markSeen();
+        expect(new ProposalStore(games).unseenCount()).toBe(0);
+    });
+});
+
 describe("服务器从头到尾不运行投稿里的代码", () => {
     it("代码一加载就会留下记号、会抛错的也照收：存进去、读出来一字不差，记号没出现", async () => {
         const mark = "__aoiProposalRan";
@@ -277,6 +369,8 @@ describe("服务器从头到尾不运行投稿里的代码", () => {
         // 把用得到这份投稿的接口都走一遍
         await call("GET", "/api/proposals/mine");
         await call("GET", "/api/admin/proposals", undefined, as.boss);
+        await call("GET", "/api/admin/proposals/unseen", undefined, as.boss);
+        await call("POST", "/api/admin/proposals/seen", undefined, as.boss);
         await call("POST", `/api/admin/proposals/${proposal.id}`, { status: "doing", reply: "在看" }, as.boss);
         const detail = (await call("GET", `/api/proposals/${proposal.id}`, undefined, as.boss)).data as unknown as ProposalDetail;
         expect(detail.code).toBe(hostile);

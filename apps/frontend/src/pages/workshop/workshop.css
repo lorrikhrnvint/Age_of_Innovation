@@ -207,6 +207,8 @@
 .ac-status-doing { color: #1A1206; background: #F5C451; }
 .ac-status-live { color: #06210E; background: #7BD88F; }
 .ac-status-rejected { color: var(--text-2); background: rgba(255, 255, 255, .12); }
+/* 提案箱里还没看过的：刚投的、作者又投了一版的（M7-6） */
+.ac-news { margin-left: 4px; font-weight: 700; color: #fff; background: #E5484D; }
 .ac-reply { color: #FFE9C4; }
 .ac-post { flex-basis: 100%; display: grid; gap: 6px; margin-top: 4px; padding-top: 8px; border-top: 1px dashed var(--line); }
 .ac-note.field-input { width: 100%; min-height: 64px; padding: 8px 10px; resize: vertical; font-size: 13px; line-height: 1.5; }

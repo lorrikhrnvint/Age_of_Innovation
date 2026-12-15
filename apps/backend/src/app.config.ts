@@ -16,7 +16,10 @@ import { gamesRoutes } from "./gamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
+import { catalogItem } from "@aoi/community";
 import { proposalRoutes } from "./proposalApi.js";
+import { proposalHookRoutes } from "./proposalHookApi.js";
+import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
 import { store } from "./rooms/store.js";
@@ -82,6 +85,14 @@ const server = defineServer({
      * 能力的投稿和提案箱（M7-5）：玩家把试跑过的能力代码发上来，管理员在提案箱里看。服务器只存文字、不运行，见 proposalApi.ts 开头
      */
     proposalRoutes(app);
+
+    /**
+     * 投稿和 GitHub 上的 PR 同步（M7-6）：GitHub Actions 每周来取一趟投稿、开成 PR，见 proposalHookApi.ts 开头。
+     * 这一版启动时清单里已经有的能力，对应的投稿自动改成"已上线"（合并了 PR、部署好了就是这种情况）
+     */
+    proposalHookRoutes(app);
+    const nowLive = proposals.markLive((key) => catalogItem(key) !== undefined);
+    if (nowLive.length > 0) console.log(`投稿自动改成“已上线”：${nowLive.join("、")}`);
 
     /**
      * 派系挂到账户下（M8-2）：已经注册的账户，按注册时的昵称认领还没有主人的派系。只做一次

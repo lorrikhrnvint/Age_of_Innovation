@@ -4,7 +4,9 @@
 //   GET    /api/proposals/mine         我投过的（不带代码）
 //   GET    /api/proposals/:id          一份投稿，带代码和文案：只有作者自己和管理员能看
 //   DELETE /api/proposals/:id          撤回：作者自己的、还没处理完的
-//   GET    /api/admin/proposals        提案箱：所有投稿（不带代码），带作者的昵称。只有管理员
+//   GET    /api/admin/proposals        提案箱：所有投稿（不带代码），带作者的昵称、哪几份还没看过。只有管理员
+//   GET    /api/admin/proposals/unseen 还没看过的有几份（右上角的红点问的是它）。只有管理员
+//   POST   /api/admin/proposals/seen   标成看过（打开提案箱时调）：{ ids } 是列表里看到的那几份，不带就是全部；回还剩几份没看过。只有管理员
 //   POST   /api/admin/proposals/:id    改状态、留言：{ status, reply }。只有管理员
 //
 // 服务器只把代码当文字存、当文字发回去，从不运行它。投稿时对这段文字只做三件不用运行的事：
@@ -21,9 +23,11 @@ import { ABILITY_SOURCE_MAX, abilityKeyOf, abilityNameProblems, catalogItem, tid
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
 import { RateLimiter } from "./accounts/rateLimit.js";
-import { PROPOSAL_STATUSES, isOpenStatus, proposals as defaultProposals, type ProposalRow, type ProposalStatus, type ProposalStore } from "./proposalStore.js";
+import {
+    PROPOSAL_STATUSES, isOpenStatus, proposals as defaultProposals, type ProposalNews, type ProposalPr, type ProposalRow, type ProposalStatus, type ProposalStore,
+} from "./proposalStore.js";
 
-export type { ProposalStatus };
+export type { ProposalNews, ProposalPr, ProposalStatus };
 
 /** 同一个账户还没处理完的投稿最多几份 */
 export const PROPOSAL_OPEN_MAX = 10;
@@ -33,6 +37,8 @@ export const PROPOSAL_NOTE_MAX = 500;
 export const PROPOSAL_PER_HOUR = 20;
 /** 一份投稿带的文案最多多少字节（正常的只有几 KB） */
 export const PROPOSAL_TEXTS_MAX = 48 * 1024;
+/** 一次最多把几份标成看过 */
+export const PROPOSAL_SEEN_MAX = 500;
 
 /** 网页拿到的一份投稿。时间都是 ISO（"2026-12-16T01:30:00Z"） */
 export interface ProposalView {
@@ -47,6 +53,10 @@ export interface ProposalView {
     bytes: number;
     /** 带没带文案 */
     hasTexts: boolean;
+    /** 管理员还没看过的是什么：new 刚投的，version 又投了一版，空的是看过了。只有提案箱的列表带，别处都是空的 */
+    news: ProposalNews;
+    /** GitHub 上的那条 PR（M7-6：每周同步一次，开成 PR）；还没开是 null。作者和管理员都看得到 */
+    pr: ProposalPr | null;
     createdAt: string;
     updatedAt: string;
     /** 作者的账户编号、现在的昵称（账户没了是空的） */
@@ -62,6 +72,11 @@ export interface ProposalDetail extends ProposalView {
 
 export interface ProposalList {
     proposals: ProposalView[];
+}
+
+/** 管理员还没看过的投稿有几份 */
+export interface ProposalUnseen {
+    count: number;
 }
 
 /** 投稿的结果：replaced 是换掉了自己原来那一份（同一个名字、还没处理完的） */
@@ -94,8 +109,9 @@ export function proposalRoutes(app: Application, opts: ProposalApiOptions = {}) 
     const limiter = opts.limiter ?? new RateLimiter();
 
     const me = (res: Response) => res.locals.account as Account;
-    const view = (row: ProposalRow): ProposalView => ({
-        id: row.id, key: row.key, note: row.note, status: row.status, reply: row.reply, bytes: row.bytes, hasTexts: row.hasTexts,
+    /** inbox：是不是给提案箱的列表用（只有它带"还没看过"的标记，作者那边看不到管理员看没看） */
+    const view = (row: ProposalRow, inbox = false): ProposalView => ({
+        id: row.id, key: row.key, note: row.note, status: row.status, reply: row.reply, bytes: row.bytes, hasTexts: row.hasTexts, news: inbox ? row.news : "", pr: row.pr,
         createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), owner: row.owner, ownerName: accounts.byId(row.owner)?.nickname ?? "",
     });
 
@@ -132,7 +148,7 @@ export function proposalRoutes(app: Application, opts: ProposalApiOptions = {}) 
     });
 
     api.get("/api/proposals/mine", (_req, res) => {
-        const body: ProposalList = { proposals: proposals.listOf(me(res).id).map(view) };
+        const body: ProposalList = { proposals: proposals.listOf(me(res).id).map((row) => view(row)) };
         res.json(body);
     });
 
@@ -154,7 +170,23 @@ export function proposalRoutes(app: Application, opts: ProposalApiOptions = {}) 
     });
 
     api.get("/api/admin/proposals", (_req, res) => {
-        const body: ProposalList = { proposals: proposals.listAll().map(view) };
+        const body: ProposalList = { proposals: proposals.listAll().map((row) => view(row, true)) };
+        res.json(body);
+    });
+
+    api.get("/api/admin/proposals/unseen", (_req, res) => {
+        const body: ProposalUnseen = { count: proposals.unseenCount() };
+        res.json(body);
+    });
+
+    // 要写在 /api/admin/proposals/:id 前面，不然 "seen" 会被当成一份投稿的编号。
+    // 网页只标列表里看到的那几份：列表读出来以后才投上来的，下一次还算新的
+    api.post("/api/admin/proposals/seen", (req, res) => {
+        const ids: unknown = req.body?.ids;
+        if (ids === undefined) proposals.markSeen();
+        else if (Array.isArray(ids) && ids.length <= PROPOSAL_SEEN_MAX && ids.every((id) => typeof id === "string")) proposals.markSeen(ids as string[]);
+        else return fail(res, 400, `ids 要是投稿编号的列表，最多 ${PROPOSAL_SEEN_MAX} 个`);
+        const body: ProposalUnseen = { count: proposals.unseenCount() };
         res.json(body);
     });
 

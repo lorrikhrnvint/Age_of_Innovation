@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
 import { loadAccount, useAccount } from "./app/account.ts";
+import { setProposalNews, watchProposalNews } from "./app/proposalNews.ts";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
 import { ProposalsPage } from "./pages/admin/ProposalsPage.tsx";
 import { UsersPage } from "./pages/admin/UsersPage.tsx";
@@ -61,6 +62,16 @@ export function App() {
         // 管理页（历史对局、回放、统计）也不回：在那边刷新不要被拉回房间
         if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users" && route.name !== "proposals") resumeAfterReload();
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    // 提案箱的提醒（M7-6）：管理员登录着的时候，隔一会儿问一次有没有没看过的投稿；别的账户不问
+    const isAdmin = useAccount((s) => s.account?.admin === true);
+    useEffect(() => {
+        if (!isAdmin) {
+            setProposalNews(0);
+            return;
+        }
+        return watchProposalNews();
+    }, [isAdmin, accountId]);
 
     // 试跑的能力（M7-5，上传的人存在自己浏览器里的能力代码）：只在派系工坊、本地试玩登记，换到别的页面就拿掉。
     // 联机的房间、回放、别的页面里不运行这些代码

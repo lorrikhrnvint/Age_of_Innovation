@@ -31,6 +31,12 @@ if ! remote "[ -d $AOI_ROOT/shared/game-assets ]"; then
 fi
 echo "有"
 
+# 从 GitHub 上合进来的投稿（PR）里只有能力文件，不带登记表（packages/community/src/abilities/index.ts）：
+# 好几条 PR 同时开着时都改它会互相冲突。所以打包网页之前照现在的文件重新生成一次（只看文件名，不运行能力文件）。
+# 服务器上的那一份在下面“装依赖”那一步里再生成一次
+step "生成登记表"
+npm run gen -w packages/community --silent
+
 step "打包网页"
 npm run build -w apps/frontend
 
@@ -51,6 +57,7 @@ remote "set -e
     cd $AOI_ROOT/releases/$release
     ln -sfn $AOI_ROOT/data apps/backend/data          # 存档放在 releases 外面，换版本不会丢
     npm ci --workspace apps/backend --include-workspace-root --no-audit --no-fund --loglevel=error
+    node packages/community/scripts/gen-index.mjs     # 传上来的是提交里的那一份登记表，可能比能力文件旧（见上面“生成登记表”）
     ln -sfn $AOI_ROOT/releases/$release $AOI_ROOT/current
     pm2 startOrReload $AOI_ROOT/current/tools/deploy/ecosystem.config.cjs --update-env
     pm2 save >/dev/null

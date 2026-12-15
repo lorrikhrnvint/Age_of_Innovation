@@ -1,0 +1,42 @@
+# 把网站上的能力投稿同步成 GitHub 上的 PR（M7-6）。每周一上午（北京时间 9:17）跑一次；
+# 想马上同步：Actions 页面 → Proposals → Run workflow。
+# 做事的是 tools/github/proposals-sync.mjs，规矩写在它开头。要配的两样（见 docs/改动说明-M7-6-2）：
+#   仓库 Secrets 里的 PROPOSALS_KEY     ./tools/deploy/set-proposals-key.sh 生成的那把钥匙，用来到网站取投稿
+#   Settings → Actions → General → Workflow permissions 里勾上 “Allow GitHub Actions to create and approve pull requests”
+# 没配 PROPOSALS_KEY 的时候这个工作流什么都不做，只留一条提醒。
+name: Proposals
+
+on:
+  schedule:
+    - cron: "17 1 * * 1"      # UTC 周一 01:17，也就是北京时间周一 09:17
+  workflow_dispatch:
+
+# 要往仓库里推分支、开 PR。这个权限够动任何分支；脚本只动 proposal/ 开头的分支和 abilities/<能力名>.js 这一个路径
+permissions:
+  contents: write
+  pull-requests: write
+
+# 同一时间只跑一趟
+concurrency:
+  group: proposals
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 投稿 → PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # 检出只为了拿到同步脚本。不装依赖，不跑仓库里别的代码；令牌不留在检出的目录里
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: 同步
+        env:
+          SITE_URL: https://aoi.ayuana.top
+          PROPOSALS_KEY: ${{ secrets.PROPOSALS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tools/github/proposals-sync.mjs

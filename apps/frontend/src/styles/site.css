@@ -77,6 +77,11 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     color: #1A1405; background: linear-gradient(135deg, #F7D57A, #D99A2B);
 }
 .site-name small { color: var(--text-3); font-weight: 500; }
+/* 提案箱里还没看过的投稿（M7-6，只有管理员看得到）：昵称旁边一个带数字的红点 */
+.site-badge {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center;
+    font-size: 11px; font-weight: 700; line-height: 1; color: #fff; background: #E5484D;
+}
 .site-room-chip {
     display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
     border: 1px solid rgba(245, 196, 81, .45); background: rgba(245, 196, 81, .08);

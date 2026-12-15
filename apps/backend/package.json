@@ -13,6 +13,7 @@
     "loadtest": "tsx loadtest/example.ts --room my_room --numClients 2",
     "export-game": "tsx scripts/exportGame.ts",
     "account": "tsx scripts/account.ts",
+    "proposal": "tsx scripts/proposal.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"

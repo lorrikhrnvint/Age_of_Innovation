@@ -6,6 +6,7 @@ import { NICKNAME_MAX, askName, askNameOnFirstVisit, closeNameDialog, setNicknam
 import { href, navigate, useRoute } from "./router.ts";
 import { logout, openAccountDialog, useAccount, type AccountView } from "./account.ts";
 import { AccountDialog } from "./AccountDialog.tsx";
+import { useProposalNews } from "./proposalNews.ts";
 
 /**
  * 除了游戏桌面以外的页面都套在这个外壳里：上面一条导航栏（品牌、几页、右边是名字），下面是页面内容。
@@ -76,6 +77,8 @@ export function Shell({ children, wide = false, bleed = false }: { children: Rea
 function AccountMenu({ account }: { account: AccountView }) {
     const [open, setOpen] = useState(false);
     const box = useRef<HTMLDivElement>(null);
+    /** 提案箱里还没看过的投稿有几份（只有管理员有数，别人一直是 0） */
+    const news = useProposalNews((s) => (account.admin ? s.count : 0));
     // 点菜单外面就关上
     useEffect(() => {
         if (!open) return;
@@ -89,13 +92,14 @@ function AccountMenu({ account }: { account: AccountView }) {
                 <i aria-hidden>{[...account.nickname][0]}</i>
                 {account.nickname}
                 <small>{account.admin ? "管理员" : "▾"}</small>
+                {news > 0 && <b className="site-badge" title={`提案箱里有 ${news} 份还没看过的投稿`}>{news > 99 ? "99+" : news}</b>}
             </button>
             {open && (
                 <div className="site-account-menu" role="menu">
                     <div className="site-account-email">{account.email}</div>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "games" }); }}>我的对局</button>
                     {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "users" }); }}>管理账户</button>}
-                    {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "proposals" }); }}>提案箱</button>}
+                    {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "proposals" }); }}>提案箱{news > 0 ? `（${news}）` : ""}</button>}
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "account" }); }}>账户设置</button>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); void logout(); }}>退出登录</button>
                 </div>

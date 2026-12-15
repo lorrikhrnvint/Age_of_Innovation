@@ -18,6 +18,7 @@ import { navigate } from "../../app/router.ts";
 import { shortTime } from "../games/data.ts";
 import { AbilityGuide } from "./AbilityGuide.tsx";
 import { AbilityTextsBlock, textsCount } from "./AbilityTextsBlock.tsx";
+import { PrLink } from "./PrLink.tsx";
 import { clearAbilityCheck, startAbilityCheck, stopAbilityCheck, useAbilityCheck } from "./abilityCheck.ts";
 import {
     NOTE_MAX, STATUS_LABEL, downloadText, isOpen, myProposals, proposalDetail, submitProposal, withdrawProposal, type ProposalView,
@@ -93,7 +94,10 @@ function SentList({ sent, error, onChanged, onNotice }: {
                                 <b><code>{p.key}</code> <StatusTag proposal={p} /></b>
                                 {p.note !== "" && <small>{p.note}</small>}
                                 {p.reply !== "" && <small className="ac-reply">管理员留言：{p.reply}</small>}
-                                <small className="muted">{shortTime(p.createdAt)} 投的{p.updatedAt !== p.createdAt ? `，${shortTime(p.updatedAt)} 有变动` : ""} · {(p.bytes / 1024).toFixed(1)} KB</small>
+                                <small className="muted">
+                                    {shortTime(p.createdAt)} 投的{p.updatedAt !== p.createdAt ? `，${shortTime(p.updatedAt)} 有变动` : ""} · {(p.bytes / 1024).toFixed(1)} KB
+                                    {p.pr !== null && <> · <PrLink pr={p.pr} /></>}
+                                </small>
                             </div>
                             {withdrawing === p.id ? (
                                 <>
@@ -440,7 +444,7 @@ export function AbilityCodePage() {
                                                     <label className="ws-param-label" htmlFor={`ac-note-${item.key}`}>说明：这项能力是什么、给哪个派系用（最多 {NOTE_MAX} 个字，可以不写）</label>
                                                     <textarea id={`ac-note-${item.key}`} className="field-input ac-note" value={note} maxLength={NOTE_MAX} onChange={(e) => setNote(e.target.value)} />
                                                     <small className="muted">
-                                                        这份代码（{kb(item.code)}）和说明会发到服务器上，只有你和管理员看得到。服务器不运行它。
+                                                        这份代码（{kb(item.code)}）和说明会发到服务器上，服务器不运行它。<b>投稿会公开在 GitHub 上：每周同步一次，变成一条谁都能看的 PR，里面有代码、你的昵称和这段说明。</b>
                                                         {item.texts !== undefined
                                                             ? `检查时收的文案（${textsCount(item.texts)} 句）一起带上，管理员不读代码也能看措辞。`
                                                             : "这一项是以前存的，没有收文案；想带上，把它放进框里再检查一次。"}

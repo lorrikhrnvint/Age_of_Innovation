@@ -8,6 +8,11 @@ on:
   pull_request:
   workflow_call:        # 给 deploy.yml 用
 
+# 测试会运行仓库里的全部能力文件，包括投稿开成的 PR 里还没合的那一个（M7-6）。
+# 只给读仓库的权限，令牌也不留在检出的目录里：别人写的代码拿不到能写仓库的令牌
+permissions:
+  contents: read
+
 jobs:
   check:
     name: 测试、类型检查、打包
@@ -15,6 +20,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22

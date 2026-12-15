@@ -3,11 +3,13 @@ import "../workshop/workshop.css";
 import { useEffect, useMemo, useState } from "react";
 import { Shell } from "../../app/Shell.tsx";
 import { ApiError, useAccount } from "../../app/account.ts";
+import { setProposalNews } from "../../app/proposalNews.ts";
 import { NeedLogin } from "../games/NeedLogin.tsx";
 import { shortTime } from "../games/data.ts";
 import { AbilityTextsBlock } from "../workshop/AbilityTextsBlock.tsx";
+import { PrLink } from "../workshop/PrLink.tsx";
 import {
-    NOTE_MAX, STATUSES, STATUS_LABEL, allProposals, downloadText, isOpen, proposalDetail, reviewProposal,
+    NEWS_LABEL, NOTE_MAX, STATUSES, STATUS_LABEL, allProposals, downloadText, isOpen, markProposalsSeen, proposalDetail, reviewProposal,
     type ProposalDetail, type ProposalStatus, type ProposalView,
 } from "../workshop/proposals.ts";
 
@@ -18,6 +20,8 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : String(e)
  * 玩家在“能力代码”页投上来的能力文件：一行一份，能看文案（作者的浏览器检查时收的按钮、决定、日志上的字，
  * 不读代码就能看措辞）、看代码（只当文字显示，不运行）、下载、改状态、留言。
  * 一份投稿怎么上线写在页面上面：下载 → 看代码 → 放进仓库 → 跑测试 → 提交部署 → 回来改成“已上线”。
+ * 还没看过的（刚投的、作者又投了一版的，M7-6）标着“新”“新的一版”：列表读出来就告诉服务器这几份看过了，
+ * 右上角的红点跟着清掉；标记这一次还留着，刷新、下次再来就没了。
  */
 export function ProposalsPage() {
     const account = useAccount((s) => s.account);
@@ -31,8 +35,13 @@ export function ProposalsPage() {
     const load = async () => {
         setLoading(true);
         try {
-            setList(await allProposals());
+            const all = await allProposals();
+            setList(all);
             setError(null);
+            // 看到的这几份标成看过。没标成也不要紧（下次打开再标），所以不报错
+            const fresh = all.filter((p) => p.news !== "").map((p) => p.id);
+            if (fresh.length > 0) void markProposalsSeen(fresh).then(setProposalNews).catch(() => {});
+            else setProposalNews(0);
         } catch (e) {
             setError(errorText(e));
         } finally {
@@ -83,10 +92,16 @@ export function ProposalsPage() {
                 <h3 className="ui-kicker">一份投稿怎么上线</h3>
                 <ol>
                     <li>点“看文案”先看按钮上、日志里的字（是作者的浏览器检查时收的，只帮你看措辞，上不上线看的还是代码）。</li>
-                    <li>点“下载”拿到文件，看代码（看不准的可以交给 Claude 看、补测试）。字不合适，直接在文件里改。</li>
-                    <li>把文件放进仓库的 <code>packages/community/src/abilities/</code>，文件名就是能力的名字。</li>
-                    <li>本地跑一遍测试（新文件自动进“能力文件都要过的检查”和随机拼派系的测试），提交、push，CI 通过以后批准部署。</li>
-                    <li>部署好了回到这里，把状态改成“已上线”。名字没变，作者试跑时做的派系草稿原样就能保存。</li>
+                    <li>
+                        每周一上午 GitHub 会来取一趟，没处理完的投稿各开成一条 PR（想马上取：仓库的 Actions 页面 → Proposals → Run workflow）。
+                        点每一行里的 PR 链接，在 Files changed 里看代码。
+                    </li>
+                    <li>看完以后在 PR 里点 “Approve workflows to run”，测试才会跑；过了再合并。合并以后和平时一样：CI → 批准 → 部署。</li>
+                    <li>部署好了，这份投稿自己变成“已上线”。名字没变，作者试跑时做的派系草稿原样就能保存。</li>
+                    <li>
+                        想在本地改措辞、补测试：在自己电脑上跑 <code>./tools/deploy/proposals.sh pull 编号</code>，把文件写进仓库的{" "}
+                        <code>packages/community/src/abilities/</code>。没看过代码之前先别跑测试：一跑就会在你电脑上运行它。这样提交上线的，PR 下一趟会自己关掉。
+                    </li>
                 </ol>
             </section>
 
@@ -152,9 +167,15 @@ function ProposalRow({ proposal: p, onChanged }: { proposal: ProposalView; onCha
     return (
         <li className={shown !== null ? "ac-open" : undefined}>
             <div className="ac-item-text">
-                <b><code>{p.key}</code> <span className={`ui-tag ac-status ac-status-${p.status}`}>{STATUS_LABEL[p.status]}</span></b>
+                <b>
+                    <code>{p.key}</code> <span className={`ui-tag ac-status ac-status-${p.status}`}>{STATUS_LABEL[p.status]}</span>
+                    {p.news !== "" && <span className="ui-tag ac-news">{NEWS_LABEL[p.news]}</span>}
+                </b>
                 <small>{p.ownerName !== "" ? p.ownerName : "（账户没了）"} 投的：{p.note !== "" ? p.note : "没写说明"}</small>
-                <small className="muted">{shortTime(p.createdAt)} 投的{p.updatedAt !== p.createdAt ? `，${shortTime(p.updatedAt)} 有变动` : ""} · {(p.bytes / 1024).toFixed(1)} KB</small>
+                <small className="muted">
+                    {shortTime(p.createdAt)} 投的{p.updatedAt !== p.createdAt ? `，${shortTime(p.updatedAt)} 有变动` : ""} · {(p.bytes / 1024).toFixed(1)} KB · 编号 <code>{p.id}</code>
+                    {" · "}{p.pr !== null ? <PrLink pr={p.pr} /> : isOpen(p.status) ? "还没开 PR" : "没开过 PR"}
+                </small>
             </div>
             <button
                 type="button" className="ui-btn ui-btn-sm" disabled={!p.hasTexts} onClick={() => void toggle("texts")}
