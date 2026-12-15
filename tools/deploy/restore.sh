@@ -3,7 +3,7 @@
 #   ./tools/deploy/restore.sh backups/aoi-20261201-040000.sqlite     用 Mac 上的一份
 #   ./tools/deploy/restore.sh oss:aoi-20261201-040000.sqlite         用 OSS 上的一份（服务器直接从 OSS 拿）
 #   ./tools/deploy/restore.sh oss:old-backups/aoi-20261201-040000.sqlite   用 OSS 上旧服务器传的一份
-#   最后加 --yes：不问，直接换（switch-to-new.sh 用）
+#   最后加 --yes：不问，直接换
 # 看 OSS 上有哪些：./tools/deploy/pull-backups.sh --list
 # 要先 deploy.sh 部署过一次。替换前会先把服务器现在的存档备份一份。
 source "$(dirname "$0")/common.sh"

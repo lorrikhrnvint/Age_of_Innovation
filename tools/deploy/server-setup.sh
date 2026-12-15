@@ -11,7 +11,7 @@ OSS_BUCKET="${OSS_BUCKET:-}"       # 存档备份放到哪个 OSS 存储空间�
 OSS_REGION="${OSS_REGION:-}"       # 它在哪个地域，比如 cn-shanghai（要和这台服务器同一个地域，走内网）
 OSS_PREFIX="${OSS_PREFIX:-backups}"  # 放在存储空间的哪个文件夹：新服务器 backups，旧服务器 old-backups
 OSS_PUBLIC="${OSS_PUBLIC:-}"       # yes：这台服务器和存储空间不在同一个地域，走外网地址（旧服务器）
-BACKUP_CRON="${BACKUP_CRON:-0 4 */3 * *}"   # 定时备份多久一次（cron 写法）。旧服务器过渡期每 10 分钟：*/10 * * * *
+BACKUP_CRON="${BACKUP_CRON:-0 4 */3 * *}"   # 定时备份多久一次（cron 写法）。比如每天凌晨 4 点：0 4 * * *
 OSSUTIL_VERSION=2.4.1
 OSSUTIL_SHA256=57ee4c56796a40144acd6b0b96b53b4ba75e5cec09c01d8d0313c09a5524022f
 AOI_ROOT=/srv/aoi
@@ -163,13 +163,11 @@ CONF
 fi
 
 # 默认 0 4 */3 * *：每 3 天凌晨 4 点（第三格 */3：每个月的 1、4、7 … 28、31 号，月底到下个月 1 号会隔得短一点）
-step "定时备份存档（$BACKUP_CRON），以及换服务器过渡期的看门狗"
+step "定时备份存档（$BACKUP_CRON）"
 backup_line="$BACKUP_CRON bash $AOI_ROOT/current/tools/deploy/server-backup.sh >> $AOI_ROOT/backups/backup.log 2>&1"
-# 看门狗：只在“转给旧服务器”模式下干活，平时一启动就退出（见 server-watchdog.sh）
-watchdog_line="* * * * * bash $AOI_ROOT/current/tools/deploy/server-watchdog.sh >> $AOI_ROOT/backups/watchdog.log 2>&1"
+# 以前换服务器的过渡期装过一个看门狗的定时任务（server-watchdog.sh），现在不用了：有的话顺手去掉
 ( crontab -u "$AOI_USER" -l 2>/dev/null | grep -v -e 'server-backup.sh' -e 'server-watchdog.sh' || true
-  echo "$backup_line"
-  echo "$watchdog_line" ) | crontab -u "$AOI_USER" -
+  echo "$backup_line" ) | crontab -u "$AOI_USER" -
 crontab -u "$AOI_USER" -l
 
 step "服务器准备好了"

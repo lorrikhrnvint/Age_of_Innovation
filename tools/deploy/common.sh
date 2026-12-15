@@ -56,24 +56,18 @@ backup_before_deploy() {
     fi
 }
 
-# 生成服务器的 /etc/caddy/Caddyfile，先检查写得对不对，再让 Caddy 重新加载（不会断开正在玩的人）。
-# server.env 里写了 UPSTREAM_HOST、UPSTREAM_IP（换服务器的过渡期）：网址照常对外，所有请求转给旧服务器；
-# 没写：自己提供网页和游戏。真正生成配置的是服务器上的 server-caddy.sh
+# 用 Caddyfile.template 生成服务器的 /etc/caddy/Caddyfile，
+# 先检查写得对不对，再让 Caddy 重新加载（不会断开正在玩的人）
 render_caddy() {
-    local up=""
-    if [ -n "${UPSTREAM_HOST:-}" ]; then
-        : "${UPSTREAM_IP:?server.env 里写了 UPSTREAM_HOST，也要写 UPSTREAM_IP}"
-        up="$UPSTREAM_HOST $UPSTREAM_IP"
-    fi
     remote "set -e
-        echo '$DOMAIN' > $AOI_ROOT/domain
-        if [ -n '$up' ] && [ -f $AOI_ROOT/switched ]; then
-            echo '已经切到新服务器了（\$(cat $AOI_ROOT/switched) 切的），不再转给旧服务器。把 server.env 里 UPSTREAM_HOST、UPSTREAM_IP 两行删掉'
-            rm -f $AOI_ROOT/upstream
-        elif [ -n '$up' ]; then
-            echo '$up' > $AOI_ROOT/upstream
+        sed -e 's|__DOMAIN__|$DOMAIN|g' | sudo tee /etc/caddy/Caddyfile.new >/dev/null
+        sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile >/dev/null 2>&1 \
+            || { sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile; exit 1; }
+        if sudo cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
+            sudo rm /etc/caddy/Caddyfile.new
         else
-            rm -f $AOI_ROOT/upstream
-        fi
-        sudo bash $AOI_ROOT/current/tools/deploy/server-caddy.sh"
+            sudo mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
+            sudo systemctl reload caddy
+            echo 'Caddy 配置已更新'
+        fi" < "$DEPLOY_DIR/Caddyfile.template"
 }
