@@ -16,8 +16,9 @@ export * from "./record/index.js";
 export * from "./bricks/index.js";
 // 野牛族、熔岩族的记录（M7-3）：服务器搬家用
 export * from "./builtin.js";
-// 能力文件（M7-5）：工具箱、检查和加载、登记。最后一行把 src/abilities/ 里的能力登记进能力清单
+// 能力文件（M7-5）：工具箱、检查和加载、登记、拼派系来试（网页上传的能力用）。最后一行把 src/abilities/ 里的能力登记进能力清单
 export * from "./abilities/kit.js";
 export * from "./abilities/load.js";
 export * from "./abilities/register.js";
+export * from "./abilities/trial.js";
 export * from "./abilities/index.js";

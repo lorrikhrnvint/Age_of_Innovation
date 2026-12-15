@@ -198,10 +198,11 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
             return d.id.endsWith("-pass-neutral") ? `pass：自己的 ${d.count} 座中立建筑，每座${each}` : `${d.count} 份奖励，每份${each}`;
         }
         case "upgradeWorkshop": {
-            // 城市规划师 pyc 是建筑能量值合计到了倍数时给的（编号里有 -milestone-），学校降成行会不得分
-            const why = d.id.includes("-milestone-") ? "建筑能量值合计到了新的倍数" : "组成了城市";
-            if (d.schoolVp === undefined) return `${why}：可以免费把自己的一座工坊升成行会`;
-            return `${why}：可以免费把自己的一座工坊升成行会，或者把一座学校降成行会${d.schoolVp > 0 ? `并得 ${d.schoolVp} 分` : "（不得分）"}`;
+            // 城市规划师 pyc 是建筑能量值合计到了倍数时给的（编号里有 -milestone-），学校降成行会不得分。
+            // 能力文件自己给的（编号是 brick- 开头，比如元素祭司的"学科降级，换免费升行会"）不是组城给的，前面不写原因
+            const why = d.id.includes("-milestone-") ? "建筑能量值合计到了新的倍数：" : d.id.startsWith("brick-") ? "" : "组成了城市：";
+            if (d.schoolVp === undefined) return `${why}可以免费把自己的一座工坊升成行会`;
+            return `${why}可以免费把自己的一座工坊升成行会，或者把一座学校降成行会${d.schoolVp > 0 ? `并得 ${d.schoolVp} 分` : "（不得分）"}`;
         }
         case "futuristSetup": return "未来人开局：3 块收入板块分给第 2、4、6 轮，两块利润板块各选一面朝上";
         case "libellasTile": return `蜻蜓人：选一块专属能力板块；同时${DISCIPLINE_NAME[d.discipline]}前进 1 级、拿 1 本${BOOK_NAME[d.discipline]}书`;

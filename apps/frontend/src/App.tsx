@@ -3,6 +3,7 @@ import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
 import { loadAccount, useAccount } from "./app/account.ts";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
+import { ProposalsPage } from "./pages/admin/ProposalsPage.tsx";
 import { UsersPage } from "./pages/admin/UsersPage.tsx";
 import { resumeAfterReload, useOnline } from "./net.ts";
 import { AoiPreview } from "./aoi/AoiPreview.tsx";
@@ -16,8 +17,10 @@ import { HomePage } from "./pages/HomePage.tsx";
 import { LocalPage } from "./pages/LocalPage.tsx";
 import { RoomPage } from "./pages/RoomPage.tsx";
 import { RulesPage } from "./pages/rules/RulesPage.tsx";
+import { AbilityCodePage } from "./pages/workshop/AbilityCodePage.tsx";
 import { WorkshopHome } from "./pages/workshop/WorkshopHome.tsx";
 import { WorkshopPage } from "./pages/workshop/WorkshopPage.tsx";
+import { syncTrial, useTrialReady } from "./pages/workshop/trial.ts";
 
 /** 要登录才能用的页面（M8-3 第 2 步：派系工坊）：没登录时显示"先登录"，登录好了直接换成这一页 */
 function LoginFirst({ what, children }: { what: string; children: ReactNode }) {
@@ -28,10 +31,21 @@ function LoginFirst({ what, children }: { what: string; children: ReactNode }) {
     return children;
 }
 
+/**
+ * 用得到试跑能力的页面（M7-5：派系工坊、本地试玩）：这个账户存的试跑能力登记好了才画。
+ * 没存过试跑能力的人当场就是好的，看不到这一行
+ */
+function TrialGate({ children }: { children: ReactNode }) {
+    const ready = useTrialReady();
+    if (!ready) return <Shell><p className="muted">正在载入试跑的能力…</p></Shell>;
+    return children;
+}
+
 /** 网址 # 后面是哪一页就显示哪一页（见 app/router.ts） */
 export function App() {
     const route = useRoute();
     const roomId = useOnline((s) => s.room?.roomId ?? null);
+    const accountId = useAccount((s) => s.account?.id ?? null);
 
     // 以前的网址（#aoi-local、#aoi-preview、空的 #）换成新的写法
     const raw = window.location.hash;
@@ -45,8 +59,13 @@ export function App() {
     // 刷新页面以后：这个标签页刚才在一个房间里，自动带着座位令牌回去
     useEffect(() => {
         // 管理页（历史对局、回放、统计）也不回：在那边刷新不要被拉回房间
-        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users") resumeAfterReload();
+        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users" && route.name !== "proposals") resumeAfterReload();
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+
+    // 试跑的能力（M7-5，上传的人存在自己浏览器里的能力代码）：只在派系工坊、本地试玩登记，换到别的页面就拿掉。
+    // 联机的房间、回放、别的页面里不运行这些代码
+    const usesTrial = route.name === "workshop" || route.name === "local";
+    useEffect(() => { void syncTrial(usesTrial, accountId); }, [usesTrial, accountId]);
 
     // 进了一个房间（开房间、用房间码加入、回到房间）：网址换成这个房间的，分享出去朋友点开就能进
     useEffect(() => {
@@ -56,10 +75,15 @@ export function App() {
     switch (route.name) {
         case "home": return <HomePage />;
         case "room": return <RoomPage code={route.code} />;
-        case "local": return <LocalPage />;
+        case "local": return <TrialGate><LocalPage /></TrialGate>;
         case "codex": return <CodexPage category={route.category} item={route.item} />;
         case "rules": return <RulesPage book={route.book} page={route.page} />;
-        case "workshop": return <LoginFirst what="用派系工坊">{route.edit === true ? <WorkshopPage /> : <WorkshopHome />}</LoginFirst>;
+        case "workshop":
+            return (
+                <LoginFirst what="用派系工坊">
+                    <TrialGate>{route.edit === true ? <WorkshopPage /> : route.code === true ? <AbilityCodePage /> : <WorkshopHome />}</TrialGate>
+                </LoginFirst>
+            );
         case "bp": return <BpPage />;
         case "preview": return <AoiPreview />;
         case "games": return <GamesPage />;
@@ -67,6 +91,7 @@ export function App() {
         case "stats": return <StatsPage />;
         case "account": return <AccountPage />;
         case "users": return <UsersPage />;
+        case "proposals": return <ProposalsPage />;
         case "notFound":
             return (
                 <Shell>

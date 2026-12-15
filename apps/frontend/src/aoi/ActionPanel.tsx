@@ -289,10 +289,11 @@ function DecisionControls({ state, d, hexName, send }: {
         case "draftPick":
             return <span className="prompt-buttons">{hint("在开局组合 / 轮抽那一块里选")}</span>;
         case "faction": {
-            // 民间派系的专属决策：模块列出来的每个选项一个按钮；选项对着格子的，地图上也描了亮框，点格子也行
+            // 民间派系的专属决策：模块列出来的每个选项一个按钮；选项对着格子的，地图上也描了亮框，点格子也行。
+            // 按钮上的字是能力自己写的，长短不一：一行放不下就换行（prompt-buttons-wrap），不截掉
             const choices = factionChoices(state, d);
             return (
-                <span className="prompt-buttons">
+                <span className="prompt-buttons prompt-buttons-wrap">
                     {choices.some((c) => c.hex !== undefined) && hint("也可以点地图上亮框的格子")}
                     {choices.map((c, i) => option(String(i), { kind: "faction", value: c.value }, c.hex === undefined ? c.label : c.label === "" ? hexName(c.hex) : `${hexName(c.hex)}：${c.label}`))}
                 </span>

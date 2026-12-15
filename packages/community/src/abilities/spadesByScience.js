@@ -1,7 +1,7 @@
 // 能力文件：买铲子时，除了付工具，还可以降学科来买。
 // 元素法师（《DIY种族202612_1.pdf》第 4 页）：你可以下降 1 个学科的 3 级来获得 1 铲。
 // 秋源 12-15 定的意思：在购买铲子时，除了花工具购买，还可以降 3 级学科购买。引擎里能花工具买铲子的地方有两处，两处都能用学科付：
-//  ① 改造并建造（主行动）。多一个行动"用学科买铲子"：选降哪一门，买 1 把；可以接着再买，一次最多 3 把（一格最多差 3 把）；
+//  ① 改造并建造（主行动）。多一个行动"用学科买铲子再改造"：选降哪一门，买 1 把；可以接着再买，一次最多 3 把（一格最多差 3 把）；
 //     买够了就照常选格子改造。买来的铲子交给引擎现成的"用免费铲子改造"：还缺的铲子照常付工具，改成家园地形以后可以建工坊，
 //     多出来的可以用在别的格子上。也就是一次改造里，学科和工具可以混着付
 //  ② 手上有行动阶段的免费铲子、还没开始用时（能量行动、书本行动、特殊行动给的铲子，原来缺的可以付工具补）：
@@ -40,6 +40,8 @@ export default function ability(kit) {
     const markAsked = (state, seat, id) => kit.ext.set(state, seat, ASKED, [...askedOf(state.players[seat]), id]);
     /** @param {import("@aoi/engine/aoi").FactionDecision} d */
     const dataOf = (d) => /** @type {{ bought: number, target?: string }} */ (/** @type {unknown} */ (d.data));
+    /** 日志里的一行：①每买一把写一句（②写的是"多买了 1 把"） @param {Seat} seat @returns {import("@aoi/engine/aoi").GameEvent} */
+    const BOUGHT = (seat) => ({ type: "faction", seat, text: "用学科买了 1 把铲子" });
     /** 还没开始用的、行动阶段的免费铲子（缺的可以买的那种） @param {Decision} d @param {Seat} seat */
     const fresh = (d, seat) => d.kind === "spades" && d.seat === seat && d.canBuild && d.firstHex === undefined;
     return {
@@ -86,7 +88,7 @@ export default function ability(kit) {
 
             return {
                 lines: [
-                    `买铲子时，除了付工具，还可以降学科来买：每降 ${levels} 级学科 1 把。改造并建造时做行动“用学科买铲子”（一次最多 ${MAX} 把，还缺的照常付工具）；`
+                    `买铲子时，除了付工具，还可以降学科来买：每降 ${levels} 级学科 1 把。改造并建造时做行动“用学科买铲子再改造”（一次最多 ${MAX} 把，还缺的照常付工具）；`
                     + "手上有行动阶段的免费铲子时，也可以先降学科再买几把加上",
                 ],
                 roundStart: (state, seat) => (askedOf(state.players[seat]).length > 0 ? { state: kit.ext.set(state, seat, ASKED, []), events: [] } : { state, events: [] }),
@@ -95,12 +97,12 @@ export default function ability(kit) {
                         list: (state, seat) => {
                             const options = payable(state, seat);
                             if (options.length === 0) return null;
-                            // 行动菜单上每种选法写成"用学科买铲子（每把降 3 级），然后改造：降银行"
-                            return { label: `用学科买铲子（每把降 ${levels} 级），然后改造`, main: true, options: options.map((d) => ({ args: d, label: `降${label[d]}` })) };
+                            // 行动菜单上每种选法写成"用学科买铲子再改造：降银行 3 级"（写短一点，按钮窄）
+                            return { label: "用学科买铲子再改造", main: true, options: options.map((d) => ({ args: d, label: `降${label[d]} ${levels} 级` })) };
                         },
                         apply: (state, seat, args) => {
                             const lowered = lower(state, seat, /** @type {Discipline} */ (args), levels);
-                            return { state: afterBuy(lowered.state, seat, 1), events: lowered.events };
+                            return { state: afterBuy(lowered.state, seat, 1), events: [...lowered.events, BOUGHT(seat)] };
                         },
                     },
                 },
@@ -119,11 +121,12 @@ export default function ability(kit) {
                 },
                 decisions: {
                     [BUY]: {
-                        title: "用学科买铲子：要不要再买一把",
+                        // 买了几把只写在最后一个选项上，不在每个选项后面都写一遍
+                        title: `用学科买铲子：要不要再买一把（一次最多 ${MAX} 把）`,
                         choices: (state, seat, decision) => {
                             const { bought } = dataOf(decision);
                             return [
-                                ...payable(state, seat).map((d) => ({ value: d, label: `降${label[d]} ${levels} 级，再买 1 把（已经买了 ${bought} 把，最多 ${MAX} 把）` })),
+                                ...payable(state, seat).map((d) => ({ value: d, label: `降${label[d]} ${levels} 级，再买 1 把` })),
                                 { value: "stop", label: `不买了，用这 ${bought} 把铲子去改造` },
                             ];
                         },
@@ -131,17 +134,17 @@ export default function ability(kit) {
                             const { bought } = dataOf(decision);
                             if (value === "stop") return { state: finish(state, seat, bought), events: [] };
                             const lowered = lower(state, seat, /** @type {Discipline} */ (value), levels);
-                            return { state: afterBuy(lowered.state, seat, bought + 1), events: lowered.events };
+                            return { state: afterBuy(lowered.state, seat, bought + 1), events: [...lowered.events, BOUGHT(seat)] };
                         },
                     },
                     [MORE]: {
-                        title: "用免费铲子之前：要不要降学科再买几把",
+                        title: `用免费铲子之前：要不要降学科再买几把（最多 ${MAX} 把）`,
                         choices: (state, seat, decision) => {
                             const { target, bought } = dataOf(decision);
                             const there = state.pending.some((d) => d.id === target && fresh(d, seat));
                             return [
-                                ...(there ? payable(state, seat).map((d) => ({ value: d, label: `降${label[d]} ${levels} 级，多 1 把铲子（已经买了 ${bought} 把，最多 ${MAX} 把）` })) : []),
-                                { value: "stop", label: bought > 0 ? "不再买了" : "不用学科买" },
+                                ...(there ? payable(state, seat).map((d) => ({ value: d, label: `降${label[d]} ${levels} 级，多 1 把铲子` })) : []),
+                                { value: "stop", label: bought > 0 ? `不再买了（已经多买了 ${bought} 把）` : "不用学科买" },
                             ];
                         },
                         apply: (state, seat, decision, value) => {

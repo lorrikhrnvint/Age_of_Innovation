@@ -80,7 +80,10 @@ export default function ability(kit) {
                 : startUp(state, seat, lowered, count));
 
             return {
-                lines: [`${kit.special.head(main)}：先把学科降 1~${max} 格（可以分在几门学科上），再把这一次没降过的学科升同样多格（可以少升）`],
+                // 最多 1 格时不写成"1~1 格"、也没有"分在几门学科上"这回事（12-16：检查时列出来的文案里看到的）
+                lines: [max === 1
+                    ? `${kit.special.head(main)}：先把一门学科降 1 格，再把另一门学科升 1 格（可以不升）`
+                    : `${kit.special.head(main)}：先把学科降 1~${max} 格（可以分在几门学科上），再把这一次没降过的学科升同样多格（可以少升）`],
                 ...kit.special.common,
                 actions: {
                     scienceShift: {
@@ -89,10 +92,10 @@ export default function ability(kit) {
                             const options = lowerable(state, seat);
                             if (options.length === 0) return null;
                             return {
-                                // 行动菜单上每种选法写成"派系特殊行动（降学科再升别的，最多 4 格）：先降银行 1 格"
-                                label: `派系特殊行动（降学科再升别的，最多 ${max} 格）`,
+                                // 行动菜单上每种选法写成"派系特殊行动：银行 −1，接着再降或升别的"（和御灵者的"银行 −1，法律 +3"一个样子；写短一点，按钮窄）
+                                label: "派系特殊行动",
                                 main,
-                                options: options.map((d) => ({ args: d, label: `先降${label[d]} 1 格` })),
+                                options: options.map((d) => ({ args: d, label: `${label[d]} −1，接着再降或升别的` })),
                             };
                         },
                         apply: (state, seat, args) => {
@@ -105,12 +108,13 @@ export default function ability(kit) {
                 },
                 decisions: {
                     [DOWN]: {
-                        title: "降哪一门学科（降几格，接着就升几格；降过的学科不能升）",
+                        // 降了几格只写在最后一个选项上，不在每个选项后面都写一遍
+                        title: `再降哪一门学科（一次最多降 ${max} 格；降几格就升几格，降过的学科不能升）`,
                         choices: (state, seat, decision) => {
                             const { lowered, n } = progressOf(decision);
                             return [
-                                ...lowerable(state, seat).map((d) => ({ value: d, label: `${label[d]} −1（已经降了 ${n} 格，最多 ${max} 格）` })),
-                                { value: "stop", label: `不降了，去升 ${n} 格` },
+                                ...lowerable(state, seat).map((d) => ({ value: d, label: `${label[d]} −1` })),
+                                { value: "stop", label: `不降了：已经降了 ${n} 格，去升 ${n} 格` },
                             ];
                         },
                         apply: (state, seat, decision, value) => {
@@ -127,7 +131,7 @@ export default function ability(kit) {
                         choices: (state, seat, decision) => {
                             const { lowered, n } = progressOf(decision);
                             return [
-                                ...risable(state, seat, lowered).map((d) => ({ value: d, label: `${label[d]} +1（还能升 ${n} 格）` })),
+                                ...risable(state, seat, lowered).map((d) => ({ value: d, label: `${label[d]} +1` })),
                                 { value: "stop", label: `不升了（剩下 ${n} 格作废）` },
                             ];
                         },

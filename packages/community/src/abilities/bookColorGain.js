@@ -32,6 +32,8 @@ export default function ability(kit) {
     const UP = "bookColorUp";
     /** @param {import("@aoi/engine/aoi").FactionDecision} d @returns {Job[]} */
     const jobsOf = (d) => /** @type {{ jobs: Job[] }} */ (/** @type {unknown} */ (d.data)).jobs;
+    /** 写在"不要 / 不升了"后面：这一份后面还排着几份（花了好几本书的时候） @param {Job[]} jobs */
+    const more = (jobs) => (jobs.length > 1 ? `（后面还有 ${jobs.length - 1} 份）` : "");
     return {
         key: "bookColorGain",
         label: "做书本行动、研发创新板块时，每花一本书按颜色得到",
@@ -123,11 +125,12 @@ export default function ability(kit) {
                     [DOWN]: {
                         title: "花了书：任选一门学科降级（接着任选一门升级）",
                         choices: (state, seat, decision) => {
-                            const [down, up] = jobsOf(decision)[0];
+                            const jobs = jobsOf(decision);
+                            const [down, up] = jobs[0];
                             return [
                                 ...DISCIPLINES.filter((d) => state.players[seat].science[d] >= down)
-                                    .map((d) => ({ value: d, label: `${label[d]} −${down}${up > 0 ? `（接着任选一门 +${up}）` : ""}` })),
-                                { value: "skip", label: "这一份不要" },
+                                    .map((d) => ({ value: d, label: `${label[d]} −${down}${up > 0 ? `，接着任选一门 +${up}` : ""}` })),
+                                { value: "skip", label: `这一份不要${more(jobs)}` },
                             ];
                         },
                         apply: (state, seat, decision, value) => {
@@ -141,10 +144,11 @@ export default function ability(kit) {
                     [UP]: {
                         title: "花了书：任选一门学科升级",
                         choices: (state, seat, decision) => {
-                            const up = jobsOf(decision)[0][1];
+                            const jobs = jobsOf(decision);
+                            const up = jobs[0][1];
                             return [
                                 ...DISCIPLINES.map((d) => ({ value: d, label: `${label[d]} +${up}${canRise(state, seat, d) ? "" : "（升不动，作废）"}` })),
-                                { value: "skip", label: "不升了" },
+                                { value: "skip", label: `不升了${more(jobs)}` },
                             ];
                         },
                         apply: (state, seat, decision, value) => {

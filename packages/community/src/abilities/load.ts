@@ -51,6 +51,28 @@ export function sourceProblems(code: string): string[] {
     return problems;
 }
 
+/**
+ * 不运行代码，从文字里找出这个文件写的名字：去掉注释以后第一处 key: "……"。找不到返回 null。
+ * 上传页一选文件、一贴代码就用它查名字；只是提前看一眼，算数的还是加载以后文件交出来的那个 key
+ */
+export function abilityKeyOf(code: string): string | null {
+    const found = /\bkey\s*:\s*(["'`])([^"'`\n]*)\1/.exec(stripComments(code));
+    return found === null ? null : found[2];
+}
+
+/**
+ * 上传的能力，名字有什么问题：写法对不对、和上传的文件名一不一样、和清单里已有的重不重。没问题返回空的。
+ * taken(key)：清单里是不是已经有这个名字（试跑清单里自己的那一版不算）；fileName：上传的文件名，贴进来的代码没有
+ */
+export function abilityNameProblems(key: string | null, taken: (key: string) => boolean, fileName?: string): string[] {
+    if (key === null) return ["没找到这项能力的名字：文件里要写 key: \"名字\""];
+    const out: string[] = [];
+    if (!KEY.test(key)) out.push(`名字“${key}”不合规矩：小写字母开头，只用字母和数字，2~40 个字符`);
+    if (fileName !== undefined && fileName !== `${key}.js`) out.push(`文件名“${fileName}”要和里面写的名字一样：${key}.js`);
+    if (taken(key)) out.push(`清单里已经有“${key}”这一项，换一个名字（文件里的 key 和文件名一起改）`);
+    return out;
+}
+
 /** 能力交出来的那一部分（ModulePart）里能写的几样。开局摆放（setup）是开局变体的事，能力文件不写 */
 const PART_FUNCTIONS = ["afterMove", "setupDone", "roundStart", "status"] as const;
 const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", ...PART_FUNCTIONS];

@@ -10,7 +10,7 @@ import {
 import { acceptFaction, normalizeRecord, recordId, recordToModule, registerRecord, validateRecord, type FactionRecord } from "../src/index.ts";
 import { MODES, OPPONENTS } from "./build.ts";
 import { FULL, draftGame, randomFrom, turnOf, withPlayer } from "./helpers.ts";
-import { act, actionArgs, blank, choiceValues, choose, each, field, fromFaction, params, science, scienceEvents, table } from "./scienceKit.ts";
+import { act, actionArgs, actionLabels, blank, choiceLabels, choiceValues, choose, decisionTitle, each, field, fromFaction, params, science, scienceEvents, table } from "./scienceKit.ts";
 
 afterAll(() => clearFactions());
 
@@ -61,7 +61,7 @@ describe("三份记录", () => {
         expect(recordToModule(MAGE).text.lines).toEqual([
             "派学者时，那门学科多前进 1 级（把学者退回供应区的那一种也加）",
             "学科下降越过能量格（3、5、7、12 级）时，每格得 1 能量",
-            "买铲子时，除了付工具，还可以降学科来买：每降 3 级学科 1 把。改造并建造时做行动“用学科买铲子”（一次最多 3 把，还缺的照常付工具）；手上有行动阶段的免费铲子时，也可以先降学科再买几把加上",
+            "买铲子时，除了付工具，还可以降学科来买：每降 3 级学科 1 把。改造并建造时做行动“用学科买铲子再改造”（一次最多 3 把，还缺的照常付工具）；手上有行动阶段的免费铲子时，也可以先降学科再买几把加上",
         ]);
         expect(recordToModule(PRIEST).text.lines).toEqual([
             "派学者时，那门学科多前进 1 级（把学者退回供应区的那一种也加）",
@@ -150,7 +150,7 @@ describe("学科下降越过能量格时，每格得 1 能量", () => {
     });
 });
 
-describe("买铲子用学科付 ①：改造并建造时做行动“用学科买铲子”", () => {
+describe("买铲子用学科付 ①：改造并建造时做行动“用学科买铲子再改造”", () => {
     it("降 3 级买 1 把：只有一门够降时买完直接去改造；算主行动；越过 3 级那一格得 1 能量", () => {
         const { state, seat } = field(MAGE, { science: { ...each(1), banking: 3 } });
         expect(actionArgs(state, seat, "spadesByScience")).toEqual(["banking"]);
@@ -160,6 +160,18 @@ describe("买铲子用学科付 ①：改造并建造时做行动“用学科买
         expect(after.state.pending).toHaveLength(1);
         expect(after.state.turn?.mainActionDone).toBe(true);
         expect(fromFaction(after.events, "power")).toBe(1);
+        // 日志里写一句（行动本身在日志里只是"做派系行动"）
+        expect(factionTexts(after.events)).toContain("用学科买了 1 把铲子");
+    });
+    it("行动菜单、决定面板上的字写得短（按钮窄）：买了几把只写在最后一个选项上；每买一把日志里写一句", () => {
+        const { state, seat } = field(MAGE, { science: { banking: 6, law: 3, engineering: 1, medicine: 1 } }, 3);
+        expect(actionLabels(state, seat, "spadesByScience")).toEqual(["用学科买铲子再改造", "降银行 3 级", "降法律 3 级"]);
+        const first = act(state, seat, "spadesByScience", "banking");
+        expect(decisionTitle(first.state)).toBe("用学科买铲子：要不要再买一把（一次最多 3 把）");
+        expect(choiceLabels(first.state)).toEqual(["降银行 3 级，再买 1 把", "降法律 3 级，再买 1 把", "不买了，用这 1 把铲子去改造"]);
+        const second = choose(first.state, seat, "law");
+        expect(factionTexts(second.events)).toContain("用学科买了 1 把铲子");
+        expect(choiceLabels(second.state)).toEqual(["降银行 3 级，再买 1 把", "不买了，用这 2 把铲子去改造"]);
     });
     it("买来的铲子照常改造、建工坊：差 1 把的格子，学科买 1 把，不用再付买铲子的工具", () => {
         const { state, seat, row } = field(MAGE, { science: { ...each(1), banking: 3 } }, 1);
@@ -228,12 +240,15 @@ describe("买铲子用学科付 ②：手上有行动阶段的免费铲子时，
         expect(got.pending.map((d) => d.kind)).toEqual(["faction", "spades"]);
         expect(got.pending[0]).toMatchObject({ key: "spadesByScienceMore", data: { bought: 0, target: got.pending[1].id } });
         expect(choiceValues(got, seat)).toEqual(["banking", "stop"]);
+        expect(decisionTitle(got)).toBe("用免费铲子之前：要不要降学科再买几把（最多 3 把）");
+        expect(choiceLabels(got)).toEqual(["降银行 3 级，多 1 把铲子", "不用学科买"]);
         const more = choose(got, seat, "banking");
         expect(science(more.state, seat).banking).toBe(3);
         expect(spadesOf(more.state, seat)).toMatchObject([{ spades: 3, canBuild: true }]);
         expect(factionTexts(more.events)).toContain("用学科多买了 1 把铲子");
         // 银行还有 3 级：再问一次
         expect(more.state.pending[0]).toMatchObject({ key: "spadesByScienceMore", data: { bought: 1 } });
+        expect(choiceLabels(more.state)).toEqual(["降银行 3 级，多 1 把铲子", "不再买了（已经多买了 1 把）"]);
         const stop = choose(more.state, seat, "stop").state;
         expect(stop.pending.map((d) => d.kind)).toEqual(["spades"]);
         expect(spadesOf(stop, seat)[0].spades).toBe(3);
@@ -444,10 +459,16 @@ describe("咒语师：做书本行动时，每花一本书按颜色得到", () =
         const { state, seat } = table(SPELL, rich);
         let s = applyMove(state, seat, { t: "bookAction", id: "coins6", books: { engineering: 2 } }).state;
         expect(s.pending[0]).toMatchObject({ key: "bookColorDown", data: { jobs: [[1, 2], [1, 2]] } });
+        // 后面还排着一份：写在最后一个选项上（12-16）
+        expect(choiceLabels(s)).toEqual(["法律 −1，接着任选一门 +2", "医学 −1，接着任选一门 +2", "这一份不要（后面还有 1 份）"]);
+        const up = choose(s, seat, "law").state;
+        expect(choiceLabels(up).at(-1)).toBe("不升了（后面还有 1 份）");
         s = choose(s, seat, "skip").state;
         expect(science(s, seat)).toEqual({ banking: 0, law: 1, engineering: 0, medicine: 1 });
         expect(s.pending[0]).toMatchObject({ key: "bookColorDown", data: { jobs: [[1, 2]] } });
+        expect(choiceLabels(s).at(-1)).toBe("这一份不要");
         s = choose(s, seat, "medicine").state;
+        expect(choiceLabels(s).at(-1)).toBe("不升了");
         s = choose(s, seat, "skip").state;
         expect(science(s, seat)).toEqual({ banking: 0, law: 1, engineering: 0, medicine: 0 });
         expect(s.pending).toEqual([]);

@@ -253,11 +253,12 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                 </>
             );
         case "faction":
-            // 民间派系的专属行动：模块列出来的每种选法一个按钮。主行动做完以后，主行动的那几个会变灰
+            // 民间派系的专属行动：模块列出来的每种选法一个按钮。主行动做完以后，主行动的那几个会变灰。
+            // 按钮上的字是能力自己写的，长短不一：一行放不下就换行（btn-wrap），不截掉
             return (
                 <>
                     {factionActionChoices(state, me).map((c) => (
-                        <button key={JSON.stringify(c.move)} type="button" className="btn btn-small" disabled={c.error !== null} title={c.error === null ? undefined : reasonText(c.error)} onClick={() => send(c.move)}>
+                        <button key={JSON.stringify(c.move)} type="button" className="btn btn-small btn-wrap" disabled={c.error !== null} title={c.error === null ? undefined : reasonText(c.error)} onClick={() => send(c.move)}>
                             {c.hex === undefined ? c.label : `${c.label}（${hexName(c.hex)}）`}<small>{c.main ? "主行动" : "自由行动"}</small>
                         </button>
                     ))}

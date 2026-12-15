@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { ColyseusTestServer, boot } from "@colyseus/testing";
-import { ALL_FACTION_IDS, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
-import { emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
+import { ALL_FACTION_IDS, DISCIPLINES, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
+import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
 import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
@@ -341,6 +341,44 @@ describe("GameRoom", () => {
         expect(again.players.map((p) => p.faction)).toEqual(state.players.map((p) => p.faction));
         // 重放的时候照快照又登记上了
         expect(factionModule(custom.id as `u-${string}`)!.text.name).toBe("沙漠商队");
+    }, 120_000);
+
+    it("用了能力文件的自制派系（M7-5，元素祭司）：房间里能做它的派系行动；打完一整局，存档重放出一样的结果", async () => {
+        // 能力文件（packages/community/src/abilities/*.js）是和服务器的代码一起装上的：这里用其中三项拼元素祭司
+        const custom = saveCustom("元素祭司", { start: {}, startScience: { banking: 1, law: 1, engineering: 1, medicine: 1 }, abilities: [
+            { item: "scholarExtra", params: { levels: 1 } },
+            { item: "scienceDropPower", params: { power: 1 } },
+            { item: "scienceTrade", params: { ...defaultParams(catalogItem("scienceTrade")!), how: "each", levels: 1, sailing: 1 } },
+        ] });
+        const { room, clients } = await roomWith("Alice", "Bob");
+        const code = room.roomId;
+        await clients[0].request("start", { setupMode: "draftAll", communityFactions: [custom.id] });
+        const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
+        const random = randomFrom(75);
+        let state = (await clients[0].request("sync")).state!;
+        const take = (m: Move) => m.t === "decide" && m.choice.kind === "draftPick" && m.choice.item.category === "faction" && m.choice.item.id === custom.id;
+        // 能做就做的派系行动：四门学科各降 1 级，换航行轨前进 1 格
+        const trade = (m: Move) => m.t === "factionAction" && m.action === "scienceTradeEach1";
+        let traded = 0;
+        for (let i = 0; state.phase !== "ended"; i++) {
+            const seat = actingSeat(state);
+            const moves = getLegalMoves(state, seat);
+            const move = moves.find(take) ?? moves.find(trade) ?? pick(state, moves, random);
+            const before = state;
+            await bySeat.get(seat)!.request("move", { move, version: state.version });
+            state = (await clients[0].request("sync")).state!;
+            if (trade(move)) {
+                traded++;
+                for (const d of DISCIPLINES) expect(state.players[seat].science[d]).toBe(before.players[seat].science[d] - 1);
+                expect(state.players[seat].sailing).toBe(before.players[seat].sailing + 1);
+            }
+            expect(i).toBeLessThan(5000);
+        }
+        expect(state.players.map((p) => p.faction)).toContain(custom.id);
+        expect(traded).toBeGreaterThan(0);
+        const again = replay(store.load(code)!).state;
+        expect(again.finalScores).toEqual(state.finalScores);
+        expect(again.players.map((p) => p.science)).toEqual(state.players.map((p) => p.science));
     }, 120_000);
 
     it("只有一个人不能开局", async () => {

@@ -4,7 +4,8 @@
 //   - 我的：服务器上我名下的派系（收录的、没收录的都在这里）
 //   - 草稿：这个浏览器里、这个账户的草稿（还没存到服务器上的，见 draft.ts）
 //   - 收录的、大家的（没收录的）：别人的派系。点开是只读的，能复制一份去改、能试玩
-// 上面三个按钮：新增派系（到改派系那一页，WorkshopPage.tsx）、批量删除、修改记录。点一张卡片也到改派系那一页
+// 上面四个按钮：新增派系（到改派系那一页，WorkshopPage.tsx）、能力代码（自己写一项能力来试，AbilityCodePage.tsx，M7-5）、
+// 批量删除、修改记录。点一张卡片也到改派系那一页
 import "../codex/codex.css";
 import "./workshop.css";
 import { useEffect, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import {
 } from "../../aoi/customFactions.ts";
 import { shortTime } from "../games/data.ts";
 import { deleteDrafts, draftsOf, openDraft, setWorkshopDraft, setWorkshopNotice, useWorkshopDraft, useWorkshopNotice, type StoredDraft } from "./draft.ts";
+import { trialOf, useTrial } from "./trial.ts";
 
 const ACTION_NAME: Record<FactionLogItem["action"], string> = { create: "新建", edit: "改了", adopt: "收录", unadopt: "取消收录", delete: "删除" };
 
@@ -91,6 +93,8 @@ export function WorkshopHome() {
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const [showLog, setShowLog] = useState(false);
+    /** 这个账户在这个浏览器里试跑着几项能力（M7-5） */
+    const trialCount = trialOf(useTrial((s) => s.stored), account?.id ?? null).length;
 
     useEffect(() => { void loadCustomFactions(); }, []);
 
@@ -170,6 +174,9 @@ export function WorkshopHome() {
                     <h1>派系工坊</h1>
                     <div className="ws-home-buttons">
                         <button type="button" className="ui-btn ui-btn-primary" onClick={create}>新增派系</button>
+                        <button type="button" className="ui-btn" title="自己写一项能力，在自己的浏览器里试：范例、写法说明、上传、检查、试跑清单" onClick={() => navigate({ name: "workshop", code: true })}>
+                            能力代码{trialCount > 0 ? `（试跑 ${trialCount}）` : ""}
+                        </button>
                         <button type="button" className={selecting ? "ui-btn is-on" : "ui-btn"} disabled={all.length === 0} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
                             {selecting ? "不删了" : "批量删除"}
                         </button>

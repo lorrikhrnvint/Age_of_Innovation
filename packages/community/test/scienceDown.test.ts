@@ -11,7 +11,7 @@ import {
 import { KIT, acceptFaction, normalizeRecord, recordId, recordToModule, registerRecord, validateRecord, type FactionRecord } from "../src/index.ts";
 import { MODES, OPPONENTS, build } from "./build.ts";
 import { FULL, draftGame, randomFrom, turnOf, withPlayer } from "./helpers.ts";
-import { act, actionArgs, blank, choiceValues, choose, each, own12, params, powerFromScience, science, scienceEvents, table } from "./scienceKit.ts";
+import { act, actionArgs, actionLabels, blank, choiceLabels, choiceValues, choose, decisionTitle, each, own12, params, powerFromScience, science, scienceEvents, table } from "./scienceKit.ts";
 
 afterAll(() => clearFactions());
 
@@ -288,6 +288,24 @@ describe("伪装者的记录", () => {
 });
 
 describe("伪装者的特殊行动：降几格就升几格（可以少升），先降再升，升的不能是降过的，最多降 4 格", () => {
+    it("行动菜单、决定面板上的字写得短（按钮窄）：降了几格、还剩几格只写在最后一个选项上；标题里写着最多降几格", () => {
+        const { state, seat } = table(DISGUISER);
+        expect(actionLabels(state, seat, "scienceShift")).toEqual([
+            "派系特殊行动", "银行 −1，接着再降或升别的", "法律 −1，接着再降或升别的", "工程 −1，接着再降或升别的", "医学 −1，接着再降或升别的",
+        ]);
+        let s = choose(act(state, seat, "scienceShift", "banking").state, seat, "law").state;
+        expect(decisionTitle(s)).toBe("再降哪一门学科（一次最多降 4 格；降几格就升几格，降过的学科不能升）");
+        expect(choiceLabels(s)).toEqual(["银行 −1", "法律 −1", "工程 −1", "医学 −1", "不降了：已经降了 2 格，去升 2 格"]);
+        s = choose(s, seat, "stop").state;
+        expect(decisionTitle(s)).toBe("升哪一门学科（这一次降过的学科不能升）");
+        expect(choiceLabels(s)).toEqual(["工程 +1", "医学 +1", "不升了（剩下 2 格作废）"]);
+        // 最多降几格改成 2：标题跟着变
+        const two = table({ ...DISGUISER, abilities: [{ item: "scienceShift", params: params("scienceShift", { max: 2 }) }] });
+        expect(decisionTitle(act(two.state, two.seat, "scienceShift", "banking").state)).toContain("一次最多降 2 格");
+        // 最多 1 格：能力说明不写成“1~1 格”
+        const one = table({ ...DISGUISER, abilities: [{ item: "scienceShift", params: params("scienceShift", { max: 1 }) }] });
+        expect(factionModule(one.id)!.text.lines).toEqual(["派系特殊行动（每轮一次）：先把一门学科降 1 格，再把另一门学科升 1 格（可以不升）"]);
+    });
     it("行动本身降第一格（4 门都能选）；接着问降哪一门，可以选“不降了”", () => {
         const { state, seat } = table(DISGUISER);
         expect(actionArgs(state, seat, "scienceShift")).toEqual([...DISCIPLINES]);

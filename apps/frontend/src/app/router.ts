@@ -11,6 +11,7 @@
 //   #/rules/future-past-zh/3   规则速查：扩展规则中文版，翻到第 3 页
 //   #/workshop                 派系工坊首页：服务器上的派系、这个浏览器里的草稿（12-10）
 //   #/workshop/edit            派系工坊：改一个派系（新增、点开一个派系都到这里）
+//   #/workshop/code            派系工坊：能力代码（范例、写法说明、上传一项能力试跑，M7-5）
 //   #/bp                       BP 模拟器（来自 @月海，iframe 打开 game-assets/bp-simulator.html）
 //   #/preview                  界面预览（假数据）
 //   #/games                    历史对局（管理页，不在导航栏上；要管理密钥才能看到数据）
@@ -18,6 +19,7 @@
 //   #/stats                    数据统计（管理页，和历史对局一样要管理密钥）
 //   #/account                  账户设置：改昵称、改密码、退出登录（M8-1）
 //   #/admin/users              管理账户（管理员，M8-5）：所有账户、重置密码、停用、设管理员
+//   #/admin/proposals          提案箱（管理员，M7-5）：玩家投上来的能力文件，看代码、下载、改状态、留言
 //
 // 以前的网址 #aoi-local、#aoi-preview 还认，自动换成新的。
 // 加一个新页面：在 Route 里加一种，在 parseRoute 里认出来，在 App.tsx 里渲染，要出现在导航栏就在 nav.ts 里加一项
@@ -29,7 +31,7 @@ export type Route =
     | { name: "local" }
     | { name: "codex"; category: string | null; item: string | null }
     | { name: "rules"; book: string | null; page: number | null }
-    | { name: "workshop"; edit?: boolean }
+    | { name: "workshop"; edit?: boolean; code?: boolean }
     | { name: "bp" }
     | { name: "preview" }
     | { name: "games" }
@@ -37,6 +39,7 @@ export type Route =
     | { name: "stats" }
     | { name: "account" }
     | { name: "users" }
+    | { name: "proposals" }
     | { name: "notFound" };
 
 /** 把网址 # 后面的部分认成一页 */
@@ -53,13 +56,13 @@ export function parseRoute(hash: string): Route {
         case "local": return { name: "local" };
         case "codex": return { name: "codex", category: a ?? null, item: b ?? null };
         case "rules": return { name: "rules", book: a ?? null, page: b && /^\d+$/.test(b) ? Number(b) : null };
-        case "workshop": return a === "edit" ? { name: "workshop", edit: true } : { name: "workshop" };
+        case "workshop": return a === "edit" ? { name: "workshop", edit: true } : a === "code" ? { name: "workshop", code: true } : { name: "workshop" };
         case "bp": return { name: "bp" };
         case "preview": return { name: "preview" };
         case "games": return a ? { name: "replay", code: a.toUpperCase() } : { name: "games" };
         case "stats": return { name: "stats" };
         case "account": return { name: "account" };
-        case "admin": return a === "users" ? { name: "users" } : { name: "notFound" };
+        case "admin": return a === "users" ? { name: "users" } : a === "proposals" ? { name: "proposals" } : { name: "notFound" };
         default: return { name: "notFound" };
     }
 }
@@ -72,7 +75,7 @@ export function href(route: Route): string {
         case "local": return "#/local";
         case "codex": return "#/codex" + (route.category ? `/${route.category}` + (route.item ? `/${encodeURIComponent(route.item)}` : "") : "");
         case "rules": return "#/rules" + (route.book ? `/${route.book}` + (route.page ? `/${route.page}` : "") : "");
-        case "workshop": return route.edit === true ? "#/workshop/edit" : "#/workshop";
+        case "workshop": return route.edit === true ? "#/workshop/edit" : route.code === true ? "#/workshop/code" : "#/workshop";
         case "bp": return "#/bp";
         case "preview": return "#/preview";
         case "games": return "#/games";
@@ -80,6 +83,7 @@ export function href(route: Route): string {
         case "stats": return "#/stats";
         case "account": return "#/account";
         case "users": return "#/admin/users";
+        case "proposals": return "#/admin/proposals";
         case "notFound": return "#/";
     }
 }

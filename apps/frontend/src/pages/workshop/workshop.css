@@ -172,3 +172,78 @@
 /* 管理员：把派系转给别的账户（M8-2） */
 .ws-owner { flex-basis: 100%; display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .ws-owner .field-input { width: 240px; height: 30px; font-size: 13px; }
+
+/* “能力代码”页（AbilityCodePage.tsx、AbilityGuide.tsx，M7-5） */
+.ac-warning { margin: 0; color: #FFE9C4; border-color: var(--card-gold); background: rgba(120, 84, 20, .35); }
+.ac-editor { display: grid; gap: 10px; }
+.ac-editor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.ac-editor-head .ui-kicker { margin: 0 6px 0 0; }
+.ac-text.field-input {
+    width: 100%; min-height: 340px; height: 46vh; padding: 10px 12px; resize: vertical; white-space: pre; overflow: auto;
+    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4;
+}
+.ac-name { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; }
+.ac-editor-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.ac-params { margin-left: 8px; font-size: 11.5px; color: var(--text-2); word-break: break-all; }
+.ac-runs { display: grid; gap: 3px; }
+.ac-empty { margin: 0 0 10px; font-size: 13px; }
+.ac-list + .ac-empty { margin: 10px 0 0; }
+.ac-link { margin-left: 8px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+.ac-link:hover { text-decoration: underline; }
+/* 试跑清单、范例：一行一项，左边字、右边按钮；展开的代码占一整行 */
+.ac-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.ac-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(255, 255, 255, .02); }
+.ac-list > li.ac-open { border-color: var(--line-strong); }
+.ac-item-text { display: grid; gap: 2px; flex: 1 1 320px; min-width: 0; font-size: 13.5px; }
+.ac-item-text small { font-size: 12px; }
+.ac-bad { color: #FFD9D2; }
+.ac-code {
+    flex-basis: 100%; margin: 4px 0 0; padding: 10px 12px; max-height: 460px; overflow: auto; border-radius: 8px; white-space: pre;
+    font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 4; color: var(--text); background: rgba(0, 0, 0, .35); border: 1px solid var(--line);
+}
+/* 投稿：状态的小标签、管理员的留言、写说明的那一块 */
+.ac-status { margin-left: 4px; font-weight: 600; }
+.ac-status-received { color: #0B1018; background: var(--accent); }
+.ac-status-doing { color: #1A1206; background: #F5C451; }
+.ac-status-live { color: #06210E; background: #7BD88F; }
+.ac-status-rejected { color: var(--text-2); background: rgba(255, 255, 255, .12); }
+.ac-reply { color: #FFE9C4; }
+.ac-post { flex-basis: 100%; display: grid; gap: 6px; margin-top: 4px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.ac-note.field-input { width: 100%; min-height: 64px; padding: 8px 10px; resize: vertical; font-size: 13px; line-height: 1.5; }
+/* 提案箱（pages/admin/ProposalsPage.tsx）：上线的办法、每一份下面的"改状态、留言" */
+.ac-howto { margin-bottom: 14px; font-size: 13px; line-height: 1.6; }
+.ac-howto ol { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+.ac-howto code { padding: 0 4px; border-radius: 4px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: rgba(255, 255, 255, .08); }
+.ac-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-review .ui-seg { padding: 2px; border-radius: 8px; }
+.ac-review .ui-seg button { min-width: 52px; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; }
+.ac-reply-input.field-input { flex: 1 1 260px; min-width: 0; height: 30px; font-size: 13px; }
+/* 出现过的文案（AbilityTextsBlock.tsx）：一组一个小标题，下面一句一行 */
+.ac-texts { display: grid; gap: 10px; font-size: 13px; line-height: 1.5; }
+.ac-texts section { display: grid; gap: 3px; }
+.ac-texts h4 { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+.ac-texts h4 code, .ac-texts h4 small { margin-left: 4px; font-weight: 500; }
+.ac-texts code { padding: 0 4px; border-radius: 4px; font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: rgba(255, 255, 255, .08); }
+.ac-texts p { margin: 0; }
+.ac-texts ul { margin: 0; padding-left: 18px; display: grid; gap: 1px; }
+.ac-texts-long { margin-left: 8px; color: #F5C451; }
+.ac-texts-details summary { cursor: pointer; font-weight: 600; }
+.ac-texts-details[open] summary { margin-bottom: 8px; }
+/* 写法说明 */
+.ac-guide { display: grid; gap: 18px; max-width: 980px; font-size: 13.5px; line-height: 1.65; }
+.ac-guide section { display: grid; gap: 8px; }
+.ac-guide h3 { margin: 0; font-size: 16px; }
+/* 说明里的那个范例短，整份摆出来，不用在框里滚 */
+.ac-guide .ac-code { max-height: none; }
+.ac-guide p, .ac-guide ul, .ac-guide ol { margin: 0; }
+.ac-guide ul, .ac-guide ol { padding-left: 20px; display: grid; gap: 3px; }
+.ac-guide code, .ac-list code, .ac-name code {
+    padding: 0 4px; border-radius: 4px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: rgba(255, 255, 255, .08);
+}
+.ac-table { width: 100%; border-collapse: collapse; }
+.ac-table th, .ac-table td { padding: 5px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.ac-table th { width: 9.5em; font-weight: 600; white-space: nowrap; }
+.ac-pair { display: inline-block; margin-right: 12px; white-space: nowrap; }
+/* 表单里试跑的能力（WorkshopPage.tsx） */
+.ws-trial-tag { flex: none; font-weight: 600; }
+.ws-trial-tag-after { margin-left: 8px; }

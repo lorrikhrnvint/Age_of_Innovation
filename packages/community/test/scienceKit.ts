@@ -1,6 +1,6 @@
 // M7-5 的两份测试（scienceDown.test.ts、scienceSpend.test.ts）共用的小工具：拼记录、摆局面、做派系行动、回应专属决定。
 import {
-    BUILDINGS_TOTAL, applyMove, getLegalMoves, terrainDistance,
+    BUILDINGS_TOTAL, applyMove, factionActions, factionChoices, factionModule, getLegalMoves, terrainDistance,
     type Discipline, type FactionId, type GameEvent, type GameState, type HexId, type Json, type Move, type PlayerState, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
@@ -71,6 +71,21 @@ export const actionArgs = (state: GameState, seat: Seat, action: string): Json[]
 /** 现在等着的专属决定能选哪些值 */
 export const choiceValues = (state: GameState, seat: Seat): Json[] =>
     getLegalMoves(state, seat).flatMap((m) => (m.t === "decide" && m.choice.kind === "faction" ? [m.choice.value] : []));
+/** 行动菜单上这个专属行动的字：行动的名字，后面是每种选法的字（界面拼成"名字：选法"）。现在不能做就是空的 */
+export const actionLabels = (state: GameState, seat: Seat, action: string): string[] => {
+    const found = factionActions(state, seat).find((a) => a.action === action);
+    return found === undefined ? [] : [found.label, ...(found.options ?? []).map((o) => o.label)];
+};
+/** 现在等着的专属决定：每个选项按钮上的字 */
+export const choiceLabels = (state: GameState): string[] => {
+    const d = state.pending[0];
+    return d?.kind === "faction" ? factionChoices(state, d).map((c) => c.label) : [];
+};
+/** 现在等着的专属决定：面板上的标题 */
+export const decisionTitle = (state: GameState): string | undefined => {
+    const d = state.pending[0];
+    return d?.kind === "faction" ? factionModule(state.players[d.seat].faction)?.text.decisions?.[d.key] : undefined;
+};
 export const science = (state: GameState, seat: Seat) => state.players[seat].science;
 export const scienceEvents = (events: GameEvent[]) =>
     events.filter((e): e is Extract<GameEvent, { type: "science" }> => e.type === "science").map((e) => `${e.discipline} ${e.from}→${e.to}`);

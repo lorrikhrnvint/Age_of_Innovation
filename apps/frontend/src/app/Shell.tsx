@@ -95,6 +95,7 @@ function AccountMenu({ account }: { account: AccountView }) {
                     <div className="site-account-email">{account.email}</div>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "games" }); }}>我的对局</button>
                     {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "users" }); }}>管理账户</button>}
+                    {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "proposals" }); }}>提案箱</button>}
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "account" }); }}>账户设置</button>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); void logout(); }}>退出登录</button>
                 </div>

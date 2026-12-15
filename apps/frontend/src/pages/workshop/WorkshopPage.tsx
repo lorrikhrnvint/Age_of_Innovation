@@ -17,7 +17,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ALL_FACTION_IDS, DISCIPLINES, diyFactionIds, diyFactionsOf, factionDef, type FactionId, type FactionRules, type Json, type OfficialFactionId } from "@aoi/engine/aoi";
 import {
     ABILITY_CATEGORIES, BUNDLE_KEYS, BUNDLE_LABEL, CATALOG, OPENING_LIMITS, RECORD_LIMITS, SETUP_VARIANTS, SETUP_VARIANT_LABEL, START_MAX,
-    artKind, catalogItem, categoryOf, defToRecord, defaultParams, emptyRecord, normalizeRecord, recordId, sha256Bytes, validateRecord,
+    artKind, catalogItem, categoryOf, defToRecord, defaultParams, emptyRecord, isTrialAbility, normalizeRecord, recordId, sha256Bytes, validateRecord,
     type BundleLimits, type ByCountValue, type CatalogItem, type CategoryKey, type FactionRecord, type ParamSpec, type ParamValue, type RecordBundle, type SetupVariant,
 } from "@aoi/community";
 import { Shell } from "../../app/Shell.tsx";
@@ -36,6 +36,7 @@ import { CropBox } from "./CropBox.tsx";
 import { setWorkshopDraft, setWorkshopNotice, useWorkshopDraft, useWorkshopNotice, type Draft } from "./draft.ts";
 import { exportFaction, importFaction } from "./exchange.ts";
 import { clearSelfCheck, startSelfCheck, stopSelfCheck, useSelfCheck } from "./selfCheck.ts";
+import { trialCodesFor, trialKeysIn, useTrial } from "./trial.ts";
 
 /** 选的原图最大多大：原图只在浏览器里裁，不上传，所以可以比较大；太大了手机上会卡 */
 const SOURCE_MAX_BYTES = 30 * 1024 * 1024;
@@ -352,13 +353,18 @@ export function WorkshopPage() {
     useEffect(() => { void reload(); }, []);
 
     const { record } = draft;
-    const problems = useMemo(() => validateRecord(record), [record]);
+    // 试跑的能力（M7-5，这个账户存在这个浏览器里的能力代码）：清单里多了、少了、换了新版，表单和预览都要重新算
+    const trialRev = useTrial((s) => s.rev);
+    const problems = useMemo(() => validateRecord(record), [record, trialRev]);   // eslint-disable-line react-hooks/exhaustive-deps
     /** 规整过的记录和它的编号；填得不对时是 null */
     const ready = useMemo(() => {
         if (problems.length > 0) return null;
         const normalized = normalizeRecord(record);
         return { record: normalized, id: recordId(normalized) };
     }, [record, problems]);
+    /** 用到了哪几项试跑的能力：用了的派系存不到服务器上（服务器不认识它们） */
+    const trialUsed = useMemo(() => trialKeysIn(record), [record, trialRev]);   // eslint-disable-line react-hooks/exhaustive-deps
+    const TRIAL_TITLE = `用了试跑的能力（${trialUsed.join("、")}），存不到服务器上：服务器不认识它。能预览、试玩、自检，草稿留在这个浏览器里`;
     /** 预览：把现在填的登记进引擎（编号是内容算出来的，登记多少次都一样），照它的数值生成能力说明 */
     const preview = useMemo(() => {
         if (ready === null) return null;
@@ -369,7 +375,7 @@ export function WorkshopPage() {
             console.error(e);
             return null;
         }
-    }, [ready]);
+    }, [ready, trialRev]);   // eslint-disable-line react-hooks/exhaustive-deps
 
     const saved: FactionEntry | undefined = entries.find((f) => f.id === draft.base);
     /** 和服务器上那一份比，有没有改过 */
@@ -458,7 +464,7 @@ export function WorkshopPage() {
     };
 
     const save = async () => {
-        if (ready === null || !writable || locked || sameName !== undefined) return;
+        if (ready === null || !writable || locked || sameName !== undefined || trialUsed.length > 0) return;
         if (account === null) return requireLogin(() => undefined, "登录以后才能把派系存到服务器上");
         setBusy(true);
         let toSave = ready.record;
@@ -502,11 +508,15 @@ export function WorkshopPage() {
     /** 自检：后台打 12 局随机对局（2~5 人 × 三种开局）和每个别的派系各打一个开局，看会不会出错 */
     const selfCheck = () => {
         if (ready === null || preview === null) return;
-        startSelfCheck(preview.id, ready.record.name, { record: ready.record, options: needsExpansion ? { expansion: true } : {} });
+        startSelfCheck(preview.id, ready.record.name, {
+            record: ready.record, options: needsExpansion ? { expansion: true } : {},
+            // 后台线程有自己的一份清单：派系用到的试跑能力的代码一起发过去
+            abilities: trialCodesFor(ready.record, account?.id ?? null),
+        });
     };
 
     /** 能不能保存：有改动、服务器开着保存、没锁住、名字不重 */
-    const canSave = ready !== null && writable && changed && !locked && sameName === undefined;
+    const canSave = ready !== null && writable && changed && !locked && sameName === undefined && trialUsed.length === 0;
     /** "自检并保存"（12-10，原来是两个按钮）：先自检；能保存的，自检通过了接着保存。存不了的只自检 */
     const checkAndSave = () => {
         if (ready === null || preview === null) return;
@@ -618,7 +628,7 @@ export function WorkshopPage() {
                         <button type="button" className="ui-btn" onClick={() => navigate({ name: "workshop" })}>← 派系工坊首页</button>
                         <button
                             type="button" className={canSave ? "ui-btn ui-btn-primary" : "ui-btn"} disabled={ready === null || busy || check.status === "running"} onClick={checkAndSave}
-                            title={canSave ? `${CHECK_TITLE}；通过了就存到服务器上` : `${CHECK_TITLE}。${tryOnly ? TRY_ONLY_TITLE : locked ? LOCKED_TITLE : sameName !== undefined ? `服务器上已经有一个叫“${sameName.record.name}”的派系了，换一个名字才能保存` : saved !== undefined && !changed ? "已经存好了，没有改动" : "现在存不了"}：只自检，不保存`}
+                            title={canSave ? `${CHECK_TITLE}；通过了就存到服务器上` : `${CHECK_TITLE}。${trialUsed.length > 0 ? TRIAL_TITLE : tryOnly ? TRY_ONLY_TITLE : locked ? LOCKED_TITLE : sameName !== undefined ? `服务器上已经有一个叫“${sameName.record.name}”的派系了，换一个名字才能保存` : saved !== undefined && !changed ? "已经存好了，没有改动" : "现在存不了"}：只自检，不保存`}
                         >
                             {canSave ? "自检并保存" : "自检"}
                         </button>
@@ -645,6 +655,12 @@ export function WorkshopPage() {
                         ))}
                     </div>
                     {locked && <p className="ws-warn">这是{saved?.ownerName !== null ? ` ${saved?.ownerName} ` : "没有主人"}的派系：只有作者和管理员能改、能删。想改的话点“复制一份”，存成你自己的；也能试玩、自检、导出。</p>}
+                    {trialUsed.length > 0 && (
+                        <p className="ws-warn">
+                            用了试跑的能力（{trialUsed.join("、")}）：能预览、试玩、自检，草稿留在这个浏览器里；存不到服务器上，服务器不认识这项能力。
+                            等它上线了（名字不变），这份草稿原样就能保存。
+                        </p>
+                    )}
                     {willUnadopt && changed && <p className="ws-warn">这个派系是收录了的，保存以后会变回未收录，要等管理员再收录。</p>}
                     {saved !== undefined && account?.admin === true && writable && (
                         <form className="ws-owner" onSubmit={(e) => { e.preventDefault(); void transfer(); }}>
@@ -751,6 +767,7 @@ export function WorkshopPage() {
                                                 <div key={`${ability.item}-${index}`} className="ws-ability">
                                                     <header>
                                                         <b>{item?.label ?? `清单里没有的一项：${ability.item}`}</b>
+                                                        {isTrialAbility(ability.item) && <span className="ui-tag ui-tag-gold ws-trial-tag" title="这是你在“能力代码”页试跑的能力，只在这个浏览器里有">试跑</span>}
                                                         {item !== undefined && <small className="muted">出自{item.from}</small>}
                                                         <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => { setShownGroups({}); edit({ abilities: record.abilities.filter((_, i) => i !== index) }); }}>去掉</button>
                                                     </header>
@@ -810,7 +827,7 @@ export function WorkshopPage() {
                                         {CATALOG.filter((item) => categoryOf(item) === addCategory && addable(item)).map((item) => (
                                             <li key={item.key}>
                                                 <button type="button" onClick={() => edit({ abilities: [...record.abilities, { item: item.key, params: defaultParams(item) }] })}>
-                                                    <b>{item.label}</b>
+                                                    <b>{item.label}{isTrialAbility(item.key) && <span className="ui-tag ui-tag-gold ws-trial-tag ws-trial-tag-after">试跑</span>}</b>
                                                     <small className="muted">
                                                         出自{item.from}
                                                         {item.repeat !== undefined && `；已经加了 ${usedItems.filter((k) => k === item.key).length} 条，最多 ${item.repeat.max} 条`}

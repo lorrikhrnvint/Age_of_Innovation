@@ -666,6 +666,11 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .actions .btn { height: 26px; padding: 0 10px; max-width: 100%; min-width: 0; }
 /* 行动面板窄的时候，按钮后面的小字（付多少）放不下就截成"…"，鼠标停上去看全 */
 .actions .btn small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 派系行动、派系专属决定的按钮：字是能力自己写的，长短不一。一行放不下就换行，不截掉；后面的小字（主行动 / 自由行动）不缩 */
+.aoi-root .actions .btn-wrap, .aoi-root .actions .prompt-buttons-wrap .btn {
+    height: auto; min-height: 26px; padding: 4px 10px; white-space: normal; line-height: 1.35; text-align: left;
+}
+.aoi-root .actions .btn-wrap small { flex: none; }
 .actions-wait { flex: 1; display: grid; place-items: center; font-size: 12px; color: var(--text-3); }
 .actions-wait strong { color: var(--text); }
 .prompt-text { font-size: 13px; line-height: 1.5; }
@@ -984,6 +989,7 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 /* 手指点：按钮高一点 */
 .table-mobile .actions .btn { height: 32px; padding: 0 10px; font-size: 12.5px; }
 .table-mobile .aoi-root .action-group-pass .btn, .table-mobile .action-group-pass .btn { height: 34px; }
+.table-mobile .actions .btn-wrap, .table-mobile .actions .prompt-buttons-wrap .btn { height: auto; min-height: 32px; }
 
 /* 地图：撑满屏宽，按宽度缩放（桌面上是按格子大小算的，这里没有固定高度） */
 .table-mobile .stage { display: block; container-type: normal; }

@@ -16,6 +16,7 @@ import { gamesRoutes } from "./gamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
+import { proposalRoutes } from "./proposalApi.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
 import { store } from "./rooms/store.js";
@@ -76,6 +77,11 @@ const server = defineServer({
      * 账户（M8-1）：注册、登录、改昵称、改密码，见 accounts/accountApi.ts 开头
      */
     accountRoutes(app);
+
+    /**
+     * 能力的投稿和提案箱（M7-5）：玩家把试跑过的能力代码发上来，管理员在提案箱里看。服务器只存文字、不运行，见 proposalApi.ts 开头
+     */
+    proposalRoutes(app);
 
     /**
      * 派系挂到账户下（M8-2）：已经注册的账户，按注册时的昵称认领还没有主人的派系。只做一次

@@ -762,6 +762,20 @@ export function addCatalogItem(item: CodeItem, category: CategoryKey): void {
     ITEM_CATEGORY[item.key] = category;
 }
 
+/**
+ * 把登记进来的一项拿掉（M7-5 第 4 步：网页上试跑的能力删掉时用）。写在这个文件里的项（v0~v2）拿不掉。
+ * 拿掉了返回 true
+ */
+export function removeCatalogItem(key: string): boolean {
+    const list = CATALOG as CatalogItem[];
+    const at = list.findIndex((i) => i.key === key);
+    // 没找到（-1）也在这里挡住
+    if (at < BUILT_IN) return false;
+    list.splice(at, 1);
+    delete ITEM_CATEGORY[key];
+    return true;
+}
+
 // ---------- 开局 ----------
 
 /**

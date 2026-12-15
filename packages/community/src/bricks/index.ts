@@ -56,6 +56,11 @@ export function addBrick(key: string, brick: Brick): void {
     (CODE_BRICKS as Record<string, Brick>)[key] = brick;
 }
 
+/** 把一项能力文件的代码拿掉（M7-5 第 4 步：试跑的能力删掉时用，和 removeCatalogItem 一起调） */
+export function removeBrick(key: string): void {
+    delete (CODE_BRICKS as Record<string, Brick>)[key];
+}
+
 const isEngineSetup = (setup: SetupVariant): setup is EngineSetupVariant => (ENGINE_SETUP_VARIANTS as readonly string[]).includes(setup);
 
 /** 一份合法的记录 → 派系模块。id 不传就按内容算 */
