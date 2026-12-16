@@ -32,10 +32,11 @@ export function OnlinePlay() {
     const myTurn = state !== null && actAs !== null && state.phase !== "ended" && actingSeat(state) === actAs;
     // 旁观（M8-4）：几个人在看、都是谁；我自己是不是在旁观
     const watching = isSpectating(room, meta);
-    const spectators = Object.values(meta?.spectators ?? {}).map((s) => s.nickname);
-    const watchers = spectators.length > 0 && (
-        <span className="online-code online-watchers" title={`旁观：${spectators.join("、")}`}>{spectators.length} 人在看</span>
-    );
+    // 旁观的人的昵称：自己排第一个、标"（你）"
+    const spectators = Object.entries(meta?.spectators ?? {})
+        .sort(([a], [b]) => (a === room.sessionId ? -1 : b === room.sessionId ? 1 : 0))
+        .map(([id, s]) => (id === room.sessionId ? `${s.nickname}（你）` : s.nickname));
+    const watchers = spectators.length > 0 && <Watchers names={spectators} />;
 
     useTurnTitle(myTurn);
     useAutoPlay(autoPlay && myTurn, actAs);
@@ -132,6 +133,34 @@ export function OnlinePlay() {
                 </>
             }
         />
+    );
+}
+
+/** 顶栏上旁观的人：直接写出前两个昵称，多的写"等 N 人"；点一下展开全部名单（手机上看不到鼠标停留的提示） */
+function Watchers({ names }: { names: string[] }) {
+    const [open, setOpen] = useState(false);
+    const box = useRef<HTMLSpanElement>(null);
+    useEffect(() => {
+        if (!open) return;
+        const close = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false); };
+        document.addEventListener("pointerdown", close);
+        document.addEventListener("keydown", close);
+        return () => { document.removeEventListener("pointerdown", close); document.removeEventListener("keydown", close); };
+    }, [open]);
+    const shown = names.slice(0, 2).join("、");
+    const label = names.length > 2 ? `${shown} 等 ${names.length} 人` : shown;
+    return (
+        <span className="online-watchers" ref={box}>
+            <button type="button" className="online-code online-watchers-btn" aria-expanded={open} title={`旁观：${names.join("、")}`} onClick={() => setOpen(!open)}>
+                旁观：{label}
+            </button>
+            {open && (
+                <span className="online-watchers-list" role="dialog" aria-label="旁观的人">
+                    <b>{names.length} 人在看</b>
+                    {names.map((n, i) => <span key={i}>{n}</span>)}
+                </span>
+            )}
+        </span>
     );
 }
 

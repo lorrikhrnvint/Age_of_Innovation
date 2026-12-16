@@ -791,6 +791,18 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .online-code { padding: 2px 8px; border-radius: 4px; font-size: 12px; letter-spacing: .06em; color: var(--text-2); background: rgba(255,255,255,.06); }
 .online-status { padding: 2px 8px; border-radius: 4px; font-size: 12px; color: #FFE9E4; background: rgba(160, 50, 30, .85); }
 .online-auto { color: #1A1405; background: var(--pick); }
+/* 旁观的人（M8-4）：顶栏写出前两个昵称，点开是全部名单 */
+.online-watchers { position: relative; display: inline-flex; min-width: 0; }
+.online-watchers-btn { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; font: inherit; font-size: 12px; cursor: pointer; }
+.online-watchers-btn:hover, .online-watchers-btn[aria-expanded="true"] { color: var(--text); background: rgba(255,255,255,.12); }
+.online-watchers-list {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: grid; gap: 4px;
+    min-width: 140px; max-width: 240px; max-height: 320px; overflow-y: auto; padding: 8px 12px;
+    font-size: 13px; color: var(--text); white-space: nowrap; border: 1px solid var(--line); border-radius: 8px;
+    background: #161C26; box-shadow: 0 8px 24px rgba(0,0,0,.45);
+}
+.online-watchers-list b { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.online-watchers-list span { overflow: hidden; text-overflow: ellipsis; }
 .pcard-name .pcard-offline { color: #FFE9E4; background: #8A3B24; }
 
 /* ---------- 终局计分：一张计分表，盖在桌面上 ---------- */
