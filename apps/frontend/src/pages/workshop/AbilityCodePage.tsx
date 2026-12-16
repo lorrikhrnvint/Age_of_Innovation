@@ -3,20 +3,24 @@
 //             → 通过了存进试跑清单（存在这个浏览器里，按账户分开，trial.ts），派系工坊的表单里就多这一项，带“试跑”标记
 //   我的投稿：试跑清单里的每一项可以“投稿”：把代码和一段说明发给管理员（proposals.ts；服务器只存文字，不运行）。
 //             这一栏看投过的、管理员的留言，能撤回还没处理完的。管理员那一头是“提案箱”（pages/admin/ProposalsPage.tsx）
-//   范例：    网站自己用的那几个能力文件（packages/community/src/abilities/），能看、能下载、能“复制一份来改”
-//   写法说明：AbilityGuide.tsx
+//   模板和范例：给新手照着改的 8 个模板（packages/community/templates/，guideData.ts），点“用这个模板”放进编辑框；
+//             下面是网站自己用的那几个能力文件（packages/community/src/abilities/），能看、能下载、能“复制一份来改”
+//   写法说明：AbilityGuide.tsx（上手、查表、报错对照、让 AI 帮你写、完整参考）
+// 检查报的每条问题下面带一句“怎么改”（民间包的 problemHelp）；没通过时能把报错和代码一起复制下来贴给 AI。
 // 试跑的代码只在上传的人自己的浏览器里运行（派系工坊、本地试玩、两个后台线程）；不投稿就不发给服务器，也从不发给别人。
 import "./workshop.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    ABILITY_CATEGORIES, ABILITY_FILES, ABILITY_SOURCE_MAX, abilityKeyOf, abilityNameProblems, catalogItem, isTrialAbility, sourceProblems,
+    ABILITY_CATEGORIES, ABILITY_FILES, ABILITY_SOURCE_MAX, abilityKeyOf, abilityNameProblems, catalogItem, isTrialAbility, problemHelp, sourceProblems,
     type AbilityCheckRun,
 } from "@aoi/community";
 import { Shell } from "../../app/Shell.tsx";
 import { ApiError, useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
 import { shortTime } from "../games/data.ts";
-import { AbilityGuide } from "./AbilityGuide.tsx";
+import { AbilityGuide, type GuidePart } from "./AbilityGuide.tsx";
+import { copyText } from "./copy.ts";
+import { TEMPLATES, buildAiFix, type Template } from "./guideData.ts";
 import { AbilityTextsBlock, textsCount } from "./AbilityTextsBlock.tsx";
 import { PrLink } from "./PrLink.tsx";
 import { clearAbilityCheck, startAbilityCheck, stopAbilityCheck, useAbilityCheck } from "./abilityCheck.ts";
@@ -36,7 +40,26 @@ const categoryLabel = (key: string) => ABILITY_CATEGORIES.find((c) => c.key === 
 const kb = (text: string) => `${(new TextEncoder().encode(text).length / 1024).toFixed(1)} KB`;
 
 type Tab = "mine" | "sent" | "examples" | "guide";
-const TABS: [Tab, string][] = [["mine", "我的试跑"], ["sent", "我的投稿"], ["examples", "范例"], ["guide", "写法说明"]];
+const TABS: [Tab, string][] = [["mine", "我的试跑"], ["sent", "我的投稿"], ["examples", "模板和范例"], ["guide", "写法说明"]];
+
+/** 哪几条报错下面写“怎么改”：同一句只写在第一次出现的那一条下面（好几局错在同一个地方时不重复一大片） */
+function firstHelps(problems: string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    const seen = new Set<string>();
+    for (const text of problems) {
+        const help = problemHelp(text);
+        if (help === null || seen.has(help)) continue;
+        seen.add(help);
+        out.set(text, help);
+    }
+    return out;
+}
+
+/** 一条报错，下面带一句“怎么改”（认不出来的、前面已经写过同一句的，只有报错） */
+function Problem({ text, helps }: { text: string; helps: Map<string, string> }) {
+    const help = helps.get(text);
+    return <li>{text}{help !== undefined && <small className="ac-help">怎么改：{help}</small>}</li>;
+}
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
 /** 投稿的状态：一个小标签 */
@@ -121,7 +144,7 @@ function SentList({ sent, error, onChanged, onNotice }: {
 }
 
 /** 一个拿来试的派系打下来的那一行 */
-function RunRow({ run }: { run: AbilityCheckRun }) {
+function RunRow({ run, helps }: { run: AbilityCheckRun; helps: Map<string, string> }) {
     const params = JSON.stringify(run.params);
     return (
         <li>
@@ -129,7 +152,7 @@ function RunRow({ run }: { run: AbilityCheckRun }) {
             {run.games > 0 && <span className="muted">　打完 {run.games} 局{run.openings > 0 ? `，和 ${run.openings} 个别的派系各打了开局` : ""}</span>}
             {run.errors.length > 0 && (
                 <ul>
-                    {run.errors.slice(0, 6).map((e) => <li key={e}>{e}</li>)}
+                    {run.errors.slice(0, 6).map((e) => <Problem key={e} text={e} helps={helps} />)}
                     {run.errors.length > 6 && <li>……还有 {run.errors.length - 6} 处</li>}
                 </ul>
             )}
@@ -140,6 +163,9 @@ function RunRow({ run }: { run: AbilityCheckRun }) {
 /** 检查的进度和结果。stale：框里的代码在查完以后又改过了 */
 function CheckPanel({ stale }: { stale: boolean }) {
     const c = useAbilityCheck();
+    const [copied, setCopied] = useState<"" | "ok" | "bad">("");
+    // 换了一次检查，“复制好了”的字清掉
+    useEffect(() => setCopied(""), [c.report]);
     if (c.status === "idle") return null;
     if (c.status === "running") {
         return (
@@ -161,6 +187,10 @@ function CheckPanel({ stale }: { stale: boolean }) {
         );
     }
     const r = c.report!;
+    /** 没通过时，把报错和查的那一版代码一起复制下来，贴给 AI 让它改 */
+    const failures = [...r.problems, ...r.runs.flatMap((run) => run.errors.slice(0, 3).map((e) => `${run.how}：${e}`))];
+    const helps = firstHelps([...r.problems, ...r.runs.flatMap((run) => run.errors.slice(0, 6))]);
+    const copyForAi = async () => setCopied((await copyText(buildAiFix(c.code, failures, [...new Set(helps.values())]))) ? "ok" : "bad");
     const used = new Map<string, number>();
     for (const run of r.runs) for (const [name, n] of Object.entries(run.used)) used.set(name, (used.get(name) ?? 0) + n);
     const untested = [...used].filter(([, n]) => n === 0).map(([name]) => name);
@@ -172,8 +202,16 @@ function CheckPanel({ stale }: { stale: boolean }) {
                     <b>{r.ok ? `“${r.ability!.key}”通过了检查` : r.problems.length > 0 ? `没通过：有 ${r.problems.length} 处要改` : `“${r.ability!.key}”打起来出错了`}</b>
                     {r.runs.length > 0 && `：拼了 ${r.runs.length} 个只带这一项能力的派系，各打了几局随机对局，用了 ${(c.ms / 1000).toFixed(1)} 秒。`}
                 </p>
-                {r.problems.length > 0 && <ul>{r.problems.map((p) => <li key={p}>{p}</li>)}</ul>}
-                {r.runs.length > 0 && <ul className="ac-runs">{r.runs.map((run, i) => <RunRow key={i} run={run} />)}</ul>}
+                {!r.ok && (
+                    <p className="ac-fix">
+                        <button type="button" className="ui-btn ui-btn-sm" title="把下面的报错和这一版代码一起复制下来。贴给帮你写代码的 AI，让它改" onClick={() => void copyForAi()}>复制报错，贴给 AI</button>
+                        <small>
+                            {copied === "ok" ? "复制好了：回到和 AI 的对话里粘贴" : copied === "bad" ? "没复制成（浏览器不让）：手动选中下面的报错复制" : "自己改：照每条下面的“怎么改”；看不懂的在“写法说明 → 报错对照”里找"}
+                        </small>
+                    </p>
+                )}
+                {r.problems.length > 0 && <ul>{r.problems.map((p) => <Problem key={p} text={p} helps={helps} />)}</ul>}
+                {r.runs.length > 0 && <ul className="ac-runs">{r.runs.map((run, i) => <RunRow key={i} run={run} helps={helps} />)}</ul>}
                 {r.runs.length > 0 && (
                     <details className="ac-texts-details">
                         <summary>这几局里出现过的文案（{textsCount(r.texts)} 句）：按钮、决定、日志上的字，看看措辞、长短合不合适</summary>
@@ -204,8 +242,10 @@ export function AbilityCodePage() {
     /** 上传的文件名；贴进来的、上传以后又改过的没有 */
     const [fileName, setFileName] = useState<string | undefined>(undefined);
     const [notice, setNotice] = useState<{ text: string; bad?: boolean } | null>(null);
-    /** 范例里展开看代码的那一个 */
+    /** 模板、范例里展开看代码的那一个（模板的前面加 "t:"） */
     const [shown, setShown] = useState<string | null>(null);
+    /** 写法说明现在看哪一栏 */
+    const [part, setPart] = useState<GuidePart>("start");
     /** 试跑清单里点了“删掉”、等确认的那一个 */
     const [removing, setRemoving] = useState<string | null>(null);
     /** 试跑清单里展开看文案的那一个 */
@@ -303,6 +343,20 @@ export function AbilityCodePage() {
         requestAnimationFrame(() => editor.current?.focus());
     };
 
+    /**
+     * “用这个模板”：放进编辑框。名字前面加 my；模板里用这个名字开头的行动、决定、记数据的名字一起换，
+     * 这样同一个模板做两项能力、放进同一个派系也不会撞名字
+     */
+    const pickTemplate = (template: Template) => {
+        const base = `my${template.key[0].toUpperCase()}${template.key.slice(1)}`;
+        let name = base;
+        for (let n = 2; catalogItem(name) !== undefined || mine.some((item) => item.key === name); n++) name = `${base}${n}`;
+        setEditor(template.code.replace(new RegExp(`\\b${template.key}`, "g"), name));
+        setTab("mine");
+        setNotice({ text: `用了模板“${template.title}”，名字是“${name}”。可以先不改，直接点“检查”看它跑起来；怎么改成你自己的，写在代码开头的注释里` });
+        requestAnimationFrame(() => editor.current?.focus());
+    };
+
     const remove = (name: string) => {
         if (accountId === null) return;
         removeTrial(name, accountId);
@@ -319,7 +373,7 @@ export function AbilityCodePage() {
                         <small className="muted">自己写一项能力，先在自己的浏览器里试。试跑清单里现在有 {mine.length} 项</small>
                     </div>
                     <div className="ws-bar-buttons">
-                        <div className="ui-seg" role="tablist" aria-label="能力代码的三栏">
+                        <div className="ui-seg ac-tabs" role="tablist" aria-label="能力代码的四栏">
                             {TABS.map(([id, label]) => (
                                 <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
                             ))}
@@ -338,8 +392,8 @@ export function AbilityCodePage() {
                 {tab === "mine" && (
                     <>
                         <p className="ws-problems ac-warning" role="note">
-                            只放自己写的、或者看得懂的代码。它在你的浏览器里运行，能以你的身份操作这个网站（改你的派系、用你的账户发请求）。
-                            别人发来的代码，先看懂再贴。
+                            这里的代码在你的浏览器里运行，能以你的身份操作这个网站（改你的派系、用你的账户发请求）。
+                            只放自己写的、看得懂的，或者你自己让 AI 照“写法说明”里的提示词写的。别人发来的代码，先看懂再贴。
                         </p>
                         <section className="ui-panel ui-pad ac-editor">
                             <div className="ac-editor-head">
@@ -349,7 +403,12 @@ export function AbilityCodePage() {
                                     <input type="file" accept=".js,.mjs,text/javascript,application/javascript" onChange={(e) => { void pickFile(e.target.files?.[0]); e.target.value = ""; }} />
                                 </label>
                                 {!empty && <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setEditor("")}>清空</button>}
-                                <small className="muted">也可以直接把代码贴进下面的框里。不知道怎么写：看“范例”，点“复制一份来改”</small>
+                                <small className="muted">
+                                    也可以直接把代码贴进下面的框里。第一次来：
+                                    <button type="button" className="ac-link" onClick={() => { setPart("start"); setTab("guide"); }}>看上手教程</button>
+                                    <button type="button" className="ac-link" onClick={() => setTab("examples")}>挑一个模板来改</button>
+                                    <button type="button" className="ac-link" onClick={() => { setPart("ai"); setTab("guide"); }}>让 AI 帮你写</button>
+                                </small>
                             </div>
                             <textarea
                                 ref={editor} className="field-input ac-text" spellCheck={false} value={code} aria-label="能力文件的代码"
@@ -374,7 +433,7 @@ export function AbilityCodePage() {
                             {(nameProblems.length > 0 || textProblems.length > 0) && (
                                 <div className="ws-problems" role="alert">
                                     <b>先改这 {nameProblems.length + textProblems.length} 处，才能检查：</b>
-                                    <ul>{[...nameProblems, ...textProblems].map((p) => <li key={p}>{p}</li>)}</ul>
+                                    <ul>{[...nameProblems, ...textProblems].map((p) => <Problem key={p} text={p} helps={firstHelps([...nameProblems, ...textProblems])} />)}</ul>
                                 </div>
                             )}
                             <div className="ac-editor-buttons">
@@ -474,8 +533,31 @@ export function AbilityCodePage() {
 
                 {tab === "examples" && (
                     <section className="ui-panel ui-pad">
+                        <h3 className="ui-kicker">模板（{TEMPLATES.length}）</h3>
+                        <p className="muted ac-empty">
+                            给第一次写的人照着改的：每个都是一份完整、能通过检查的文件，要改哪几处写在开头的注释里。挑一个和你想做的最像的，点“用这个模板”。从上到下越来越难。
+                        </p>
+                        <ul className="ac-list">
+                            {TEMPLATES.map((template) => (
+                                <li key={template.key} className={shown === `t:${template.key}` ? "ac-open" : undefined}>
+                                    <div className="ac-item-text">
+                                        <b>{template.title}</b>
+                                        <small>{template.want}</small>
+                                        <small className="muted">会用到：{template.uses} · {kb(template.code)}</small>
+                                    </div>
+                                    <button type="button" className="ui-btn ui-btn-sm" onClick={() => setShown(shown === `t:${template.key}` ? null : `t:${template.key}`)}>{shown === `t:${template.key}` ? "收起" : "看代码"}</button>
+                                    <button type="button" className="ui-btn ui-btn-sm ui-btn-primary" onClick={() => pickTemplate(template)}>用这个模板</button>
+                                    {shown === `t:${template.key}` && <pre className="ac-code">{template.code}</pre>}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
+
+                {tab === "examples" && (
+                    <section className="ui-panel ui-pad">
                         <h3 className="ui-kicker">范例（{EXAMPLES.length}）</h3>
-                        <p className="muted ac-empty">这是网站自己在用的能力文件，清单里“学科”那一类的 {EXAMPLES.length} 项就是它们。点“复制一份来改”，会改个名字放进“我的试跑”的框里。</p>
+                        <p className="muted ac-empty">这是网站自己在用的能力文件，清单里“学科”那一类的 {EXAMPLES.length} 项就是它们，比模板长、写得全。点“复制一份来改”，会改个名字放进“我的试跑”的框里。</p>
                         <ul className="ac-list">
                             {EXAMPLES.map((example) => (
                                 <li key={example.key} className={shown === example.key ? "ac-open" : undefined}>
@@ -495,7 +577,10 @@ export function AbilityCodePage() {
 
                 {tab === "guide" && (
                     <section className="ui-panel ui-pad">
-                        <AbilityGuide sample={EXAMPLES.find((e) => e.key === "scholarExtra")?.code ?? ""} />
+                        <AbilityGuide
+                            sample={EXAMPLES.find((e) => e.key === "scholarExtra")?.code ?? ""} part={part} onPart={setPart}
+                            onUse={pickTemplate} onMine={() => setTab("mine")}
+                        />
                     </section>
                 )}
             </div>

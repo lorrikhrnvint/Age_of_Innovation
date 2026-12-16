@@ -246,6 +246,35 @@
 .ac-table th, .ac-table td { padding: 5px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
 .ac-table th { width: 9.5em; font-weight: 600; white-space: nowrap; }
 .ac-pair { display: inline-block; margin-right: 12px; white-space: nowrap; }
+/* 写法说明的几栏、给新手的表（12-16） */
+.ac-guide-parts { margin-bottom: 14px; flex-wrap: wrap; }
+.ac-table-wide th { width: 15em; white-space: normal; word-break: break-word; }
+.ac-table-btn { width: 1%; white-space: nowrap; }
+.ac-guide details summary { cursor: pointer; font-weight: 600; }
+.ac-guide details[open] summary { margin-bottom: 8px; }
+.ac-guide .ac-pair { white-space: normal; }
+.ac-inline-btn { margin-left: 8px; }
+.ac-link-first { margin-left: 0; }
+/* 一条报错下面的“怎么改” */
+.ac-help { display: block; margin: 2px 0 6px; padding: 4px 8px; border-left: 2px solid var(--accent); color: var(--text-2); background: rgba(255, 255, 255, .04); font-size: 12.5px; line-height: 1.6; }
+.ac-help-found { margin: 0; font-size: 13.5px; }
+.ac-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 8px; }
+/* 提示框里的按钮默认画成右上角的 ×（site.css 的 .ui-notice button）：这一个要像个按钮 */
+.ws-check .ac-fix .ui-btn { margin-left: 0; padding: 0 10px; border: 1px solid rgba(255, 255, 255, .4); background: rgba(0, 0, 0, .28); font-size: 12.5px; }
+.ws-check .ac-fix .ui-btn:hover { background: rgba(0, 0, 0, .45); }
+/* 上面的几栏：窄屏上换行，字不拆开 */
+.ac-tabs { flex-wrap: wrap; }
+.ac-tabs button, .ac-guide-parts button { white-space: nowrap; }
+/* 代码块、长的代码字不把窄屏撑破：代码块自己横向滚，表里的代码字可以断开 */
+.ac-code { min-width: 0; max-width: 100%; }
+.ac-list { grid-template-columns: minmax(0, 1fr); }
+.ac-list > li { min-width: 0; }
+.ac-guide, .ac-guide section { min-width: 0; }
+.ac-guide code, .ac-table td, .ac-table th { overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+    .ac-table-wide th { width: 7.5em; }
+    .ac-table th { white-space: normal; }
+}
 /* 表单里试跑的能力（WorkshopPage.tsx） */
 .ws-trial-tag { flex: none; font-weight: 600; }
 .ws-trial-tag-after { margin-left: 8px; }

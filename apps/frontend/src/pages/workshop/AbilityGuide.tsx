@@ -1,23 +1,19 @@
-// “能力代码”页里的“写法说明”（M7-5 第 4、5 步）。和 docs/《能力文件怎么写》是同一份内容，改一边记得改另一边。
+// “能力代码”页里的“写法说明”（M7-5 第 4、5 步；12-16 分成了五栏）。和 docs/《能力文件怎么写》是同一份内容，改一边记得改另一边。
+//   上手、查表、报错对照、让 AI 帮你写：GuideParts.tsx（给第一次写的人）
+//   完整参考：这个文件里原来的那一份（一样一样列全）
 // 清单里有哪几类、引擎让改哪几个数、工具箱里有什么，是照代码里现在的东西列的（类型对不上这里编不过），不会和实际的脱节。
-import type { Modifiers } from "@aoi/engine/aoi";
 import { ABILITY_CATEGORIES, ABILITY_SOURCE_MAX, KIT_VERSION, type Kit } from "@aoi/community";
+import { GuideAi, GuideErrors, GuideStart, GuideTables } from "./GuideParts.tsx";
+import { GIVE_PAY_DOCS, MODIFY_DOCS, type Template } from "./guideData.ts";
 
 /** 引擎让派系改的数：每一个是什么 */
-const MODIFY: Record<keyof Modifiers, string> = {
-    structurePower: "一座建筑的能量值（组城、吸能时算的）",
-    cityMinBuildings: "组成城市最少要几座建筑",
-    cityBridgePower: "组城时，连着这组建筑的每座桥算几点能量值",
-    cityBridgeCount: "组城时，连着这组建筑的每座桥算几座建筑",
-    sailingValue: "航行值（够不够得着、终局连片）",
-    canUpgrade: "能不能把一种建筑升级成另一种",
-    upgradeCost: "升级一座建筑的费用",
-    trackCost: "升航行轨、改造轨的费用",
-    scholarLevels: "派一个学者，那门学科前进几级",
-    powerActionCost: "能量行动花多少能量、得几分",
-    innovationCost: "研发创新板块的费用",
-};
+const MODIFY: Record<string, string> = Object.fromEntries(Object.entries(MODIFY_DOCS).map(([key, doc]) => [key, doc.what]));
 
+export type GuidePart = "start" | "tables" | "errors" | "ai" | "reference";
+const PARTS: [GuidePart, string][] = [["start", "上手"], ["tables", "查表"], ["errors", "报错对照"], ["ai", "让 AI 帮你写"], ["reference", "完整参考"]];
+
+/** 给一份资源、付一份资源（第 2 版加的，直接在 kit 上） */
+const KIT_GIVE_PAY: Record<string, string> = Object.fromEntries(Object.entries(GIVE_PAY_DOCS).map(([key, doc]) => [key, `${doc.call}：${doc.what}`]));
 const KIT_SCIENCE: Record<keyof Kit["science"], string> = {
     lower: "lower(state, seat, 学科, 几级)：在一门学科上降几级，最低到 0。降级只走它（从 12 级降下来要把 12 级的位置空出来）",
     crossedDown: "crossedDown(from, to)：从 from 级降到 to 级，往下越过了哪几个能量格（3、5、7、12 级里的哪几个）",
@@ -29,7 +25,7 @@ const KIT_EFFECT: Record<keyof Kit["effect"], string> = {
     isEmptyParams: "isEmptyParams(params, 前缀)：填的这一份效果是不是什么都没填（check 里用）",
     of: "of(params, 前缀)：从填的参数里取出这一份效果",
     isEmpty: "isEmpty(效果)：取出来的效果是不是什么都没有",
-    give: "give(state, seat, 效果, 编号前缀)：把效果给出去。资源马上加；学科、铲子、能力板块排成决定",
+    give: "give(state, seat, 效果, 编号前缀)：把效果给出去。资源马上加；学科、铲子、能力板块排成决定。只给一份资源的用上面的 kit.give 就行",
     describe: "describe(效果)：写成一句话（“2 工具、一门学科前进 3 级”）",
     describeGain: "describeGain(一份资源)：写成“3 金币、1 工具”",
     toEngineBundle: "toEngineBundle(一份资源)：记录里的写法 → 引擎的写法",
@@ -62,8 +58,31 @@ function Calls({ of }: { of: Record<string, string> }) {
     );
 }
 
-/** sample：最短的一个范例文件的文字 */
-export function AbilityGuide({ sample }: { sample: string }) {
+/**
+ * 写法说明：上面一排分栏，下面是选中的那一栏。
+ * sample：最短的一个范例文件的文字；onUse：把一个模板放进编辑框；onMine：回到“我的试跑”
+ */
+export function AbilityGuide({ sample, part, onPart, onUse, onMine }: {
+    sample: string; part: GuidePart; onPart: (part: GuidePart) => void; onUse: (template: Template) => void; onMine: () => void;
+}) {
+    return (
+        <>
+            <div className="ui-seg ac-guide-parts" role="tablist" aria-label="写法说明的几栏">
+                {PARTS.map(([id, label]) => (
+                    <button key={id} type="button" role="tab" aria-selected={part === id} className={part === id ? "on" : ""} onClick={() => onPart(id)}>{label}</button>
+                ))}
+            </div>
+            {part === "start" && <GuideStart onUse={onUse} onAi={() => onPart("ai")} />}
+            {part === "tables" && <GuideTables />}
+            {part === "errors" && <GuideErrors />}
+            {part === "ai" && <GuideAi onMine={onMine} />}
+            {part === "reference" && <GuideReference sample={sample} />}
+        </>
+    );
+}
+
+/** 完整参考：每一样能写什么，一样一样列全（给已经会写的人查） */
+function GuideReference({ sample }: { sample: string }) {
     return (
         <div className="ac-guide">
             <section>
@@ -158,6 +177,8 @@ export function AbilityGuide({ sample }: { sample: string }) {
                 <h3>工具箱 kit（第 {KIT_VERSION} 版）</h3>
                 <p>能力文件只能用工具箱里的东西。工具箱只加不改：照现在的工具箱写的文件，以后不会因为工具箱变了就坏掉。</p>
                 <p><code>kit.engine</code>　引擎公开的全部函数和常数：学科前进（<code>advanceScience</code>）、轨道免费前进（<code>advanceTrackFree</code>）、学科板上的数（<code>DISCIPLINES</code>、<code>SCIENCE_INCOME</code>）……用到哪个看范例里怎么用的。</p>
+                <p><code>kit.give</code>、<code>kit.pay</code>　给一份资源、付一份资源（第 2 版加的）。写错了当场报一句看得懂的话：</p>
+                <Calls of={KIT_GIVE_PAY} />
                 <p><code>kit.science</code>　学科下降：</p>
                 <Calls of={KIT_SCIENCE} />
                 <p><code>kit.effect</code>　一份“效果”（表单里填的一份奖励）：</p>
@@ -213,7 +234,7 @@ export function AbilityGuide({ sample }: { sample: string }) {
                 <ol>
                     <li>试跑清单里，点这一项后面的“投稿”，写一段说明（这项能力是什么、给哪个派系用），发给管理员。检查时收的文案会一起带上，管理员不读代码也能看措辞。</li>
                     <li>代码和说明存在服务器上，服务器不运行它。<b>投稿会公开在 GitHub 上：每周同步一次，变成一条谁都能看的 PR，里面有代码、你的昵称和这段说明。</b>“我的投稿”里会出现它的链接。</li>
-                    <li>管理员在提案箱里看代码，看过以后把文件放进网站的代码里、部署。这之后所有人的清单里才有这一项。</li>
+                    <li>管理员在 GitHub 上看代码，看过以后合并、部署。这之后所有人的清单里才有这一项。</li>
                     <li>进展在“我的投稿”里看：收到、在做、已上线、不做，和管理员的留言。还没处理完的可以撤回；改了代码再投同一个名字，是换成新的一版。</li>
                 </ol>
                 <p>

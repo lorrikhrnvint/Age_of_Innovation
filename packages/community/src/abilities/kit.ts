@@ -13,19 +13,30 @@
 //
 // 工具箱只加不改：别人照着它写了文件，改了名字、换了参数他们的文件就坏了。要改只能加新的，旧的留着。加了东西 KIT_VERSION 加 1。
 import * as engine from "@aoi/engine/aoi";
-import type { GameState, Json, PlayerState, Seat } from "@aoi/engine/aoi";
+import type { Applied, GameState, Json, PlayerState, ResourceBundle, Seat } from "@aoi/engine/aoi";
 import { describeEffect2, describeGain, effect2Of, giveEffect2, isEmptyEffect2 } from "../bricks/effects.js";
 import type { ModulePart } from "../bricks/part.js";
 import { DISCIPLINE_LABEL, canRise, crossedDown, lowerScience } from "../bricks/scienceDown.js";
 import { common, head, markUsed, used } from "../bricks/special.js";
-import { GAIN_MAX, effect2Params, emptyEffect2, toEngineBundle, type CategoryKey, type CodeItem, type ParamSpec, type Params } from "../catalog/index.js";
+import {
+    BUNDLE_KEYS, GAIN_MAX, effect2Params, emptyEffect2, toEngineBundle,
+    type CategoryKey, type CodeItem, type ParamSpec, type Params, type RecordBundle,
+} from "../catalog/index.js";
 
 // 能力文件的注释里写类型时用得着的几样，从这一个文件就能拿到：import("./kit.js").Params
 export type { Effect2 } from "../bricks/effects.js";
 export type { ModulePart, PartAction, PartDecision } from "../bricks/part.js";
 export type { ParamSpec, ParamValue, Params, RecordBundle } from "../catalog/index.js";
 
-export const KIT_VERSION = 1;
+/**
+ * 工具箱的版本。
+ *  1（M7-5）：engine、science、effect、special、ext
+ *  2（12-16）：加了 give（给一份资源）、pay（付一份资源）
+ */
+export const KIT_VERSION = 2;
+
+/** kit.pay 付的一份资源：和引擎付费用的写法一样，书要写明颜色（{ books: { law: 1 } }），铲子不能付 */
+export type PayBundle = Omit<ResourceBundle, "spades">;
 
 /** 一个能力文件交出来的东西：清单里的一项（和 catalog/index.ts 里 "code" 项写的一样），加上归哪一类、它的代码 */
 export interface AbilityFile {
@@ -57,6 +68,18 @@ export interface AbilityFile {
 export interface Kit {
     /** 工具箱的版本：加了东西就加 1 */
     version: number;
+    /**
+     * 给 seat 一份资源（第 2 版）：kit.give(state, seat, { coins: 2, vp: 1 }, 编号)。返回 { state, events }，可以直接 return。
+     * 书写数字，是任选颜色的（排一个让玩家选颜色的决定）。编号是决定编号的前缀，同一步里不能重复：`brick-${state.version}-自己的名字`。
+     * 写错了（不认识的资源名、不是 0 以上的整数、没写编号）当场报一句看得懂的话
+     */
+    give(state: GameState, seat: Seat, gain: RecordBundle, id: string): Applied;
+    /**
+     * 让 seat 付一份资源（第 2 版）：kit.pay(state, seat, { coins: 3 })。付不起返回 null（什么都没动），所以也用它来问“付不付得起”；
+     * 付得起返回 { state, events }：付完以后的局面，和日志里“付了什么”的那一条。接着做别的要从返回的 state 接着改，最后把它的 events 带上。
+     * 书要写明颜色（{ books: { law: 1 } }）。开了“无视资源”的电脑不付金币、工具、能量、书，所以自由行动光有花费不够，还要有次数限制
+     */
+    pay(state: GameState, seat: Seat, cost: PayBundle): Applied | null;
     /** 引擎公开的全部函数和常数（@aoi/engine/aoi）：学科前进、给资源、学科板上的数…… */
     engine: typeof engine;
     /** 学科（bricks/scienceDown.ts） */
@@ -115,8 +138,72 @@ export interface Kit {
 /** 能力文件 export default 的那个函数 */
 export type AbilityModule = (kit: Kit) => AbilityFile;
 
+// ---------- give、pay（第 2 版） ----------
+// 写错的地方当场报出来，不悄悄当成没写：资源名拼错了（coin）要是只当没这一样，能力就“什么都没发生”，写的人很难查。
+// 报的话以 "kit.give：" "kit.pay：" 开头，help.ts 照这几个字认。
+
+const isCount = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0;
+const shown = (v: unknown): string => (v === undefined ? "没写" : JSON.stringify(v) ?? String(v));
+
+/** 一份资源的名字、个数写得对不对（书另外查）。返回去掉了 0 的那几样 */
+function amounts(who: string, bundle: unknown): Record<string, number> {
+    if (typeof bundle !== "object" || bundle === null || Array.isArray(bundle)) throw new Error(`${who}：一份资源要写成 { coins: 2, tools: 1 } 这样，现在是 ${shown(bundle)}`);
+    const out: Record<string, number> = {};
+    for (const [key, n] of Object.entries(bundle)) {
+        if (!(BUNDLE_KEYS as readonly string[]).includes(key)) throw new Error(`${who}：一份资源里不认识“${key}”，能写的是 ${BUNDLE_KEYS.join("、")}`);
+        if (key === "books") continue;
+        if (!isCount(n)) throw new Error(`${who}：${key} 要是 0 以上的整数，现在是 ${shown(n)}`);
+        if (n > 0) out[key] = n;
+    }
+    return out;
+}
+
+function playerAt(who: string, state: GameState, seat: Seat): PlayerState {
+    const player = state?.players?.[seat];
+    if (player === undefined) throw new Error(`${who}：前两样要写 state 和 seat（局面，和给谁、谁付），现在找不到座位 ${shown(seat)} 的玩家`);
+    return player;
+}
+
+function give(state: GameState, seat: Seat, gain: RecordBundle, id: string): Applied {
+    const who = "kit.give";
+    playerAt(who, state, seat);
+    const clean: RecordBundle = amounts(who, gain);
+    const books = (gain as { books?: unknown }).books;
+    if (books !== undefined) {
+        if (!isCount(books)) throw new Error(`${who}：books 写数字（几本任选颜色的书，玩家自己挑颜色），现在是 ${shown(books)}`);
+        if (books > 0) clean.books = books;
+    }
+    if (typeof id !== "string" || id === "") throw new Error(`${who}：第四样要写编号，比如 \`brick-\${state.version}-自己的名字\`（同一步里给两次的，编号要不一样）`);
+    return giveEffect2(state, seat, { gain: clean, annexes: 0, levels: 0, oneLevels: 0, spades: 0, competency: "none" }, id);
+}
+
+function pay(state: GameState, seat: Seat, cost: PayBundle): Applied | null {
+    const who = "kit.pay";
+    const player = playerAt(who, state, seat);
+    const bundle: ResourceBundle = amounts(who, cost);
+    const books = (cost as { books?: unknown }).books;
+    if (books !== undefined) {
+        if (typeof books !== "object" || books === null || Array.isArray(books)) throw new Error(`${who}：付书要写明颜色，比如 { books: { law: 1 } }（${engine.DISCIPLINES.join("、")}），现在是 ${shown(books)}`);
+        const colors: Partial<Record<engine.Discipline, number>> = {};
+        for (const [color, n] of Object.entries(books)) {
+            if (!(engine.DISCIPLINES as readonly string[]).includes(color)) throw new Error(`${who}：书的颜色不认识“${color}”，能写的是 ${engine.DISCIPLINES.join("、")}`);
+            if (!isCount(n)) throw new Error(`${who}：books.${color} 要是 0 以上的整数，现在是 ${shown(n)}`);
+            if (n > 0) colors[color as engine.Discipline] = n;
+        }
+        if (Object.keys(colors).length > 0) bundle.books = colors;
+    }
+    const paid = engine.payResources(player, bundle);
+    if (paid === null) return null;
+    return {
+        state: { ...state, players: state.players.map((p) => (p.seat === seat ? paid : p)) },
+        events: Object.keys(bundle).length === 0 ? [] : [{ type: "resources", seat, delta: engine.negateBundle(bundle), reason: "faction" }],
+    };
+}
+
 export const KIT: Kit = Object.freeze({
     version: KIT_VERSION,
+    give,
+    pay,
     engine,
     science: Object.freeze({ lower: lowerScience, crossedDown, canRise, label: DISCIPLINE_LABEL }),
     effect: Object.freeze({

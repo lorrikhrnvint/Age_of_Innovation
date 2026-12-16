@@ -27,8 +27,8 @@ export const NEWS_LABEL: Record<Exclude<ProposalNews, "">, string> = { new: "新
 export const markProposalsSeen = async (ids: string[]) => (await api<ProposalUnseen>("POST", "/api/admin/proposals/seen", { ids })).count;
 
 /** 让浏览器把一段文字存成文件 */
-export function downloadText(name: string, text: string): void {
-    const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+export function downloadText(name: string, text: string, type = "text/javascript"): void {
+    const url = URL.createObjectURL(new Blob([text], { type }));
     const a = document.createElement("a");
     a.href = url;
     a.download = name;
