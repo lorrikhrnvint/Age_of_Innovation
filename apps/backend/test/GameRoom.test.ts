@@ -414,6 +414,8 @@ describe("GameRoom", () => {
         const sent: Snapshot = await snapshot;
         expect(sent.state.version).toBe(1);
         expect(sent.step).toMatchObject({ seat, move });
+        // 每一步带着时间（日志里写出来）
+        expect(Date.now() - Date.parse(sent.step!.at!)).toBeLessThan(5000);
 
         // 照着旧局面（版本 0）再发一次：拒绝
         await expect(me.request("move", { move, version: 0 })).rejects.toMatchObject({ reason: "stale-version" });
@@ -518,7 +520,7 @@ describe("GameRoom", () => {
         const who = clients.find((c) => room.state.players.get(c.sessionId)!.seat === seat)!;
         const move = getLegalMoves(state!, seat)[0];
         await who.request("move", { move, version: 0 });
-        expect(store.load(room.roomId)!.moves).toEqual([{ seat, move }]);
+        expect(store.load(room.roomId)!.moves).toEqual([{ seat, move, at: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/) }]);
     });
 
     it("所有人都离开以后，凭房间码和令牌把这一局建回来，接着打", async () => {
@@ -546,6 +548,8 @@ describe("GameRoom", () => {
         const reply: SyncReply = await alice.request("sync");
         expect(reply.state).toEqual(state);
         expect(reply.steps).toHaveLength(20);
+        // 从存档重放出来的日志也带着每一步的时间（存档里记到秒）
+        expect(reply.steps.every((s) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(s.at ?? ""))).toBe(true);
 
         // Bob 照常用房间码加入，回到原来的座位
         const bob = await colyseus.sdk.joinById(code, join("Bob"));

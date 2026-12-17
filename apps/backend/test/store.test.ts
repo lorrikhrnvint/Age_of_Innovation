@@ -10,6 +10,9 @@ const seats: SavedSeat[] = [
 const pick: Move = { t: "decide", id: "pick-0", choice: { kind: "pickSet", set: 2 } };
 const pass: Move = { t: "pass", bonusTile: "coins6" };
 
+/** 每一步的时间：ISO、UTC、到秒 */
+const SECONDS = expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+
 describe("GameStore：存档", () => {
     it("存一局、读回来，和存进去的一样", () => {
         const store = new GameStore(":memory:");
@@ -23,7 +26,8 @@ describe("GameStore：存档", () => {
             seed: "seed-1",
             seats,
             contractVersion: expect.any(Number),
-            moves: [{ seat: 1, move: pick }, { seat: 0, move: pass }],
+            // 每一步带着存进来的时间（SQLite 记的 UTC，到秒）
+            moves: [{ seat: 1, move: pick, at: SECONDS }, { seat: 0, move: pass, at: SECONDS }],
         });
     });
 
@@ -71,7 +75,7 @@ describe("GameStore：存档", () => {
         store.appendMove("ABCDE", 1, 1, pick);
         store.appendMove("ABCDE", 2, 0, pass);
         store.removeLastMove("ABCDE", 2);
-        expect(store.load("ABCDE")!.moves).toEqual([{ seat: 1, move: pick }]);
+        expect(store.load("ABCDE")!.moves).toEqual([{ seat: 1, move: pick, at: SECONDS }]);
         // 删掉以后，同一个 seq 可以重新写（撤销以后再走一步）
         store.appendMove("ABCDE", 2, 1, pass);
         expect(store.load("ABCDE")!.moves).toHaveLength(2);

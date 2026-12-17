@@ -196,6 +196,8 @@ export interface LoggedStep {
     events: GameEvent[];
     /** 房间按他的设置替他走的（自动吸能）。只在这一次开着的房间里有：存档里不记，服务器重启、看回放时就没有了 */
     auto?: true;
+    /** 这一步什么时候走的（ISO，UTC）。日志里每一步旁边写的时间。从存档重放出来的精确到秒 */
+    at?: string;
 }
 
 /** 每执行一步广播一次：新的局面和刚执行的那一步。开局那一次 step 是 null */
@@ -762,7 +764,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             console.error(e);
             return "save-failed";
         }
-        const step: LoggedStep = { seat, move, events, ...(auto ? { auto: true as const } : {}) };
+        const step: LoggedStep = { seat, move, events, at: new Date().toISOString(), ...(auto ? { auto: true as const } : {}) };
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);

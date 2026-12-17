@@ -9,6 +9,21 @@ export interface LogEntry {
     events: GameEvent[];
     /** 联机时房间按这个人的设置替他走的（自动吸能）：日志里标"自动" */
     auto?: true;
+    /** 这一步什么时候走的（ISO）。有就在这一步右边写出来；没有（比如很早以前的本地试玩存档）就不写 */
+    at?: string;
+}
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** 日志里写的时间：今天的写 "18:05"，以前的写 "12-16 18:05"（按你电脑的时区） */
+function logTime(iso: string): { text: string; full: string } | null {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const today = new Date();
+    const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+    return { text: sameDay ? hm : `${md} ${hm}`, full: `${d.getFullYear()}-${md} ${hm}:${pad(d.getSeconds())}` };
 }
 
 /** 日志：最新的一步在最上面。每一步下面列出引擎返回的事件 */
@@ -27,6 +42,7 @@ export function GameLog({ entries, state, namer }: { entries: LogEntry[]; state:
                         <strong>{namer.name(e.seat)}</strong>
                         {e.auto && <em className="log-auto" title="按这个人设的“自动吸能”替他回应的">自动</em>}
                         {"　"}{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true, e.events)}
+                        <LogTime at={e.at} />
                     </p>
                     {e.events.length > 0 && (
                         <ul>
@@ -37,4 +53,10 @@ export function GameLog({ entries, state, namer }: { entries: LogEntry[]; state:
             ))}
         </ol>
     );
+}
+
+/** 一步右边的时间；鼠标停上去看到秒 */
+function LogTime({ at }: { at?: string }) {
+    const t = at ? logTime(at) : null;
+    return t === null ? null : <time className="log-time num" dateTime={at} title={t.full}>{t.text}</time>;
 }

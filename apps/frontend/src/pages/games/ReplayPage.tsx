@@ -37,7 +37,7 @@ function buildFrames(game: AdminGame): Frames {
     const states = [state];
     const steps: LogEntry[] = [];
     let broken: Frames["broken"] = null;
-    for (const [i, { seat, move }] of game.moves.entries()) {
+    for (const [i, { seat, move, at }] of game.moves.entries()) {
         const error = validateMove(state, seat, move);
         if (error !== null) {
             broken = { at: i + 1, reason: RULE_ERROR_TEXT[error] ?? error };
@@ -45,7 +45,7 @@ function buildFrames(game: AdminGame): Frames {
         }
         try {
             const { state: next, events } = applyMove(state, seat, move);
-            steps.push({ seat, move, events });
+            steps.push({ seat, move, events, ...(at ? { at } : {}) });
             states.push(next);
             state = next;
         } catch (e) {

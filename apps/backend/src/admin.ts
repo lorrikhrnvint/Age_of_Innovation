@@ -83,7 +83,8 @@ export interface AdminGame {
     options: SetupOptions;
     seed: string;
     seats: AdminSeat[];
-    moves: { seat: Seat; move: Move }[];
+    /** at：这一步的时间（ISO，UTC），回放页的日志里写出来 */
+    moves: { seat: Seat; move: Move; at?: string }[];
 }
 
 /** SQLite 的 "2026-12-08 03:23:25"（UTC）写成 "2026-12-08T03:23:25Z" */

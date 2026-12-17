@@ -257,6 +257,8 @@ body:has(.aoi-root.table) { overflow: hidden; }
 }
 .log p { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .log-step { min-width: 1.6em; color: var(--text-3); font-weight: 400 !important; }
+/* 每一步右边的时间（GameLog.tsx 的 LogTime），挤不下就换到下一行的最右边 */
+.log-time { margin-left: auto; padding-left: 6px; font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
 .log ul { margin-top: 2px; color: var(--text-2); font-size: 11px; }
 .log ul li::before { content: "– "; }
 @keyframes log-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }

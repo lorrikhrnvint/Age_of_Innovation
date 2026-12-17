@@ -52,8 +52,8 @@ export interface SavedGame {
     seats: SavedSeat[];
     /** 开局时的接口版本。以后规则改了，靠它认出旧存档 */
     contractVersion: number;
-    /** 从开局到现在的每一步，按顺序 */
-    moves: { seat: Seat; move: Move }[];
+    /** 从开局到现在的每一步，按顺序。at：这一步存进来的时间（ISO，UTC，精确到秒；load 读出来的都有） */
+    moves: { seat: Seat; move: Move; at?: string }[];
 }
 
 /**
@@ -425,15 +425,16 @@ export class GameStore {
             .get(code) as { options: string; seed: string; seats: string; contract_version: number } | undefined;
         if (row === undefined) return null;
         const moves = this.db
-            .prepare("SELECT seat, move FROM moves WHERE code = ? ORDER BY seq")
-            .all(code) as { seat: number; move: string }[];
+            .prepare("SELECT seat, move, created_at FROM moves WHERE code = ? ORDER BY seq")
+            .all(code) as { seat: number; move: string; created_at: string }[];
         return {
             code,
             options: JSON.parse(row.options),
             seed: row.seed,
             seats: JSON.parse(row.seats),
             contractVersion: row.contract_version,
-            moves: moves.map((m) => ({ seat: m.seat, move: JSON.parse(m.move) })),
+            // created_at 是 SQLite 的 "2026-12-17 10:05:12"（UTC），写成 ISO
+            moves: moves.map((m) => ({ seat: m.seat, move: JSON.parse(m.move), at: m.created_at.replace(" ", "T") + "Z" })),
         };
     }
 

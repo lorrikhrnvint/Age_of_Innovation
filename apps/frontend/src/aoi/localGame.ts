@@ -26,6 +26,8 @@ export interface Step {
     move: Move;
     events: GameEvent[];
     before: GameState;
+    /** 什么时候走的（ISO），日志里写出来 */
+    at?: string;
 }
 
 /** 随机走到哪里停：走一步 / 走到下一轮 / 走到游戏结束 */
@@ -136,7 +138,7 @@ function execute(move: Move): string | null {
     if (error !== null) return `引擎拒绝了这一步：${RULE_ERROR_TEXT[error]}（${error}）`;
     try {
         const { state: next, events } = applyMove(state, seat, move);
-        useLocalGame.setState({ state: next, steps: [...steps, { seat, move, events, before: state }] });
+        useLocalGame.setState({ state: next, steps: [...steps, { seat, move, events, before: state, at: new Date().toISOString() }] });
         return null;
     } catch (e) {
         // validateMove 说可以、applyMove 却出错了：这是引擎的 bug，把错误显示出来方便查
@@ -224,13 +226,14 @@ const SAVE_KEY = "aoi-local-game";
 interface Saved {
     start: LocalStart;
     names: string[];
-    moves: { seat: Seat; move: Move }[];
+    /** at：这一步的时间（以前的存档没有） */
+    moves: { seat: Seat; move: Move; at?: string }[];
 }
 
 function save() {
     const { start, names, steps } = useLocalGame.getState();
     if (start === null) return;
-    const saved: Saved = { start, names, moves: steps.map((s) => ({ seat: s.seat, move: s.move })) };
+    const saved: Saved = { start, names, moves: steps.map((s) => ({ seat: s.seat, move: s.move, ...(s.at ? { at: s.at } : {}) })) };
     try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
     } catch {
@@ -263,14 +266,14 @@ export function resumeSavedGame() {
         let state = initialState(saved.start);
         const steps: Step[] = [];
         let notice: string | null = null;
-        for (const [i, { seat, move }] of saved.moves.entries()) {
+        for (const [i, { seat, move, at }] of saved.moves.entries()) {
             const error = validateMove(state, seat, move);
             if (error !== null) {
                 notice = `存档重放到第 ${i + 1} 步时引擎不认了（${RULE_ERROR_TEXT[error]}），停在这一步之前`;
                 break;
             }
             const { state: next, events } = applyMove(state, seat, move);
-            steps.push({ seat, move, events, before: state });
+            steps.push({ seat, move, events, before: state, ...(at ? { at } : {}) });
             state = next;
         }
         useLocalGame.setState({ start: saved.start, names: saved.names, state, steps, notice, auto: null });

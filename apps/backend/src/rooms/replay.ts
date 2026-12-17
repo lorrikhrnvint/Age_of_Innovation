@@ -17,11 +17,11 @@ export function replay(saved: SavedGame): { state: GameState; steps: LoggedStep[
     registerCustomFactions(saved.options.customFactions);
     let state = createGame(saved.options, saved.seed);
     const steps: LoggedStep[] = [];
-    saved.moves.forEach(({ seat, move }, i) => {
+    saved.moves.forEach(({ seat, move, at }, i) => {
         const error = validateMove(state, seat, move);
         if (error !== null) throw new Error(`存档 ${saved.code} 第 ${i + 1} 步重放失败：${error}`);
         const { state: next, events } = applyMove(state, seat, move);
-        steps.push({ seat, move, events });
+        steps.push({ seat, move, events, ...(at ? { at } : {}) });
         state = next;
     });
     return { state, steps };
@@ -50,7 +50,8 @@ export function recordGame(saved: SavedGame): RecordedGame {
         contractVersion: saved.contractVersion,
         options: saved.options,
         seed: saved.seed,
-        moves: saved.moves,
+        // 导出的对局给整局回放测试用，不要每一步的时间（不然同一局每次导出都不一样）
+        moves: saved.moves.map(({ seat, move }) => ({ seat, move })),
         finalScores: state.finalScores,
     };
 }
