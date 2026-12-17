@@ -1206,6 +1206,8 @@ describe("GameRoom", () => {
             const first = await roomWith("Alice", "Bob");
             const second = await roomWith("Carol", "Dave");
             await first.clients[0].request("start", { setupMode: "sets" });
+            // 排序看的是毫秒：两局在同一毫秒里开局就分不出先后（快的机器上会碰到），隔开一点
+            await new Promise((r) => setTimeout(r, 5));
             await second.clients[0].request("start", { setupMode: "sets" });
             await colyseus.connectTo(first.room, join("Erin"));
 
