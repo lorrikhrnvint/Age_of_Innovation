@@ -6,7 +6,7 @@ import { Shell } from "../../app/Shell.tsx";
 import { href } from "../../app/router.ts";
 import type { LogEntry } from "../../aoi/GameLog.tsx";
 import { RULE_ERROR_TEXT } from "../../aoi/labels.ts";
-import { Table } from "../../aoi/Table.tsx";
+import { Table, useMobile } from "../../aoi/Table.tsx";
 import { fetchGame, type AdminGame, type Fetched } from "./api.ts";
 import { NeedLogin } from "./NeedLogin.tsx";
 import { useAccount } from "../../app/account.ts";
@@ -155,43 +155,119 @@ function Replay({ frames }: { frames: Frames }) {
         ? `这局第 ${broken.at} 步用现在的规则走不通了（${broken.reason}），回放只到第 ${broken.at - 1} 步。后面还有 ${game.moves.length - broken.at + 1} 步看不了`
         : null;
 
+    const mobile = useMobile();
+    const controls: Controls = {
+        at, last, playing, speed, setSpeed, togglePlay, go, prevRound, nextRound,
+        brokenNote: broken ? `存档一共 ${game.moves.length} 步，能回放 ${last} 步` : null,
+    };
+
     return (
-        <Table
-            state={states[at]}
-            name={name}
-            me={me}
-            meLabel="视角"
-            log={log}
-            notice={notice}
-            onCloseNotice={() => setShowBroken(false)}
-            lobbyLink={false}
-            tools={
-                <span className="replay-ctrl" aria-label="回放">
-                    <span className="replay-code" title={`开局 ${new Date(game.createdAt).toLocaleString()}`}>回放 {game.code} · {shortTime(game.createdAt)}</span>
-                    <button type="button" className="btn btn-icon" title="回到开局（Home）" disabled={at === 0} onClick={() => go(0)}>⏮</button>
-                    <button type="button" className="btn btn-icon" title="上一轮（Shift + ←）" disabled={at === 0} onClick={prevRound}>«</button>
-                    <button type="button" className="btn btn-icon" title="上一步（←）" disabled={at === 0} onClick={() => go(at - 1)}>‹</button>
-                    <button type="button" className="btn replay-play" title="播放 / 暂停（空格）" onClick={togglePlay}>{playing ? "❚❚ 暂停" : "▶ 播放"}</button>
-                    <button type="button" className="btn btn-icon" title="下一步（→）" disabled={at === last} onClick={() => go(at + 1)}>›</button>
-                    <button type="button" className="btn btn-icon" title="下一轮（Shift + →）" disabled={at === last} onClick={nextRound}>»</button>
-                    <button type="button" className="btn btn-icon" title="跳到最后（End）" disabled={at === last} onClick={() => go(last)}>⏭</button>
+        <>
+            <Table
+                state={states[at]}
+                name={name}
+                me={me}
+                meLabel="视角"
+                log={log}
+                notice={notice}
+                onCloseNotice={() => setShowBroken(false)}
+                lobbyLink={false}
+                tools={
+                    mobile
+                        // 手机上控制条固定在屏幕底下（ReplayDock），顶栏只写是哪一局
+                        ? <span className="replay-code">回放 {game.code}</span>
+                        : (
+                            <span className="replay-ctrl" aria-label="回放">
+                                <span className="replay-code" title={`开局 ${new Date(game.createdAt).toLocaleString()}`}>回放 {game.code} · {shortTime(game.createdAt)}</span>
+                                <StepButtons c={controls} />
+                                <input
+                                    className="replay-slider" type="range" min={0} max={last} value={at} aria-label="第几步"
+                                    onChange={(e) => go(Number(e.target.value))}
+                                />
+                                <StepCount c={controls} />
+                                <SpeedPicker c={controls} />
+                            </span>
+                        )
+                }
+                more={<a className="btn btn-quiet" href={href({ name: "games" })}>← 对局列表</a>}
+            />
+            {mobile && <ReplayDock c={controls} />}
+        </>
+    );
+}
+
+/** 回放控制条要用的东西（电脑上的顶栏、手机上的底栏共用） */
+interface Controls {
+    at: number;
+    last: number;
+    playing: boolean;
+    speed: Speed;
+    setSpeed: (s: Speed) => void;
+    togglePlay: () => void;
+    go: (i: number) => void;
+    prevRound: () => void;
+    nextRound: () => void;
+    /** 规则改过、回放不到最后时步数后面那个 * 的说明 */
+    brokenNote: string | null;
+}
+
+/** ⏮ « ‹ 播放 › » ⏭ */
+function StepButtons({ c }: { c: Controls }) {
+    return (
+        <>
+            <button type="button" className="btn btn-icon" title="回到开局（Home）" aria-label="回到开局" disabled={c.at === 0} onClick={() => c.go(0)}>⏮</button>
+            <button type="button" className="btn btn-icon" title="上一轮（Shift + ←）" aria-label="上一轮" disabled={c.at === 0} onClick={c.prevRound}>«</button>
+            <button type="button" className="btn btn-icon" title="上一步（←）" aria-label="上一步" disabled={c.at === 0} onClick={() => c.go(c.at - 1)}>‹</button>
+            <button type="button" className="btn replay-play" title="播放 / 暂停（空格）" onClick={c.togglePlay}>{c.playing ? "❚❚ 暂停" : "▶ 播放"}</button>
+            <button type="button" className="btn btn-icon" title="下一步（→）" aria-label="下一步" disabled={c.at === c.last} onClick={() => c.go(c.at + 1)}>›</button>
+            <button type="button" className="btn btn-icon" title="下一轮（Shift + →）" aria-label="下一轮" disabled={c.at === c.last} onClick={c.nextRound}>»</button>
+            <button type="button" className="btn btn-icon" title="跳到最后（End）" aria-label="跳到最后" disabled={c.at === c.last} onClick={() => c.go(c.last)}>⏭</button>
+        </>
+    );
+}
+
+function StepCount({ c }: { c: Controls }) {
+    return (
+        <span className="replay-at num" title={c.brokenNote ?? undefined}>
+            {c.at} / {c.last}{c.brokenNote ? "*" : ""}
+        </span>
+    );
+}
+
+function SpeedPicker({ c }: { c: Controls }) {
+    return (
+        <span className="seg replay-speed" role="radiogroup" aria-label="播放速度">
+            {SPEED_LABEL.map(([k, label]) => (
+                <button key={k} type="button" role="radio" aria-checked={c.speed === k} className={c.speed === k ? "seg-on" : undefined} onClick={() => c.setSpeed(k)}>
+                    {label}
+                </button>
+            ))}
+        </span>
+    );
+}
+
+/**
+ * 手机上的回放控制条：固定在屏幕最底下，往下翻地图、玩家板时一直在。
+ * 第一行拖动条（手指好拖）、第几步、速度，第二行按钮。下面留一块同样高的空，最后一点内容不会被它挡住
+ */
+function ReplayDock({ c }: { c: Controls }) {
+    return (
+        <>
+            <div className="replay-dock-space" aria-hidden />
+            {/* 带上 aoi-root：它在桌面外面，也要用桌面的颜色变量和按钮样式（.aoi-root .btn） */}
+            <div className="aoi-root replay-dock" role="toolbar" aria-label="回放">
+                <div className="replay-dock-row">
                     <input
-                        className="replay-slider" type="range" min={0} max={last} value={at} aria-label="第几步"
-                        onChange={(e) => go(Number(e.target.value))}
+                        className="replay-slider" type="range" min={0} max={c.last} value={c.at} aria-label="第几步"
+                        onChange={(e) => c.go(Number(e.target.value))}
                     />
-                    <span className="replay-at num" title={broken ? `存档一共 ${game.moves.length} 步，能回放 ${last} 步` : undefined}>
-                        {at} / {last}{broken ? "*" : ""}
-                    </span>
-                    <span className="seg replay-speed" role="radiogroup" aria-label="播放速度">
-                        {SPEED_LABEL.map(([k, label]) => (
-                            <button key={k} type="button" role="radio" aria-checked={speed === k} className={speed === k ? "seg-on" : undefined} onClick={() => setSpeed(k)}>
-                                {label}
-                            </button>
-                        ))}
-                    </span>
-                </span>
-            }
-            more={<a className="btn btn-quiet" href={href({ name: "games" })}>← 对局列表</a>}
-        />
+                    <StepCount c={c} />
+                    <SpeedPicker c={c} />
+                </div>
+                <div className="replay-dock-row replay-dock-buttons">
+                    <StepButtons c={c} />
+                </div>
+            </div>
+        </>
     );
 }

@@ -171,3 +171,125 @@
 .games-record dd small { font-size: 12px; color: var(--text-3); font-weight: 500; }
 .games-record-filter { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
 .games-danger { color: #FFE9E4; border-color: var(--danger); background: rgba(150, 40, 30, .7); }
+
+/* 筛选：电脑上"更多筛选"那一层不占位置（display: contents），和以前一样排成一排；手机上才收起来 */
+.games-filters-more { display: contents; }
+.games-filter-toggle { display: none; }
+
+/* ======================================================================
+   手机（720px 以下）：对局列表一局一张卡片，筛选收起来，翻页只留箭头。
+   统计页、回放页的手机样式在后面
+   ====================================================================== */
+@media (max-width: 720px) {
+    .games-head { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
+    .games-head h1 { font-size: 24px; }
+    .games-head-actions { width: 100%; justify-content: flex-end; }
+
+    /* 筛选：一行是搜索框 + "筛选"按钮，点开以后别的一项一行 */
+    .games-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; padding: 12px; margin-bottom: 10px; }
+    .games-search { max-width: none; }
+    .games-filter-toggle { display: inline-flex; height: 38px; }
+    .games-filters-more { display: none; }
+    .games-filters.is-open .games-filters-more {
+        grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 10px;
+        padding-top: 10px; border-top: 1px solid var(--line);
+    }
+    .games-filters-more > .field { grid-column: 1 / -1; min-width: 0; }
+    .games-filters-more > .games-date, .games-filters-more > .games-num { grid-column: auto; width: auto; }
+    .games-filters-more .games-seg { display: flex; flex-wrap: wrap; width: 100%; }
+    .games-filters-more .games-seg button { flex: 1 0 auto; height: 34px; }
+    .games-filters input[type="date"] { width: 100%; }
+    .games-hidden-toggle { grid-column: 1 / -1; padding-bottom: 0; }
+    .games-reset { grid-column: 1 / -1; margin-left: 0; justify-self: start; }
+
+    .games-record { padding: 12px 14px; margin-bottom: 10px; }
+    .games-record dl { gap: 8px 20px; }
+    .games-record dd { font-size: 16px; }
+
+    /* 数到第几局、翻页：一行放不下就两行，翻页只留箭头 */
+    .games-count { padding: 10px 12px; }
+    .games-pager-word { display: none; }
+    .games-pager .ui-btn-sm { min-width: 34px; height: 34px; }
+
+    /* 表格变卡片：表头不要，一行（tr）变成一张卡片
+         房间码  开局时间            进度
+         玩家（派系 · 分数）……
+         设置标签……
+         549 步 · 最后一步 9 天前（步数那一格藏起来，数从 data-steps 拿，写在"最后一步"前面）
+         我的对局的按钮                                         */
+    .games-table, .games-table tbody { display: block; }
+    .games-table thead { display: none; }
+    .games-row {
+        display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 10px; align-items: center;
+        grid-template-areas: "code time progress" "seats seats seats" "tags tags tags" "last last last" "act act act";
+        padding: 12px; border-bottom: 1px solid var(--line);
+    }
+    .games-row td { display: block; padding: 0; border: 0; min-width: 0; }
+    .games-row .g-code { grid-area: code; }
+    .games-row .g-code .games-code { font-size: 15px; }
+    .games-row .g-time { grid-area: time; font-size: 12px; color: var(--text-3); }
+    .games-row .g-progress { grid-area: progress; justify-self: end; }
+    .games-row .g-seats { grid-area: seats; }
+    .games-row .g-tags { grid-area: tags; }
+    .games-row .g-steps { display: none; }
+    .games-row .g-last { grid-area: last; font-size: 12px; }
+    .games-row .g-last::before { content: attr(data-steps) " 步 · 最后一步 "; }
+    .games-row .g-actions { grid-area: act; }
+    .games-row .g-actions:empty { display: none; }
+    .games-seats li { padding: 4px 8px; }
+    .games-seats span { font-size: 12px; }
+    .games-actions { white-space: normal; gap: 6px; }
+    .games-actions .ui-btn-sm { height: 32px; padding: 0 12px; }
+    .games-confirm { max-width: none; flex-basis: 100%; }
+}
+
+/* ---------- 回放页：手机上固定在屏幕底下的控制条（ReplayPage.tsx 的 ReplayDock） ---------- */
+/* 写成 .aoi-root.replay-dock：压过 .aoi-root 本身的最小高度和背景。
+   z-index 要比地图上的棋子、手机上吸顶的行动条都高（桌面根元素不是层叠上下文，里面的 z-index 和它直接比） */
+.aoi-root.replay-dock {
+    position: fixed; z-index: 90; left: 0; right: 0; bottom: 0; min-height: 0;
+    display: grid; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    background: rgba(9, 13, 20, .97); border-top: 1px solid var(--line-strong);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, .45);
+}
+.replay-dock-space { height: calc(96px + env(safe-area-inset-bottom)); }
+.replay-dock-row { display: flex; align-items: center; gap: 8px; }
+/* 拖动条占剩下的宽度；第几步、速度按本身的宽，不挤拖动条（.seg 默认是 width: 100%，按钮 flex: 1） */
+.replay-dock .replay-slider { flex: 1 1 auto; width: auto; min-width: 90px; height: 28px; margin: 0; }
+.replay-dock .replay-at { flex: none; min-width: 0; white-space: nowrap; }
+.replay-dock .replay-speed { flex: none; width: auto; margin-left: 0; }
+.replay-dock .replay-speed button { flex: none; min-width: 32px; height: 30px; }
+/* 按钮一行排满，播放键宽一点 */
+.replay-dock-buttons { justify-content: space-between; gap: 4px; }
+.replay-dock-buttons .btn { height: 38px; }
+.replay-dock-buttons .btn-icon { flex: 1 1 0; min-width: 0; padding: 0; font-size: 17px; }
+.replay-dock-buttons .replay-play { flex: 1.8 1 0; min-width: 0; padding: 0 6px; }
+
+/* ---------- 统计页：手机 ---------- */
+@media (max-width: 720px) {
+    .stat-tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat-tile { padding: 10px 12px; border-radius: 12px; }
+    .stat-value { font-size: 21px; }
+    .chart-card { padding: 12px 12px 10px; }
+    .stats-grid, .stats { gap: 10px; }
+    .stats-settings { grid-template-columns: 1fr; }
+    /* 玩家表、派系表：放不下就在框里横着滑，名字那一列钉在左边 */
+    .stats-table { min-width: 560px; }
+    .stats-table td:first-child, .stats-table th:first-child { position: sticky; left: 0; z-index: 1; background: #0F1620; }
+    .chart-table-scroll { -webkit-overflow-scrolling: touch; }
+    .chart-tip { min-width: 0; }
+    /* 统计页的筛选只有两项，不用收起：一项一行，按钮排满 */
+    .stats-filters { display: grid; grid-template-columns: 1fr; }
+    .stats-filters .games-seg { display: flex; width: 100%; }
+    .stats-filters .games-seg button { flex: 1 1 auto; height: 34px; }
+}
+/* 手机横过来（矮屏）：控制条并成一行，少占点高度 */
+@media (max-height: 500px) and (min-width: 600px) {
+    .aoi-root.replay-dock { display: flex; align-items: center; gap: 10px; padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+    .replay-dock-row:first-child { flex: 1 1 auto; min-width: 0; }
+    .replay-dock-buttons { flex: none; }
+    .replay-dock-buttons .btn { height: 32px; }
+    .replay-dock-buttons .btn-icon { flex: none; width: 34px; }
+    .replay-dock-buttons .replay-play { flex: none; width: 70px; }
+    .replay-dock-space { height: calc(50px + env(safe-area-inset-bottom)); }
+}

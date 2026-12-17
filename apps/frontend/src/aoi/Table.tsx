@@ -650,7 +650,8 @@ const SIDE_SIZE: DragSize = {
  */
 const MOBILE_QUERY = "(max-width: 900px), (max-height: 500px)";
 
-function useMobile(): boolean {
+/** 现在是不是手机布局（回放页也用它决定控制条放哪：pages/games/ReplayPage.tsx） */
+export function useMobile(): boolean {
     const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
     useEffect(() => {
         const mq = window.matchMedia(MOBILE_QUERY);

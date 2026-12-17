@@ -237,7 +237,7 @@ export function StatsPage() {
 
             {list && !list.ok && <p className="ui-notice ui-notice-error" role="alert">{list.message}</p>}
 
-            <section className="ui-panel ui-pad games-filters">
+            <section className="ui-panel ui-pad games-filters stats-filters">
                 <div className="field">
                     <span>时间范围（按开局那天）</span>
                     <div className="ui-seg games-seg" role="radiogroup" aria-label="时间范围">

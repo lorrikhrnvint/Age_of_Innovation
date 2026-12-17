@@ -235,45 +235,61 @@ export function GamesPage() {
     );
 }
 
+/** 筛选里改过几项（不算搜索框）：手机上收起时按钮上写着 */
+function changedCount(f: Filters): number {
+    return (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => k !== "q" && f[k] !== NO_FILTERS[k]).length;
+}
+
+/**
+ * 上面一排筛选。手机上（games.css 里 720px 以下）只露搜索框和"筛选"按钮，别的收起来，点按钮再展开；
+ * 电脑上 .games-filters-more 是 display: contents，和以前一样排成一排
+ */
 function FilterBar({ filters: f }: { filters: Filters }) {
     const changed = JSON.stringify(f) !== JSON.stringify(NO_FILTERS);
+    const [open, setOpen] = useState(false);
+    const n = changedCount(f);
     return (
-        <section className="ui-panel ui-pad games-filters">
+        <section className={open ? "ui-panel ui-pad games-filters is-open" : "ui-panel ui-pad games-filters"}>
             <label className="field games-search">
                 <span>名字或房间码</span>
                 <input className="field-input" value={f.q} placeholder="比如 pyc、22TFE" onChange={(e) => setFilters({ q: e.target.value })} />
             </label>
-            <Seg label="状态" value={f.status} onChange={(status) => setFilters({ status })}
-                options={[["all", "全部"], ["ended", "打完了"], ["playing", "进行中"], ["abandoned", "弃局"], ["broken", "规则改过"]]} />
-            {useGames.getState().scope === "mine" && (
-                <label className="games-hidden-toggle muted">
-                    <input type="checkbox" checked={f.showHidden} onChange={(e) => setFilters({ showHidden: e.target.checked })} /> 显示我隐藏了的
-                </label>
-            )}
-            <Seg label="人数" value={f.players} onChange={(players) => setFilters({ players })}
-                options={[[0, "不限"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]]} />
-            <Seg label="地图" value={f.map} onChange={(map) => setFilters({ map })}
-                options={[["all", "不限"], ["aoi-base", "基础"], ["aoi-small", "小"]]} />
-            <Seg label="电脑" value={f.bots} onChange={(bots) => setFilters({ bots })}
-                options={[["all", "不限"], ["with", "有电脑"], ["without", "全是人"]]} />
-            <label className="field games-num">
-                <span>至少几步</span>
-                <input className="field-input" type="number" min={0} step={10} value={f.minSteps || ""} placeholder="0"
-                    onChange={(e) => setFilters({ minSteps: Math.max(0, Number(e.target.value) || 0) })} />
-            </label>
-            <label className="field">
-                <span>开局日期从</span>
-                <input className="field-input" type="date" value={f.from} onChange={(e) => setFilters({ from: e.target.value })} />
-            </label>
-            <label className="field">
-                <span>到</span>
-                <input className="field-input" type="date" value={f.to} onChange={(e) => setFilters({ to: e.target.value })} />
-            </label>
-            <Seg label="排序" value={f.sort} onChange={(sort) => setFilters({ sort })}
-                options={[["created", "开局最新"], ["lastMove", "最近有人走"], ["steps", "步数最多"]]} />
-            <button type="button" className="ui-btn ui-btn-quiet games-reset" disabled={!changed} onClick={() => useGames.setState({ filters: NO_FILTERS, page: 1 })}>
-                清空筛选
+            <button type="button" className="ui-btn ui-btn-quiet games-filter-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+                {open ? "收起筛选" : n > 0 ? `筛选（${n}）` : "筛选"}
             </button>
+            <div className="games-filters-more">
+                <Seg label="状态" value={f.status} onChange={(status) => setFilters({ status })}
+                    options={[["all", "全部"], ["ended", "打完了"], ["playing", "进行中"], ["abandoned", "弃局"], ["broken", "规则改过"]]} />
+                {useGames.getState().scope === "mine" && (
+                    <label className="games-hidden-toggle muted">
+                        <input type="checkbox" checked={f.showHidden} onChange={(e) => setFilters({ showHidden: e.target.checked })} /> 显示我隐藏了的
+                    </label>
+                )}
+                <Seg label="人数" value={f.players} onChange={(players) => setFilters({ players })}
+                    options={[[0, "不限"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]]} />
+                <Seg label="地图" value={f.map} onChange={(map) => setFilters({ map })}
+                    options={[["all", "不限"], ["aoi-base", "基础"], ["aoi-small", "小"]]} />
+                <Seg label="电脑" value={f.bots} onChange={(bots) => setFilters({ bots })}
+                    options={[["all", "不限"], ["with", "有电脑"], ["without", "全是人"]]} />
+                <label className="field games-num">
+                    <span>至少几步</span>
+                    <input className="field-input" type="number" inputMode="numeric" min={0} step={10} value={f.minSteps || ""} placeholder="0"
+                        onChange={(e) => setFilters({ minSteps: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+                <label className="field games-date">
+                    <span>开局日期从</span>
+                    <input className="field-input" type="date" value={f.from} onChange={(e) => setFilters({ from: e.target.value })} />
+                </label>
+                <label className="field games-date">
+                    <span>到</span>
+                    <input className="field-input" type="date" value={f.to} onChange={(e) => setFilters({ to: e.target.value })} />
+                </label>
+                <Seg label="排序" value={f.sort} onChange={(sort) => setFilters({ sort })}
+                    options={[["created", "开局最新"], ["lastMove", "最近有人走"], ["steps", "步数最多"]]} />
+                <button type="button" className="ui-btn ui-btn-quiet games-reset" disabled={!changed} onClick={() => useGames.setState({ filters: NO_FILTERS, page: 1 })}>
+                    清空筛选
+                </button>
+            </div>
         </section>
     );
 }
@@ -289,7 +305,7 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
     const nums = [...shown].sort((a, b) => a - b);
     return (
         <nav className="games-pager" aria-label="翻页">
-            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="上一页">‹ 上一页</button>
+            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="上一页">‹<span className="games-pager-word"> 上一页</span></button>
             {nums.map((n, i) => (
                 <span key={n} className="games-pager-item">
                     {i > 0 && n - nums[i - 1] > 1 && <span className="games-pager-gap" aria-hidden>…</span>}
@@ -301,7 +317,7 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
                     </button>
                 </span>
             ))}
-            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="下一页">下一页 ›</button>
+            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="下一页"><span className="games-pager-word">下一页 </span>›</button>
         </nav>
     );
 }
@@ -327,9 +343,9 @@ function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: M
     const open = () => navigate({ name: "replay", code: g.code });
     return (
         <tr className="games-row" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
-            <td className="nowrap" title={new Date(g.createdAt).toLocaleString()}>{shortTime(g.createdAt)}</td>
-            <td><a className="games-code" href={href({ name: "replay", code: g.code })} onClick={(e) => e.stopPropagation()}>{g.code}</a></td>
-            <td>
+            <td className="nowrap g-time" title={new Date(g.createdAt).toLocaleString()}>{shortTime(g.createdAt)}</td>
+            <td className="g-code"><a className="games-code" href={href({ name: "replay", code: g.code })} onClick={(e) => e.stopPropagation()}>{g.code}</a></td>
+            <td className="g-seats">
                 <ul className="games-seats">
                     {g.seats.map((s) => {
                         const faction = o.factions[s.seat];
@@ -345,7 +361,7 @@ function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: M
                     })}
                 </ul>
             </td>
-            <td>
+            <td className="g-tags">
                 <span className="games-tags">
                     <span className="ui-tag">{g.options.playerCount} 人</span>
                     {g.options.mapId === "aoi-small" && <span className="ui-tag">小地图</span>}
@@ -356,10 +372,10 @@ function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: M
                     {(g.options.communityFactions?.length ?? 0) > 0 && <span className="ui-tag">民间派系</span>}
                 </span>
             </td>
-            <td><Progress game={g} /></td>
-            <td className="num num-col">{g.steps}</td>
-            <td className="nowrap muted" title={g.lastMoveAt ? new Date(g.lastMoveAt).toLocaleString() : undefined}>{g.lastMoveAt ? ago(g.lastMoveAt) : "—"}</td>
-            {mine !== null && <td onClick={(e) => e.stopPropagation()}><MyActions game={mine} onChanged={onChanged} /></td>}
+            <td className="g-progress"><Progress game={g} /></td>
+            <td className="num num-col g-steps">{g.steps}</td>
+            <td className="nowrap muted g-last" data-steps={g.steps} title={g.lastMoveAt ? new Date(g.lastMoveAt).toLocaleString() : undefined}>{g.lastMoveAt ? ago(g.lastMoveAt) : "—"}</td>
+            {mine !== null && <td className="g-actions" onClick={(e) => e.stopPropagation()}><MyActions game={mine} onChanged={onChanged} /></td>}
         </tr>
     );
 }

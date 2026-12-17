@@ -147,9 +147,18 @@ export function ColumnChart({ columns, series, height = 220, unit = "局" }: { c
     const every = Math.max(1, Math.ceil(labelW / Math.max(1, slot)));
 
     const show = (i: number) => setHover({ i });
+    // 手机上手指点一下柱子显示提示，手指抬起来不收（不然一闪就没了）；点到图外面才收
+    useEffect(() => {
+        if (hover === null) return;
+        const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setHover(null); };
+        document.addEventListener("pointerdown", onDown);
+        return () => document.removeEventListener("pointerdown", onDown);
+    }, [hover, ref]);
+    // 提示框大约 130px 宽，放在柱子正上方；靠近左右两边时往里挪，不出屏幕
+    const tipLeft = (i: number) => Math.min(Math.max(PAD.left + slot * i + slot / 2, 70), Math.max(70, width - 70));
 
     return (
-        <div className="chart" ref={ref} style={{ height }} onPointerLeave={() => setHover(null)}>
+        <div className="chart" ref={ref} style={{ height }} onPointerLeave={(e) => { if (e.pointerType !== "touch") setHover(null); }}>
             {width > 0 && (
                 <svg width={width} height={height} role="img" aria-label={`${series.map((s) => s.name).join("、")}，共 ${columns.length} 列`}>
                     {ticks.map((t) => (
@@ -182,7 +191,8 @@ export function ColumnChart({ columns, series, height = 220, unit = "局" }: { c
                                     className="chart-hit" x={PAD.left + slot * i} y={PAD.top} width={slot} height={plotH}
                                     tabIndex={0} aria-describedby={hover?.i === i ? tipId : undefined}
                                     aria-label={`${c.title ?? c.label}：${series.map((s, j) => `${s.name} ${c.values[j]}`).join("，")}`}
-                                    onPointerEnter={() => show(i)} onFocus={() => show(i)} onBlur={() => setHover(null)}
+                                    onPointerEnter={() => show(i)} onPointerDown={() => show(i)} onFocus={() => show(i)}
+                                    onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node | null)) setHover(null); }}
                                 />
                                 {i % every === 0 && (
                                     <text className="chart-tick" x={cx} y={height - 8} textAnchor="middle">{c.label}</text>
@@ -195,7 +205,7 @@ export function ColumnChart({ columns, series, height = 220, unit = "局" }: { c
             )}
             {/* 提示框贴着这根柱子的顶上 */}
             {hover && columns[hover.i] && (
-                <div id={tipId} role="tooltip" className="chart-tip" style={{ left: PAD.left + slot * hover.i + slot / 2, top: y(totals[hover.i]) - 8 }}>
+                <div id={tipId} role="tooltip" className="chart-tip" style={{ left: tipLeft(hover.i), top: y(totals[hover.i]) - 8 }}>
                     <span className="chart-tip-title">{columns[hover.i].title ?? columns[hover.i].label}</span>
                     {series.length > 1 && series.map((s, j) => (
                         <span key={s.name} className="chart-tip-row">
