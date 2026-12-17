@@ -807,6 +807,25 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .online-watchers-list span { overflow: hidden; text-overflow: ellipsis; }
 .pcard-name .pcard-offline { color: #FFE9E4; background: #8A3B24; }
 
+/* ---------- 最后一轮点 pass 的确认框（aoi/ActionMenu.tsx 的 PassConfirm） ---------- */
+.pass-confirm {
+    width: min(400px, calc(100vw - 32px)); padding: 20px 22px;
+    color: var(--text); background: rgba(17, 24, 35, .98);
+    border: 1px solid var(--line-strong); border-radius: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, .6);
+}
+.pass-confirm::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(4px); }
+.pass-confirm h2 { margin: 0; font: 700 19px/1.4 var(--serif); letter-spacing: .04em; }
+.pass-confirm-actions { margin-top: 18px; display: flex; justify-content: flex-end; gap: 8px; }
+/* 框是从 pass 那个按钮里弹出来的，按钮别跟着 .action-group-pass 的样式（那组是整行宽的金色按钮） */
+.aoi-root .pass-confirm .btn {
+    width: auto; height: 30px; padding: 0 14px;
+    color: var(--text); background: rgba(255, 255, 255, .05); border-color: var(--line-strong);
+}
+.aoi-root .pass-confirm .btn:hover:not(:disabled) { background: rgba(92, 200, 240, .14); border-color: rgba(92, 200, 240, .55); }
+.aoi-root .pass-confirm .btn-primary { color: #1A1405; background: linear-gradient(#FFF9EC, #E8D5AA); border-color: var(--pick); }
+.aoi-root .pass-confirm .btn-primary:hover:not(:disabled) { background: linear-gradient(#FFFFFF, #F2E3BE); border-color: #FFFFFF; }
+
 /* ---------- 终局计分：一张计分表，盖在桌面上 ---------- */
 .finalsheet {
     width: min(880px, calc(100vw - 48px)); max-height: calc(100vh - 48px);

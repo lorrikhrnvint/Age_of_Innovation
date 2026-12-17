@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
     BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, innovationCost, innovationSpace,
     powerActionCost, terrainDistance, validateMove,
@@ -155,6 +155,33 @@ export function MyTurn({ state, me, name, hexName, send, sendSeq, legal, menu, o
     );
 }
 
+/**
+ * 最后一轮（第 6 轮）点 pass 时的确认框：pass 完这局就不会再轮到你了，收不回来。
+ * 第 1~5 轮的 pass 不问（那边点了还要再选一块回合奖励板块，本来就是两步）
+ */
+function PassConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+    const dialog = useRef<HTMLDialogElement>(null);
+    // 用浏览器自带的 <dialog>：showModal() 打开时背景盖一层、焦点留在框里、按 Esc 关上（当成「取消」）
+    useEffect(() => {
+        const d = dialog.current;
+        if (d && !d.open) d.showModal();
+    }, []);
+
+    return (
+        <dialog
+            ref={dialog} className="pass-confirm" aria-labelledby="pass-confirm-title"
+            onCancel={(e) => { e.preventDefault(); onCancel(); }}
+            onClick={(e) => { if (e.target === dialog.current) onCancel(); }}   // 点框外面那层也当成取消
+        >
+            <h2 id="pass-confirm-title">这是最后一轮，确定 pass 吗？</h2>
+            <div className="pass-confirm-actions">
+                <button type="button" className="btn" onClick={onCancel}>取消</button>
+                <button type="button" className="btn btn-primary" onClick={onConfirm}>pass</button>
+            </div>
+        </dialog>
+    );
+}
+
 /** 第 1 步的按钮分组：顶栏第二行从左到右 */
 const ACTION_GROUPS: { id: string; label: string; kinds: MenuKind[] }[] = [
     { id: "map", label: "地图", kinds: ["build", "upgrade", "annex", "toolBridge"] },
@@ -192,6 +219,7 @@ function KindButton({ state, me, send, legal, kind, onMenu, onPassing }: {
     state: GameState; me: Seat; send: (move: Move) => void; legal: Move[]; kind: MenuKind;
     onMenu: (menu: MenuState) => void; onPassing: (on: boolean) => void;
 }) {
+    const [confirmPass, setConfirmPass] = useState(false);   // 最后一轮点 pass 先问一句（PassConfirm）
     const display = PLANNING_DISPLAYS[state.players[me].planning];
     const free = FREE_KINDS.includes(kind);
     if (kind === "sailing" || kind === "terraforming") {
@@ -202,7 +230,12 @@ function KindButton({ state, me, send, legal, kind, onMenu, onPassing }: {
         if (state.round === LAST_ROUND) {
             const pass = movesOf(legal, "pass")[0];
             return (
-                <button type="button" className="btn" title="最后一轮，不拿板块。pass 时碗 II 里的能量自动全部牺牲（每 2 个：1 个移出游戏、1 个进碗 III），碗 III 的能量终局算资源" onClick={() => send(pass)}>pass</button>
+                <>
+                    <button type="button" className="btn" title="最后一轮，不拿板块。pass 时碗 II 里的能量自动全部牺牲（每 2 个：1 个移出游戏、1 个进碗 III），碗 III 的能量终局算资源" onClick={() => setConfirmPass(true)}>pass</button>
+                    {confirmPass && (
+                        <PassConfirm onCancel={() => setConfirmPass(false)} onConfirm={() => { setConfirmPass(false); send(pass); }} />
+                    )}
+                </>
             );
         }
         return <button type="button" className="btn" title="这一轮不再行动：选一块回合奖励板块带走" onClick={() => onPassing(true)}>pass…</button>;
