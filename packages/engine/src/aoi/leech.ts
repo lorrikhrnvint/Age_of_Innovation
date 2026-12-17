@@ -7,6 +7,7 @@ import { structurePower } from "./city.js";
 import { gainPower, leechOffer } from "./power.js";
 import { isAdjacent } from "./map.js";
 import { geometryOf } from "./reach.js";
+import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type { Bridge, Decision, GameEvent, GameState, HexId, RuleError, Seat } from "./types.js";
 
@@ -19,10 +20,12 @@ export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { sea
     const geo = geometryOf(state);
     const totals = new Map<Seat, number>();
     for (const [id, h] of Object.entries(state.hexes)) {
-        const s = h.structure;
-        if (s === null || s.owner === builder || id === hex) continue;
-        if (!isAdjacent(geo, state.bridges, id, hex)) continue;
-        totals.set(s.owner, (totals.get(s.owner) ?? 0) + structurePower(s, state));
+        // 这一格算一块地：拆过的格子（改造家）两座的能量值加起来，不分成两块
+        for (const s of structuresOn(h)) {
+            if (s.owner === builder || id === hex) continue;
+            if (!isAdjacent(geo, state.bridges, id, hex)) continue;
+            totals.set(s.owner, (totals.get(s.owner) ?? 0) + structurePower(s, state));
+        }
     }
     // 按行动顺序排，从建造者的下一位开始
     const order = state.turnOrder;

@@ -10,6 +10,7 @@ import { competencyOptions } from "./competency.js";
 import { factionCityRewards } from "./faction.js";
 import { gainResources } from "./resources.js";
 import { advanceTrackFree } from "./tracks.js";
+import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type {
     BuildingType, Decision, GameEvent, GameState, HexId, PalaceTileId, PlayerState, RewardPackage, RuleError, Seat,
@@ -154,6 +155,9 @@ export function palacePassVp(state: GameState, seat: Seat): number {
     const cityVp = (def.passCityTileVp ?? 0) * state.players[seat].cityTiles.length;
     const pass = def.pass;
     if (pass === undefined) return cityVp;
-    const count = Object.values(state.hexes).filter((h) => h.structure?.owner === seat && h.structure.type === pass.building).length;
+    // 拆过的格子（改造家）两座都算
+    const count = Object.values(state.hexes)
+        .flatMap((h) => structuresOn(h))
+        .filter((s) => s.owner === seat && s.type === pass.building).length;
     return cityVp + count * pass.vp;
 }

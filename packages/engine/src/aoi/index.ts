@@ -48,3 +48,4 @@ export * from "./futurist.js";
 export * from "./milestone.js";
 export * from "./extension.js";
 export * from "./invariants.js";
+export * from "./stack.js";

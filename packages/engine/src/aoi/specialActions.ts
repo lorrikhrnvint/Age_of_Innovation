@@ -19,6 +19,7 @@ import { LAST_ROUND } from "./constants.js";
 import { scienceBonusOf } from "./round.js";
 import { gainResources, scaleBundle } from "./resources.js";
 import { advanceTrackFree, trackRewards } from "./tracks.js";
+import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
     BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick,
@@ -86,6 +87,8 @@ function validateHex(state: GameState, seat: Seat, special: PalaceSpecial | unde
     if (hex === undefined) return building === "downgradeSchool" ? "bad-move" : null;
     const s = state.hexes[hex]?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
+    // 拆过的格子（改造家）永久不能升级、降级
+    if (isStacked(state.hexes[hex])) return "cannot-upgrade";
     if (s.neutral || s.type !== (building === "downgradeSchool" ? "school" : "workshop")) return "cannot-upgrade";
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;
@@ -180,8 +183,10 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         const def = competencyDef(competency, state.options);
         if (def.special !== undefined) gain(def.special);
         if (def.specialPerGuild !== undefined) {
-            // 行会收入（过去与未来扩展）：自己每座行会（中立的也算）
-            const guilds = Object.values(state.hexes).filter((h) => h.structure?.owner === seat && h.structure.type === "guild").length;
+            // 行会收入（过去与未来扩展）：自己每座行会（中立的也算），拆过的格子两座都算
+            const guilds = Object.values(state.hexes)
+                .flatMap((h) => structuresOn(h))
+                .filter((s) => s.owner === seat && s.type === "guild").length;
             if (guilds > 0) gain(scaleBundle(def.specialPerGuild, guilds));
         }
     } else if (palace !== undefined) {

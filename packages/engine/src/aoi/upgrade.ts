@@ -7,6 +7,7 @@ import { isAdjacent } from "./map.js";
 import { geometryOf } from "./reach.js";
 import { palaceBonus } from "./palace.js";
 import { negateBundle, payResources } from "./resources.js";
+import { isStacked } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
     BuildingType, Decision, GameEvent, GameState, HexId, PalaceTileId, PlayerState, ResourceBundle, RuleError, Seat,
@@ -36,6 +37,8 @@ export function validateUpgrade(state: GameState, seat: Seat, hex: HexId, to: Up
     if (error !== null) return error;
     const s = state.hexes[hex]?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
+    // 拆过的格子（改造家）永久不能升级：两座都在这一格上
+    if (state.hexes[hex] !== undefined && isStacked(state.hexes[hex])) return "cannot-upgrade";
     const p = state.players[seat];
     // 能不能这样升：中立建筑不能升，只能沿着升级路线升；登记的派系（M7-1）可以改
     const allowed = modified("canUpgrade", p, !s.neutral && s.type === UPGRADE_FROM[to], { state, player: p, hex, from: s.type, to });

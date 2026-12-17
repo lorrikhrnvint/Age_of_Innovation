@@ -1,7 +1,7 @@
 // 开局设置里的开关：过去与未来扩展；派系强化包、DIY@洛瑞、DIY@pyc；自选官方派系；民间派系（都默认关）。本地试玩和联机房间的开局设置都用这一块
 import { useEffect } from "react";
 import {
-    diyBothFactionIds, diyFactionIds, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded,
+    diyBothFactionIds, diyFactionIds, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, registeredFactions,
     type DiySet, type FactionId, type OfficialFactionId, type SetupMode, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { href } from "../app/router.ts";
@@ -61,8 +61,13 @@ export function diyPickOf(rules: Pick<FactionRules, "diyPicks">, id: string): Di
  */
 export function communityColumns(): { adopted: FactionId[]; unadopted: FactionId[] } {
     const { entries } = useCustomFactions.getState();
+    const adopted = entries.filter((f) => f.adopted).map((f) => f.id as FactionId);
+    // 写在代码里的民间派系（比如改造家）：服务器名单里没有同名的一份的，也列进"民间"一栏，本地试玩能直接勾。
+    // 野牛族、熔岩族的代码版已经在服务器名单里有同一份了，按名字排掉，不会重复出现
+    const names = new Set(entries.map((f) => f.record.name));
+    const code = registeredFactions().filter((id) => id.startsWith("c-") && !names.has(factionName(id)));
     return {
-        adopted: entries.filter((f) => f.adopted).map((f) => f.id as FactionId),
+        adopted: [...code, ...adopted],
         unadopted: entries.filter((f) => !f.adopted).map((f) => f.id as FactionId),
     };
 }

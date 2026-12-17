@@ -154,17 +154,30 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
             {/* 第 6 层：建筑 */}
             <g aria-hidden>
                 {land.map((h) => {
-                    const s = state.hexes[h.id]?.structure;
-                    if (!s) return null;
+                    const hex = state.hexes[h.id];
+                    const first = hex?.structure;
+                    if (!first) return null;
+                    // 一格两座（改造家拆出来的）：左右错开、缩小一点，两座都画出来
+                    const pieces = hex?.second === undefined ? [first] : [first, hex.second];
                     const c = hexCenter(h.row, h.col);
                     // key 里带上建筑种类：升级时换成一个新元素，新建筑从上面落下来
                     return (
-                        <g key={`${h.id}-${s.type}`} className={justChanged.has(h.id) ? "piece-drop" : undefined}>
-                            {/* 中立建筑是浅色木头，下面垫一圈主人的颜色 */}
-                            {s.neutral && <ellipse cx={c.x} cy={c.y + 12} rx={17} ry={5.5} fill={color(s.owner)} stroke="rgba(0,0,0,.5)" />}
-                            <Piece type={s.type} color={s.neutral ? undefined : color(s.owner)} x={c.x} y={c.y + 2} scale={1.45} />
-                            {/* 附楼：紫色楔形块，贴在建筑右下角 */}
-                            {s.annex && <Annex x={c.x + 17} y={c.y + 17} scale={1.3} />}
+                        <g key={`${h.id}-${first.type}-${hex?.second?.type ?? ""}`} className={justChanged.has(h.id) ? "piece-drop" : undefined}>
+                            {pieces.map((s, i) => {
+                                const dx = pieces.length === 1 ? 0 : i === 0 ? -9 : 9;
+                                const dy = pieces.length === 1 ? 0 : i === 0 ? -4 : 5;
+                                const x = c.x + dx;
+                                const y = c.y + 2 + dy;
+                                return (
+                                    <g key={i}>
+                                        {/* 中立建筑是浅色木头，下面垫一圈主人的颜色 */}
+                                        {s.neutral && <ellipse cx={x} cy={y + 12} rx={17} ry={5.5} fill={color(s.owner)} stroke="rgba(0,0,0,.5)" />}
+                                        <Piece type={s.type} color={s.neutral ? undefined : color(s.owner)} x={x} y={y} scale={pieces.length === 1 ? 1.45 : 1.12} />
+                                        {/* 附楼：紫色楔形块，贴在建筑右下角 */}
+                                        {s.annex && <Annex x={x + 17} y={y + 17} scale={1.3} />}
+                                    </g>
+                                );
+                            })}
                         </g>
                     );
                 })}

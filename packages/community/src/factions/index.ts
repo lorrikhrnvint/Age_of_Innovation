@@ -2,6 +2,7 @@
 import type { FactionModule } from "@aoi/engine/aoi";
 import bison from "./bison.js";
 import lava from "./lava.js";
+import reformer from "./reformer.js";
 
 /** 这个包里的全部派系，按文件名排序 */
-export const COMMUNITY_FACTIONS: readonly FactionModule[] = [bison, lava];
+export const COMMUNITY_FACTIONS: readonly FactionModule[] = [bison, lava, reformer];
