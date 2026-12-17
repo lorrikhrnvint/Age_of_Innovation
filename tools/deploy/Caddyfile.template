@@ -1,5 +1,6 @@
-# 网页服务器 Caddy 的配置模板。
-# deploy.sh 会把 __DOMAIN__ 填好，写到服务器的 /etc/caddy/Caddyfile。
+# 网页服务器 Caddy 的配置模板（大创这个网站的）。
+# deploy.sh 会把 __DOMAIN__ 填好，写到服务器的 /etc/caddy/sites/aoi.caddy（见 common.sh 的 render_caddy）。
+# 同一台服务器上还有方舟，总的 /etc/caddy/Caddyfile 只有一行 import，每个网站一个文件。
 # 要改配置就改这个文件再跑 deploy.sh，别直接改服务器上的。
 #
 # Caddy 会自动给网址申请 HTTPS 证书，还会自动续期。

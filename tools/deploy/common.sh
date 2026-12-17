@@ -56,18 +56,13 @@ backup_before_deploy() {
     fi
 }
 
-# 用 Caddyfile.template 生成服务器的 /etc/caddy/Caddyfile，
-# 先检查写得对不对，再让 Caddy 重新加载（不会断开正在玩的人）
+# 用 Caddyfile.template 生成大创这个网站的配置，装到服务器的 /etc/caddy/sites/aoi.caddy，
+# 先检查写得对不对，再让 Caddy 重新加载（不会断开正在玩的人）。
+# 同一台服务器上还有方舟（ark-nova.ayuana.top），总的 /etc/caddy/Caddyfile 只有一行 import，
+# 每个网站一个文件，各写各的，不会互相覆盖。真正干活的是 caddy-install.sh（传到服务器上用 root 跑）。
+# 第一次跑的时候，原来那份总的 Caddyfile 留在服务器的 /etc/caddy/Caddyfile.before-sites
 render_caddy() {
-    remote "set -e
-        sed -e 's|__DOMAIN__|$DOMAIN|g' | sudo tee /etc/caddy/Caddyfile.new >/dev/null
-        sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile >/dev/null 2>&1 \
-            || { sudo caddy validate --config /etc/caddy/Caddyfile.new --adapter caddyfile; exit 1; }
-        if sudo cmp -s /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile; then
-            sudo rm /etc/caddy/Caddyfile.new
-        else
-            sudo mv /etc/caddy/Caddyfile.new /etc/caddy/Caddyfile
-            sudo systemctl reload caddy
-            echo 'Caddy 配置已更新'
-        fi" < "$DEPLOY_DIR/Caddyfile.template"
+    local site
+    site=$(sed -e "s|__DOMAIN__|$DOMAIN|g" "$DEPLOY_DIR/Caddyfile.template" | base64 | tr -d '\n')
+    remote "sudo env SITE_NAME=aoi SITE_B64=$site bash -s" < "$DEPLOY_DIR/caddy-install.sh"
 }
