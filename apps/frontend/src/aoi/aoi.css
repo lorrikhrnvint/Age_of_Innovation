@@ -1089,3 +1089,34 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .finalsheet-head, .table-mobile .finalsheet-foot { padding-left: 14px; padding-right: 14px; }
 .table-mobile .finalsheet-foot { flex-wrap: wrap; }
 .table-mobile .finalsheet-table th, .table-mobile .finalsheet-table td { padding: 8px 6px; }
+
+/* ======================================================================
+   自动吸能（AutoLeechMenu.tsx）：联机对局顶栏上的按钮和点开的小面板
+   ====================================================================== */
+.autoleech { position: relative; display: inline-flex; }
+.aoi-root .autoleech-on { color: var(--accent); }
+.autoleech-panel {
+    position: absolute; z-index: 45; top: calc(100% + 8px); right: 0;
+    width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+}
+.autoleech-note, .autoleech-explain { font-size: 12px; line-height: 1.5; color: var(--text-2); }
+.autoleech-explain { padding: 6px 8px; border-radius: 6px; background: rgba(92, 200, 240, .08); color: var(--text); }
+.autoleech-label { margin-top: 2px; font-size: 11.5px; font-weight: 700; color: var(--text-3); }
+.autoleech-seg button { padding: 5px 4px; }
+.autoleech-seg button:disabled { opacity: .4; cursor: default; }
+.autoleech-check { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+.autoleech-check input { margin-top: 2px; }
+.autoleech-check:has(input:disabled) { opacity: .45; cursor: default; }
+.autoleech-foot { font-size: 11.5px; color: var(--text-3); }
+.autoleech-error { color: #FF9B8A; }
+/* 日志里房间替人走的那一步（自动吸能） */
+.log-auto { font-style: normal; font-size: 10.5px; padding: 0 5px; border-radius: 4px; color: var(--accent); border: 1px solid rgba(92, 200, 240, .4); }
+/* 手机上：面板从屏幕底下弹上来，占满宽，手指好点。
+   顶栏的毛玻璃（backdrop-filter）会让里面 position: fixed 的东西只在顶栏里定位，手机上关掉（手机上别的面板本来也关了） */
+.table-mobile .topbar { backdrop-filter: none; }
+.table-mobile .autoleech { position: static; }
+.table-mobile .autoleech-panel {
+    position: fixed; z-index: 95; top: auto; right: 0; bottom: 0; left: 0; width: auto;
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0;
+}
+.table-mobile .autoleech-seg button { padding: 8px 4px; font-size: 13px; }

@@ -9,6 +9,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { store as defaultStore, type GameStore, type SavedSeat } from "../rooms/store.js";
 import { nameKey } from "./names.js";
+import { readPrefs, type AccountPrefs } from "./prefs.js";
 
 /** 登录记住多久：90 天，期间来过就顺延 */
 export const SESSION_DAYS = 90;
@@ -204,6 +205,21 @@ export class AccountStore {
 
     setPassword(id: string, passwordHash: string, mustChange: boolean): void {
         this.db.prepare("UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?").run(passwordHash, mustChange ? 1 : 0, id);
+    }
+
+    /** 账户的偏好（prefs.ts）。没有这个账户、没存过都给默认值 */
+    prefsOf(id: string): AccountPrefs {
+        const row = this.db.prepare("SELECT prefs FROM users WHERE id = ?").get(id) as { prefs: string | null } | undefined;
+        const { autoLeech } = readPrefs(row?.prefs ?? null);
+        return { autoLeech };
+    }
+
+    /** 改偏好：只改给了的那几项，别的（包括这版代码认不得的）原样留着。返回改完的 */
+    updatePrefs(id: string, patch: Partial<AccountPrefs>): AccountPrefs {
+        const row = this.db.prepare("SELECT prefs FROM users WHERE id = ?").get(id) as { prefs: string | null } | undefined;
+        const next = { ...readPrefs(row?.prefs ?? null), ...patch };
+        this.db.prepare("UPDATE users SET prefs = ? WHERE id = ?").run(JSON.stringify(next), id);
+        return { autoLeech: next.autoLeech };
     }
 
     setAdmin(id: string, admin: boolean): void {

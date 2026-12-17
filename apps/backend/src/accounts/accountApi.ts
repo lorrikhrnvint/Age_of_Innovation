@@ -21,6 +21,7 @@ import { accounts as defaultAccounts, type Account, type AccountStore } from "./
 import { emailProblem, nicknameProblem, normalizeEmail, passwordProblem } from "./names.js";
 import { burnPasswordCheck, hashPassword, verifyPassword } from "./passwords.js";
 import { LIMITS, RateLimiter } from "./rateLimit.js";
+import { PrefsPatchSchema } from "./prefs.js";
 
 /** 请求头：会话令牌 */
 export const SESSION_HEADER = "x-aoi-session";
@@ -225,6 +226,18 @@ export function accountRoutes(app: Application, opts: AccountApiOptions = {}) {
         if (accounts.nameTaken(nickname, me.id)) return fail(res, 409, NAME_TAKEN);
         accounts.setNickname(me.id, nickname);
         res.json(view(accounts.byId(me.id)!));
+    });
+
+    // 偏好（prefs.ts）：现在只有"自动吸能"。改了以后，正在打的房间下次有人能吸能时就按新的来；
+    // 网页改完还会给房间发一条 recheckAuto，正等着我回应的吸能马上按新设置处理
+    api.get("/api/account/prefs", loggedIn, (_req, res) => {
+        res.json(accounts.prefsOf((res.locals.account as Account).id));
+    });
+
+    api.put("/api/account/prefs", loggedIn, (req, res) => {
+        const parsed = PrefsPatchSchema.safeParse(req.body);
+        if (!parsed.success) return fail(res, 400, "偏好的格式不对");
+        res.json(accounts.updatePrefs((res.locals.account as Account).id, parsed.data));
     });
 
     api.post("/api/account/password", loggedIn, async (req, res) => {

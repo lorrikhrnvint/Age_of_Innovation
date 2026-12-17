@@ -4,6 +4,7 @@ import { getLegalMoves, isSetupPlacement, pickRandomMove, validateUndo, type Sea
 import { navigate } from "../app/router.ts";
 import { clearError, isSpectating, leaveRoom, sendMove, sendMoves, setSpectate, undoMove, useOnline } from "../net.ts";
 import { actingSeat } from "./options.ts";
+import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { Table } from "./Table.tsx";
 
 /**
@@ -111,6 +112,8 @@ export function OnlinePlay() {
             }
             more={
                 <>
+                    {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
+                    {state.phase !== "ended" && <AutoLeechMenu />}
                     {state.phase !== "ended" && (
                         <button
                             type="button" className={autoPlay ? "btn btn-quiet autoplay-running" : "btn btn-quiet"} aria-pressed={autoPlay}

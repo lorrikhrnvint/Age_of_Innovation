@@ -7,6 +7,8 @@ export interface LogEntry {
     seat: Seat;
     move: Move;
     events: GameEvent[];
+    /** 联机时房间按这个人的设置替他走的（自动吸能）：日志里标"自动" */
+    auto?: true;
 }
 
 /** 日志：最新的一步在最上面。每一步下面列出引擎返回的事件 */
@@ -22,7 +24,9 @@ export function GameLog({ entries, state, namer }: { entries: LogEntry[]; state:
                 <li key={i} style={{ ["--seat-color" as string]: color(e.seat) }}>
                     <p>
                         <span className="log-step num">{i + 1}</span>
-                        <strong>{namer.name(e.seat)}</strong>　{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true, e.events)}
+                        <strong>{namer.name(e.seat)}</strong>
+                        {e.auto && <em className="log-auto" title="按这个人设的“自动吸能”替他回应的">自动</em>}
+                        {"　"}{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true, e.events)}
                     </p>
                     {e.events.length > 0 && (
                         <ul>

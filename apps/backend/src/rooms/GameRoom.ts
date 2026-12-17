@@ -17,6 +17,7 @@ import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
 import { store, type SavedSeat } from "./store.js";
 import { accounts } from "../accounts/accountStore.js";
+import { autoLeechMove } from "./autoLeech.js";
 
 /** 现在只有一张地图 */
 const MAP_ID = "aoi-base";
@@ -44,6 +45,8 @@ const BOT_KEY = "bot-";
 const BOT_NAME = "电脑";
 /** 电脑每一步之前等多少毫秒：慢 / 中 / 快 */
 const BOT_DELAY: Record<BotSpeed, number> = { slow: 1500, normal: 800, fast: 200 };
+/** 按玩家的设置替他回应吸能（autoLeech.ts）之前等多久：大家能看到一眼"谁在决定吸能"，又不耽误 */
+const AUTO_LEECH_DELAY = 500;
 type BotSpeed = "slow" | "normal" | "fast";
 
 /** 这个服务器上现在开着的房间：房间码 → 房间。同一时间、同一个房间码只能有一个房间 */
@@ -191,6 +194,8 @@ export interface LoggedStep {
     seat: Seat;
     move: Move;
     events: GameEvent[];
+    /** 房间按他的设置替他走的（自动吸能）。只在这一次开着的房间里有：存档里不记，服务器重启、看回放时就没有了 */
+    auto?: true;
 }
 
 /** 每执行一步广播一次：新的局面和刚执行的那一步。开局那一次 step 是 null */
@@ -412,6 +417,13 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             this.scheduleBot();
             return { version: state.version };
         }),
+
+        // 玩家刚改了自动吸能的设置（存在账户里，/api/account/prefs）：正等着谁回应吸能的话，马上按新设置再看一遍。
+        // 已经排着下一步（电脑、自动吸能）的时候不动它：谁都能发这条消息，不能让人一直发、把电脑的计时器一直往后推
+        recheckAuto: () => {
+            if (this.game && this.botTimer === null) this.scheduleBot();
+            return { ok: true };
+        },
 
         // 客户端加入、重连以后用它拿到现在的局面和全部日志
         sync: (): SyncReply => ({
@@ -737,7 +749,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * seat 走一步 move：引擎检查、执行，存档，广播。走不了返回拒绝原因，什么都不变。
      * 走完如果轮到电脑了，排上电脑的下一步
      */
-    private play(seat: Seat, move: Move): RuleError | "save-failed" | null {
+    private play(seat: Seat, move: Move, auto = false): RuleError | "save-failed" | null {
         const game = this.game!;
         const error = validateMove(game, seat, move);
         if (error) return error;
@@ -750,7 +762,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             console.error(e);
             return "save-failed";
         }
-        const step: LoggedStep = { seat, move, events };
+        const step: LoggedStep = { seat, move, events, ...(auto ? { auto: true as const } : {}) };
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);
@@ -835,10 +847,48 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.botTimer?.clear();
         this.botTimer = null;
         if (!this.game || this.game.phase === "ended") return;
+        // 轮到的人设了自动吸能、这一个按设置能自动回应：过一会儿替他回应（autoMove）
+        if (this.autoMove() !== null) {
+            this.botTimer = this.clock.setTimeout(() => this.playAuto(), GameRoom.botDelayMs ?? AUTO_LEECH_DELAY);
+            return;
+        }
         const seat = this.state.activeSeat;
         if (seat < 0 || !this.isBotSeat(seat) || isSetupPlacement(this.game)) return;
         const delay = GameRoom.botDelayMs ?? BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal;
         this.botTimer = this.clock.setTimeout(() => this.botMove(seat), delay);
+    }
+
+    // ---------- 自动吸能（玩家在账户里设的，autoLeech.ts） ----------
+
+    /** 现在要替谁回应吸能：替他走的那一步；不用是 null。设置每次现读（改了马上生效） */
+    private autoMove(): { seat: Seat; move: Move } | null {
+        if (!this.game) return null;
+        return autoLeechMove(this.game, (seat) => {
+            if (this.isBotSeat(seat)) return null;
+            const accountId = this.accountAtSeat(seat);
+            return accountId === null ? null : accounts.prefsOf(accountId).autoLeech;
+        });
+    }
+
+    /** 坐在 seat 号座位上的人的账户；没登录、电脑是 null */
+    private accountAtSeat(seat: Seat): string | null {
+        for (const [token, sessionId] of this.tokens) {
+            if (this.state.players.get(sessionId)?.seat !== seat) continue;
+            const accountId = this.seatAccounts.get(token);
+            if (accountId !== undefined) return accountId;
+        }
+        // 他还没回到房间（服务器重启后、断线了）：存档里这个座位归谁
+        return store.gamePlayers(this.roomId).find((p) => p.seat === seat)?.accountId ?? null;
+    }
+
+    /** 替他回应吸能。等的这一会儿局面可能变了（他自己点了、改了设置）：重新算，不用了就看看是不是轮到电脑 */
+    private playAuto() {
+        this.botTimer = null;
+        const auto = this.autoMove();
+        if (auto === null) return this.scheduleBot();
+        const error = this.play(auto.seat, auto.move, true);
+        if (error === "save-failed") this.scheduleBot();
+        else if (error) console.error(`房间 ${this.roomId}：替座位 ${auto.seat} 自动回应吸能被拒绝了：${error}`);
     }
 
     /** 电脑走一步：从能走的指令里随机挑一条（引擎的 pickRandomMove） */

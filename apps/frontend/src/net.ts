@@ -547,6 +547,20 @@ export async function undoMove() {
     }
 }
 
+/**
+ * 改了自动吸能的设置以后（app/prefs.ts）告诉房间：正等着我回应吸能的话，按新设置马上再看一遍。
+ * 不在房间里、断线了就不用（下次有人能吸能时房间自己会读新设置）；出错也不提示
+ */
+export async function recheckAuto() {
+    const { room, reconnecting } = get();
+    if (!room || reconnecting) return;
+    try {
+        await room.request("recheckAuto");
+    } catch {
+        // 不要紧
+    }
+}
+
 export function clearError() {
     set({ error: null });
 }

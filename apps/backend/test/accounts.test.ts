@@ -219,6 +219,23 @@ describe("账户的接口", () => {
         expect((await call("PATCH", "/api/account/me", { nickname: "x" })).status).toBe(401);
     });
 
+    it("偏好（自动吸能）：要登录；没设过是关着的；能改，格式不对不收，各存各的", async () => {
+        const { call, as, register } = await serve();
+        const { token } = (await register("a@x.com", "小明")).data as unknown as LoginResult;
+        const { token: other } = (await register("b@x.com", "小红")).data as unknown as LoginResult;
+        expect((await call("GET", "/api/account/prefs")).status).toBe(401);
+        expect((await call("PUT", "/api/account/prefs", { autoLeech: { upTo: 3, over: "ask", lastRound: true } })).status).toBe(401);
+        expect((await call("GET", "/api/account/prefs", undefined, as(token))).data).toEqual({ autoLeech: { upTo: 0, over: "ask", lastRound: true } });
+        const mine = { autoLeech: { upTo: 3, over: "decline", lastRound: false } };
+        expect((await call("PUT", "/api/account/prefs", mine, as(token))).data).toEqual(mine);
+        expect((await call("GET", "/api/account/prefs", undefined, as(token))).data).toEqual(mine);
+        for (const bad of [{ autoLeech: { upTo: -1, over: "ask", lastRound: true } }, { autoLeech: { upTo: 3, over: "maybe", lastRound: true } }, { autoLeech: { upTo: 3 } }, { other: 1 }]) {
+            expect((await call("PUT", "/api/account/prefs", bad, as(token))).status, JSON.stringify(bad)).toBe(400);
+        }
+        expect((await call("GET", "/api/account/prefs", undefined, as(token))).data).toEqual(mine);
+        expect((await call("GET", "/api/account/prefs", undefined, as(other))).data).toEqual({ autoLeech: { upTo: 0, over: "ask", lastRound: true } });
+    });
+
     it("改密码：旧密码要对；改完别的设备退出，这一个留着；新密码能登录", async () => {
         const { call, as, register, login } = await serve();
         const { token } = (await register("a@x.com", "小明")).data as unknown as LoginResult;

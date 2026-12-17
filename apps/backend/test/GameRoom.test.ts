@@ -1330,4 +1330,74 @@ describe("GameRoom", () => {
             expect(room.state.players.get(back.sessionId)!.seat).toBe(seat);
         });
     });
+
+    describe("自动吸能（账户偏好里设的，rooms/autoLeech.ts）", () => {
+        const accountOf = (name: string) => accounts.sessionAccount(sessionOf(name))!.id;
+        /** 队列最前面是不是 seat 要付分的吸能 */
+        const paidLeechFor = (state: GameState, seat: Seat) => state.pending[0]?.kind === "leech" && state.pending[0].seat === seat;
+        /** 等服务器替他走：局面版本号变了为止 */
+        async function untilMoved(sync: () => Promise<SyncReply>, version: number): Promise<SyncReply> {
+            for (let i = 0; i < 400; i++) {
+                const reply = await sync();
+                if (reply.state!.version !== version) return reply;
+                await new Promise((resolve) => setTimeout(resolve, 5));
+            }
+            throw new Error("服务器一直没替他回应吸能");
+        }
+
+        it("Bob 一开始没设：吸能要自己点；第一次轮到他吸能时打开（≤2 点吸、超过的不吸）并发 recheckAuto，马上替他回应；之后每次都自动，打到终局，存档能重放", async () => {
+            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：小地图（挨得近），最多打几局，凑够了再停
+            accounts.updatePrefs(accountOf("Bob"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
+            const random = randomFrom(97);
+            let turnedOn = false;
+            let checked = 0;
+            for (let game = 0; game < 12 && checked < 2; game++) {
+                const { room, clients } = await roomWith("Alice", "Bob");
+                await clients[0].request("start", { setupMode: "sets", mapId: "aoi-small" });
+                const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
+                const bobSeat = room.state.players.get(clients[1].sessionId)!.seat;
+                const bob = clients[1];
+                let reply = await clients[0].request("sync");
+                let state = reply.state!;
+                /** 从日志第几步起 Bob 的吸能都该是自动的（这一局开局前就打开了的话是 0） */
+                let onFrom: number | null = turnedOn ? 0 : null;
+                for (let i = 0; state.phase !== "ended"; i++) {
+                    expect(i).toBeLessThan(5000);
+                    if (paidLeechFor(state, bobSeat)) {
+                        // 测试里从来不替 Bob 点：没打开的时候等一会儿，确认服务器不动，再打开
+                        if (onFrom === null) {
+                            await new Promise((resolve) => setTimeout(resolve, 30));
+                            expect((await bob.request("sync")).state!.version).toBe(state.version);
+                            accounts.updatePrefs(accountOf("Bob"), { autoLeech: { upTo: 2, over: "decline", lastRound: false } });
+                            turnedOn = true;
+                            onFrom = reply.steps.length;
+                            await bob.request("recheckAuto");
+                        }
+                        reply = await untilMoved(() => bob.request("sync"), state.version);
+                        state = reply.state!;
+                        continue;
+                    }
+                    const seat = actingSeat(state);
+                    await bySeat.get(seat)!.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
+                    reply = await clients[0].request("sync");
+                    state = reply.state!;
+                }
+                const bobLeeches = onFrom === null ? [] : reply.steps.slice(onFrom).filter((s) => s.seat === bobSeat && s.move.t === "decide" && s.move.choice.kind === "leech");
+                for (const step of bobLeeches) {
+                    // 打开以后 Bob 的吸能全是服务器替他回应的：≤2 点的吸，超过的不吸
+                    expect(step.auto).toBe(true);
+                    const ev = step.events.find((e) => e.type === "leech")! as Extract<typeof step.events[number], { type: "leech" }>;
+                    expect(ev.accepted).toBe(ev.power <= 2);
+                }
+                checked += bobLeeches.length;
+                // Alice 没设：自动的只有 Bob 的
+                expect(reply.steps.filter((s) => s.auto === true).every((s) => s.seat === bobSeat)).toBe(true);
+                // 替他走的就是普通的指令：存档照着重放，结果一样
+                expect(replay(store.load(room.roomId)!).state.finalScores).toEqual(state.finalScores);
+                for (const c of clients) await c.leave();
+            }
+            expect(turnedOn).toBe(true);
+            expect(checked).toBeGreaterThan(1);
+        }, 120_000);
+    });
 });
