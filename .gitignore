@@ -21,3 +21,8 @@ backups/
 __pycache__
 # 写好了、还没投稿的能力文件（M7-6）：从网站的“能力代码”页上传、投稿，走一遍投稿的整条路再进仓库
 ability-drafts/
+
+# 电脑对打、训练跑出来的结果（M9）
+packages/bot/runs/
+packages/bot/train/.venv/
+packages/bot/train/__pycache__/

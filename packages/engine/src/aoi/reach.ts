@@ -60,10 +60,44 @@ export function reachRange(p: PlayerState): number {
     return sailingValue(p) + (p.bonusTile === "riverWorkshop" && !p.passed ? 1 : 0);
 }
 
+// ---------- 够得着的格子记下来（M9-5 提速） ----------
+// getLegalMoves 一次要检查几十条"在这一格改造并建造"，每条都要问这一格够不够得着。以前每问一次都从头算一遍
+// 这位玩家所有建筑能到的范围；现在同一个局面里算一次、记下来，后面直接查。
+//
+// 什么时候重算：记下的结果挂在局面的 hexes（地图上每一格的状态）这个对象上，再按"哪张地图、哪个座位、航行范围几格"分开记，
+// 拿的时候还要对一下 bridges（版图上的桥）是不是同一个对象。所以：
+//  - 新建了建筑、升级、放了时间旅行板块：引擎生成新的 hexes，挂不上旧的，重算
+//  - 推了航行轨、换了回合奖励板块（河边工坊 +1）、拿了"航运"、派系加的航行值：航行范围变了，key 不一样，重算
+//  - 建了桥：引擎生成新的 bridges，对不上，重算
+//  - 只是转换资源、拿收入这类不动地图的：hexes、bridges 还是原来那两个对象，航行范围也一样，直接用记下的
+// 这要求引擎不原地改 hexes、bridges（一直是这样：每一步都生成新的对象，旧局面不变）。
+// 记下的东西挂在 WeakMap 上：局面没人用了，记下的跟着一起回收，不会越攒越多
+
+interface ReachEntry {
+    bridges: GameState["bridges"];
+    reach: ReadonlySet<HexId>;
+}
+const reachCache = new WeakMap<GameState["hexes"], Map<string, ReachEntry>>();
+
+/** 这位玩家够得着的格子（不含时间旅行板块那条特例）。extra：这一次的航行范围另外加几格（蜥蜴 pyc 等） */
+export function reachSet(state: GameState, seat: Seat, extra = 0): ReadonlySet<HexId> {
+    const range = reachRange(state.players[seat]) + extra;
+    const key = `${state.options.mapId}|${seat}|${range}`;
+    let byKey = reachCache.get(state.hexes);
+    if (byKey === undefined) {
+        byKey = new Map();
+        reachCache.set(state.hexes, byKey);
+    }
+    const hit = byKey.get(key);
+    if (hit !== undefined && hit.bridges === state.bridges) return hit.reach;
+    const ownBridges = state.bridges.filter((b) => b.owner === seat);
+    const reach = new Set(hexesInReach(geometryOf(state), reachOrigins(state, seat), range, ownBridges));
+    byKey.set(key, { bridges: state.bridges, reach });
+    return reach;
+}
+
 /** 这一格在不在这位玩家的可达范围内。自己的时间旅行板块所在的格子一定算（在上面建造不用再看够不够得着） */
 export function isInReach(state: GameState, seat: Seat, hex: HexId, extra = 0): boolean {
     if (state.hexes[hex]?.chrono === seat) return true;
-    const ownBridges = state.bridges.filter((b) => b.owner === seat);
-    const reach = hexesInReach(geometryOf(state), reachOrigins(state, seat), reachRange(state.players[seat]) + extra, ownBridges);
-    return reach.includes(hex);
+    return reachSet(state, seat, extra).has(hex);
 }

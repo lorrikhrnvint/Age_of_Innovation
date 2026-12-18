@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { ColyseusTestServer, boot } from "@colyseus/testing";
 import { ALL_FACTION_IDS, DISCIPLINES, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
 import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
+import { BP_BONUS_TILE, BP_FACTION, BP_PLANNING, buildBpTable, serverAi, type BpData } from "@aoi/bot";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
 import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
@@ -1008,6 +1009,161 @@ describe("GameRoom", () => {
         expect([...resumed.state.players.values()].filter((p) => p.bot).map((p) => [p.nickname, p.seat]).sort()).toEqual(names);
         expect((await back.request("sync")).state).toEqual(state);
     });
+
+    // ---------- AI 电脑（M9-3） ----------
+
+    it("AI 电脑：加的时候选 AI；随机电脑和 AI 电脑能来回换；AI 电脑不能开开关；开局时存档里记着是 AI", async () => {
+        const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+        await alice.request("addBot", { ai: true });   // 2 号
+        await alice.request("addBot");                 // 3 号：不写就是随机电脑
+        const botAt = (seat: number) => [...room.state.players.values()].find((p) => p.bot && p.seat === seat)!;
+        expect([botAt(2).ai, botAt(3).ai]).toEqual([true, false]);
+        await expect(bob.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "not-host" });
+
+        // AI 电脑不能开开关；同一条消息里换成 AI 又开开关也不行
+        await expect(alice.request("setBot", { seat: 2, freeResources: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+        await expect(alice.request("setBot", { seat: 3, ai: true, freeTracks: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+        expect([botAt(2).freeResources, botAt(3).ai, botAt(3).freeTracks]).toEqual([false, false, false]);
+
+        // 名字：AI 电脑叫"AI N"，随机电脑叫"电脑 N"，各自从 1 数
+        expect([botAt(2).nickname, botAt(3).nickname]).toEqual(["AI 1", "电脑 1"]);
+
+        // 随机电脑开了开关、选了强度，再换成 AI：开关关掉，强度回到中；名字跟着换成"AI N"
+        await alice.request("setBot", { seat: 3, freeResources: true, freeTracks: true, strength: "high" });
+        await alice.request("setBot", { seat: 3, ai: true });
+        expect([botAt(3).ai, botAt(3).freeResources, botAt(3).freeTracks, botAt(3).strength]).toEqual([true, false, false, "mid"]);
+        expect(botAt(3).nickname).toBe("AI 2");
+        // 只改开关、不换种类：名字不变
+        await alice.request("setBot", { seat: 3, ai: true });
+        expect(botAt(3).nickname).toBe("AI 2");
+        // 换回随机电脑，开关能开了；名字换回"电脑 1"
+        await alice.request("setBot", { seat: 3, ai: false, freeTracks: true });
+        expect([botAt(3).ai, botAt(3).freeTracks, botAt(3).nickname]).toEqual([false, true, "电脑 1"]);
+
+        await alice.request("start", { setupMode: "sets" });
+        const seats = store.load(room.roomId)!.seats.filter((s) => s.bot);
+        expect(seats).toContainEqual({ seat: 2, nickname: "AI 1", seatToken: "", bot: true, ai: true });
+        expect(seats).toContainEqual({ seat: 3, nickname: "电脑 1", seatToken: "", bot: true });
+        // AI 电脑不写进开局设置的 bots（规则和随机电脑一样，只是挑法不同）
+        expect((await alice.request("sync")).state!.options.bots).toEqual([{ seat: 3, freeTracks: true }]);
+        await expect(alice.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "already-started" });
+    });
+
+    it("AI 电脑自己走；初始工坊由房主替它放；离开以后凭存档建回来还是 AI，接着打到终局", async () => {
+        const room = await colyseus.createRoom("game", {});
+        const alice = await colyseus.connectTo(room, join("Alice"));
+        await alice.request("addBot", { ai: true });
+        await alice.request("start", { setupMode: "sets" });
+        const code = room.roomId;
+        const botSeat = botSeatOf(room);
+        const random = randomFrom(83);
+        let state = await untilHuman(() => alice.request("sync"), botSeat);
+        // 打到第 2 轮
+        for (let i = 0; i < 1000 && state.phase !== "ended" && state.round < 2; i++) {
+            await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+            state = await untilHuman(() => alice.request("sync"), botSeat);
+        }
+        expect(state.round).toBe(2);
+        await alice.leave();
+        await waitUntilGone(code);
+
+        const back = await colyseus.sdk.create("game", { ...join("Alice"), resume: code });
+        const resumed = colyseus.getRoomById<GameRoom>(code);
+        expect([botOf(resumed).ai, botOf(resumed).seat]).toEqual([true, botSeat]);
+        for (let i = 0; i < 3000 && state.phase !== "ended"; i++) {
+            await back.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+            state = await untilHuman(() => back.request("sync"), botSeat);
+        }
+        expect(state.phase).toBe("ended");
+        const saved = store.load(code)!;
+        expect(saved.moves.filter((m) => m.seat === botSeat).length).toBeGreaterThan(20);
+        // AI 走的每一步都存了档：重放出来和现在一样（重放不会再让 AI 想一遍）
+        expect(replay(saved).state.finalScores).toEqual(state.finalScores);
+    }, 120000);
+
+    it("AI 电脑开局按 BP 数据选组合（M9-4）：选的是没被别人拿走的组合里胜率最高的", async () => {
+        // 假的 BP 数据：只有派系的胜率不一样（按 FACTION_IDS 的顺序越来越高），颜色、回合奖励板块都一样
+        const base = ALL_FACTION_IDS.slice(0, 12);
+        const names = Object.entries(BP_FACTION);
+        const winOf = (id: string) => 0.1 + 0.05 * base.indexOf(id as OfficialFactionId);
+        const data: BpData = {
+            source: "测试", generated: "", games: 1000,
+            cats: {
+                palace: [],
+                race: names.map(([key, id]) => ({ key, count: 1000, win: winOf(id) })),
+                bon: Object.keys(BP_BONUS_TILE).map((key) => ({ key, count: 1000, win: 0.25 })),
+                color: Object.keys(BP_PLANNING).map((key) => ({ key, count: 1000, win: 0.25 })),
+            },
+            colorWithout: {},
+        };
+        const before = GameRoom.ai;
+        GameRoom.ai = serverAi(buildBpTable(data).table);
+        try {
+            const room = await colyseus.createRoom("game", {});
+            const alice = await colyseus.connectTo(room, join("Alice"));
+            await alice.request("addBot", { ai: true });
+            await alice.request("start", { setupMode: "sets" });
+            const botSeat = botSeatOf(room);
+            const random = randomFrom(97);
+            let state = await untilHuman(() => alice.request("sync"), botSeat);
+            while (state.board.setupSets.filter((s) => s.takenBy !== null).length < 2) {
+                await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+                state = await untilHuman(() => alice.request("sync"), botSeat);
+            }
+            const mine = state.board.setupSets.find((s) => s.takenBy === botSeat)!;
+            const others = state.board.setupSets.filter((s) => s.takenBy !== 1 - botSeat);
+            expect(winOf(mine.faction)).toBe(Math.max(...others.map((s) => winOf(s.faction))));
+        } finally {
+            GameRoom.ai = before;
+        }
+    });
+
+    it("AI+（M9-7）：加的时候选 AI+，叫\"AI+ N\"；三种来回换，名字跟着换；存档记着；AI+ 用 GameRoom.aiPlus 走，AI 用 GameRoom.ai 走", async () => {
+        // 换成数着次数的：看两种 AI 各自用的是哪一个
+        const [ai, aiPlus] = [GameRoom.ai, GameRoom.aiPlus];
+        const used = { ai: 0, plus: 0 };
+        GameRoom.ai = { ...ai, pick: (...args) => { used.ai++; return ai.pick(...args); } };
+        GameRoom.aiPlus = { ...aiPlus, pick: (...args) => { used.plus++; return aiPlus.pick(...args); } };
+        try {
+            const room = await colyseus.createRoom("game", {});
+            const alice = await colyseus.connectTo(room, join("Alice"));
+            await alice.request("addBot", { ai: true, plus: true }); // 1 号
+            await alice.request("addBot", { ai: true });             // 2 号
+            const botAt = (seat: number) => [...room.state.players.values()].find((p) => p.bot && p.seat === seat)!;
+            expect([botAt(1).nickname, botAt(1).ai, botAt(1).plus]).toEqual(["AI+ 1", true, true]);
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI 1", true, false]);
+
+            // AI → AI+ → 随机 → AI（写了 ai 没写 plus 是普通 AI）
+            await alice.request("setBot", { seat: 2, ai: true, plus: true });
+            expect([botAt(2).nickname, botAt(2).plus]).toEqual(["AI+ 2", true]);
+            await alice.request("setBot", { seat: 2, ai: false });
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["电脑 1", false, false]);
+            await alice.request("setBot", { seat: 2, plus: true }); // 只写 plus：随机电脑直接变 AI+
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI+ 2", true, true]);
+            await alice.request("setBot", { seat: 2, ai: true });
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI 1", true, false]);
+            // AI+ 也不能开开关
+            await expect(alice.request("setBot", { seat: 1, freeTracks: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+
+            await alice.request("start", { setupMode: "sets" });
+            const seats = store.load(room.roomId)!.seats.filter((x) => x.bot);
+            expect(seats).toContainEqual({ seat: 1, nickname: "AI+ 1", seatToken: "", bot: true, ai: true, plus: true });
+            expect(seats).toContainEqual({ seat: 2, nickname: "AI 1", seatToken: "", bot: true, ai: true });
+
+            // 打到第 2 轮：两个电脑都走过
+            const random = randomFrom(101);
+            let state = await untilHuman(() => alice.request("sync"), [1, 2]);
+            for (let i = 0; i < 1000 && state.phase !== "ended" && state.round < 2; i++) {
+                await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+                state = await untilHuman(() => alice.request("sync"), [1, 2]);
+            }
+            expect(used.plus).toBeGreaterThan(5);
+            expect(used.ai).toBeGreaterThan(5);
+        } finally {
+            GameRoom.ai = ai;
+            GameRoom.aiPlus = aiPlus;
+        }
+    }, 120000);
 
     // ---------- 账户（M8-1、M8-3） ----------
     describe("旁观（M8-4）", () => {

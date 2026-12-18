@@ -1,0 +1,123 @@
+{
+  "note": "手写的第一版（M9-2，2026-12-18；M9-7 加了 futureRounds = 1）。主配置：强化包开、扩展关",
+  "early": {
+    "values": {
+      "coins": 0.35,
+      "tools": 0.9,
+      "scholars": 1.2,
+      "books": 0.9,
+      "vp": 1,
+      "spades": 2,
+      "powerGain": 0.2,
+      "unlocks": 0.5
+    },
+    "powerBowls": [
+      0,
+      0.05,
+      0.15
+    ],
+    "holdings": 0.4,
+    "income": 1,
+    "special": 2,
+    "passVp": 1,
+    "scienceBonus": 1,
+    "incomeLevel": 0.8,
+    "buildings": {
+      "workshop": 4,
+      "guild": 5.5,
+      "school": 6,
+      "university": 8,
+      "palace": 9
+    },
+    "sailing": 2,
+    "terraforming": 2.5,
+    "scienceLevel": 0.4,
+    "key": 1,
+    "city": 4,
+    "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
+    "relative": 0.3
+  },
+  "mid": {
+    "values": {
+      "coins": 0.35,
+      "tools": 0.9,
+      "scholars": 1.2,
+      "books": 0.9,
+      "vp": 1,
+      "spades": 2,
+      "powerGain": 0.2,
+      "unlocks": 0.5
+    },
+    "powerBowls": [
+      0,
+      0.05,
+      0.15
+    ],
+    "holdings": 0.35,
+    "income": 1,
+    "special": 2,
+    "passVp": 1,
+    "scienceBonus": 1,
+    "incomeLevel": 0.8,
+    "buildings": {
+      "workshop": 3.2,
+      "guild": 4.4,
+      "school": 4.8,
+      "university": 6.4,
+      "palace": 7.2
+    },
+    "sailing": 1,
+    "terraforming": 1,
+    "scienceLevel": 0.4,
+    "key": 1,
+    "city": 4,
+    "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
+    "relative": 0.3
+  },
+  "late": {
+    "values": {
+      "coins": 0.3,
+      "tools": 0.7,
+      "scholars": 0.9,
+      "books": 0.7,
+      "vp": 1,
+      "spades": 1.5,
+      "powerGain": 0.15,
+      "unlocks": 0.3
+    },
+    "powerBowls": [
+      0,
+      0.03,
+      0.1
+    ],
+    "holdings": 0.1,
+    "income": 1,
+    "special": 2,
+    "passVp": 1,
+    "scienceBonus": 1,
+    "incomeLevel": 0.6,
+    "buildings": {
+      "workshop": 1.5,
+      "guild": 2,
+      "school": 2,
+      "university": 2.5,
+      "palace": 2.5
+    },
+    "sailing": 0.3,
+    "terraforming": 0.3,
+    "scienceLevel": 0.2,
+    "key": 0.5,
+    "city": 3,
+    "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
+    "relative": 0.3
+  }
+}
