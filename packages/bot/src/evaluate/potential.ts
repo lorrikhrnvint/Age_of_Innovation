@@ -3,6 +3,7 @@ import {
     CITY_MIN_BUILDINGS, CITY_MIN_POWER, DISCIPLINES, geometryOf, groupHexes, isAdjacent, structureCount, structurePower,
     type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
+import { futureRoundVp } from "./roundAhead.js";
 import type { PhaseWeights } from "./weights.js";
 
 export interface PotentialParts {
@@ -12,6 +13,8 @@ export interface PotentialParts {
     science: number;
     keys: number;
     city: number;
+    /** 以后几轮的回合计分（M9-7） */
+    rounds: number;
 }
 
 /**
@@ -55,5 +58,6 @@ export function potentialParts(state: GameState, seat: Seat, w: PhaseWeights): P
         science: science * w.scienceLevel,
         keys: p.keys * w.key,
         city: cityProgress(state, seat) * w.city,
+        rounds: w.futureRounds === 0 ? 0 : futureRoundVp(state, seat) * w.futureRounds,
     };
 }

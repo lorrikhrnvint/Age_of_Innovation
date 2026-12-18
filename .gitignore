@@ -24,3 +24,5 @@ ability-drafts/
 
 # 电脑对打、训练跑出来的结果（M9）
 packages/bot/runs/
+packages/bot/train/.venv/
+packages/bot/train/__pycache__/

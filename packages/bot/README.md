@@ -46,6 +46,18 @@ npm run smoke -w packages/bot -- --games 30
 
 扩展、两套 DIY、仓库里的民间派系、别的人数和开局方式。每局一个座位坐 AI 电脑（`--ai`，默认线上用的那个），看会不会卡住、报错，AI 的平均分是不是不比随机电脑低。
 
+## 调权重（M9-7）
+
+```bash
+python3 -m venv packages/bot/train/.venv                       # 只要装一次
+packages/bot/train/.venv/bin/pip install cma numpy
+packages/bot/train/.venv/bin/python packages/bot/train/tune.py --name t1
+```
+
+用 CMA-ES 在手写权重上调 30 个系数（`src/tune/params.ts`），每代十几组、每组和手写权重的 AI 电脑（四分之一是随机电脑）打 16 个种子；跑满 50 代以后在没用过的种子上和手写的比。中途停了再跑同一条命令接着跑，`--gens` 可以改大。结果和报告在 `runs/tune/<名字>/`，说明见 `train/tune.py` 开头。
+
+拿调出来的权重单独对比：`AOI_TUNED_WEIGHTS=<权重文件> npm run match -w packages/bot -- --a turnAheadTuned --b turnAhead ...`（`scripts/weightsFile.ts`）。
+
 ## 目录
 
 | 位置 | 放什么 |
@@ -56,6 +68,8 @@ npm run smoke -w packages/bot -- --games 30
 | `src/evaluate/` | 评估函数：已经到手的、每轮都会再来的、潜力，和别人比 |
 | `src/search/` | 挑一步：看 1 步（`onePly.ts`）；走完回合（`turn.ts`）；缺什么补什么（`convertPlan.ts`）；看完整个回合的电脑（`turnAhead.ts`） |
 | `src/weights/` | 权重文件 |
+| `src/tune/` | 调权重：调哪些系数、给一组权重打分 |
+| `train/` | Python：调权重（`tune.py`）。虚拟环境 `.venv` 不进 git |
 | `src/arena/` | 打一局、配对、下结论、写报告。只有计算 |
 | `scripts/` | 在 Mac 上跑的：对打、冒烟测试 |
 | `test/` | 普通测试，进 `npm test` |

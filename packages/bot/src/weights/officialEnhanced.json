@@ -1,5 +1,5 @@
 {
-  "note": "手写的第一版（M9-2，2026-12-18）。主配置：强化包开、扩展关",
+  "note": "手写的第一版（M9-2，2026-12-18；M9-7 加了 futureRounds = 1）。主配置：强化包开、扩展关",
   "early": {
     "values": {
       "coins": 0.35,
@@ -34,6 +34,7 @@
     "scienceLevel": 0.4,
     "key": 1,
     "city": 4,
+    "futureRounds": 1,
     "relative": 0.3
   },
   "mid": {
@@ -70,6 +71,7 @@
     "scienceLevel": 0.4,
     "key": 1,
     "city": 4,
+    "futureRounds": 1,
     "relative": 0.3
   },
   "late": {
@@ -106,6 +108,7 @@
     "scienceLevel": 0.2,
     "key": 0.5,
     "city": 3,
+    "futureRounds": 1,
     "relative": 0.3
   }
 }

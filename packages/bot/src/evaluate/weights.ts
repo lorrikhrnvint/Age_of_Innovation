@@ -50,6 +50,8 @@ export interface PhaseWeights {
     key: number;
     /** 离下一座城市的进度（0～1）乘这个数 */
     city: number;
+    /** 以后几轮的回合计分（左半边）：到那一轮还能做几次被计分的行动 × 每次的分，乘这个数（M9-7，roundAhead.ts） */
+    futureRounds: number;
 
     // ---------- 和别人比 ----------
     /** 减去"别人现在结束能拿的分"的平均数乘这个数：让它少给别人送分 */

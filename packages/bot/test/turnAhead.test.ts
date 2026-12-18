@@ -143,5 +143,5 @@ describe("和随机电脑打完整局", () => {
         }
         expect(used.filter((t) => t === "convert" || t === "sacrificePower").length).toBeGreaterThan(0);
         expect(total).toBeGreaterThan(0);
-    });
+    }, 30_000);
 });

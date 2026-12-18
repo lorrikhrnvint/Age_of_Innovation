@@ -15,6 +15,7 @@
 //   --own-setup     选组合、轮抽由各自的电脑选（初始工坊还是随机放）；不写的话开局只看种子，两边一样（M9-4）
 //
 // onePlyBp（开局按 BP 选的 AI 电脑）要先跑 python3 tools/assets/make_bp_data.py 生成 BP 数据才有。
+// turnAheadTuned（调出来的权重，M9-7）要在命令前写 AOI_TUNED_WEIGHTS=<权重文件>，见 scripts/weightsFile.ts。
 //
 // 中途停了（Ctrl+C、合上盖子）再跑一次同样的命令，跑过的种子不重跑。
 // --seeds 改大了也接着跑；别的参数和上次不一样会拒绝，免得两次的结果混在一起。
@@ -27,8 +28,10 @@ import {
     type MatchConfig, type SeedRecord, type SetupKind,
 } from "../src/index.ts";
 import { registerBpPlayers } from "./bpFile.ts";
+import { registerTunedPlayer } from "./weightsFile.ts";
 
 registerBpPlayers();
+registerTunedPlayer();
 
 function parseArgs(argv: string[]): Record<string, string | true> {
     const out: Record<string, string | true> = {};
