@@ -30,15 +30,34 @@ esac
 # 服务器上的目录（server-setup.sh 建好的）
 AOI_ROOT=/srv/aoi
 
-SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30)
+# 连接复用（12-18）：第一次连服务器时建好一条连接，后面的 remote、ssh.sh 都从这一条走，不再每次重新握手。
+# GitHub 的机器在海外、服务器在国内，每握一次手要一两秒，一次部署要连七八次。
+# 脚本结束时关掉（下面的 close_ssh）；没关掉的（比如 ssh.sh 登录进去以后），闲 120 秒自己断。
+# %C 是“用户、服务器、端口”算出来的一串字符：连不同的服务器（新旧两台）各用各的
+[ -d "$HOME/.ssh" ] || install -d -m 700 "$HOME/.ssh"
+SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30
+    -o ControlMaster=auto -o "ControlPath=$HOME/.ssh/aoi-cm-%C" -o ControlPersist=120)
 
 # 在服务器上执行一条命令：remote "pm2 list"
 remote() {
     ssh "${SSH_OPTS[@]}" "$SSH_USER@$SERVER_IP" "$@"
 }
 
-# 打印一个步骤标题
+# 关掉复用的那条连接（没有就算了）。脚本结束时自动调；自己设了 trap EXIT 的脚本，要在自己的 trap 里也调一下
+close_ssh() {
+    ssh "${SSH_OPTS[@]}" -O exit "$SSH_USER@$SERVER_IP" >/dev/null 2>&1 || true
+}
+trap close_ssh EXIT
+
+# 打印一个步骤标题，顺便写上一步用了几秒（12-18：GitHub 上整个部署脚本只算一步，看不出是哪一段慢）
+_step_name=""
+_step_at=$SECONDS
 step() {
+    if [ -n "$_step_name" ]; then
+        printf '    （%s：%d 秒）\n' "$_step_name" $((SECONDS - _step_at))
+    fi
+    _step_name="${1%% →*}"
+    _step_at=$SECONDS
     printf '\n\033[1;34m==> %s\033[0m\n' "$*"
 }
 

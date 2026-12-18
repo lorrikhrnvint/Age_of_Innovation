@@ -44,19 +44,38 @@ step "部署前先备份存档（服务器上留一份，再传到 OSS）"
 backup_before_deploy
 
 step "上传代码和网页 → $AOI_ROOT/releases/$release"
-remote "mkdir -p $AOI_ROOT/releases/$release/web"
-git archive --format=tar HEAD | remote "tar -x -C $AOI_ROOT/releases/$release"
+# 12-18：代码和网页先在本机放进一个临时目录，打成一个压缩包，一次传上去
+# （原来是两个没压缩的包、连四次服务器；GitHub 的机器在海外、服务器在国内，这段很慢）。
+# 服务器只跑游戏服务器、放打包好的网页，下面这些用不着，不传：
+#   网页的源代码（apps/frontend/src、public；网页传的是打包好的 dist）、各处的测试、模板、
+#   做贴图、地图、字体的工具，GitHub 的工作流。
+# 要传的：apps/backend、packages/（不含测试）、tools/deploy（pm2 的配置、服务器上跑的脚本）、根目录的 package.json 和 package-lock.json，
+#   还有 apps/frontend/package.json（npm 的 workspaces 要找得到它）
+stage=$(mktemp -d)
+trap 'rm -rf "$stage" "$stage.tgz"; close_ssh' EXIT
+git archive --format=tar HEAD -- . \
+    ':(exclude)apps/frontend/src' ':(exclude)apps/frontend/public' \
+    ':(glob,exclude)apps/*/test/**' ':(glob,exclude)packages/*/test/**' ':(exclude)packages/community/templates' \
+    ':(exclude)tools/assets' ':(exclude)tools/maps' ':(exclude)tools/fonts' ':(exclude).github' \
+    | tar -x -C "$stage"
+mkdir "$stage/web"
 # COPYFILE_DISABLE=1：别让 Mac 的 tar 夹带 ._ 开头的隐藏文件
 # 贴图不传（服务器上有共用的一份），下面链接过去
-COPYFILE_DISABLE=1 tar -c --exclude=./game-assets -C apps/frontend/dist . \
-    | remote "tar -x --warning=no-unknown-keyword -C $AOI_ROOT/releases/$release/web"
-remote "ln -sfn $AOI_ROOT/shared/game-assets $AOI_ROOT/releases/$release/web/game-assets"
+COPYFILE_DISABLE=1 tar -c --exclude=./game-assets -C apps/frontend/dist . | tar -x -C "$stage/web"
+COPYFILE_DISABLE=1 tar -c -C "$stage" . | gzip -6 > "$stage.tgz"
+echo "压缩包 $(($(wc -c < "$stage.tgz") / 1024)) KB"
+remote "set -e
+    mkdir -p $AOI_ROOT/releases/$release
+    tar -xz --warning=no-unknown-keyword -C $AOI_ROOT/releases/$release
+    ln -sfn $AOI_ROOT/shared/game-assets $AOI_ROOT/releases/$release/web/game-assets" < "$stage.tgz"
+rm -rf "$stage" "$stage.tgz"
 
 step "在服务器上装依赖，切换到新版本，重启游戏服务器"
 remote "set -e
     cd $AOI_ROOT/releases/$release
     ln -sfn $AOI_ROOT/data apps/backend/data          # 存档放在 releases 外面，换版本不会丢
-    npm ci --workspace apps/backend --include-workspace-root --no-audit --no-fund --loglevel=error
+    # --prefer-offline：服务器的 npm 缓存里有的包直接用，不再一个个去问镜像有没有更新（锁文件里版本是定死的）
+    npm ci --workspace apps/backend --include-workspace-root --prefer-offline --no-audit --no-fund --loglevel=error
     node packages/community/scripts/gen-index.mjs     # 传上来的是提交里的那一份登记表，可能比能力文件旧（见上面“生成登记表”）
     ln -sfn $AOI_ROOT/releases/$release $AOI_ROOT/current
     pm2 startOrReload $AOI_ROOT/current/tools/deploy/ecosystem.config.cjs --update-env
@@ -83,4 +102,4 @@ remote "for i in \$(seq 1 30); do
     done
     echo '30 秒还没起来，看看日志：'; pm2 logs aoi --lines 40 --nostream; exit 1"
 
-step "部署好了：$SITE_URL"
+step "部署好了：$SITE_URL（一共 ${SECONDS} 秒）"
