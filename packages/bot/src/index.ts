@@ -1,5 +1,5 @@
 // 电脑玩家包的入口。后端只从这里拿东西。
-// M9-1：评测台。M9-2 起加 AI 电脑。
+// M9-1：评测台。M9-2 起加 AI 电脑。M9-6：看完整个回合
 export * from "./random.js";
 export * from "./player.js";
 export * from "./players.js";
@@ -13,6 +13,9 @@ export * from "./evaluate/longTerm.js";
 export * from "./evaluate/potential.js";
 export * from "./evaluate/evaluate.js";
 export * from "./search/onePly.js";
+export * from "./search/turn.js";
+export * from "./search/convertPlan.js";
+export * from "./search/turnAhead.js";
 export * from "./weights/index.js";
 export * from "./setup/bpData.js";
 export * from "./setup/bpRates.js";

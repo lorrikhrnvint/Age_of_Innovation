@@ -1,6 +1,7 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
 import { randomPlayer, type Player } from "./player.js";
 import { onePlyPlayer } from "./search/onePly.js";
+import { turnAheadPlayer } from "./search/turnAhead.js";
 import { bpPicker } from "./setup/bpPick.js";
 import type { BpTable } from "./setup/bpRates.js";
 import { OFFICIAL_ENHANCED } from "./weights/index.js";
@@ -13,17 +14,26 @@ export function onePlyBp(table: BpTable): Player {
     return onePlyPlayer("onePlyBp", "看 1 步的 AI 电脑，开局按 BP 数据选胜率高的（M9-4）", OFFICIAL_ENHANCED, bpPicker(table));
 }
 
-/** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
-export const SERVER_AI: Player = onePlyV1;
+/** M9-6：每个候选走到回合结束再打分；资源差一点的主行动配最省的转换补上。开局随机挑 */
+export const turnAheadV1 = turnAheadPlayer("turnAhead", "看完整个回合的 AI 电脑，缺什么补什么（M9-6），开局随机选", OFFICIAL_ENHANCED);
 
-/** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4） */
+/** M9-6，开局按 BP 数据选 */
+export function turnAheadBp(table: BpTable): Player {
+    return turnAheadPlayer("turnAheadBp", "看完整个回合的 AI 电脑，缺什么补什么，开局按 BP 数据选（M9-6）", OFFICIAL_ENHANCED, bpPicker(table));
+}
+
+/** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
+export const SERVER_AI: Player = turnAheadV1;
+
+/** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
-    return table === null ? SERVER_AI : onePlyBp(table);
+    return table === null ? SERVER_AI : turnAheadBp(table);
 }
 
 const registry = new Map<string, Player>([
     [randomPlayer.name, randomPlayer],
     [onePlyV1.name, onePlyV1],
+    [turnAheadV1.name, turnAheadV1],
 ]);
 
 /** 现在能拿来对打的电脑 */

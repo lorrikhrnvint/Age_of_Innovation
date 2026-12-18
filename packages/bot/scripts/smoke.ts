@@ -4,12 +4,12 @@
 //   npm run smoke -w packages/bot -- --games 30
 //   npm run smoke -w packages/bot -- --only DIY   只跑名字里带"DIY"的配置
 //
-// 每一局有一个座位坐 AI 电脑（--ai，默认 onePly），别的座位是随机电脑；AI 坐哪个座位按局轮换。
+// 每一局有一个座位坐 AI 电脑（--ai，默认线上用的那个 SERVER_AI），别的座位是随机电脑；AI 坐哪个座位按局轮换。
 // 除了"有没有出错"，再看 AI 的平均分是不是不比随机电脑低（局数少，只是粗看；差得多才标 ⚠）。
 // 民间派系只有仓库里的两个（野牛族、熔岩族）。派系工坊里录的派系在服务器的数据库里，这里拿不到。
 import { COMMUNITY_FACTIONS, registerCommunity } from "@aoi/community";
 import { FACTION_IDS, diyFactionsOf, type FactionId, type SetupOptions } from "@aoi/engine/aoi";
-import { playGame, playerByName, randomPlayer, setupModeOf, type GameResult } from "../src/index.ts";
+import { SERVER_AI, playGame, playerByName, randomPlayer, setupModeOf, type GameResult } from "../src/index.ts";
 
 const argv = process.argv.slice(2);
 const gamesArg = argv.indexOf("--games");
@@ -18,7 +18,7 @@ if (!Number.isInteger(GAMES) || GAMES < 1) throw new Error("--games 要是正整
 const onlyArg = argv.indexOf("--only");
 const ONLY = onlyArg >= 0 ? argv[onlyArg + 1] : undefined;
 const aiArg = argv.indexOf("--ai");
-const AI = playerByName(aiArg >= 0 ? argv[aiArg + 1] : "onePly");
+const AI = aiArg >= 0 ? playerByName(argv[aiArg + 1]) : SERVER_AI;
 
 registerCommunity();
 const community = COMMUNITY_FACTIONS.map((m) => m.def.id as FactionId);

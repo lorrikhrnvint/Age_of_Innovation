@@ -4,18 +4,21 @@
 //
 // 在 Mac 上也能跑：npx tsx packages/bot/scripts/speed.ts
 // 打几局 2 人局、几局 4 人局（AI 一个，别的是随机电脑），只量 AI 想的那一下（不含引擎列出能走的指令）。
-// 参数：--games 每种人数打几局，默认 3
+// 参数：--games 每种人数打几局，默认 3；--ai 量哪个电脑（名字），默认线上用的那个
 import { applyMove, createGame, getLegalMoves, pickRandomMove, toPublicState } from "@aoi/engine/aoi";
-import { DEFAULT_CONFIG, SERVER_AI, optionsOf, streamFor } from "../src/index.ts";
+import { DEFAULT_CONFIG, SERVER_AI, optionsOf, playerByName, streamFor } from "../src/index.ts";
 
 const argv = process.argv.slice(2);
 const gamesArg = argv.indexOf("--games");
 const GAMES = gamesArg >= 0 ? Number(argv[gamesArg + 1]) : 3;
+const aiArg = argv.indexOf("--ai");
+const AI = aiArg >= 0 ? playerByName(argv[aiArg + 1]) : SERVER_AI;
+console.log(`量的是 ${AI.name}`);
 
 for (const players of [2, 4]) {
     const times: number[] = [];
     for (let seed = 1; seed <= GAMES; seed++) {
-        let state = createGame(optionsOf({ ...DEFAULT_CONFIG, a: SERVER_AI.name, b: "random", players }), `speed-${seed}`);
+        let state = createGame(optionsOf({ ...DEFAULT_CONFIG, a: AI.name, b: "random", players }), `speed-${seed}`);
         const random = streamFor(seed, "speed");
         while (state.phase !== "ended") {
             const seat = state.pending[0]?.seat ?? state.turn!.seat;
@@ -23,7 +26,7 @@ for (const players of [2, 4]) {
             let move;
             if (seat === 0 && state.phase !== "setup") {
                 const start = performance.now();
-                move = SERVER_AI.pick(toPublicState(state), seat, moves, random);
+                move = AI.pick(toPublicState(state), seat, moves, random);
                 times.push(performance.now() - start);
             } else {
                 move = pickRandomMove(state, moves, random);

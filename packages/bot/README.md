@@ -8,15 +8,18 @@
 |---|---|
 | `random` | 随机电脑（引擎的 `pickRandomMove`，线上现在用的那个） |
 | `onePly` | 看 1 步的 AI 电脑，手写权重（M9-2）。每条能走的指令试走一下、打分、挑最高的 |
+| `onePlyBp` | 同上，开局按 BP 数据选（M9-4）。要先有 BP 数据（`python3 tools/assets/make_bp_data.py`），评测脚本读到了才登记 |
+| `turnAhead` | 看完整个回合的 AI 电脑（M9-6）：每个候选一直走到回合结束再打分；资源差一点的主行动配一套最省的转换补上；最后一轮 pass 前把剩余资源换成分 |
+| `turnAheadBp` | 同上，开局按 BP 数据选。线上房间用的就是它（没有 BP 数据时用 `turnAhead`） |
 
 评估函数在 `src/evaluate/`，权重在 `src/weights/officialEnhanced.json`。
 
-线上房间里的"AI 电脑"用的是 `src/players.ts` 的 `SERVER_AI`（现在是 `onePly`）。换成更强的版本只改那一行。
+线上房间里的"AI 电脑"用的是 `src/players.ts` 的 `SERVER_AI` 和 `serverAi`（现在是 `turnAhead`，有 BP 数据时开局按 BP 选）。换成更强的版本改那两处。
 
 ## AI 一步想多久
 
 ```bash
-npm run speed -w packages/bot                                          # Mac 上
+npm run speed -w packages/bot                                          # Mac 上（-- --ai onePly 量别的电脑）
 cd /srv/aoi/current && node --import tsx packages/bot/scripts/speed.ts   # 服务器上
 ```
 
@@ -41,7 +44,7 @@ npm run smoke -w packages/bot                 # 主配置以外的内容各跑 1
 npm run smoke -w packages/bot -- --games 30
 ```
 
-扩展、两套 DIY、仓库里的民间派系、别的人数和开局方式。每局一个座位坐 AI 电脑（`--ai`，默认 `onePly`），看会不会卡住、报错，AI 的平均分是不是不比随机电脑低。
+扩展、两套 DIY、仓库里的民间派系、别的人数和开局方式。每局一个座位坐 AI 电脑（`--ai`，默认线上用的那个），看会不会卡住、报错，AI 的平均分是不是不比随机电脑低。
 
 ## 目录
 
@@ -51,7 +54,7 @@ npm run smoke -w packages/bot -- --games 30
 | `src/players.ts` | 能拿来对打的电脑，按名字登记 |
 | `src/random.ts` | 按名字取一串随机数 |
 | `src/evaluate/` | 评估函数：已经到手的、每轮都会再来的、潜力，和别人比 |
-| `src/search/` | 挑一步：看 1 步 |
+| `src/search/` | 挑一步：看 1 步（`onePly.ts`）；走完回合（`turn.ts`）；缺什么补什么（`convertPlan.ts`）；看完整个回合的电脑（`turnAhead.ts`） |
 | `src/weights/` | 权重文件 |
 | `src/arena/` | 打一局、配对、下结论、写报告。只有计算 |
 | `scripts/` | 在 Mac 上跑的：对打、冒烟测试 |
