@@ -12,6 +12,7 @@ import { bridgeOptions } from "./bridge.js";
 import { factionOf, swapTowerOptions, upgradeWorkshopOptions } from "./faction.js";
 import { futuristSetups } from "./futurist.js";
 import { riverCityOptions } from "./city.js";
+import { isStacked } from "./stack.js";
 import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { decisionGroup, focusDecision } from "./decide.js";
@@ -191,9 +192,10 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
             }
         }
     }
-    // 升级：自己的每座建筑，升成每一种
+    // 升级：自己的每座建筑，升成每一种。拆过的格子（改造家）永久不能升级，不列
     for (const hex of landHexes(state)) {
         if (state.hexes[hex].structure?.owner !== seat) continue;
+        if (isStacked(state.hexes[hex])) continue;
         for (const to of UPGRADE_TO) moves.push({ t: "upgrade", hex, to });
     }
     moves.push({ t: "advanceTrack", track: "sailing" }, { t: "advanceTrack", track: "terraforming" });
@@ -207,8 +209,8 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         moves.push({ t: "powerAction", id, occupied: true }); // 魔术师、机械人（DIY）的特殊行动
         if (payCoins) moves.push({ t: "powerAction", id, pay: "coins" }, { t: "powerAction", id, occupied: true, pay: "coins" });
     }
-    // 书本行动：每一种付法；"免费升行会"再配上每个工坊，或者不升
-    const workshops = landHexes(state).filter((hex) => state.hexes[hex].structure?.owner === seat && state.hexes[hex].structure?.type === "workshop");
+    // 书本行动：每一种付法；"免费升行会"再配上每个工坊，或者不升。拆过的格子（改造家）不能升，不列
+    const workshops = landHexes(state).filter((hex) => state.hexes[hex].structure?.owner === seat && state.hexes[hex].structure?.type === "workshop" && !isStacked(state.hexes[hex]));
     // 开了"无视资源"的电脑不用真的付书：只列一种付法就够了（手上一本都没有也能做）
     const splits = (total: number) => (p.free?.resources === true ? bookSplits(total).slice(0, 1) : bookSplits(total, p.books));
     // 这轮已经有人做过的：机械人（DIY）的派系特殊行动照样能做（occupied）
@@ -256,7 +258,10 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         } else if (special.building !== "downgradeSchool") moves.push({ t: "specialAction", source });
         if (special.building !== undefined) {
             for (const hex of landHexes(state)) {
-                if (state.hexes[hex].structure?.owner === seat) moves.push({ t: "specialAction", source, hex });
+                if (state.hexes[hex].structure?.owner !== seat) continue;
+                // 宫殿板块 3、4 要升 / 降这一格的建筑，拆过的格子做不了，不列
+                if (isStacked(state.hexes[hex])) continue;
+                moves.push({ t: "specialAction", source, hex });
             }
         }
     }

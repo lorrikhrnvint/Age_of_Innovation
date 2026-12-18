@@ -2,6 +2,7 @@
 // 用处：随机对局测试；登记的派系的准入测试（packages/community）。引擎自己打牌的时候不调用它。
 import { BRIDGES_TOTAL, BUILDINGS_TOTAL, CHRONO_TOTAL, DISCIPLINES, SCHOLARS_TOTAL, SCIENCE_MAX, UNLOCKS_TOTAL } from "./constants.js";
 import { chronoLeft } from "./chrono.js";
+import { structuresOn } from "./stack.js";
 import { unlocksLeft } from "./unlock.js";
 import type { BuildingType, GameState } from "./types.js";
 
@@ -32,7 +33,8 @@ export function invariantErrors(state: GameState): string[] {
         // 建筑：规划板上剩下的 + 地图上的 = 总数
         for (const b of BUILDINGS) {
             const onMap = Object.values(state.hexes)
-                .filter((h) => h.structure?.owner === p.seat && h.structure.type === b && !h.structure.neutral).length;
+                .flatMap((h) => structuresOn(h))
+                .filter((s) => s.owner === p.seat && s.type === b && !s.neutral).length;
             check(p.buildingsLeft[b] + onMap === BUILDINGS_TOTAL[b], `${who} 的${b}数不对`);
         }
         // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 = 7
@@ -50,6 +52,14 @@ export function invariantErrors(state: GameState): string[] {
     check(chronoLeft(state) >= 0, `时间旅行板块超过 ${CHRONO_TOTAL} 个`);
     for (const [id, h] of Object.entries(state.hexes)) {
         if (h.chrono !== undefined) check(h.structure === null, `${id} 上同时有时间旅行板块和建筑`);
+        // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市
+        if (h.second !== undefined) {
+            check(h.structure !== null, `${id} 上有第二座建筑，第一座却是空的`);
+            check(h.structure !== null && h.second.owner === h.structure.owner, `${id} 上两座建筑不是同一个人的`);
+            check(h.structure !== null && h.second.city === h.structure.city, `${id} 上两座建筑不在同一座城市里`);
+            // 一格最多一个附楼：拆出来的第二座不挂附楼（秋源 12-18 定）
+            check(h.second.annex === false, `${id} 上的第二座建筑挂了附楼（一格只能有一个附楼）`);
+        }
     }
     // 每门学科 12 级最多一个人
     for (const d of DISCIPLINES) {

@@ -12,6 +12,7 @@ import { flightFrom, groupHexes, reachFrom, tunnelFrom } from "./map.js";
 import { chronoPenalty } from "./chrono.js";
 import { chronoHexesOf, geometryOf, sailingValue, structuresOf } from "./reach.js";
 import { rankPoints } from "./scoring.js";
+import { buildingsOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type { FinalScore, GameEvent, GameState, HexId, PlayerState, Seat } from "./types.js";
 
@@ -34,7 +35,9 @@ export function largestArea(state: GameState, seat: Seat): number {
         return [h, new Set([...near, ...(fly ? flightFrom(geo, h) : []), ...(tunnel ? tunnelFrom(geo, h) : [])])];
     }));
     const linked = (a: HexId, b: HexId) => reach.get(a)!.has(b);
-    return Math.max(0, ...groupHexes(own, linked).map((group) => group.filter((h) => buildings.includes(h)).length));
+    // 一格有两座建筑（改造家拆出来的）的算两座：连片按座数排名，这一格算两块地
+    const count = new Map(buildings.map((h) => [h, buildingsOn(state.hexes[h])]));
+    return Math.max(0, ...groupHexes(own, linked).map((group) => group.reduce((sum, h) => sum + (count.get(h) ?? 0), 0)));
 }
 
 /** 剩下的资源值多少金币 */

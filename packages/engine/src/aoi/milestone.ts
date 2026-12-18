@@ -5,14 +5,16 @@
 // applyMove 收尾时查一次（和未来人的 30 / 40 分同一个位置）。开局摆放时、游戏结束以后不查
 import { structurePower } from "./city.js";
 import { factionOf, factionReward } from "./faction.js";
+import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type { Decision, GameEvent, GameState, Seat } from "./types.js";
 
-/** 版图上 seat 自己的建筑（中立的也算）能量值合计，附楼 +1 */
+/** 版图上 seat 自己的建筑（中立的也算）能量值合计，附楼 +1。拆过的格子两座都算 */
 export function buildingPowerTotal(state: GameState, seat: Seat): number {
     let total = 0;
     for (const h of Object.values(state.hexes)) {
-        if (h.structure !== null && h.structure.owner === seat) total += structurePower(h.structure, state);
+        if (h.structure === null || h.structure.owner !== seat) continue;
+        for (const s of structuresOn(h)) total += structurePower(s, state);
     }
     return total;
 }

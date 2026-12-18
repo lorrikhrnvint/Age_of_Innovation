@@ -6,6 +6,7 @@ import { bookActionDef } from "./content/tiles.js";
 import { structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { occupiedSpecialError } from "./powerActions.js";
+import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
     BookActionId, BookPayment, Decision, GameEvent, GameState, HexId, ResourceBundle, RuleError, Seat,
@@ -25,9 +26,11 @@ function isValidPayment(books: BookPayment, cost: number): boolean {
 /** 免费升行会：不填 hex 就是放弃升级；填了的话，hex 上要有自己的工坊（不能是中立建筑），规划板上还有行会 */
 function validateFreeGuild(state: GameState, seat: Seat, hex: HexId | undefined): RuleError | null {
     if (hex === undefined) return null;
-    const s = state.hexes[hex]?.structure;
+    const h = state.hexes[hex];
+    const s = h?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
     if (s.neutral || s.type !== "workshop") return "cannot-upgrade";
+    if (isStacked(h)) return "cannot-upgrade"; // 拆过的格子（改造家）永久不能再升级
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
@@ -66,7 +69,9 @@ export function applyBookAction(
 
     // 直接拿的东西照这局用的那一份（官方 / DIY 平衡，content/tiles.ts）：固定拿的，加上自己每座行会、每座工坊另拿的
     const def = bookActionDef(id, state.options);
-    const count = (type: "guild" | "workshop") => structuresOf(state, seat).filter((h) => state.hexes[h].structure!.type === type).length;
+    // 拆过的格子（改造家）两座都算，所以摊开数
+    const count = (type: "guild" | "workshop") =>
+        structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).filter((s) => s.type === type).length;
     let gain: ResourceBundle = def.gain ?? {};
     if (def.perGuild !== undefined) gain = addBundles(gain, scaleBundle(def.perGuild, count("guild")));
     if (def.perWorkshop !== undefined) gain = addBundles(gain, scaleBundle(def.perWorkshop, count("workshop")));

@@ -8,6 +8,7 @@ import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
+import { structuresOn } from "./stack.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
     Bridge, CityTileId, Decision, GameEvent, GameState, HexId, HexState, MapGeometry, PlayerState, RuleError, Seat, Structure,
@@ -66,7 +67,7 @@ function isCityGroup(
     hexes: Record<HexId, HexState>, group: HexId[], minPower: number, bridges: Bridge[] = [], bridgePower = 0,
     minBuildings = CITY_MIN_BUILDINGS, ext?: CityExt,
 ): boolean {
-    const structures = group.map((id) => hexes[id].structure!);
+    const structures = group.flatMap((id) => structuresOn(hexes[id]));
     const within = bridgesWithin(bridges, group).length;
     const power = structures.reduce((sum, s) => sum + structurePower(s, ext?.state), 0) + bridgePower * within;
     const count = structures.reduce((sum, s) => sum + structureCount(s), 0) + (ext?.bridgeCount ?? 0) * within;
@@ -176,11 +177,21 @@ export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Appl
 
 // ---------- 组成城市、选城市板块 ----------
 
-/** 把这些格子上的建筑都标成属于第 cityId 座城市 */
+/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标） */
 function joinCity(hexes: Record<HexId, HexState>, ids: HexId[], cityId: number): Record<HexId, HexState> {
     const result = { ...hexes };
-    for (const id of ids) result[id] = { ...hexes[id], structure: { ...hexes[id].structure!, city: cityId } };
+    for (const id of ids) {
+        const h = hexes[id];
+        const structure = { ...h.structure!, city: cityId };
+        result[id] = h.second === undefined ? { ...h, structure } : { ...h, structure, second: { ...h.second, city: cityId } };
+    }
     return result;
+}
+
+/** 这一格属于哪座城市：看主建筑；拆过的格子两座一定同属一座城市 */
+function cityOf(h: HexState): number | null {
+    if (h.structure !== null) return h.structure.city;
+    return h.second === undefined ? null : h.second.city;
 }
 
 /** 新城市选城市板块的决策。城市板块被拿光的那种不能选；全部拿光了返回 null（21 张，实际上拿不完） */
@@ -206,8 +217,8 @@ export function updateCities(state: GameState, seat: Seat): Applied {
 
     // 1. 归入已有的城市
     for (const group of groupHexes(structuresOf(state, seat), linked)) {
-        const cityId = group.map((id) => hexes[id].structure!.city).find((c) => c !== null);
-        const joining = group.filter((id) => hexes[id].structure!.city === null);
+        const cityId = group.map((id) => cityOf(hexes[id])).find((c) => c !== null);
+        const joining = group.filter((id) => cityOf(hexes[id]) === null);
         if (cityId === undefined || cityId === null || joining.length === 0) continue;
         hexes = joinCity(hexes, joining, cityId);
         cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...c.hexes, ...joining].sort() } : c));

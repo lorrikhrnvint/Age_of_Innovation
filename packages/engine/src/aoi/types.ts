@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 48; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）
+export const CONTRACT_VERSION = 49; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）
 
 // ---------- 基础 ----------
 
@@ -289,6 +289,12 @@ export interface Structure {
 export interface HexState {
     terrain: Terrain;
     structure: Structure | null;
+    /**
+     * 同一格上的第二座建筑（改造家拆出来的那一座）。平常没有这一项。
+     * 有它时这一格算"拆过了"：永久不能拆分、升级、降级（stack.ts 的 isStacked）。
+     * 两座一定是同一个人的，城市编号也一样
+     */
+    second?: Structure;
     /**
      * 时间旅行板块（过去与未来扩展）：哪位玩家放的（板块上有他的 1 个学者）。没有时不写这一项。
      * 放着时别人不能在这格改造、建造；放的人以后在这格建了建筑，板块拿走、学者回到他手上

@@ -12,6 +12,7 @@ import { innovationPassVp } from "./innovation.js";
 import { palacePassVp } from "./palace.js";
 import { sacrificePower } from "./power.js";
 import { structuresOf } from "./reach.js";
+import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type { BonusTileId, BuildingType, Decision, GameEvent, GameState, PlayerState, RuleError, Seat } from "./types.js";
 
@@ -24,9 +25,11 @@ export function validatePass(state: GameState, seat: Seat, bonusTile: BonusTileI
     return null;
 }
 
-/** 这位玩家有几座 types 里的建筑 */
+/** 这位玩家有几座 types 里的建筑（拆过的格子两座都算） */
 function countBuildings(state: GameState, seat: Seat, types: BuildingType[]): number {
-    return structuresOf(state, seat).filter((h) => types.some((t) => t === state.hexes[h].structure!.type)).length;
+    return structuresOf(state, seat)
+        .flatMap((h) => structuresOn(state.hexes[h]))
+        .filter((s) => types.some((t) => t === s.type)).length;
 }
 
 /**

@@ -13,6 +13,7 @@ import { geometryOf, structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { advanceTrackFree } from "./tracks.js";
+import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
     BookColor, BookPayment, Decision, GameEvent, GameState, InnovationId, InnovationSpace, PlayerState, ResourceBundle,
@@ -100,11 +101,13 @@ export function applyDevelopInnovation(state: GameState, seat: Seat, tile: Innov
 /** 数一数 seat 有几个 count（含义见 InnovationCount） */
 export function innovationCount(state: GameState, seat: Seat, count: InnovationCount): number {
     const own = structuresOf(state, seat);
+    // 拆过的格子（改造家）两座都算：按建筑数的几项都要摊开数，不能只数每格的第一座
+    const all = own.flatMap((h) => structuresOn(state.hexes[h]));
     const p = state.players[seat];
     switch (count) {
         case "school":
         case "workshop":
-            return own.filter((h) => state.hexes[h].structure!.type === count).length;
+            return all.filter((s) => s.type === count).length;
         case "cityTile":
             return p.cityTiles.length;
         case "topTwoLevels": {
@@ -119,14 +122,14 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             return groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).length;
         }
         case "building":
-            return own.length;
+            return all.length;
         case "largestGroup": {
             const geo = geometryOf(state);
             const bridges = state.bridges.filter((b) => b.owner === seat);
             return Math.max(0, ...groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).map((g) => g.length));
         }
         case "power":
-            return own.reduce((sum, h) => sum + structurePower(state.hexes[h].structure!, state), 0);
+            return all.reduce((sum, s) => sum + structurePower(s, state), 0);
     }
 }
 
@@ -139,7 +142,7 @@ export function innovationPoints(state: GameState, seat: Seat, points: NonNullab
 
 /** seat 地图上有几种不同形状的建筑（建筑学）。中立建筑按它的形状算 */
 export function buildingShapes(state: GameState, seat: Seat): number {
-    return new Set(structuresOf(state, seat).map((h) => state.hexes[h].structure!.type)).size;
+    return new Set(structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).map((s) => s.type)).size;
 }
 
 /**
@@ -213,7 +216,9 @@ export function innovationPassVp(state: GameState, seat: Seat): number {
     for (const tile of state.players[seat].innovations) {
         const pass = innovationDef(tile, state.options).pass;
         if (pass === undefined) continue;
-        const count = structuresOf(state, seat).filter((h) => state.hexes[h].structure!.type === pass.building).length;
+        const count = structuresOf(state, seat)
+            .flatMap((h) => structuresOn(state.hexes[h]))
+            .filter((s) => s.type === pass.building).length;
         vp += pass.each !== undefined ? count * pass.each : (pass.tiers!.find(([min]) => count >= min)?.[1] ?? 0);
     }
     return vp;
