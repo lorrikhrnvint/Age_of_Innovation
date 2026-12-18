@@ -50,15 +50,15 @@ describe("解析地图", () => {
 
 describe("邻居", () => {
     it("A 行（不错开）的格子：下一行取左下、右下是同列和前一列", () => {
-        expect(neighbors(geo, "A2").sort()).toEqual(["A1", "A3", "B1", "B2"]);
+        expect([...neighbors(geo, "A2")].sort()).toEqual(["A1", "A3", "B1", "B2"]);
     });
 
     it("B 行（向右错开）的格子：上下两行取同列和后一列", () => {
-        expect(neighbors(geo, "B2").sort()).toEqual(["A2", "A3", "B1", "B3", "C2", "C3"]);
+        expect([...neighbors(geo, "B2")].sort()).toEqual(["A2", "A3", "B1", "B3", "C2", "C3"]);
     });
 
     it("地图边上的格子邻居少", () => {
-        expect(neighbors(geo, "A1").sort()).toEqual(["A2", "B1"]);
+        expect([...neighbors(geo, "A1")].sort()).toEqual(["A2", "B1"]);
     });
 
     it("相邻判断：共用边，或者有桥", () => {

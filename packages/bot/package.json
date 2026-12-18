@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "match": "tsx scripts/match.ts",
     "smoke": "tsx scripts/smoke.ts",
-    "speed": "tsx scripts/speed.ts"
+    "speed": "tsx scripts/speed.ts",
+    "legal-snapshot": "tsx scripts/legalSnapshot.ts"
   },
   "dependencies": {
     "@aoi/engine": "*"

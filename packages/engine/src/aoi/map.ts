@@ -36,6 +36,28 @@ export function initialHexes(geo: MapGeometry): Record<HexId, HexState> {
     return result;
 }
 
+// ---------- 只和地图有关的结果记下来（M9-5 提速） ----------
+// 邻居、经过河流够得着的格子、能架桥到哪、隧道、飞行：这些只看地图，和局面无关。地图解析好以后不会再变，
+// 所以按地图记，算一次以后直接拿。记下的数组是冻住的（Object.freeze）：调用的地方只能读，要是哪里改它会直接报错，
+// 不会悄悄把记下的结果弄坏
+
+const geoCaches = new WeakMap<MapGeometry, Map<string, readonly HexId[]>>();
+
+/** 按地图记：key 一样就拿记下的，没有就算一次、冻住、记下 */
+function remembered(geo: MapGeometry, key: string, compute: () => HexId[]): HexId[] {
+    let cache = geoCaches.get(geo);
+    if (cache === undefined) {
+        cache = new Map();
+        geoCaches.set(geo, cache);
+    }
+    let result = cache.get(key);
+    if (result === undefined) {
+        result = Object.freeze(compute());
+        cache.set(key, result);
+    }
+    return result as HexId[];
+}
+
 // odd-r 排法下 6 个方向的（行偏移, 列偏移）
 const EVEN_ROW_DIRS: [number, number][] = [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]];
 const ODD_ROW_DIRS: [number, number][] = [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
@@ -46,15 +68,17 @@ function around(h: { row: number; col: number }): [number, number][] {
     return dirs.map(([dr, dc]) => [h.row + dr, h.col + dc]);
 }
 
-/** 一个格子的所有邻居（陆地和河流都算），地图外的不算 */
+/** 一个格子的所有邻居（陆地和河流都算），地图外的不算。按地图记下（M9-5），返回的数组不能改 */
 export function neighbors(geo: MapGeometry, id: HexId): HexId[] {
-    const result: HexId[] = [];
-    for (const [row, col] of around(geo.byId[id])) {
-        if (row < 0 || col < 0) continue; // 版图外
-        const n = hexId(row, col);
-        if (n in geo.byId) result.push(n);
-    }
-    return result;
+    return remembered(geo, `n|${id}`, () => {
+        const result: HexId[] = [];
+        for (const [row, col] of around(geo.byId[id])) {
+            if (row < 0 || col < 0) continue; // 版图外
+            const n = hexId(row, col);
+            if (n in geo.byId) result.push(n);
+        }
+        return result;
+    });
 }
 
 /** 两个陆地格是否相邻：共用一条边，或者有桥连着 */
@@ -67,66 +91,72 @@ export function isAdjacent(geo: MapGeometry, bridges: Bridge[], a: HexId, b: Hex
  * 从一个格子出发，可达范围（reach）内的所有陆地格（不含自己）：
  *  - 相邻的陆地格（包括桥对岸）
  *  - 经过不超过 sailing 个河流格能到的陆地格
+ * 桥只连桥两头的那两格（广度优先不经过桥），所以"经过河流够得着的"只看地图，按地图记下（M9-5），桥每次另外加
  */
 export function reachFrom(geo: MapGeometry, from: HexId, sailing: number, bridges: Bridge[]): HexId[] {
-    const found = new Set<HexId>();
-    for (const br of bridges) {
-        if (br.a === from) found.add(br.b);
-        if (br.b === from) found.add(br.a);
-    }
-
-    // 广度优先：frontier 里是"刚走到的河流格"，depth 是已经过了几个河流格
-    const seenRiver = new Set<HexId>();
-    let frontier: HexId[] = [from];
-    for (let depth = 0; depth <= sailing && frontier.length > 0; depth++) {
-        const next: HexId[] = [];
-        for (const id of frontier) {
-            for (const n of neighbors(geo, id)) {
-                if (geo.byId[n].river) {
-                    if (!seenRiver.has(n)) { seenRiver.add(n); next.push(n); }
-                } else if (n !== from) {
-                    found.add(n);
+    const byRiver = remembered(geo, `r|${from}|${sailing}`, () => {
+        const found = new Set<HexId>();
+        // 广度优先：frontier 里是"刚走到的河流格"，depth 是已经过了几个河流格
+        const seenRiver = new Set<HexId>();
+        let frontier: HexId[] = [from];
+        for (let depth = 0; depth <= sailing && frontier.length > 0; depth++) {
+            const next: HexId[] = [];
+            for (const id of frontier) {
+                for (const n of neighbors(geo, id)) {
+                    if (geo.byId[n].river) {
+                        if (!seenRiver.has(n)) { seenRiver.add(n); next.push(n); }
+                    } else if (n !== from) {
+                        found.add(n);
+                    }
                 }
             }
+            frontier = next;
         }
-        frontier = next;
-    }
-    return [...found].sort();
+        return [...found].sort();
+    });
+    const ends = bridges.flatMap((br) => (br.a === from ? [br.b] : br.b === from ? [br.a] : []));
+    if (ends.length === 0) return [...byRiver];
+    return [...new Set([...byRiver, ...ends])].sort();
 }
 
 /**
  * 从格子 from 出发，飞过 1~2 格（陆地、河流都行）能落到的陆地格，也就是走 3 步以内能到的陆地格（不含自己）。
- * 宫殿板块 9 的飞行用。走 1 步就到的（相邻的）也在里面，要不要排除由调用的地方决定
+ * 宫殿板块 9 的飞行用。走 1 步就到的（相邻的）也在里面，要不要排除由调用的地方决定。
+ * 按地图记下（M9-5），返回的数组不能改
  */
 export function flightFrom(geo: MapGeometry, from: HexId): HexId[] {
-    const seen = new Set<HexId>([from]);
-    let frontier: HexId[] = [from];
-    for (let step = 0; step < 3; step++) {
-        const next: HexId[] = [];
-        for (const id of frontier) {
-            for (const n of neighbors(geo, id)) {
-                if (!seen.has(n)) { seen.add(n); next.push(n); }
+    return remembered(geo, `f|${from}`, () => {
+        const seen = new Set<HexId>([from]);
+        let frontier: HexId[] = [from];
+        for (let step = 0; step < 3; step++) {
+            const next: HexId[] = [];
+            for (const id of frontier) {
+                for (const n of neighbors(geo, id)) {
+                    if (!seen.has(n)) { seen.add(n); next.push(n); }
+                }
             }
+            frontier = next;
         }
-        frontier = next;
-    }
-    seen.delete(from);
-    return [...seen].filter((id) => !geo.byId[id].river).sort();
+        seen.delete(from);
+        return [...seen].filter((id) => !geo.byId[id].river).sort();
+    });
 }
 
 /**
  * 从格子 from 出发，正好隔一格（中间那格是陆地、河流都行）的陆地格：走 2 步能到、走 1 步到不了的。
- * 鼹鼠挖隧道用（终局区域计分也按这个算连在一起）
+ * 鼹鼠挖隧道用（终局区域计分也按这个算连在一起）。按地图记下（M9-5），返回的数组不能改
  */
 export function tunnelFrom(geo: MapGeometry, from: HexId): HexId[] {
-    const near = neighbors(geo, from);
-    const found = new Set<HexId>();
-    for (const m of near) {
-        for (const n of neighbors(geo, m)) {
-            if (n !== from && !near.includes(n) && !geo.byId[n].river) found.add(n);
+    return remembered(geo, `t|${from}`, () => {
+        const near = neighbors(geo, from);
+        const found = new Set<HexId>();
+        for (const m of near) {
+            for (const n of neighbors(geo, m)) {
+                if (n !== from && !near.includes(n) && !geo.byId[n].river) found.add(n);
+            }
         }
-    }
-    return [...found].sort();
+        return [...found].sort();
+    });
 }
 
 /** 从多个格子（通常是玩家的所有建筑）出发，可达范围的并集 */
@@ -165,9 +195,14 @@ export function groupHexes(ids: HexId[], linked: (a: HexId, b: HexId) => boolean
  * 对面那格和 from 不相邻，两格周围正好有 2 个共同的位置，而且这 2 个都是河流格
  * （桥就架在这两个河流格中间那条边上）。
  * 版图边上：2 个共同位置里有一个在版图外、另一个是河流格，也能架（桥沿着版图边，比如大地图的 G1—I1）。
- * overLand 为真时（鼹鼠付工具建的桥），共同邻居是陆地也行
+ * overLand 为真时（鼹鼠付工具建的桥），共同邻居是陆地也行。
+ * 只看地图，按地图记下（M9-5），返回的数组不能改
  */
 export function bridgeSpots(geo: MapGeometry, from: HexId, overLand = false): HexId[] {
+    return remembered(geo, `b|${from}|${overLand}`, () => computeBridgeSpots(geo, from, overLand));
+}
+
+function computeBridgeSpots(geo: MapGeometry, from: HexId, overLand: boolean): HexId[] {
     const key = ([row, col]: [number, number]) => `${row},${col}`;
     const f = geo.byId[from];
     const mine = around(f).map(key);
