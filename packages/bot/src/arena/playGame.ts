@@ -1,6 +1,6 @@
 // 打完一局：每个座位坐一个电脑，一直走到游戏结束。出了错不抛出去，记在结果里（冒烟测试要数有几局出错）。
 import {
-    applyMove, createGame, getLegalMoves, pickRandomMove, toPublicState, validateMove,
+    applyMove, createGame, getLegalMoves, isSetupPlacement, pickRandomMove, toPublicState, validateMove,
     type GameState, type Move, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
 import type { Player } from "../player.js";
@@ -22,7 +22,9 @@ export interface GameSpec {
     game?: number;
     /**
      * true（默认）：开局阶段（选组合、轮抽、放初始工坊……）不问座位上的电脑，统一用随机电脑、按种子定的随机数挑。
-     * 这样同一个种子的几局开局完全一样，只有"谁来走"不一样
+     * 这样同一个种子的几局开局完全一样，只有"谁来走"不一样。
+     * false（M9-4，比开局怎么选用）：选组合、轮抽由座位上的电脑自己选；开局摆放（初始工坊等）还是随机放，
+     * 和线上"房主替电脑放"一样不归电脑管。随机放用的是这一局自己的一串随机数
      */
     sharedSetup?: boolean;
     maxSteps?: number;
@@ -42,7 +44,7 @@ export function playGame(spec: GameSpec): GameResult {
     const game = spec.game ?? 0;
     const shared = spec.sharedSetup ?? true;
     const max = spec.maxSteps ?? MAX_STEPS;
-    const setupRandom = streamFor(spec.seed, "setup");
+    const setupRandom = shared ? streamFor(spec.seed, "setup") : streamFor(spec.seed, "place", game);
     const seatRandom = spec.lineup.map((_, seat) => streamFor(spec.seed, "game", game, seat));
     let state: GameState | null = null;
     let steps = 0;
@@ -57,7 +59,8 @@ export function playGame(spec: GameSpec): GameResult {
             if (seat === undefined) return fail("没有人需要操作");
             const moves = getLegalMoves(state, seat);
             if (moves.length === 0) return fail(`座位 ${seat} 一条能走的指令都没有`);
-            const move: Move = shared && state.phase === "setup"
+            const neutral: boolean = state.phase === "setup" && (shared || isSetupPlacement(state));
+            const move: Move = neutral
                 ? pickRandomMove(state, moves, setupRandom)
                 : spec.lineup[seat].pick(toPublicState(state), seat, moves, seatRandom[seat]);
             const error = validateMove(state, seat, move);

@@ -9,7 +9,8 @@ import {
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
-import { SERVER_AI } from "@aoi/bot";
+import { serverAi, type Player } from "@aoi/bot";
+import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
 import { customFactionName, registerCustomFactions } from "../community.js"; // 登记民间派系
@@ -241,6 +242,11 @@ function makeRoomCode(): string {
 export class GameRoom extends Room<{ state: RoomMeta }> {
     /** 测试用：不是 null 时电脑每一步都等这么多毫秒，不看房主选的速度。测试里改成 0 */
     static botDelayMs: number | null = null;
+    /**
+     * 房间里的 AI 电脑（@aoi/bot）。服务器启动时读一次 BP 数据：读到了开局按它选，读不到开局随机选（M9-4）。
+     * 测试里可以换掉
+     */
+    static ai: Player = serverAi(loadBpTable());
     // 5 个座位，再给断线的人留 5 个名额：断线的人在等重连的时候也占一个名额，
     // 房间满了会被自动锁上，锁上以后谁都加不进来，带令牌的人也不行。
     // 旁观的人（M8-4）另算：最多 20 个，再给管理员留 2 个。座位和旁观各有几个人由房间自己数（onJoin）
@@ -917,7 +923,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     /**
      * 电脑走一步：随机电脑从能走的指令里随机挑一条（引擎的 pickRandomMove）；
-     * AI 电脑（M9-3）开局阶段也随机挑（M9-4 改成按 BP 数据选），之后用 @aoi/bot 的 SERVER_AI。
+     * AI 电脑（M9-3）用 GameRoom.ai：开局选组合、轮抽、建宫殿时选宫殿板块按 BP 数据选（M9-4，没有数据就随机），之后看 1 步。
+     * 开局放初始工坊不走到这里（房主替它放）。
      * AI 想不出来（出错了）、挑的那一步引擎不认：退回随机挑，打一条日志，对局不卡住
      */
     private botMove(seat: Seat) {
@@ -928,7 +935,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             console.error(`房间 ${this.roomId}：轮到电脑，可是没有能走的指令`);
             return;
         }
-        const ai = this.state.players.get(this.botKeyAt(seat)!)!.ai && game.phase !== "setup";
+        const ai = this.state.players.get(this.botKeyAt(seat)!)!.ai;
         let error = this.play(seat, ai ? this.aiMove(game, seat, moves) : pickRandomMove(game, moves));
         if (ai && error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：AI 电脑（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
@@ -943,7 +950,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private aiMove(game: GameState, seat: Seat, moves: Move[]): Move {
         const start = Date.now();
         try {
-            const move = SERVER_AI.pick(toPublicState(game), seat, moves, Math.random);
+            const move = GameRoom.ai.pick(toPublicState(game), seat, moves, Math.random);
             const ms = Date.now() - start;
             if (ms > AI_SLOW_MS) console.warn(`房间 ${this.roomId}：AI 电脑（座位 ${seat}）这一步想了 ${ms} 毫秒`);
             return move;

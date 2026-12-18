@@ -1,9 +1,11 @@
 // 看 1 步的 AI 电脑：每一条能走的指令都试走一下，给走完的局面打分，挑分最高的。
 // 自由行动（转换、爆能、解锁）不当候选：它们本身不涨分，M9-6 再做"缺什么补什么"。
-import { applyMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
+// 开局选东西（选组合、轮抽、建宫殿时选宫殿板块）交给 setup（M9-4，按 BP 数据选）；没给 setup 的话开局阶段随机挑
+import { applyMove, pickRandomMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
 import { evaluate } from "../evaluate/evaluate.js";
 import type { Weights } from "../evaluate/weights.js";
 import type { Player } from "../player.js";
+import type { SetupPicker } from "../setup/bpPick.js";
 
 /** 不当候选的自由行动 */
 const FREE: readonly Move["t"][] = ["convert", "sacrificePower", "unlock"];
@@ -51,11 +53,15 @@ export function avoidEarlyPass(state: GameState, seat: Seat, scored: readonly Sc
     return better.length > 0 ? pickBest(better, random) : picked;
 }
 
-export function onePlyPlayer(name: string, description: string, weights: Weights): Player {
+export function onePlyPlayer(name: string, description: string, weights: Weights, setup?: SetupPicker): Player {
     return {
         name,
         description,
         pick(state, seat, moves, random) {
+            const chosen = setup?.(state, seat, moves, random);
+            if (chosen !== null && chosen !== undefined) return chosen;
+            // 开局阶段别的事（没有 BP 数据时的选组合、轮抽，开局时放的建筑……）：随机挑
+            if (state.phase === "setup") return pickRandomMove(state, moves, random);
             const scored = scoreMoves(state, seat, moves, weights);
             if (scored.length === 0) return moves[Math.floor(random() * moves.length)];
             return avoidEarlyPass(state, seat, scored, pickBest(scored, random), weights, random);

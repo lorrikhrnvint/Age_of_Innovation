@@ -19,11 +19,16 @@ export interface MatchConfig {
     /** 种子从几号开始、一共几个 */
     from: number;
     seeds: number;
+    /**
+     * false（默认）：开局阶段只看种子，两边一样，比的是"怎么走"。
+     * true（M9-4）：选组合、轮抽由各自的电脑选（初始工坊还是随机放），比的是"开局怎么选"
+     */
+    ownSetup: boolean;
 }
 
 /** 主配置：强化包开、扩展关、固定组合开局 */
 export const DEFAULT_CONFIG: Omit<MatchConfig, "a" | "b" | "players"> = {
-    setup: "sets", enhanced: true, expansion: false, mapId: "aoi-base", from: 1, seeds: 100,
+    setup: "sets", enhanced: true, expansion: false, mapId: "aoi-base", from: 1, seeds: 100, ownSetup: false,
 };
 
 export const SETUP_NAMES: Record<SetupKind, string> = { sets: "固定组合", draft: "轮抽", draftAll: "全摆轮抽" };
@@ -56,7 +61,7 @@ export function playSeed(config: MatchConfig, seed: number): SeedRecord {
     const b = playerByName(config.b);
     const options = optionsOf(config);
     const results = lineupsFor(config.players).map((sides, game) =>
-        playGame({ options, seed, game, lineup: sides.map((s) => (s === "A" ? a : b)) }));
+        playGame({ options, seed, game, lineup: sides.map((s) => (s === "A" ? a : b)), sharedSetup: !config.ownSetup }));
     return { seed, results, ms: Date.now() - start };
 }
 
@@ -110,6 +115,7 @@ export function reportOf(config: MatchConfig, records: readonly SeedRecord[]): s
     lines.push(`| 人数 | ${config.players} |`);
     lines.push(`| 开局方式 | ${SETUP_NAMES[config.setup]} |`);
     lines.push(`| 强化包 / 扩展 | ${config.enhanced ? "开" : "关"} / ${config.expansion ? "开" : "关"} |`);
+    lines.push(`| 开局阶段 | ${config.ownSetup ? "选组合、轮抽各自选（初始工坊随机放）" : "只看种子，两边一样"} |`);
     lines.push(`| 种子 | ${config.from} ～ ${config.from + config.seeds - 1}，跑完 ${s.seeds} 个 |`);
     lines.push(`| 局数 | ${s.games}（每个种子 ${per} 局，换座位） |`);
     lines.push(`| 出错的局 | ${s.errors} |`, "");

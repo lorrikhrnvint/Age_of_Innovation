@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { ColyseusTestServer, boot } from "@colyseus/testing";
 import { ALL_FACTION_IDS, DISCIPLINES, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
 import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
+import { BP_BONUS_TILE, BP_FACTION, BP_PLANNING, buildBpTable, serverAi, type BpData } from "@aoi/bot";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
 import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
@@ -1072,6 +1073,43 @@ describe("GameRoom", () => {
         // AI 走的每一步都存了档：重放出来和现在一样（重放不会再让 AI 想一遍）
         expect(replay(saved).state.finalScores).toEqual(state.finalScores);
     }, 120000);
+
+    it("AI 电脑开局按 BP 数据选组合（M9-4）：选的是没被别人拿走的组合里胜率最高的", async () => {
+        // 假的 BP 数据：只有派系的胜率不一样（按 FACTION_IDS 的顺序越来越高），颜色、回合奖励板块都一样
+        const base = ALL_FACTION_IDS.slice(0, 12);
+        const names = Object.entries(BP_FACTION);
+        const winOf = (id: string) => 0.1 + 0.05 * base.indexOf(id as OfficialFactionId);
+        const data: BpData = {
+            source: "测试", generated: "", games: 1000,
+            cats: {
+                palace: [],
+                race: names.map(([key, id]) => ({ key, count: 1000, win: winOf(id) })),
+                bon: Object.keys(BP_BONUS_TILE).map((key) => ({ key, count: 1000, win: 0.25 })),
+                color: Object.keys(BP_PLANNING).map((key) => ({ key, count: 1000, win: 0.25 })),
+            },
+            colorWithout: {},
+        };
+        const before = GameRoom.ai;
+        GameRoom.ai = serverAi(buildBpTable(data).table);
+        try {
+            const room = await colyseus.createRoom("game", {});
+            const alice = await colyseus.connectTo(room, join("Alice"));
+            await alice.request("addBot", { ai: true });
+            await alice.request("start", { setupMode: "sets" });
+            const botSeat = botSeatOf(room);
+            const random = randomFrom(97);
+            let state = await untilHuman(() => alice.request("sync"), botSeat);
+            while (state.board.setupSets.filter((s) => s.takenBy !== null).length < 2) {
+                await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+                state = await untilHuman(() => alice.request("sync"), botSeat);
+            }
+            const mine = state.board.setupSets.find((s) => s.takenBy === botSeat)!;
+            const others = state.board.setupSets.filter((s) => s.takenBy !== 1 - botSeat);
+            expect(winOf(mine.faction)).toBe(Math.max(...others.map((s) => winOf(s.faction))));
+        } finally {
+            GameRoom.ai = before;
+        }
+    });
 
     // ---------- 账户（M8-1、M8-3） ----------
     describe("旁观（M8-4）", () => {

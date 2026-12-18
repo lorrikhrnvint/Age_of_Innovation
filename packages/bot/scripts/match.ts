@@ -12,6 +12,9 @@
 //   --expansion     开过去与未来扩展（默认关）
 //   --jobs          同时开几个进程，默认 CPU 核数 − 2（最少 1、最多 6）
 //   --name          结果放在 runs/<name>/，默认 a-vs-b-2p 这样
+//   --own-setup     选组合、轮抽由各自的电脑选（初始工坊还是随机放）；不写的话开局只看种子，两边一样（M9-4）
+//
+// onePlyBp（开局按 BP 选的 AI 电脑）要先跑 python3 tools/assets/make_bp_data.py 生成 BP 数据才有。
 //
 // 中途停了（Ctrl+C、合上盖子）再跑一次同样的命令，跑过的种子不重跑。
 // --seeds 改大了也接着跑；别的参数和上次不一样会拒绝，免得两次的结果混在一起。
@@ -23,6 +26,9 @@ import {
     DEFAULT_CONFIG, PLAYERS, playerByName, reportOf, summarizeMatch,
     type MatchConfig, type SeedRecord, type SetupKind,
 } from "../src/index.ts";
+import { registerBpPlayers } from "./bpFile.ts";
+
+registerBpPlayers();
 
 function parseArgs(argv: string[]): Record<string, string | true> {
     const out: Record<string, string | true> = {};
@@ -46,7 +52,7 @@ function intArg(args: Record<string, string | true>, key: string, fallback: numb
 
 const args = parseArgs(process.argv.slice(2));
 if (args.list === true) {
-    for (const p of Object.values(PLAYERS)) console.log(`${p.name}　${p.description}`);
+    for (const p of PLAYERS.values()) console.log(`${p.name}　${p.description}`);
     process.exit(0);
 }
 if (typeof args.a !== "string" || typeof args.b !== "string") {
@@ -68,6 +74,7 @@ const config: MatchConfig = {
     expansion: args.expansion === true,
     from: intArg(args, "from", DEFAULT_CONFIG.from),
     seeds: intArg(args, "seeds", DEFAULT_CONFIG.seeds),
+    ownSetup: args["own-setup"] === true,
 };
 if (config.players < 2 || config.players > 5) throw new Error("--players 要是 2~5");
 const jobs = Math.max(1, intArg(args, "jobs", Math.min(6, Math.max(1, availableParallelism() - 2))));
@@ -79,7 +86,9 @@ const dir = fileURLToPath(new URL(`../runs/${name}/`, import.meta.url));
 mkdirSync(dir, { recursive: true });
 const configFile = `${dir}config.json`;
 const recordsFile = `${dir}records.jsonl`;
-const sameExceptSeeds = (x: MatchConfig, y: MatchConfig) => JSON.stringify({ ...x, seeds: 0 }) === JSON.stringify({ ...y, seeds: 0 });
+/** 除了种子数，配置一样吗（按键名排好再比）。以前跑的没有后来加的项（ownSetup），当作默认值 */
+const canonical = (x: MatchConfig) => JSON.stringify(Object.entries({ ...DEFAULT_CONFIG, ...x, seeds: 0 }).sort(([p], [q]) => p.localeCompare(q)));
+const sameExceptSeeds = (x: MatchConfig, y: MatchConfig) => canonical(x) === canonical(y);
 if (existsSync(configFile)) {
     const before = JSON.parse(readFileSync(configFile, "utf8")) as MatchConfig;
     if (!sameExceptSeeds(before, config)) {

@@ -1,22 +1,42 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
 import { randomPlayer, type Player } from "./player.js";
 import { onePlyPlayer } from "./search/onePly.js";
+import { bpPicker } from "./setup/bpPick.js";
+import type { BpTable } from "./setup/bpRates.js";
 import { OFFICIAL_ENHANCED } from "./weights/index.js";
 
-/** M9-2：看 1 步、手写权重 */
-export const onePlyV1 = onePlyPlayer("onePly", "看 1 步的 AI 电脑，手写权重（M9-2）", OFFICIAL_ENHANCED);
+/** M9-2：看 1 步、手写权重。开局阶段随机挑 */
+export const onePlyV1 = onePlyPlayer("onePly", "看 1 步的 AI 电脑，手写权重（M9-2），开局随机选", OFFICIAL_ENHANCED);
 
-/** 线上房间里的 AI 电脑用哪一个（后端的 GameRoom 用它）。换成更强的版本只改这一行 */
+/** M9-4：看 1 步，开局按 BP 数据选。要先有 BP 数据（table），所以不是常量 */
+export function onePlyBp(table: BpTable): Player {
+    return onePlyPlayer("onePlyBp", "看 1 步的 AI 电脑，开局按 BP 数据选胜率高的（M9-4）", OFFICIAL_ENHANCED, bpPicker(table));
+}
+
+/** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
 export const SERVER_AI: Player = onePlyV1;
 
-export const PLAYERS: Readonly<Record<string, Player>> = {
-    [randomPlayer.name]: randomPlayer,
-    [onePlyV1.name]: onePlyV1,
-};
+/** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4） */
+export function serverAi(table: BpTable | null): Player {
+    return table === null ? SERVER_AI : onePlyBp(table);
+}
+
+const registry = new Map<string, Player>([
+    [randomPlayer.name, randomPlayer],
+    [onePlyV1.name, onePlyV1],
+]);
+
+/** 现在能拿来对打的电脑 */
+export const PLAYERS: ReadonlyMap<string, Player> = registry;
+
+/** 登记一个电脑（评测脚本读到 BP 数据以后登记 onePlyBp）。同名的换掉 */
+export function registerPlayer(player: Player): void {
+    registry.set(player.name, player);
+}
 
 /** 按名字取；没有这个名字就抛错，错误信息里列出有哪些 */
 export function playerByName(name: string): Player {
-    const player = PLAYERS[name];
-    if (player === undefined) throw new Error(`没有叫 ${name} 的电脑。有这些：${Object.keys(PLAYERS).join("、")}`);
+    const player = registry.get(name);
+    if (player === undefined) throw new Error(`没有叫 ${name} 的电脑。有这些：${[...registry.keys()].join("、")}`);
     return player;
 }

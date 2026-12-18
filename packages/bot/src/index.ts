@@ -14,3 +14,6 @@ export * from "./evaluate/potential.js";
 export * from "./evaluate/evaluate.js";
 export * from "./search/onePly.js";
 export * from "./weights/index.js";
+export * from "./setup/bpData.js";
+export * from "./setup/bpRates.js";
+export * from "./setup/bpPick.js";
