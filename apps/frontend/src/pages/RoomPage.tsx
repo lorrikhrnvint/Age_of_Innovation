@@ -29,7 +29,10 @@ const BOT_STRENGTHS: { id: BotStrength; name: string }[] = [
     { id: "mid", name: "中" },
     { id: "high", name: "高" },
 ];
-const FREE_RESOURCES_TEXT = "无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
+/** 两种电脑（M9-3）：鼠标停在按钮上看的说明 */
+const RANDOM_BOT_TEXT = "随机电脑：从能走的里面按几条经验随便挑。可以开「无视资源」「无视航行轨 / 改造轨」让它更碍事";
+const AI_BOT_TEXT = "AI 电脑：每一步把能走的都试一下，挑对自己最有利的，按正常规则打（不能开那两个开关）。选派系现在还是随机的";
+const FREE_RESOURCES_TEXT ="无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
 const FREE_TRACKS_TEXT = "无视航行轨 / 改造轨：这个电脑的这两条轨一直按推到头算：航行 3 级（够得着的范围、终局区域计分都按 3 级），每把铲子 1 个工具；它不用花行动去推轨道，建造时多半挑挨着别人建筑的格子。不是哪里都能建";
 const strengthText = (id: BotStrength) => `强度${BOT_STRENGTHS.find((s) => s.id === id)!.name}：每轮做 ${BOT_ACTIONS_PER_ROUND[id]} 个主行动就 pass`;
 /** "开局设置说明"里旁观那一组（M8-4） */
@@ -176,9 +179,16 @@ function WaitingRoom() {
                             <li key={id} className={p.connected ? "seat" : "seat seat-offline"}>
                                 <i>{i + 1}</i>
                                 <b>{p.nickname}</b>
-                                {p.bot && <span className="ui-tag">随机走</span>}
-                                {/* 电脑的两个开关（开了"无视资源"再选强度）：房主能点，别人只看到开了哪几个 */}
+                                {/* 电脑的种类（M9-3）：房主能切换随机 / AI，别人只看到是哪一种 */}
+                                {p.bot && !isHost && <span className="ui-tag" title={p.ai ? AI_BOT_TEXT : RANDOM_BOT_TEXT}>{p.ai ? "AI" : "随机走"}</span>}
                                 {p.bot && isHost && (
+                                    <span className="ui-seg bot-kind" role="radiogroup" aria-label={`${p.nickname}是哪种电脑`}>
+                                        <button type="button" role="radio" aria-checked={!p.ai} className={p.ai ? undefined : "on"} title={RANDOM_BOT_TEXT} onClick={() => void setBot(p.seat, { ai: false })}>随机</button>
+                                        <button type="button" role="radio" aria-checked={p.ai} className={p.ai ? "on" : undefined} title={AI_BOT_TEXT} onClick={() => void setBot(p.seat, { ai: true })}>AI</button>
+                                    </span>
+                                )}
+                                {/* 随机电脑的两个开关（开了"无视资源"再选强度）：房主能点，别人只看到开了哪几个。AI 电脑没有开关 */}
+                                {p.bot && isHost && !p.ai && (
                                     <span className="bot-switches">
                                         <label className="bot-switch" title={FREE_RESOURCES_TEXT}>
                                             <input type="checkbox" role="switch" checked={p.freeResources} onChange={(e) => void setBot(p.seat, { freeResources: e.target.checked })} />
@@ -218,7 +228,10 @@ function WaitingRoom() {
                     })}
                 </ol>
                 {isHost && seats.length < MAX_SEATS && (
-                    <button type="button" className="ui-btn add-bot" onClick={() => void addBot()}>＋ 加一个电脑</button>
+                    <div className="add-bots">
+                        <button type="button" className="ui-btn add-bot" title={RANDOM_BOT_TEXT} onClick={() => void addBot()}>＋ 加一个随机电脑</button>
+                        <button type="button" className="ui-btn add-bot" title={AI_BOT_TEXT} onClick={() => void addBot(true)}>＋ 加一个 AI 电脑</button>
+                    </div>
                 )}
                 {(spectators.length > 0 || !meta.allowSpectate) && (
                     <p className="waitroom-spectators">
@@ -228,7 +241,7 @@ function WaitingRoom() {
                     </p>
                 )}
                 <p className="muted waitroom-note">
-                    {botCount > 0 ? "电脑随机走：自己选派系、做决定、行动；开局放初始工坊时由房主替它放。想让电脑更难对付，房主可以给它开「无视资源」「无视航行轨 / 改造轨」（鼠标停在开关上看说明），开局以后不能再改。" : ""}
+                    {botCount > 0 ? "电脑自己选派系、做决定、行动；开局放初始工坊时由房主替它放。随机电脑随便挑；AI 电脑每一步把能走的都试一下，挑对自己最有利的，按正常规则打。想让随机电脑更难对付，房主可以给它开「无视资源」「无视航行轨 / 改造轨」（鼠标停在开关上看说明）。这些开局以后都不能再改。" : ""}
                     {watching
                         ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
                         : `开局以后新的人就坐不下了${meta.allowSpectate ? "，只能旁观" : ""}。刷新页面不会丢座位；关掉了也能在首页"回到房间"。`}

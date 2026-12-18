@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@aoi/community": "*",
+    "@aoi/bot": "*",
     "@aoi/engine": "*",
     "@colyseus/schema": "^5.0.14",
     "@colyseus/tools": "^0.18.1",

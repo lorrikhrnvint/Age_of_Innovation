@@ -1009,6 +1009,70 @@ describe("GameRoom", () => {
         expect((await back.request("sync")).state).toEqual(state);
     });
 
+    // ---------- AI 电脑（M9-3） ----------
+
+    it("AI 电脑：加的时候选 AI；随机电脑和 AI 电脑能来回换；AI 电脑不能开开关；开局时存档里记着是 AI", async () => {
+        const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+        await alice.request("addBot", { ai: true });   // 2 号
+        await alice.request("addBot");                 // 3 号：不写就是随机电脑
+        const botAt = (seat: number) => [...room.state.players.values()].find((p) => p.bot && p.seat === seat)!;
+        expect([botAt(2).ai, botAt(3).ai]).toEqual([true, false]);
+        await expect(bob.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "not-host" });
+
+        // AI 电脑不能开开关；同一条消息里换成 AI 又开开关也不行
+        await expect(alice.request("setBot", { seat: 2, freeResources: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+        await expect(alice.request("setBot", { seat: 3, ai: true, freeTracks: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+        expect([botAt(2).freeResources, botAt(3).ai, botAt(3).freeTracks]).toEqual([false, false, false]);
+
+        // 随机电脑开了开关、选了强度，再换成 AI：开关关掉，强度回到中
+        await alice.request("setBot", { seat: 3, freeResources: true, freeTracks: true, strength: "high" });
+        await alice.request("setBot", { seat: 3, ai: true });
+        expect([botAt(3).ai, botAt(3).freeResources, botAt(3).freeTracks, botAt(3).strength]).toEqual([true, false, false, "mid"]);
+        // 换回随机电脑，开关能开了
+        await alice.request("setBot", { seat: 3, ai: false, freeTracks: true });
+        expect([botAt(3).ai, botAt(3).freeTracks]).toEqual([false, true]);
+
+        await alice.request("start", { setupMode: "sets" });
+        const seats = store.load(room.roomId)!.seats.filter((s) => s.bot);
+        expect(seats).toContainEqual({ seat: 2, nickname: "电脑 1", seatToken: "", bot: true, ai: true });
+        expect(seats).toContainEqual({ seat: 3, nickname: "电脑 2", seatToken: "", bot: true });
+        // AI 电脑不写进开局设置的 bots（规则和随机电脑一样，只是挑法不同）
+        expect((await alice.request("sync")).state!.options.bots).toEqual([{ seat: 3, freeTracks: true }]);
+        await expect(alice.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "already-started" });
+    });
+
+    it("AI 电脑自己走；初始工坊由房主替它放；离开以后凭存档建回来还是 AI，接着打到终局", async () => {
+        const room = await colyseus.createRoom("game", {});
+        const alice = await colyseus.connectTo(room, join("Alice"));
+        await alice.request("addBot", { ai: true });
+        await alice.request("start", { setupMode: "sets" });
+        const code = room.roomId;
+        const botSeat = botSeatOf(room);
+        const random = randomFrom(83);
+        let state = await untilHuman(() => alice.request("sync"), botSeat);
+        // 打到第 2 轮
+        for (let i = 0; i < 1000 && state.phase !== "ended" && state.round < 2; i++) {
+            await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+            state = await untilHuman(() => alice.request("sync"), botSeat);
+        }
+        expect(state.round).toBe(2);
+        await alice.leave();
+        await waitUntilGone(code);
+
+        const back = await colyseus.sdk.create("game", { ...join("Alice"), resume: code });
+        const resumed = colyseus.getRoomById<GameRoom>(code);
+        expect([botOf(resumed).ai, botOf(resumed).seat]).toEqual([true, botSeat]);
+        for (let i = 0; i < 3000 && state.phase !== "ended"; i++) {
+            await back.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+            state = await untilHuman(() => back.request("sync"), botSeat);
+        }
+        expect(state.phase).toBe("ended");
+        const saved = store.load(code)!;
+        expect(saved.moves.filter((m) => m.seat === botSeat).length).toBeGreaterThan(20);
+        // AI 走的每一步都存了档：重放出来和现在一样（重放不会再让 AI 想一遍）
+        expect(replay(saved).state.finalScores).toEqual(state.finalScores);
+    }, 120000);
+
     // ---------- 账户（M8-1、M8-3） ----------
     describe("旁观（M8-4）", () => {
         /** 等到 check() 成立（服务器处理连接关上要一小会儿） */

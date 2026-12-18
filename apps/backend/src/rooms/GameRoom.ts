@@ -9,6 +9,7 @@ import {
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
+import { SERVER_AI } from "@aoi/bot";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
 import { customFactionName, registerCustomFactions } from "../community.js"; // 登记民间派系
@@ -48,6 +49,11 @@ const BOT_DELAY: Record<BotSpeed, number> = { slow: 1500, normal: 800, fast: 200
 /** 按玩家的设置替他回应吸能（autoLeech.ts）之前等多久：大家能看到一眼"谁在决定吸能"，又不耽误 */
 const AUTO_LEECH_DELAY = 500;
 type BotSpeed = "slow" | "normal" | "fast";
+/**
+ * AI 电脑一步想了超过这么多毫秒就打一条日志（M9-3）。游戏服务器只有一个进程，AI 想的时候别的房间都在等。
+ * 看 1 步的 AI 在 Mac 上一步十来毫秒；以后做回合内前瞻（M9-6）要再看
+ */
+const AI_SLOW_MS = 200;
 
 /** 这个服务器上现在开着的房间：房间码 → 房间。同一时间、同一个房间码只能有一个房间 */
 const liveRooms = new Map<string, GameRoom>();
@@ -152,8 +158,10 @@ const SetSpectateMessage = z.object({
     allow: z.boolean(),
 });
 
-/** 房主加一个电脑：不用带什么 */
-const AddBotMessage = z.object({}).optional();
+/** 房主加一个电脑。ai：加 AI 电脑（M9-3）；不写是随机电脑 */
+const AddBotMessage = z.object({
+    ai: z.boolean().optional(),
+}).optional();
 
 /** 房主移走一个电脑：它坐的座位号 */
 const RemoveBotMessage = z.object({
@@ -169,10 +177,12 @@ const SETUP_MODES: Record<z.infer<typeof StartMessage>["setupMode"], SetupMode> 
 
 /**
  * 房主改一个电脑的开关：它坐的座位号，加上要改的那几项（没写的不动）。
- * freeResources 无视资源、freeTracks 无视航行轨 / 改造轨、strength 强度（开了无视资源才有用）
+ * ai 随机电脑 / AI 电脑（M9-3；改成 AI 时两个开关关掉、强度回到中），
+ * freeResources 无视资源、freeTracks 无视航行轨 / 改造轨、strength 强度（开了无视资源才有用）。AI 电脑不能开那两个开关
  */
 const SetBotMessage = z.object({
     seat: z.number().int().min(0),
+    ai: z.boolean().optional(),
     freeResources: z.boolean().optional(),
     freeTracks: z.boolean().optional(),
     strength: z.enum(["low", "mid", "high"]).optional(),
@@ -285,6 +295,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 去掉太多、剩下的不够这种开局方式摆：不开局
             const pool = factionPoolOf({ expansion, excludedFactions: excluded, communityFactions: community });
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
+            // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
+            if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
             this.state.botSpeed = msg.botSpeed ?? "normal";
             // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
             if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
@@ -345,12 +357,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return { ok: true };
         }),
 
-        // 房主加一个电脑：坐在第一个空座位上。只能在开局前
-        addBot: validate(AddBotMessage, (client, _msg, ctx) => {
+        // 房主加一个电脑（随机电脑或者 AI 电脑）：坐在第一个空座位上。只能在开局前
+        addBot: validate(AddBotMessage, (client, msg, ctx) => {
             if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
             if (this.state.phase !== "waiting") return ctx.reject("already-started");
             if (this.state.players.size >= MAX_PLAYERS) return ctx.reject("room-full");
-            this.addBot(this.nextFreeSeat());
+            this.addBot(this.nextFreeSeat(), undefined, undefined, msg?.ai === true);
             return { ok: true };
         }),
 
@@ -371,6 +383,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const key = this.botKeyAt(msg.seat);
             if (key === undefined) return ctx.reject("not-a-bot");
             const bot = this.state.players.get(key)!;
+            const ai = msg.ai ?? bot.ai;
+            if (ai && (msg.freeResources === true || msg.freeTracks === true)) return ctx.reject("ai-no-switches");
+            if (msg.ai !== undefined) bot.ai = msg.ai;
+            if (ai) {
+                // 改成 AI 电脑：开关关掉、强度回到中（AI 电脑按正常规则打）
+                bot.freeResources = false;
+                bot.freeTracks = false;
+                bot.strength = "mid";
+            }
             if (msg.freeResources !== undefined) bot.freeResources = msg.freeResources;
             if (msg.freeTracks !== undefined) bot.freeTracks = msg.freeTracks;
             if (msg.strength !== undefined) bot.strength = msg.strength;
@@ -472,7 +493,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         for (const seat of saved.seats) {
             if (seat.bot === true) {
                 // 开关在开局设置里存着，抄回来（对局中只是给人看的，规则看的是开局设置）
-                this.addBot(seat.seat, seat.nickname, saved.options.bots?.find((b) => b.seat === seat.seat));
+                this.addBot(seat.seat, seat.nickname, saved.options.bots?.find((b) => b.seat === seat.seat), seat.ai === true);
                 continue;
             }
             const player = new PlayerMeta();
@@ -725,7 +746,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ...(accountId !== undefined ? { accountId } : {}),
             };
         });
-        for (const bot of this.bots()) seats.push({ seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true });
+        for (const bot of this.bots()) seats.push({ seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true, ...(bot.ai ? { ai: true } : {}) });
         return seats;
     }
 
@@ -774,13 +795,13 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         return null;
     }
 
-    // ---------- 电脑玩家（房主加的，随机走） ----------
+    // ---------- 电脑玩家（房主加的：随机电脑、AI 电脑） ----------
 
     /**
      * 电脑坐到 seat 号座位上。电脑一直算在线，没有令牌。
-     * 名字不给的话起"电脑 N"，N 是还没被别的电脑用掉的最小编号
+     * 名字不给的话起"电脑 N"，N 是还没被别的电脑用掉的最小编号。ai：AI 电脑（M9-3），不能带开关
      */
-    private addBot(seat: Seat, nickname?: string, switches?: BotOption) {
+    private addBot(seat: Seat, nickname?: string, switches?: BotOption, ai = false) {
         const names = new Set(this.bots().map((b) => b.nickname));
         let n = 1;
         while (names.has(`${BOT_NAME} ${n}`)) n++;
@@ -790,8 +811,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         bot.nickname = nickname ?? `${BOT_NAME} ${n}`;
         bot.seat = seat;
         bot.bot = true;
-        bot.freeResources = switches?.freeResources === true;
-        bot.freeTracks = switches?.freeTracks === true;
+        bot.ai = ai;
+        bot.freeResources = !ai && switches?.freeResources === true;
+        bot.freeTracks = !ai && switches?.freeTracks === true;
         bot.strength = switches?.strength ?? "mid";
         this.state.players.set(`${BOT_KEY}${k}`, bot);
     }
@@ -893,18 +915,42 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         else if (error) console.error(`房间 ${this.roomId}：替座位 ${auto.seat} 自动回应吸能被拒绝了：${error}`);
     }
 
-    /** 电脑走一步：从能走的指令里随机挑一条（引擎的 pickRandomMove） */
+    /**
+     * 电脑走一步：随机电脑从能走的指令里随机挑一条（引擎的 pickRandomMove）；
+     * AI 电脑（M9-3）开局阶段也随机挑（M9-4 改成按 BP 数据选），之后用 @aoi/bot 的 SERVER_AI。
+     * AI 想不出来（出错了）、挑的那一步引擎不认：退回随机挑，打一条日志，对局不卡住
+     */
     private botMove(seat: Seat) {
         this.botTimer = null;
-        const moves = getLegalMoves(this.game!, seat);
+        const game = this.game!;
+        const moves = getLegalMoves(game, seat);
         if (moves.length === 0) {
             console.error(`房间 ${this.roomId}：轮到电脑，可是没有能走的指令`);
             return;
         }
-        const error = this.play(seat, pickRandomMove(this.game!, moves));
+        const ai = this.state.players.get(this.botKeyAt(seat)!)!.ai && game.phase !== "setup";
+        let error = this.play(seat, ai ? this.aiMove(game, seat, moves) : pickRandomMove(game, moves));
+        if (ai && error !== null && error !== "save-failed") {
+            console.error(`房间 ${this.roomId}：AI 电脑（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
+            error = this.play(seat, pickRandomMove(game, moves));
+        }
         // 存档失败：过一会儿再试一次；引擎不认（不应该发生）：打出来，不再试
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：电脑走的一步被拒绝了：${error}`);
+    }
+
+    /** AI 电脑挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */
+    private aiMove(game: GameState, seat: Seat, moves: Move[]): Move {
+        const start = Date.now();
+        try {
+            const move = SERVER_AI.pick(toPublicState(game), seat, moves, Math.random);
+            const ms = Date.now() - start;
+            if (ms > AI_SLOW_MS) console.warn(`房间 ${this.roomId}：AI 电脑（座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            return move;
+        } catch (e) {
+            console.error(`房间 ${this.roomId}：AI 电脑（座位 ${seat}）出错了，改成随机挑一条`, e);
+            return pickRandomMove(game, moves);
+        }
     }
 
     private broadcastSnapshot(step: LoggedStep | null) {

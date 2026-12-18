@@ -11,7 +11,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "match": "tsx scripts/match.ts",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "speed": "tsx scripts/speed.ts"
   },
   "dependencies": {
     "@aoi/engine": "*"

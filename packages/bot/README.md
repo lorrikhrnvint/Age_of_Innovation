@@ -2,6 +2,24 @@
 
 计划见《实现计划-M9-AI电脑》。这个包只依赖引擎；后端从 M9-3 起依赖它。
 
+## 有哪些电脑
+
+| 名字 | 是什么 |
+|---|---|
+| `random` | 随机电脑（引擎的 `pickRandomMove`，线上现在用的那个） |
+| `onePly` | 看 1 步的 AI 电脑，手写权重（M9-2）。每条能走的指令试走一下、打分、挑最高的 |
+
+评估函数在 `src/evaluate/`，权重在 `src/weights/officialEnhanced.json`。
+
+线上房间里的"AI 电脑"用的是 `src/players.ts` 的 `SERVER_AI`（现在是 `onePly`）。换成更强的版本只改那一行。
+
+## AI 一步想多久
+
+```bash
+npm run speed -w packages/bot                                          # Mac 上
+cd /srv/aoi/current && node --import tsx packages/bot/scripts/speed.ts   # 服务器上
+```
+
 ## 两种电脑对打
 
 ```bash
@@ -23,7 +41,7 @@ npm run smoke -w packages/bot                 # 主配置以外的内容各跑 1
 npm run smoke -w packages/bot -- --games 30
 ```
 
-扩展、两套 DIY、仓库里的民间派系、别的人数和开局方式。看会不会卡住、报错。
+扩展、两套 DIY、仓库里的民间派系、别的人数和开局方式。每局一个座位坐 AI 电脑（`--ai`，默认 `onePly`），看会不会卡住、报错，AI 的平均分是不是不比随机电脑低。
 
 ## 目录
 
@@ -32,6 +50,9 @@ npm run smoke -w packages/bot -- --games 30
 | `src/player.ts` | 电脑的统一写法 `{ name, description, pick }`；随机电脑 |
 | `src/players.ts` | 能拿来对打的电脑，按名字登记 |
 | `src/random.ts` | 按名字取一串随机数 |
+| `src/evaluate/` | 评估函数：已经到手的、每轮都会再来的、潜力，和别人比 |
+| `src/search/` | 挑一步：看 1 步 |
+| `src/weights/` | 权重文件 |
 | `src/arena/` | 打一局、配对、下结论、写报告。只有计算 |
 | `scripts/` | 在 Mac 上跑的：对打、冒烟测试 |
 | `test/` | 普通测试，进 `npm test` |

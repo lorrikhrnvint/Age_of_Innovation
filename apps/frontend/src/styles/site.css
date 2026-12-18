@@ -205,6 +205,10 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .bot-strength { width: auto; }
 .bot-strength button { min-width: 0; height: 24px; padding: 0 10px; font-size: 12px; }
 .waitroom-left > .add-bot { justify-self: start; }
+/* 加电脑的两个按钮（随机 / AI，M9-3）并排；座位上的"随机 | AI"切换和强度一样小 */
+.add-bots { display: flex; flex-wrap: wrap; gap: 8px; justify-self: start; }
+.bot-kind { margin-left: 4px; }
+.bot-kind button { min-width: 0; height: 24px; padding: 0 10px; font-size: 12px; }
 .bot-speed { margin-top: 14px; display: grid; gap: 6px; justify-items: start; }
 .waitroom-left > .ui-btn-quiet { justify-self: start; }
 .waitroom-guest { display: grid; justify-items: center; gap: 10px; padding: 60px 20px; text-align: center; }

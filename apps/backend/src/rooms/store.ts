@@ -38,6 +38,8 @@ export interface SavedSeat {
     seatToken: string;
     /** 电脑玩家；不写就是人 */
     bot?: boolean;
+    /** 电脑是 AI 电脑（M9-3，@aoi/bot）；不写是随机电脑 */
+    ai?: boolean;
     /** 坐下时登录着的账户（M8-1 起）。没登录、电脑、以前的存档都没有这一项 */
     accountId?: string;
     /** 房主（重建房间时房主还是他）；以前的存档没有这一项 */
