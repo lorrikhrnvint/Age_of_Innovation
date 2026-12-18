@@ -1,0 +1,9 @@
+// 电脑玩家包的入口。后端只从这里拿东西。
+// M9-1：评测台。M9-2 起加 AI 电脑。
+export * from "./random.js";
+export * from "./player.js";
+export * from "./players.js";
+export * from "./arena/playGame.js";
+export * from "./arena/pairing.js";
+export * from "./arena/verdict.js";
+export * from "./arena/match.js";
