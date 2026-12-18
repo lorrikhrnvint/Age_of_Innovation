@@ -3,6 +3,7 @@ import {
     CITY_MIN_BUILDINGS, CITY_MIN_POWER, DISCIPLINES, geometryOf, groupHexes, isAdjacent, structureCount, structurePower,
     type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
+import { areaSize, expansionCost, thisRoundVp } from "./expansion.js";
 import { futureRoundVp } from "./roundAhead.js";
 import type { PhaseWeights } from "./weights.js";
 
@@ -15,6 +16,12 @@ export interface PotentialParts {
     city: number;
     /** 以后几轮的回合计分（M9-7） */
     rounds: number;
+    /** 这一轮还剩的回合计分 */
+    thisRound: number;
+    /** 最大一片的座数 */
+    area: number;
+    /** 接下来建工坊要花的改造（负数） */
+    expansion: number;
 }
 
 /**
@@ -59,5 +66,9 @@ export function potentialParts(state: GameState, seat: Seat, w: PhaseWeights): P
         keys: p.keys * w.key,
         city: cityProgress(state, seat) * w.city,
         rounds: w.futureRounds === 0 ? 0 : futureRoundVp(state, seat) * w.futureRounds,
+        // 下面三项权重是 0 时不算（AI、AI+ 的权重文件里是 0：它们调的时候还没有这三项）
+        thisRound: w.thisRound === 0 ? 0 : thisRoundVp(state, seat) * w.thisRound,
+        area: w.area === 0 ? 0 : areaSize(state, seat) * w.area,
+        expansion: w.expansion === 0 ? 0 : -expansionCost(state, seat) * v.tools * w.expansion,
     };
 }

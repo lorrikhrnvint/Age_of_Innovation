@@ -35,6 +35,9 @@
     "key": 1,
     "city": 4,
     "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
     "relative": 0.3
   },
   "mid": {
@@ -72,6 +75,9 @@
     "key": 1,
     "city": 4,
     "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
     "relative": 0.3
   },
   "late": {
@@ -109,6 +115,9 @@
     "key": 0.5,
     "city": 3,
     "futureRounds": 1,
+    "thisRound": 0,
+    "area": 0,
+    "expansion": 0,
     "relative": 0.3
   }
 }

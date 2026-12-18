@@ -8,9 +8,9 @@ import {
 const zeros = () => TUNE_PARAMS.map(() => 0);
 
 describe("系数", () => {
-    it("30 个，名字不重复", () => {
-        expect(TUNE_PARAMS.length).toBe(30);
-        expect(new Set(TUNE_PARAMS.map((p) => p.name)).size).toBe(30);
+    it("33 个，名字不重复", () => {
+        expect(TUNE_PARAMS.length).toBe(33);
+        expect(new Set(TUNE_PARAMS.map((p) => p.name)).size).toBe(33);
     });
 
     it("θ 全是 0：和手写的一模一样（只有说明不同），手写的那份不被改动", () => {
@@ -44,7 +44,7 @@ describe("系数", () => {
 
     it("超出上下限的拉回来；个数不对报错", () => {
         expect(clampTheta([5, -5, Number.NaN])).toEqual([THETA_LIMIT, -THETA_LIMIT, 0]);
-        expect(() => weightsFrom([0, 0], OFFICIAL_ENHANCED, "")).toThrow(/30/);
+        expect(() => weightsFrom([0, 0], OFFICIAL_ENHANCED, "")).toThrow(/33/);
         expect(factorsOf(zeros()).every((f) => f.factor === 1)).toBe(true);
     });
 });

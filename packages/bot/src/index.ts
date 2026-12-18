@@ -12,6 +12,7 @@ export * from "./evaluate/values.js";
 export * from "./evaluate/longTerm.js";
 export * from "./evaluate/potential.js";
 export * from "./evaluate/roundAhead.js";
+export * from "./evaluate/expansion.js";
 export * from "./evaluate/evaluate.js";
 export * from "./search/onePly.js";
 export * from "./search/turn.js";

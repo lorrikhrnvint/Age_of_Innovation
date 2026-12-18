@@ -34,7 +34,7 @@ export function evaluate(state: GameState, seat: Seat, weights: Weights): Evalua
     const relative = others.length === 0 ? 0 : (others.reduce((a, b) => a + b, 0) / others.length) * w.relative;
     if (state.phase === "ended") {
         const zero = { income: 0, special: 0, passVp: 0, scienceBonus: 0, incomeLevel: 0 };
-        return { total: now - relative, now, longTerm: zero, potential: { holdings: 0, buildings: 0, tracks: 0, science: 0, keys: 0, city: 0, rounds: 0 }, relative };
+        return { total: now - relative, now, longTerm: zero, potential: { holdings: 0, buildings: 0, tracks: 0, science: 0, keys: 0, city: 0, rounds: 0, thisRound: 0, area: 0, expansion: 0 }, relative };
     }
     const longTerm = longTermParts(state, seat, w);
     const potential = potentialParts(state, seat, w);

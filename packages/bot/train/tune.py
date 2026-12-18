@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""调权重（M9-7）：用 CMA-ES 在手写权重上调 30 个系数，再在没用过的种子上和手写的比。
+"""调权重（M9-7）：用 CMA-ES 在一份权重上调 33 个系数（默认从手写的调起），再在没用过的种子上和对手比。
 
 先装一次（在仓库根目录）：
 
@@ -10,13 +10,18 @@
 
     packages/bot/train/.venv/bin/python packages/bot/train/tune.py --name t1
 
+从上一次调出来的接着调（第二次，12-19）：从 AI+ 的权重加三项新特征调起，对手换成 AI+，范围小一点、代数少一点：
+
+    packages/bot/train/.venv/bin/python packages/bot/train/tune.py --name t2 \\
+        --base src/weights/tuneStartV2.json --opponent turnAheadPlus --sigma 0.15 --gens 20
+
 做了什么：
   1. 每一代 CMA-ES 给出十几组系数（θ），每组和对手打 --seeds 个种子（2 人局，换座位各 1 局）。
-     对手：大部分是手写权重的 AI 电脑，每 4 个种子有 1 个是随机电脑（--random-share）。
+     对手：大部分是 --opponent（默认手写权重的 AI 电脑 turnAhead），每 4 个种子有 1 个是随机电脑（--random-share）。
      每一代都换新种子；同一代里每组打的种子一样，比的是同一批局面。
   2. 一组的分 = 平均比对手多几分。CMA-ES 留下分高的，在它们附近出下一代。
   3. 跑满 --gens 代以后，取 CMA-ES 最后的中心点写成权重文件，
-     在没用过的种子（900001 起）上和手写的比：2 人局 --check-2p 个种子、4 人局 --check-4p 个种子。
+     在没用过的种子（900001 起）上和 --opponent 比：2 人局 --check-2p 个种子、4 人局 --check-4p 个种子。
   4. 写一份报告 report.md：每样东西乘了几倍、两次对比的结论、换不换。
 
 中途停了（Ctrl+C、断电、合盖）：再跑同一条命令，从停下的那一代接着跑，那一代打过的局不重打。
@@ -50,12 +55,15 @@ except ImportError:
 
 sys.stdout.reconfigure(line_buffering=True)          # 和 node 的输出按顺序打出来
 BOT = Path(__file__).resolve().parent.parent          # packages/bot
-N_PARAMS = 30                                        # 和 src/tune/params.ts 的 TUNE_PARAMS 一样多
 THETA_LIMIT = 1.6                                    # 和 params.ts 的 THETA_LIMIT 一样
 CHECK_FROM = 900001                                  # 最后对比用的种子从这里开始（调的时候用的是 100001 起）
 
 # 这些参数定了这次调的是什么，接着跑时必须一样
-FIXED = ["seeds", "random_share", "sigma", "popsize"]   # --gens 可以改大接着跑
+FIXED = ["seeds", "random_share", "sigma", "popsize", "base", "opponent"]   # --gens 可以改大接着跑
+# 以前的 config.json 里没有的几项，按当时的默认值比
+DEFAULTS = {"base": "src/weights/officialEnhanced.json", "opponent": "turnAhead"}
+# 拍脑袋定初值的系数（新加的特征），一开始试的范围放宽到几倍
+WIDE = 3
 
 
 def run(cmd: list[str], env: dict | None = None) -> None:
@@ -74,7 +82,7 @@ def load_config(out: Path, args: argparse.Namespace) -> dict:
     path = out / "config.json"
     if path.exists():
         have = json.loads(path.read_text())
-        diff = {k: (have.get(k), want[k]) for k in FIXED if have.get(k) != want[k]}
+        diff = {k: (have.get(k, DEFAULTS.get(k)), want[k]) for k in FIXED if have.get(k, DEFAULTS.get(k)) != want[k]}
         if diff:
             sys.exit(f"{out} 里已经有一次参数不一样的了：{diff}\n要接着跑就用原来的参数；要重新开始就换个 --name")
         return have
@@ -83,11 +91,21 @@ def load_config(out: Path, args: argparse.Namespace) -> dict:
     return json.loads(path.read_text())
 
 
+def tune_info() -> dict:
+    """问 TS 那边：要调几个系数（src/tune/params.ts 的 TUNE_PARAMS），哪几个的初值是拍脑袋定的"""
+    out = subprocess.run(["npx", "tsx", "scripts/tuneInfo.ts"], cwd=BOT, capture_output=True, text=True)
+    if out.returncode != 0:
+        sys.exit(f"读不到要调的系数：{out.stderr}")
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
 def new_es(args: argparse.Namespace) -> cma.CMAEvolutionStrategy:
-    opts = {"bounds": [-THETA_LIMIT, THETA_LIMIT], "seed": 20261218, "verbose": -9}
+    info = tune_info()
+    opts = {"bounds": [-THETA_LIMIT, THETA_LIMIT], "seed": 20261218, "verbose": -9,
+            "CMA_stds": [WIDE if w else 1 for w in info["wide"]]}
     if args.popsize:
         opts["popsize"] = args.popsize
-    return cma.CMAEvolutionStrategy(np.zeros(N_PARAMS), args.sigma, opts)
+    return cma.CMAEvolutionStrategy(np.zeros(len(info["names"])), args.sigma, opts)
 
 
 def save_mean(out: Path, es: cma.CMAEvolutionStrategy, gen: int, note: str) -> None:
@@ -130,13 +148,13 @@ def tune(out: Path, args: argparse.Namespace) -> cma.CMAEvolutionStrategy:
             w.writerow([g + 1, f"{f.max():.2f}", f"{np.median(f):.2f}", f"{f.mean():.2f}", result["errors"], f"{es.sigma:.3f}", f"{(time.time() - t0) / 60:.1f}"])
         save_mean(out, es, g + 1, f"调出来的（M9-7，{out.name}，第 {g + 1} 代的中心点）。主配置：强化包开、扩展关")
         per = (time.time() - t0) / 60
-        print(f"  最好 {f.max():+.1f}，中位数 {np.median(f):+.1f}，平均 {f.mean():+.1f}（比手写的 AI 电脑和随机电脑平均多几分）；"
+        print(f"  最好 {f.max():+.1f}，中位数 {np.median(f):+.1f}，平均 {f.mean():+.1f}（比对手平均多几分：对手是 --opponent 和随机电脑）；"
               f"这一代 {per:.1f} 分钟，还剩 {args.gens - es.countiter} 代，大约 {per * (args.gens - es.countiter) / 60:.1f} 小时")
     return es
 
 
 def check(out: Path, args: argparse.Namespace) -> dict:
-    """在没用过的种子上，调出来的（中心点）和手写的比"""
+    """在没用过的种子上，调出来的（中心点）和对手（--opponent）比"""
     tsx("scripts/tuneWeights.ts", str(out))
     env = {"AOI_TUNED_WEIGHTS": str(out / "weights.json")}
     verdicts = {}
@@ -144,7 +162,7 @@ def check(out: Path, args: argparse.Namespace) -> dict:
         # 名字带上代数：多跑了几代、中心点变了，就是另一次对比，不会接着用上一次的结果
         name = f"tune-{out.name}-g{args.gens}-check-{players}p"
         jobs = ["--jobs", str(args.jobs)] if args.jobs else []
-        tsx("scripts/match.ts", "--a", "turnAheadTuned", "--b", "turnAhead", "--players", str(players),
+        tsx("scripts/match.ts", "--a", "turnAheadTuned", "--b", args.opponent, "--players", str(players),
             "--seeds", str(seeds), "--from", str(CHECK_FROM), "--name", name, *jobs, env=env)
         summary = json.loads((BOT / "runs" / name / "summary.json").read_text())
         verdicts[players] = summary
@@ -162,10 +180,10 @@ def report(out: Path, args: argparse.Namespace, verdicts: dict) -> None:
     rows = list(csv.reader((out / "log.csv").open()))
     text = f"""# 调权重的结果：{out.name}
 
-- 跑了 {args.gens} 代，每代 {len(json.loads((out / 'gen-0000.json').read_text())['candidates'])} 组，每组 {args.seeds} 个种子（2 人局）；对手是手写权重的 AI 电脑，每 {round(1 / args.random_share) if args.random_share else '—'} 个种子有 1 个是随机电脑
+- 跑了 {args.gens} 代，每代 {len(json.loads((out / 'gen-0000.json').read_text())['candidates'])} 组，每组 {args.seeds} 个种子（2 人局）；从 `{args.base}` 调起；对手是 `{args.opponent}`，每 {round(1 / args.random_share) if args.random_share else '—'} 个种子有 1 个是随机电脑
 - 最后取 CMA-ES 的中心点，写在 `weights.json`
 
-## 在没用过的种子上和手写的比（种子 {CHECK_FROM} 起）
+## 在没用过的种子上和 {args.opponent} 比（种子 {CHECK_FROM} 起）
 
 | 人数 | 种子 | 结论 |
 |---|---|---|
@@ -193,8 +211,10 @@ def main() -> None:
     p.add_argument("--gens", type=int, default=50, help="跑几代，默认 50")
     p.add_argument("--seeds", type=int, default=16, help="每组每代打几个种子，默认 16（2 人局，每个种子 2 局）")
     p.add_argument("--random-share", type=float, default=0.25, help="对手里随机电脑占多少，默认 0.25")
-    p.add_argument("--sigma", type=float, default=0.3, help="一开始在手写的附近多大范围里试（θ 的步长），默认 0.3，大约 ±35%%")
-    p.add_argument("--popsize", type=int, default=0, help="每代几组，默认让 CMA-ES 自己定（30 个数是 14 组）")
+    p.add_argument("--sigma", type=float, default=0.3, help="一开始在起点附近多大范围里试（θ 的步长），默认 0.3，大约 ±35%%；新加特征的系数放宽到 3 倍")
+    p.add_argument("--popsize", type=int, default=0, help="每代几组，默认让 CMA-ES 自己定（33 个数是 14 组）")
+    p.add_argument("--base", default=DEFAULTS["base"], help="从哪份权重调起（相对 packages/bot），默认手写的")
+    p.add_argument("--opponent", default=DEFAULTS["opponent"], help="对手（登记过的电脑的名字），默认 turnAhead（手写权重的 AI）；最后也和它比")
     p.add_argument("--jobs", type=int, default=0, help="同时开几个进程，默认 CPU 核数 − 2（最多 6）")
     p.add_argument("--check-2p", type=int, default=200, help="最后对比 2 人局打几个种子，默认 200")
     p.add_argument("--check-4p", type=int, default=60, help="最后对比 4 人局打几个种子，默认 60")

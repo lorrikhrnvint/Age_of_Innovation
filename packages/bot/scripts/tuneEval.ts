@@ -3,7 +3,7 @@
 //
 //   npx tsx scripts/tuneEval.ts runs/tune/<名字> 7 [--jobs 6]
 //
-// 读：<目录>/config.json（每代几个种子、对随机电脑的占多少）、<目录>/gen-0007.json（候选的 θ）
+// 读：<目录>/config.json（每代几个种子、对随机电脑的占多少、从哪份权重调起、对手是谁）、<目录>/gen-0007.json（候选的 θ）
 // 写：<目录>/gen-0007-games.jsonl（每打完一个种子写一行；中途停了再跑，打过的不重打）、<目录>/gen-0007-fitness.json（每组的分）
 import { fork, spawn } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -22,9 +22,9 @@ const jobsArg = rest.indexOf("--jobs");
 const jobs = jobsArg >= 0 ? Number(rest[jobsArg + 1]) : Math.max(1, Math.min(6, cpus().length - 2));
 const tag = String(g).padStart(4, "0");
 
-const config = JSON.parse(readFileSync(`${dir}config.json`, "utf8")) as { seeds: number; randomShare: number };
+const config = JSON.parse(readFileSync(`${dir}config.json`, "utf8")) as { seeds: number; randomShare: number; base?: string; opponent?: string };
 const { candidates } = JSON.parse(readFileSync(`${dir}gen-${tag}.json`, "utf8")) as { candidates: number[][] };
-const plan = generationSeeds(g, config.seeds, config.randomShare);
+const plan = generationSeeds(g, config.seeds, config.randomShare, config.opponent ?? "turnAhead");
 const gamesFile = `${dir}gen-${tag}-games.jsonl`;
 
 const done = new Map<string, TuneGame>();
@@ -41,8 +41,9 @@ if (existsSync(gamesFile)) {
     }
 }
 
-// 先排耗时长的（对 AI 电脑的），最后剩下的都是快的，几个进程一起收尾
-const todo = candidates.flatMap((theta, c) => plan.map(({ seed, opponent }) => ({ c, theta, seed, opponent })))
+// 先排耗时长的（对 AI 电脑的），最后剩下的都是快的，几个进程一起收尾（下面的 sort）
+// base：从哪份权重调起（相对 packages/bot 的路径；不写是手写的）。子进程自己读
+const todo = candidates.flatMap((theta, c) => plan.map(({ seed, opponent }) => ({ c, theta, seed, opponent, base: config.base ?? null })))
     .filter((t) => !done.has(keyOf(t.c, t.seed)))
     .sort((a, b) => (a.opponent === b.opponent ? 0 : a.opponent === "random" ? 1 : -1));
 

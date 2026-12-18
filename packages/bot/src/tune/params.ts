@@ -1,8 +1,8 @@
 // 调权重（M9-7）要调哪些数。
-// 不直接调 78 个权重（前、中、后期各 26 个），而是在手写权重上乘系数：
-//  - 26 个"共用"系数：每样东西一个，三个时期一起乘。手写权重里"前期贵、后期便宜"的形状保留
+// 不直接调 87 个权重（前、中、后期各 29 个），而是在手写权重上乘系数：
+//  - 29 个"共用"系数：每样东西一个，三个时期一起乘。手写权重里"前期贵、后期便宜"的形状保留
 //  - 4 个"分时期"系数：中期、后期的手上资源（holdings）各一个；中期、后期的潜力（建筑、轨道、学科、钥匙、城市）各一个
-// 一共 30 个。系数写成 e 的 θ 次方：θ = 0 就是手写的，θ = 0.7 是乘 2，θ = −0.7 是除以 2。
+// 一共 33 个。系数写成 e 的 θ 次方：θ = 0 就是手写的，θ = 0.7 是乘 2，θ = −0.7 是除以 2。
 // 不调的：分（vp，它是单位，固定 1）、解锁（主配置没开扩展，用不上）、碗 I 的能量（手写的是 0，乘多少都是 0）
 import type { Weights } from "../evaluate/weights.js";
 
@@ -18,6 +18,8 @@ export interface TuneParam {
     /** 说明 */
     label: string;
     targets: readonly Target[];
+    /** 初值是拍脑袋定的（新加的特征）：一开始试的范围放宽到 3 倍（tune.py 的 CMA_stds） */
+    wide?: true;
 }
 
 /** θ 的上下限：最多乘 e^1.6 ≈ 5 倍、除以 5 倍 */
@@ -57,6 +59,9 @@ export const TUNE_PARAMS: readonly TuneParam[] = [
     { name: "city", label: "离下一座城市的进度", targets: everyPhase("city") },
     { name: "relative", label: "减去别人的分", targets: everyPhase("relative") },
     { name: "futureRounds", label: "以后几轮的回合计分", targets: everyPhase("futureRounds") },
+    { name: "thisRound", label: "这一轮还剩的回合计分", targets: everyPhase("thisRound"), wide: true },
+    { name: "area", label: "最大一片每座", targets: everyPhase("area"), wide: true },
+    { name: "expansion", label: "接下来建工坊要花的改造", targets: everyPhase("expansion"), wide: true },
     { name: "holdingsMid", label: "中期手上的资源（再乘）", targets: [["mid", ["holdings"]]] },
     { name: "holdingsLate", label: "后期手上的资源（再乘）", targets: [["late", ["holdings"]]] },
     { name: "potentialMid", label: "中期的潜力：建筑、轨道、学科、钥匙、城市（再乘）", targets: POTENTIAL_PATHS.map((p): Target => ["mid", p]) },
@@ -68,7 +73,7 @@ export function clampTheta(theta: readonly number[]): number[] {
     return theta.map((t) => Math.max(-THETA_LIMIT, Math.min(THETA_LIMIT, Number.isFinite(t) ? t : 0)));
 }
 
-/** 在 base 上按 θ 乘系数，得到一份新权重（base 不变） */
+/** 在 base 上按 θ 乘系数，得到一份新权重（base 不变）。base 里是 0 的项乘多少都是 0 */
 export function weightsFrom(theta: readonly number[], base: Weights, note: string): Weights {
     if (theta.length !== TUNE_PARAMS.length) throw new Error(`θ 应该有 ${TUNE_PARAMS.length} 个数，给了 ${theta.length} 个`);
     const w = structuredClone(base) as Weights;
