@@ -3,6 +3,7 @@
 import { KIT, type AbilityFile, type Kit } from "./kit.js";
 import { registerAbility } from "./register.js";
 import bookColorGain from "./bookColorGain.js";
+import myDemonClan from "./myDemonClan.js";
 import myMadScientist from "./myMadScientist.js";
 import mySchoolToWorkshop from "./mySchoolToWorkshop.js";
 import scholarExtra from "./scholarExtra.js";
@@ -18,7 +19,7 @@ import spadesByScience from "./spadesByScience.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, myMadScientist, mySchoolToWorkshop, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, myDemonClan, myMadScientist, mySchoolToWorkshop, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

@@ -45,6 +45,10 @@ export const ROOM_EMPTY = 4102;
 const BOT_KEY = "bot-";
 /** 电脑玩家的名字：电脑 1、电脑 2…… */
 const BOT_NAME = "电脑";
+/** AI 电脑叫"AI 1""AI 2"……，和随机电脑（"电脑 1"……）分得开 */
+const AI_NAME = "AI";
+/** 电脑自己起的名字（"电脑 N""AI N"）：随机电脑、AI 电脑换来换去时跟着换名字 */
+const DEFAULT_BOT_NAME = /^(电脑|AI) \d+$/;
 /** 电脑每一步之前等多少毫秒：慢 / 中 / 快 */
 const BOT_DELAY: Record<BotSpeed, number> = { slow: 1500, normal: 800, fast: 200 };
 /** 按玩家的设置替他回应吸能（autoLeech.ts）之前等多久：大家能看到一眼"谁在决定吸能"，又不耽误 */
@@ -391,7 +395,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const bot = this.state.players.get(key)!;
             const ai = msg.ai ?? bot.ai;
             if (ai && (msg.freeResources === true || msg.freeTracks === true)) return ctx.reject("ai-no-switches");
-            if (msg.ai !== undefined) bot.ai = msg.ai;
+            if (msg.ai !== undefined && msg.ai !== bot.ai) {
+                // 换了种类：名字是自己起的（"电脑 N""AI N"）就跟着换，免得 AI 电脑还叫"电脑 1"
+                if (DEFAULT_BOT_NAME.test(bot.nickname)) bot.nickname = this.freeBotName(msg.ai);
+                bot.ai = msg.ai;
+            }
             if (ai) {
                 // 改成 AI 电脑：开关关掉、强度回到中（AI 电脑按正常规则打）
                 bot.freeResources = false;
@@ -805,16 +813,13 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     /**
      * 电脑坐到 seat 号座位上。电脑一直算在线，没有令牌。
-     * 名字不给的话起"电脑 N"，N 是还没被别的电脑用掉的最小编号。ai：AI 电脑（M9-3），不能带开关
+     * 名字不给的话起"电脑 N"（AI 电脑起"AI N"），N 是还没被别的电脑用掉的最小编号。ai：AI 电脑（M9-3），不能带开关
      */
     private addBot(seat: Seat, nickname?: string, switches?: BotOption, ai = false) {
-        const names = new Set(this.bots().map((b) => b.nickname));
-        let n = 1;
-        while (names.has(`${BOT_NAME} ${n}`)) n++;
         let k = 0;
         while (this.state.players.has(`${BOT_KEY}${k}`)) k++;
         const bot = new PlayerMeta();
-        bot.nickname = nickname ?? `${BOT_NAME} ${n}`;
+        bot.nickname = nickname ?? this.freeBotName(ai);
         bot.seat = seat;
         bot.bot = true;
         bot.ai = ai;
@@ -822,6 +827,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         bot.freeTracks = !ai && switches?.freeTracks === true;
         bot.strength = switches?.strength ?? "mid";
         this.state.players.set(`${BOT_KEY}${k}`, bot);
+    }
+
+    /** 新电脑的名字："电脑 N" 或 "AI N"，N 是还没被别的电脑用掉的最小编号 */
+    private freeBotName(ai: boolean): string {
+        const prefix = ai ? AI_NAME : BOT_NAME;
+        const names = new Set(this.bots().map((b) => b.nickname));
+        let n = 1;
+        while (names.has(`${prefix} ${n}`)) n++;
+        return `${prefix} ${n}`;
     }
 
     /** 开局设置里的 bots：开了开关的电脑各一条（强度只在开了无视资源时写）。座位号要先排好再调 */

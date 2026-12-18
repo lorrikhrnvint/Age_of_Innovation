@@ -1025,18 +1025,25 @@ describe("GameRoom", () => {
         await expect(alice.request("setBot", { seat: 3, ai: true, freeTracks: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
         expect([botAt(2).freeResources, botAt(3).ai, botAt(3).freeTracks]).toEqual([false, false, false]);
 
-        // 随机电脑开了开关、选了强度，再换成 AI：开关关掉，强度回到中
+        // 名字：AI 电脑叫"AI N"，随机电脑叫"电脑 N"，各自从 1 数
+        expect([botAt(2).nickname, botAt(3).nickname]).toEqual(["AI 1", "电脑 1"]);
+
+        // 随机电脑开了开关、选了强度，再换成 AI：开关关掉，强度回到中；名字跟着换成"AI N"
         await alice.request("setBot", { seat: 3, freeResources: true, freeTracks: true, strength: "high" });
         await alice.request("setBot", { seat: 3, ai: true });
         expect([botAt(3).ai, botAt(3).freeResources, botAt(3).freeTracks, botAt(3).strength]).toEqual([true, false, false, "mid"]);
-        // 换回随机电脑，开关能开了
+        expect(botAt(3).nickname).toBe("AI 2");
+        // 只改开关、不换种类：名字不变
+        await alice.request("setBot", { seat: 3, ai: true });
+        expect(botAt(3).nickname).toBe("AI 2");
+        // 换回随机电脑，开关能开了；名字换回"电脑 1"
         await alice.request("setBot", { seat: 3, ai: false, freeTracks: true });
-        expect([botAt(3).ai, botAt(3).freeTracks]).toEqual([false, true]);
+        expect([botAt(3).ai, botAt(3).freeTracks, botAt(3).nickname]).toEqual([false, true, "电脑 1"]);
 
         await alice.request("start", { setupMode: "sets" });
         const seats = store.load(room.roomId)!.seats.filter((s) => s.bot);
-        expect(seats).toContainEqual({ seat: 2, nickname: "电脑 1", seatToken: "", bot: true, ai: true });
-        expect(seats).toContainEqual({ seat: 3, nickname: "电脑 2", seatToken: "", bot: true });
+        expect(seats).toContainEqual({ seat: 2, nickname: "AI 1", seatToken: "", bot: true, ai: true });
+        expect(seats).toContainEqual({ seat: 3, nickname: "电脑 1", seatToken: "", bot: true });
         // AI 电脑不写进开局设置的 bots（规则和随机电脑一样，只是挑法不同）
         expect((await alice.request("sync")).state!.options.bots).toEqual([{ seat: 3, freeTracks: true }]);
         await expect(alice.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "already-started" });

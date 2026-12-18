@@ -14,9 +14,9 @@ export function nameKey(name: string): string {
 }
 
 /** 不让起的名字（比较时用 nameKey 以后的样子） */
-const RESERVED = new Set(["管理员", "内置", "admin", "administrator", "系统", "电脑"]);
-/** 电脑玩家叫"电脑 1""电脑 2"……，真人不能叫这个，不然桌上分不清 */
-const BOT_LIKE = /^电脑\s*\d*$/;
+const RESERVED = new Set(["管理员", "内置", "admin", "administrator", "系统", "电脑", "ai"]);
+/** 电脑玩家叫"电脑 1""电脑 2"……，AI 电脑叫"AI 1""AI 2"……，真人不能叫这个，不然桌上分不清（比较时已经转成小写） */
+const BOT_LIKE = /^(电脑|ai)\s*\d*$/;
 
 /** 昵称合不合规矩；合规返回 null，不合返回一句说明。name 是去掉前后空格以后的 */
 export function nicknameProblem(name: string): string | null {
