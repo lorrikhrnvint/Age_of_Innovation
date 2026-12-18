@@ -51,9 +51,13 @@ export function sailingValue(p: PlayerState): number {
     return modified("sailingValue", p, base, { player: p }); // 登记的派系（M7-1）可以改
 }
 
-/** 航行范围：航行值，加上回合奖励板块"河边工坊"的 +1 */
+/**
+ * 航行范围：航行值，加上回合奖励板块"河边工坊"的 +1。
+ * 这一轮已经 pass 的人不加：pass 时手上的板块已经换成下一轮的了（原来那块也还回去了），下一轮才生效，
+ * 轮末学科奖励的铲子用不上它。passed 在下一轮开始时（nextRound）清掉，从收入阶段起就加上了
+ */
 export function reachRange(p: PlayerState): number {
-    return sailingValue(p) + (p.bonusTile === "riverWorkshop" ? 1 : 0);
+    return sailingValue(p) + (p.bonusTile === "riverWorkshop" && !p.passed ? 1 : 0);
 }
 
 // ---------- 够得着的格子记下来（M9-5 提速） ----------
