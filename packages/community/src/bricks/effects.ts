@@ -1,6 +1,6 @@
 // 触发器共用的东西（M7-3）：给"效果"（一份资源、几个附楼、任选学科前进几次），数版图上的东西，写说明。
 import {
-    competencyOptions, gainResources, isAdjacent, geometryOf,
+    competencyOptions, gainResources, isAdjacent, geometryOf, structuresOn,
     type Applied, type Decision, type GameEvent, type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { toEngineBundle, type CompetencyTake, type Params, type RecordBundle } from "../catalog/index.js";
@@ -77,14 +77,13 @@ export function giveEffect(state: GameState, seat: Seat, effect: Effect, id: str
 export const isSetupPlacement = (move: Move): boolean =>
     move.t === "decide" && (move.id.startsWith("initialWorkshop-") || move.id.startsWith("setup-"));
 
-/** 版图上 seat 自己的附楼、行会、学校、城市有几个（中立建筑算放它的人的） */
+/** 版图上 seat 自己的附楼、行会、学校、城市有几个（中立建筑算放它的人的；拆过的格子两座都算） */
 export function countOf(state: GameState, seat: Seat, what: string): number {
     if (what === "city") return state.cities.filter((c) => c.owner === seat).length;
-    return Object.values(state.hexes).filter((h) => {
-        const s = h.structure;
-        if (s === null || s.owner !== seat) return false;
-        return what === "annex" ? s.annex : s.type === what;
-    }).length;
+    return Object.values(state.hexes)
+        .flatMap((h) => structuresOn(h))
+        .filter((s) => s.owner === seat)
+        .filter((s) => (what === "annex" ? s.annex : s.type === what)).length;
 }
 
 /**

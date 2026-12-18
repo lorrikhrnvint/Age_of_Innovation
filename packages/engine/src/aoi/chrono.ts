@@ -93,7 +93,9 @@ export function resolveChronos(before: GameState, after: GameState): Applied {
         if (h.chrono === undefined) continue;
         const now = hexes[hex];
         if (now.structure === null) continue;
-        hexes = { ...hexes, [hex]: { terrain: now.terrain, structure: now.structure } };
+        // 只去掉时间旅行板块这一项，别的照留（第二座建筑 second、登记派系放的 ext 都不能丢）
+        const { chrono: _placed, ...rest } = now;
+        hexes = { ...hexes, [hex]: rest };
         players = players.map((p) => (p.seat === h.chrono ? { ...p, scholars: p.scholars + 1 } : p));
         events.push({ type: "chronoResolved", seat: h.chrono, hex });
     }

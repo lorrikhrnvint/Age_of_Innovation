@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 48; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）
+export const CONTRACT_VERSION = 49; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）
 
 // ---------- 基础 ----------
 

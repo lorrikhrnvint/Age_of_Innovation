@@ -7,6 +7,7 @@ import {
     type Bridge, type GameState, type HexId, type Seat, type Structure,
 } from "@aoi/engine/aoi";
 import { registerCommunity } from "../src/index.ts";
+import { countOf } from "../src/bricks/effects.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
 beforeAll(() => registerCommunity());
@@ -252,6 +253,20 @@ describe("拆过的格子：按建筑数算的地方都算两座", () => {
         expect(moves.some((m) => m.t === "bookAction" && m.id === "freeGuild" && m.hex === hex)).toBe(false);
         // 但升级这条指令本身还在（别的格子还能升）
         expect(validateMove(state, base.seat, { t: "upgrade", hex, to: "guild" })).toBe("cannot-upgrade");
+        // 书本行动"免费升行会"这条路也堵上：填拆过的格子直接不允许（不然会变成"行会 + 工坊"）
+        const withLaw = withPlayer(state, base.seat, { books: { banking: 0, law: 2, engineering: 0, medicine: 0 } });
+        expect(validateMove(withLaw, base.seat, { t: "bookAction", id: "freeGuild", books: { law: 2 }, hex })).toBe("cannot-upgrade");
+        // 放弃升级（不填 hex）照样可以
+        expect(validateMove(withLaw, base.seat, { t: "bookAction", id: "freeGuild", books: { law: 2 } })).toBeNull();
+    });
+
+    it("民间积木的「每有几座行会/学校」也算两座", () => {
+        const { state, seat } = twoOnOneHex("guild", "school");
+        expect(countOf(state, seat, "guild")).toBe(1); // 行会 1
+        expect(countOf(state, seat, "school")).toBe(1); // 学校 1（第二座也是学校时才 +1，见下一条）
+        expect(countOf(state, seat, "annex")).toBe(0);
+        const { state: two, seat: sameSeat } = twoOnOneHex("guild", "guild");
+        expect(countOf(two, sameSeat, "guild")).toBe(2);
     });
 
     it("拆分只算 1 次建造：只有一条建成事件，动作分也只给一次", () => {
