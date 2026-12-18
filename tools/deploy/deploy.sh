@@ -52,6 +52,9 @@ step "上传代码和网页 → $AOI_ROOT/releases/$release"
 # 要传的：apps/backend、packages/（不含测试）、tools/deploy（pm2 的配置、服务器上跑的脚本）、根目录的 package.json 和 package-lock.json，
 #   还有 apps/frontend/package.json（npm 的 workspaces 要找得到它）
 stage=$(mktemp -d)
+# mktemp -d 建出来的目录只有自己能进（700）。压缩包里带着这个权限，服务器上解开以后整个版本目录就成了 700，
+# 用普通用户 aoi 跑的游戏服务器、用 caddy 用户读网页的 Caddy 都进不去（12-18 部署挂了一次：找不到 tsx）
+chmod 755 "$stage"
 trap 'rm -rf "$stage" "$stage.tgz"; close_ssh' EXIT
 git archive --format=tar HEAD -- . \
     ':(exclude)apps/frontend/src' ':(exclude)apps/frontend/public' \
@@ -64,9 +67,12 @@ mkdir "$stage/web"
 COPYFILE_DISABLE=1 tar -c --exclude=./game-assets -C apps/frontend/dist . | tar -x -C "$stage/web"
 COPYFILE_DISABLE=1 tar -c -C "$stage" . | gzip -6 > "$stage.tgz"
 echo "压缩包 $(($(wc -c < "$stage.tgz") / 1024)) KB"
+# --no-same-owner：解开的文件都归登录服务器的那个用户（root），不照搬打包那台机器上的用户编号。
+#   代码要归 root，aoi 只能读、改不了（见《改动说明-游戏服务器换成普通用户跑》）
 remote "set -e
     mkdir -p $AOI_ROOT/releases/$release
-    tar -xz --warning=no-unknown-keyword -C $AOI_ROOT/releases/$release
+    tar -xz --no-same-owner --warning=no-unknown-keyword -C $AOI_ROOT/releases/$release
+    chmod 755 $AOI_ROOT/releases/$release
     ln -sfn $AOI_ROOT/shared/game-assets $AOI_ROOT/releases/$release/web/game-assets" < "$stage.tgz"
 rm -rf "$stage" "$stage.tgz"
 
@@ -77,6 +83,13 @@ remote "set -e
     # --prefer-offline：服务器的 npm 缓存里有的包直接用，不再一个个去问镜像有没有更新（锁文件里版本是定死的）
     npm ci --workspace apps/backend --include-workspace-root --prefer-offline --no-audit --no-fund --loglevel=error
     node packages/community/scripts/gen-index.mjs     # 传上来的是提交里的那一份登记表，可能比能力文件旧（见上面“生成登记表”）
+    # 切换之前先看新版本里有没有别的用户读不到的（游戏服务器用 aoi 跑，Caddy 用 caddy 用户读网页）。
+    # 有就停在这里：还没切换，线上还是原来的版本（12-18 补）
+    bad=\$(find $AOI_ROOT/releases/$release -type l -prune -o \\( -type d ! -perm -o+rx -o ! -type d ! -perm -o+r \\) -print -quit)
+    if [ -n \"\$bad\" ]; then
+        echo \"新版本里有别的用户读不到的文件：\${bad}。没有切换，线上还是原来的版本\"
+        exit 1
+    fi
     ln -sfn $AOI_ROOT/releases/$release $AOI_ROOT/current
     pm2 startOrReload $AOI_ROOT/current/tools/deploy/ecosystem.config.cjs --update-env
     pm2 save >/dev/null
@@ -102,4 +115,4 @@ remote "for i in \$(seq 1 30); do
     done
     echo '30 秒还没起来，看看日志：'; pm2 logs aoi --lines 40 --nostream; exit 1"
 
-step "部署好了：$SITE_URL（一共 ${SECONDS} 秒）"
+step "部署好了：${SITE_URL}（一共 ${SECONDS} 秒）"
