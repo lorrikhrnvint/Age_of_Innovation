@@ -6,6 +6,7 @@ import { bookActionDef } from "./content/tiles.js";
 import { structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { occupiedSpecialError } from "./powerActions.js";
+import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
     BookActionId, BookPayment, Decision, GameEvent, GameState, HexId, ResourceBundle, RuleError, Seat,
@@ -66,7 +67,9 @@ export function applyBookAction(
 
     // 直接拿的东西照这局用的那一份（官方 / DIY 平衡，content/tiles.ts）：固定拿的，加上自己每座行会、每座工坊另拿的
     const def = bookActionDef(id, state.options);
-    const count = (type: "guild" | "workshop") => structuresOf(state, seat).filter((h) => state.hexes[h].structure!.type === type).length;
+    // 拆过的格子（改造家）两座都算，所以摊开数
+    const count = (type: "guild" | "workshop") =>
+        structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).filter((s) => s.type === type).length;
     let gain: ResourceBundle = def.gain ?? {};
     if (def.perGuild !== undefined) gain = addBundles(gain, scaleBundle(def.perGuild, count("guild")));
     if (def.perWorkshop !== undefined) gain = addBundles(gain, scaleBundle(def.perWorkshop, count("workshop")));

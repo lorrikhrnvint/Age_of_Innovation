@@ -7,6 +7,7 @@ import { palaceTileDef, palaceTileIncome } from "./content/palaceTiles.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
+import { structuresOn } from "./stack.js";
 import type { Bridge, BuildingType, GameState, PlayerState, ResourceBundle, Seat, SetupOptions, StructureType } from "./types.js";
 
 const BUILDING_TYPES: readonly BuildingType[] = ["workshop", "guild", "school", "university", "palace"];
@@ -70,8 +71,10 @@ export function bridgeEndTypes(hexes: GameState["hexes"], bridges: readonly Brid
     for (const b of bridges) {
         if (b.owner !== seat) continue;
         for (const end of [b.a, b.b]) {
-            const s = hexes[end]?.structure;
-            if (s !== null && s !== undefined) found.add(s.type);
+            // 拆过的格子（改造家）两座都算
+            const h = hexes[end];
+            if (h === undefined) continue;
+            for (const s of structuresOn(h)) found.add(s.type);
         }
     }
     return STRUCTURE_ORDER.filter((t) => found.has(t));

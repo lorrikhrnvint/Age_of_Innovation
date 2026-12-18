@@ -2,8 +2,9 @@
 // 规则出处：《DIY种族202612》第 1 页"改造家"；三处裁定是秋源 12-17 定的（见 factions/reformer.ts 开头的注释）。
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-    applyMove, largestArea, leechAmounts, neighbors, geometryOf, updateCities, validateMove,
-    type GameState, type HexId, type Seat, type Structure,
+    applyMove, buildingPowerTotal, bridgeEndTypes, getLegalMoves, innovationCount, innovationPassVp, largestArea, leechAmounts,
+    neighbors, geometryOf, structureCount, updateCities, validateMove,
+    type Bridge, type GameState, type HexId, type Seat, type Structure,
 } from "@aoi/engine/aoi";
 import { registerCommunity } from "../src/index.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
@@ -172,5 +173,106 @@ describe("改造家", () => {
         expect(rebuilt.players[seat].vp).toBe(vp + 10);
         expect(rebuilt.pending).toHaveLength(0); // 没有再排"选宫殿板块"的决策
         expect(rebuilt.board.palaceTilesAvailable).toEqual(tiles); // 场上的板块没动
+    });
+});
+
+// 12-18 补的一批：引擎里"按建筑数算"的地方原来只数每格的第一座，拆过的格子少算一半。
+// 这里一条一条盯住：创新板块、派系的建筑能量合计、书本行动、pass 奖励板块、桥两头的收入、可选指令列表
+describe("拆过的格子：按建筑数算的地方都算两座", () => {
+    /** 一格里放两座，四门学科随便给点，轮到改造家、手上 2 本书 */
+    function twoOnOneHex(a: Structure["type"], b: Structure["type"]): { state: GameState; seat: Seat; hex: HexId } {
+        const base = board(start());
+        const hex = base.row[0];
+        const state = withPlayer(stacked(base.state, hex, base.seat, a, b), base.seat, { books: { banking: 2, law: 0, engineering: 0, medicine: 0 } });
+        return { state, seat: base.seat, hex };
+    }
+
+    it("创新板块：学校、工坊、建筑数、建筑能量值都算两座", () => {
+        const { state, seat } = twoOnOneHex("school", "workshop");
+        expect(innovationCount(state, seat, "school")).toBe(1);
+        expect(innovationCount(state, seat, "workshop")).toBe(1);
+        expect(innovationCount(state, seat, "building")).toBe(2);
+        // 学校 2 + 工坊 1（两座都没附楼）
+        expect(innovationCount(state, seat, "power")).toBe(3);
+    });
+
+    it("创新板块：建筑种类按两座算（学校 + 工坊是两种，不是一种）", () => {
+        const { state, seat } = twoOnOneHex("school", "workshop");
+        expect(innovationCount(state, seat, "building")).toBe(2);
+        // 只有一格：一组、最大一组也是 2
+        expect(innovationCount(state, seat, "group")).toBe(1);
+    });
+
+    it("派系的建筑能量合计（猫人族那类）算两座", () => {
+        const { state, seat } = twoOnOneHex("guild", "school");
+        expect(buildingPowerTotal(state, seat)).toBe(4); // 行会 2 + 学校 2
+    });
+
+    it("书本行动：每座行会 / 每座工坊都算两座", () => {
+        const { state, seat } = twoOnOneHex("guild", "guild");
+        const board2 = { ...state.board, bookActions: ["guildVp" as const], bookActionsUsed: [] };
+        const withBooks = { ...state, board: board2 };
+        const vp0 = withBooks.players[seat].vp;
+        const after = applyMove(withBooks, seat, { t: "bookAction", id: "guildVp", books: { banking: 2 } }).state;
+        expect(after.players[seat].vp - vp0).toBe(4); // 每座行会 2 分，两座
+    });
+
+    it("pass 奖励板块：每座工坊 1 分算两座", () => {
+        const { state, seat } = twoOnOneHex("workshop", "workshop");
+        const held = withPlayer(state, seat, { bonusTile: "workshopPass" });
+        const vp0 = held.players[seat].vp;
+        const tile = held.board.bonusTiles[0].id;
+        const after = applyMove(held, seat, { t: "pass", bonusTile: tile }).state;
+        expect(after.players[seat].vp - vp0).toBe(2);
+    });
+
+    it("创新板块的 pass 奖励（商贸之路）算两座", () => {
+        const { state, seat } = twoOnOneHex("guild", "guild");
+        const held = withPlayer(state, seat, { innovations: ["tradingRoutes"] });
+        // 这一局取到的是"每座行会 2 分"的版本：两座 = 4 分（只数一座的话是 2 分）
+        expect(innovationPassVp(held, seat)).toBe(4);
+    });
+
+    it("桥两头有哪几种建筑（河流守卫）算两座", () => {
+        const base = board(start());
+        const hex = base.row[0];
+        const state = stacked(base.state, hex, base.seat, "guild", "school");
+        const other = base.row[1];
+        const bridge: Bridge = { owner: base.seat, a: hex, b: other };
+        expect(bridgeEndTypes(state.hexes, [bridge], base.seat)).toEqual(["guild", "school"]);
+    });
+
+    it("可选指令里不出现拆过格子的升级、免费升行会、宫殿板块 3/4 的目标", () => {
+        const base = board(start());
+        const hex = base.row[0];
+        let state = stacked(base.state, hex, base.seat, "workshop", "workshop");
+        state = { ...state, board: { ...state.board, bookActions: ["freeGuild" as const], bookActionsUsed: [] } };
+        const moves = getLegalMoves(state, base.seat);
+        expect(moves.some((m) => m.t === "upgrade" && m.hex === hex)).toBe(false);
+        expect(moves.some((m) => m.t === "bookAction" && m.id === "freeGuild" && m.hex === hex)).toBe(false);
+        // 但升级这条指令本身还在（别的格子还能升）
+        expect(validateMove(state, base.seat, { t: "upgrade", hex, to: "guild" })).toBe("cannot-upgrade");
+    });
+
+    it("拆分只算 1 次建造：只有一条建成事件，动作分也只给一次", () => {
+        const base = board(start());
+        const hex = base.row[0];
+        const state = withStructure(base.state, hex, base.seat, "university");
+        const applied = applyMove(state, base.seat, splitMove(hex));
+        expect(applied.events.filter((e) => e.type === "built")).toHaveLength(1);
+        // 动作分：大学拆成 学校 + 工坊，按表里前面的那座（学校）算一次
+        const built = applied.events.find((e) => e.type === "built");
+        expect(built && "structure" in built ? built.structure : null).toBe("school");
+    });
+
+    it("附楼 + 第二座：组城时一格按 3 座算（12-18 定的，不压到 2 座）", () => {
+        const base = board(start());
+        const hex = base.row[0];
+        const laid = stacked(base.state, hex, base.seat, "guild", "guild");
+        const h = laid.hexes[hex];
+        const state = { ...laid, hexes: { ...laid.hexes, [hex]: { ...h, structure: { ...h.structure!, annex: true } } } };
+        const first = state.hexes[hex].structure!;
+        const second = state.hexes[hex].second!;
+        expect(structureCount(first) + structureCount(second)).toBe(3); // 附楼让这座算 2 + 第二座 1
     });
 });
