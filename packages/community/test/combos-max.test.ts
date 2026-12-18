@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
     applyMove, clearFactions, factionDef, geometryOf, getLegalMoves, invariantErrors, neighbors, type GameState, type SetupMode,
 } from "@aoi/engine/aoi";
-import { CATALOG, SETUP_VARIANTS, acceptFaction, registerRecord, validateRecord, type FactionRecord } from "../src/index.ts";
+import { CATALOG, SETUP_VARIANTS, acceptFaction, defaultParams, registerRecord, validateRecord, type FactionRecord } from "../src/index.ts";
 import { MODES, OPPONENTS, build } from "./build.ts";
 import { FULL, draftGame, placeAll, placeNext, randomFrom, seatOf, turnOf, withStructure } from "./helpers.ts";
 
@@ -39,8 +39,15 @@ describe("每一项都拉满的派系", () => {
         }
         it(`特殊行动的位置给“${special}”，开局变体 ${setup ?? "没有"}：选了 ${record.abilities.length} 项，${players} 人打一局`, () => {
             expect(validateRecord(record)).toEqual([]);
-            // 除了抢位置的（一定占八边形的有 7 项：M7-4 多了两个特殊行动，M7-5 又多了两个）、缺塔楼的，别的都选上了
-            expect(record.abilities.length).toBeGreaterThanOrEqual(CATALOG.length - 8);
+            // 没选上的每一项都要说得出理由：占“派系特殊行动”的位置（位置已经给了 special），或者这个开局变体下单独选它也不合法（比如缺塔楼）。
+            // 原来写死成“至少选上清单总数 − 8 项”，每多一项占八边形的能力（投稿的多半是）就挂一次（12-18 改）
+            for (const item of CATALOG) {
+                if (record.abilities.some((a) => a.item === item.key)) continue;
+                const params = rest.abilities.find((a) => a.item === item.key)?.params ?? defaultParams(item);
+                const slot = item.usesSpecial?.(params) === true;
+                const alone = validateRecord({ ...record, abilities: [{ item: item.key, params }] });
+                expect(slot || alone.length > 0, `“${item.key}”没选上，又不占特殊行动的位置、单独选也合法`).toBe(true);
+            }
             const id = registerRecord(record);
             expect(factionDef(id).start).toMatchObject({ coins: 10, tools: 5 });
             const report = acceptFaction(id, { playerCounts: [players], modes: [mode], options: { expansion: true, diyBalance: true, diyTiles: true }, seed: `max-${i}` });

@@ -3,6 +3,9 @@
 //    规矩：一个派系一个文件；文件名是编号去掉开头的 "c-"（c-lava → lava.ts）；文件里 export default 一个 FactionModule。
 //  - src/abilities/index.ts（M7-5）：扫 src/abilities/ 里的能力文件（.js）。
 //    规矩：一项能力一个文件；文件名就是这项能力的名字（scienceSwap.js）；文件里 export default 一个函数，写法见 src/abilities/kit.ts。
+//    类型检查（12-18）：能力文件默认不做类型检查（tsconfig 里 checkJs 是 false），第一行写了 // @ts-check 的才照严格模式查。
+//    投稿的文件多半照模板或者让 AI 写的，没有类型注释，从它推出来的类型对不上 AbilityFile；所以登记表里一律当成 AbilityFactory，
+//    交出来的东西对不对由 registerAbility 运行时查（abilityProblems），和网页上传时查的是同一套。
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,12 +52,19 @@ for (const name of abilities) {
 const abilityText = [
     "// 这个文件是 scripts/gen-index.mjs 生成的，不要手改。加了、删了能力文件以后跑 npm run gen。",
     "// 引用这个文件，这个目录里的能力就登记进能力清单了（src/index.ts 引用了它）。",
-    'import { KIT, type AbilityFile } from "./kit.js";',
+    'import { KIT, type AbilityFile, type Kit } from "./kit.js";',
     'import { registerAbility } from "./register.js";',
     ...abilities.map((name) => `import ${name} from "./${name}.js";`),
     "",
+    "/**",
+    " * 能力文件 export default 的那个函数。文件是 JS，有的没写类型注释（投稿的多半没写），推出来的类型对不上，这里一律当成这个类型。",
+    " * 交出来的东西对不对，下面 registerAbility 运行时会查",
+    " */",
+    "type AbilityFactory = (kit: Kit) => AbilityFile;",
+    `const FACTORIES = [${abilities.join(", ")}] as unknown as readonly AbilityFactory[];`,
+    "",
     "/** 这个包里的全部能力文件交出来的能力，按文件名排序 */",
-    `export const ABILITY_FILES: readonly AbilityFile[] = [${abilities.join(", ")}].map((file) => file(KIT));`,
+    "export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));",
     "",
     "for (const file of ABILITY_FILES) registerAbility(file);",
     "",

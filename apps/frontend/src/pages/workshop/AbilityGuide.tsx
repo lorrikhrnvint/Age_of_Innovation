@@ -90,7 +90,7 @@ function GuideReference({ sample }: { sample: string }) {
                 <p>
                     文件是浏览器能直接运行的 JS，文件名就是这项能力的名字（<code>scholarExtra.js</code>）。里面只有一个 <code>export default</code> 的函数，
                     参数是工具箱 <code>kit</code>，返回这项能力：清单里的那一行，加上照填的参数生成能力的代码。
-                    要用的东西都从 <code>kit</code> 里拿，文件自己不引用（import）任何别的文件。类型写在注释里，不写也能运行。
+                    要用的东西都从 <code>kit</code> 里拿，文件自己不引用（import）任何别的文件。类型可以写在注释里，不写也行：能运行，投稿也不要求写。
                 </p>
                 <p>最短的一个范例（派学者时多前进几级）：</p>
                 <pre className="ac-code">{sample}</pre>

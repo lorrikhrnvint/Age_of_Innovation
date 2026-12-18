@@ -32,7 +32,10 @@ import { removeTrial, saveTrial, trialOf, useTrial, type TrialAbility } from "./
 /** 范例文件的文字：打包时把那个目录里的 .js 原样当文字收进来（这些文件同时也是网站自己在用的代码） */
 const RAW = import.meta.glob("../../../../../packages/community/src/abilities/*.js", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const EXAMPLES = ABILITY_FILES.flatMap((file) => {
-    const code = Object.entries(RAW).find(([path]) => path.endsWith(`/${file.key}.js`))?.[1];
+    const raw = Object.entries(RAW).find(([path]) => path.endsWith(`/${file.key}.js`))?.[1];
+    // 第一行的 // @ts-check 是给仓库里的类型检查看的（12-18）：页面上不显示，复制、下载也不带。
+    // 带着它投稿，合进仓库以后就要照严格模式查，没写类型注释的过不了
+    const code = raw?.replace(/^\/\/ @ts-check\r?\n/, "");
     return code === undefined ? [] : [{ key: file.key, label: file.label, from: file.from, category: file.category, code }];
 });
 

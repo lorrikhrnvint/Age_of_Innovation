@@ -5,7 +5,7 @@ import {
     type Applied, type FactionId, type GameState, type Move, type Seat, type StructureType,
 } from "@aoi/engine/aoi";
 import {
-    ABILITY_CATEGORIES, CATALOG, CODE_BRICKS, OFFICIAL_POWER, SETUP_VARIANTS, assemble, categoryOf, defToRecord, defaultParams, emptyRecord, recordId, recordToModule, registerRecord,
+    ABILITY_CATEGORIES, ABILITY_FILES, CATALOG, CODE_BRICKS, OFFICIAL_POWER, SETUP_VARIANTS, assemble, categoryOf, defToRecord, defaultParams, emptyRecord, recordId, recordToModule, registerRecord,
     sha256, validateRecord,
     type FactionRecord, type ModulePart,
 } from "../src/index.ts";
@@ -26,7 +26,11 @@ describe("清单和代码对得上", () => {
     it("清单里每一项都归了类（派系工坊按分类列）；每一类至少有一项", () => {
         const keys = new Set(ABILITY_CATEGORIES.map((c) => c.key));
         for (const item of CATALOG) expect(keys.has(categoryOf(item)), item.key).toBe(true);
-        expect(CATALOG.filter((i) => categoryOf(i) === "action" && !["special", "powerAction", "powerActionCoins", "scienceBonusAction", "bookAction", "occupiedActions", "toolBridge", "specialPick", "specialRefill"].includes(i.key))).toEqual([]);
+        // 网站自带的积木里，归在“行动”类的只有这几项：防着自带的积木归错了类。
+        // 能力文件（src/abilities/）的类别是文件里自己写的，投稿的多半是新的特殊行动，不在这张名单里（12-18：两份投稿的 PR 因为这条挂了）
+        const fromFiles = new Set(ABILITY_FILES.map((file) => file.key));
+        const actions = ["special", "powerAction", "powerActionCoins", "scienceBonusAction", "bookAction", "occupiedActions", "toolBridge", "specialPick", "specialRefill"];
+        expect(CATALOG.filter((i) => !fromFiles.has(i.key) && categoryOf(i) === "action" && !actions.includes(i.key))).toEqual([]);
         for (const c of ABILITY_CATEGORIES) expect(CATALOG.some((i) => categoryOf(i) === c.key), c.key).toBe(true);
     });
     it("清单里的名字不重复", () => {

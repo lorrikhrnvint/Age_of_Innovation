@@ -192,8 +192,13 @@ describe("校验", () => {
         }
     });
     it("合法的记录撑不到大小上限（上限只是防着以后清单变大）", () => {
-        // 把所有没有参数的项都选上，也远小于 8 KB
-        const big = { ...emptyRecord(), abilities: CATALOG.filter((i) => i.params.length === 0 && i.key !== "swapTowerOnUniversity").map((i) => ({ item: i.key, params: {} })) };
+        // 把所有没有参数的项都选上，也远小于 8 KB。单独选就不合法的（比如缺塔楼）不选；
+        // “派系特殊行动”只有一个位置，占它的只选第一项（投稿的特殊行动多半没有参数，原来全选上就挂了，12-18 改）
+        const items = CATALOG.filter((i) => i.params.length === 0 && validateRecord({ ...emptyRecord(), abilities: [{ item: i.key, params: {} }] }).length === 0);
+        const slot = items.filter((i) => i.usesSpecial?.({}) === true);
+        const big = { ...emptyRecord(), abilities: items.filter((i) => !slot.includes(i) || i === slot[0]).map((i) => ({ item: i.key, params: {} })) };
+        // 只防着上面筛得一项都不剩（现在选上 8 项）
+        expect(big.abilities.length).toBeGreaterThan(5);
         expect(validateRecord(big)).toEqual([]);
         expect(new TextEncoder().encode(JSON.stringify(big)).length).toBeLessThan(RECORD_LIMITS.bytes);
     });

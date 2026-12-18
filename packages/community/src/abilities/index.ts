@@ -1,6 +1,6 @@
 // 这个文件是 scripts/gen-index.mjs 生成的，不要手改。加了、删了能力文件以后跑 npm run gen。
 // 引用这个文件，这个目录里的能力就登记进能力清单了（src/index.ts 引用了它）。
-import { KIT, type AbilityFile } from "./kit.js";
+import { KIT, type AbilityFile, type Kit } from "./kit.js";
 import { registerAbility } from "./register.js";
 import bookColorGain from "./bookColorGain.js";
 import scholarExtra from "./scholarExtra.js";
@@ -11,7 +11,14 @@ import scienceSwap from "./scienceSwap.js";
 import scienceTrade from "./scienceTrade.js";
 import spadesByScience from "./spadesByScience.js";
 
+/**
+ * 能力文件 export default 的那个函数。文件是 JS，有的没写类型注释（投稿的多半没写），推出来的类型对不上，这里一律当成这个类型。
+ * 交出来的东西对不对，下面 registerAbility 运行时会查
+ */
+type AbilityFactory = (kit: Kit) => AbilityFile;
+const FACTORIES = [bookColorGain, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience] as unknown as readonly AbilityFactory[];
+
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
-export const ABILITY_FILES: readonly AbilityFile[] = [bookColorGain, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience].map((file) => file(KIT));
+export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));
 
 for (const file of ABILITY_FILES) registerAbility(file);
