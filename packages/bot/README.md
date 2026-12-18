@@ -10,11 +10,13 @@
 | `onePly` | 看 1 步的 AI 电脑，手写权重（M9-2）。每条能走的指令试走一下、打分、挑最高的 |
 | `onePlyBp` | 同上，开局按 BP 数据选（M9-4）。要先有 BP 数据（`python3 tools/assets/make_bp_data.py`），评测脚本读到了才登记 |
 | `turnAhead` | 看完整个回合的 AI 电脑（M9-6）：每个候选一直走到回合结束再打分；资源差一点的主行动配一套最省的转换补上；最后一轮 pass 前把剩余资源换成分 |
-| `turnAheadBp` | 同上，开局按 BP 数据选。线上房间用的就是它（没有 BP 数据时用 `turnAhead`） |
+| `turnAheadBp` | 同上，开局按 BP 数据选。线上房间的"AI"用的就是它（没有 BP 数据时用 `turnAhead`） |
+| `turnAheadPlus` | 看完整个回合，权重是调出来的（M9-7，`src/weights/officialEnhancedTuned.json`） |
+| `turnAheadPlusBp` | 同上，开局按 BP 数据选。线上房间的"AI+"用的就是它（没有 BP 数据时用 `turnAheadPlus`） |
 
 评估函数在 `src/evaluate/`，权重在 `src/weights/officialEnhanced.json`。
 
-线上房间里的"AI 电脑"用的是 `src/players.ts` 的 `SERVER_AI` 和 `serverAi`（现在是 `turnAhead`，有 BP 数据时开局按 BP 选）。换成更强的版本改那两处。
+线上房间里的"AI"用的是 `src/players.ts` 的 `SERVER_AI` 和 `serverAi`（`turnAhead`），"AI+"用的是 `SERVER_AI_PLUS` 和 `serverAiPlus`（`turnAheadPlus`）；有 BP 数据时开局按 BP 选。
 
 ## AI 一步想多久
 

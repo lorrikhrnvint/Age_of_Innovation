@@ -1118,6 +1118,53 @@ describe("GameRoom", () => {
         }
     });
 
+    it("AI+（M9-7）：加的时候选 AI+，叫\"AI+ N\"；三种来回换，名字跟着换；存档记着；AI+ 用 GameRoom.aiPlus 走，AI 用 GameRoom.ai 走", async () => {
+        // 换成数着次数的：看两种 AI 各自用的是哪一个
+        const [ai, aiPlus] = [GameRoom.ai, GameRoom.aiPlus];
+        const used = { ai: 0, plus: 0 };
+        GameRoom.ai = { ...ai, pick: (...args) => { used.ai++; return ai.pick(...args); } };
+        GameRoom.aiPlus = { ...aiPlus, pick: (...args) => { used.plus++; return aiPlus.pick(...args); } };
+        try {
+            const room = await colyseus.createRoom("game", {});
+            const alice = await colyseus.connectTo(room, join("Alice"));
+            await alice.request("addBot", { ai: true, plus: true }); // 1 号
+            await alice.request("addBot", { ai: true });             // 2 号
+            const botAt = (seat: number) => [...room.state.players.values()].find((p) => p.bot && p.seat === seat)!;
+            expect([botAt(1).nickname, botAt(1).ai, botAt(1).plus]).toEqual(["AI+ 1", true, true]);
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI 1", true, false]);
+
+            // AI → AI+ → 随机 → AI（写了 ai 没写 plus 是普通 AI）
+            await alice.request("setBot", { seat: 2, ai: true, plus: true });
+            expect([botAt(2).nickname, botAt(2).plus]).toEqual(["AI+ 2", true]);
+            await alice.request("setBot", { seat: 2, ai: false });
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["电脑 1", false, false]);
+            await alice.request("setBot", { seat: 2, plus: true }); // 只写 plus：随机电脑直接变 AI+
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI+ 2", true, true]);
+            await alice.request("setBot", { seat: 2, ai: true });
+            expect([botAt(2).nickname, botAt(2).ai, botAt(2).plus]).toEqual(["AI 1", true, false]);
+            // AI+ 也不能开开关
+            await expect(alice.request("setBot", { seat: 1, freeTracks: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
+
+            await alice.request("start", { setupMode: "sets" });
+            const seats = store.load(room.roomId)!.seats.filter((x) => x.bot);
+            expect(seats).toContainEqual({ seat: 1, nickname: "AI+ 1", seatToken: "", bot: true, ai: true, plus: true });
+            expect(seats).toContainEqual({ seat: 2, nickname: "AI 1", seatToken: "", bot: true, ai: true });
+
+            // 打到第 2 轮：两个电脑都走过
+            const random = randomFrom(101);
+            let state = await untilHuman(() => alice.request("sync"), [1, 2]);
+            for (let i = 0; i < 1000 && state.phase !== "ended" && state.round < 2; i++) {
+                await alice.request("move", { move: pick(state, getLegalMoves(state, actingSeat(state)), random), version: state.version });
+                state = await untilHuman(() => alice.request("sync"), [1, 2]);
+            }
+            expect(used.plus).toBeGreaterThan(5);
+            expect(used.ai).toBeGreaterThan(5);
+        } finally {
+            GameRoom.ai = ai;
+            GameRoom.aiPlus = aiPlus;
+        }
+    }, 120000);
+
     // ---------- 账户（M8-1、M8-3） ----------
     describe("旁观（M8-4）", () => {
         /** 等到 check() 成立（服务器处理连接关上要一小会儿） */

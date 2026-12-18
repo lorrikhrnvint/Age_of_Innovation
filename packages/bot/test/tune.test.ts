@@ -1,7 +1,7 @@
 // 调权重（M9-7）：系数怎么乘、每代用哪些种子、一组的分怎么算
 import { describe, expect, it } from "vitest";
 import {
-    ERROR_MARGIN, OFFICIAL_ENHANCED, THETA_LIMIT, TUNE_PARAMS, clampTheta, evalSeed, factorsOf, fitnessOf,
+    ERROR_MARGIN, OFFICIAL_ENHANCED, OFFICIAL_ENHANCED_TUNED, SERVER_AI_PLUS, playerByName, serverAiPlus, THETA_LIMIT, TUNE_PARAMS, clampTheta, evalSeed, factorsOf, fitnessOf,
     generationSeeds, weightsFrom, type TuneGame,
 } from "../src/index.ts";
 
@@ -76,3 +76,18 @@ describe("一组的分", () => {
         expect(Number.isFinite(g.margin!)).toBe(true);
     }, 30_000);
 });
+
+describe("调出来的权重（AI+）", () => {
+    it("和手写的项一模一样多，每项都是有限的、不小于 0 的数", () => {
+        const shape = (w: unknown): unknown => (typeof w === "number" ? "n" : Array.isArray(w) ? w.map(shape) : w !== null && typeof w === "object" ? Object.fromEntries(Object.entries(w).filter(([k]) => k !== "note").map(([k, v]) => [k, shape(v)])) : w);
+        expect(shape(OFFICIAL_ENHANCED_TUNED)).toEqual(shape(OFFICIAL_ENHANCED));
+        const numbers = JSON.stringify({ ...OFFICIAL_ENHANCED_TUNED, note: "" }).match(/-?\d+(\.\d+)?(e-?\d+)?/g)!.map(Number);
+        expect(numbers.every((n) => Number.isFinite(n) && n >= 0)).toBe(true);
+    });
+
+    it("线上的 AI+ 用它；登记的名字是 turnAheadPlus；没有 BP 数据时就是 SERVER_AI_PLUS", () => {
+        expect(playerByName("turnAheadPlus")).toBe(SERVER_AI_PLUS);
+        expect(serverAiPlus(null)).toBe(SERVER_AI_PLUS);
+    });
+});
+

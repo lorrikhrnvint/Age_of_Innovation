@@ -471,9 +471,9 @@ export async function startGame(
     }));
 }
 
-/** 房主加一个电脑（坐到第一个空座位上）。ai：AI 电脑（M9-3）；不写是随机电脑 */
-export async function addBot(ai = false) {
-    await request((room) => room.request("addBot", ai ? { ai: true } : {}));
+/** 房主加一个电脑（坐到第一个空座位上）：随机电脑、AI 电脑（M9-3）、AI+（M9-7） */
+export async function addBot(kind: "random" | "ai" | "plus" = "random") {
+    await request((room) => room.request("addBot", kind === "plus" ? { ai: true, plus: true } : kind === "ai" ? { ai: true } : {}));
 }
 
 /** 房主移走坐在 seat 号座位上的电脑 */
@@ -485,7 +485,7 @@ export async function removeBot(seat: number) {
 export type BotStrength = "low" | "mid" | "high";
 
 /** 房主改坐在 seat 号座位上的电脑：随机 / AI、开关、强度（只写要改的那几项）。换成 AI 时服务器把开关关掉 */
-export async function setBot(seat: number, patch: { ai?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
+export async function setBot(seat: number, patch: { ai?: boolean; plus?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
     await request((room) => room.request("setBot", { seat, ...patch }));
 }
 

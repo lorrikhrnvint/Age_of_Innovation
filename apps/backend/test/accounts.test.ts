@@ -23,7 +23,7 @@ describe("昵称、密码的规矩", () => {
         expect(nicknameProblem("")).not.toBeNull();
         expect(nicknameProblem("一二三四五六七八九十一二三")).not.toBeNull();   // 13 个字
         expect(nicknameProblem("一二三四五六七八九十一二")).toBeNull();
-        for (const name of ["管理员", "内置", "Admin", "电脑", "电脑 1", "电脑3", "电脑 １", "AI", "ai 2", "ＡＩ３", "Ai 12"]) expect(nicknameProblem(name), name).not.toBeNull();
+        for (const name of ["管理员", "内置", "Admin", "电脑", "电脑 1", "电脑3", "电脑 １", "AI", "ai 2", "ＡＩ３", "Ai 12", "AI+", "AI+ 1", "ai+3", "AI +2"]) expect(nicknameProblem(name), name).not.toBeNull();
         expect(nicknameProblem("电脑高手")).toBeNull();
         expect(nicknameProblem("Aidan")).toBeNull();
         expect(nicknameProblem("AI 爱好者")).toBeNull();
