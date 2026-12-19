@@ -33,7 +33,7 @@ export default function ability(kit) {
                     `① 1 把免费铲子（铲完可以顺手建一座工坊）＋ 航行轨前进 ${TRACK_STEPS} 级（照拿那一格的奖励）；② ${TOOLS} 工具 ＋ ${ANNEXES} 个附楼（附楼进手上，以后自己用主行动放到建筑上）`,
                 ],
                 actions: {
-                    mySchoolToWorkshop: {
+                    myDemonClan: {
                         list(state, seat) {
                             const schools = schoolsOf(state, seat);
                             if (schools.length === 0) return null;
@@ -65,8 +65,8 @@ export default function ability(kit) {
                             const events = [{ type: "downgraded", seat, hex, from: "school", to: "workshop" }];
                             if (reward === "spade") {
                                 // 航行轨先前进（那一格的奖励照拿），再排“免费铲子”的决策
-                                const tracked = kit.engine.advanceTrackFree(settled.state, seat, "sailing", TRACK_STEPS, `brick-${state.version}-mySchoolToWorkshopTrack`);
-                                const ask = { id: `brick-${state.version}-mySchoolToWorkshopSpade`, seat, kind: "spades", spades: SPADE_STEPS, canBuild: true };
+                                const tracked = kit.engine.advanceTrackFree(settled.state, seat, "sailing", TRACK_STEPS, `brick-${state.version}-myDemonClanTrack`);
+                                const ask = { id: `brick-${state.version}-myDemonClanSpade`, seat, kind: "spades", spades: SPADE_STEPS, canBuild: true };
                                 return {
                                     state: { ...tracked.state, pending: [ask, ...tracked.state.pending] },
                                     events: [
@@ -78,7 +78,7 @@ export default function ability(kit) {
                                 };
                             }
                             // 2 工具 ＋ 1 附楼：工具走 kit.give，附楼直接加在玩家身上（引擎没有“给附楼”的接口）
-                            const given = kit.give(settled.state, seat, { tools: TOOLS }, `brick-${state.version}-mySchoolToWorkshopTools`);
+                            const given = kit.give(settled.state, seat, { tools: TOOLS }, `brick-${state.version}-myDemonClanTools`);
                             const withAnnex = {
                                 ...given.state,
                                 players: given.state.players.map((q) => (q.seat === seat ? { ...q, annexes: q.annexes + ANNEXES } : q)),
