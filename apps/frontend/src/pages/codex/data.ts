@@ -139,7 +139,7 @@ const pycExpansionFactions = expansionFactions.filter((item) => item.versions?.p
 
 /**
  * 民间派系：M7-3 起都来自服务器上派系工坊收录了的（withCustomFactions 往这一组里加）。
- * 写在代码里的野牛族、熔岩族（c-bison、c-lava）不列了：服务器第一次启动时把它们搬进了派系工坊，列的是搬过去的那两个。
+ * 写在代码里的野牛族、熔岩族、改造家（c-bison、c-lava、c-reformer）不列了：服务器启动时把它们搬进了派系工坊，列的是搬过去的那几个。
  * 这里是个空的组，名单拿到以后才有东西（没拿到时这一组没有东西，图鉴就不显示它）
  */
 const communityFactions: CodexItem[] = [];

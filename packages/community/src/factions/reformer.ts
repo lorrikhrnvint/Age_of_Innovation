@@ -10,6 +10,8 @@
 //  - 大学拆成学校时排"选能力板块"（和升级成学校一样）
 //  - 规划板上没有要拆出来的那种建筑时不能拆（工坊 9、学校 3、行会 4、大学 1、宫殿 1）
 //  - 拆掉的建筑放回规划板：以后再建一座宫殿，还能再拿一次建宫殿的奖励
+// 拆分建筑已做成能力清单项（src/abilities/splitBuilding.js），派系也已搬进派系工坊（src/builtin.ts）；
+// 这里的代码版留着只给带 c-reformer 的老对局重放用，两边一模一样由 test/builtin.test.ts 的对照测试守着。
 import type { BuildingType, FactionModule, GameState, HexId, Seat, Structure, StructureType } from "@aoi/engine/aoi";
 import { competencyOptions } from "@aoi/engine/aoi";
 

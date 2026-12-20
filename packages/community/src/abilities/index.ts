@@ -3,8 +3,12 @@
 import { KIT, type AbilityFile, type Kit } from "./kit.js";
 import { registerAbility } from "./register.js";
 import bookColorGain from "./bookColorGain.js";
+import myAnnexGift from "./myAnnexGift.js";
 import myDemonClan from "./myDemonClan.js";
+import myFreeGuild from "./myFreeGuild.js";
+import myHomeWorkshop from "./myHomeWorkshop.js";
 import myMadScientist from "./myMadScientist.js";
+import myOperaShow from "./myOperaShow.js";
 import mySchoolToWorkshop from "./mySchoolToWorkshop.js";
 import scholarExtra from "./scholarExtra.js";
 import scienceDropPower from "./scienceDropPower.js";
@@ -13,13 +17,14 @@ import scienceShift from "./scienceShift.js";
 import scienceSwap from "./scienceSwap.js";
 import scienceTrade from "./scienceTrade.js";
 import spadesByScience from "./spadesByScience.js";
+import splitBuilding from "./splitBuilding.js";
 
 /**
  * 能力文件 export default 的那个函数。文件是 JS，有的没写类型注释（投稿的多半没写），推出来的类型对不上，这里一律当成这个类型。
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, myDemonClan, myMadScientist, mySchoolToWorkshop, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, myAnnexGift, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScientist, myOperaShow, mySchoolToWorkshop, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience, splitBuilding] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

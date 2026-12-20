@@ -54,16 +54,15 @@ export function diyPickOf(rules: Pick<FactionRules, "diyPicks">, id: string): Di
 /**
  * 民间派系的两栏：
  *   民间：服务器上收录了的派系。默认都勾着。
- *     写在代码里的野牛族、熔岩族（c-bison、c-lava）M7-3 起不列了：服务器第一次启动时把它们搬进了派系工坊（收录了的），
- *     列的是搬过去的那两个（u-…）。代码版还登记着，只给带它们的老对局用
+ *     写在代码里的野牛族、熔岩族、改造家（c-bison、c-lava、c-reformer）服务器启动时都已经搬进了派系工坊（收录了的），
+ *     列的是搬过去的那几个（u-…）。代码版还登记着，只给带它们的老对局用
  *   未收录：服务器上还没收录的自制派系。默认都不勾，要用哪个自己勾（这样没收录的也能拉朋友试一局）
  * 服务器的名单是 customFactions.ts 拿的；还没拿到、拿不到时只有内置的
  */
 export function communityColumns(): { adopted: FactionId[]; unadopted: FactionId[] } {
     const { entries } = useCustomFactions.getState();
     const adopted = entries.filter((f) => f.adopted).map((f) => f.id as FactionId);
-    // 写在代码里的民间派系（比如改造家）：服务器名单里没有同名的一份的，也列进"民间"一栏，本地试玩能直接勾。
-    // 野牛族、熔岩族的代码版已经在服务器名单里有同一份了，按名字排掉，不会重复出现
+    // 还没连上服务器拿到工坊名单时，写成代码的内置民间派系也能兜底列出来；拿到名单以后按名字排掉，不会重复出现
     const names = new Set(entries.map((f) => f.record.name));
     const code = registeredFactions().filter((id) => id.startsWith("c-") && !names.has(factionName(id)));
     return {

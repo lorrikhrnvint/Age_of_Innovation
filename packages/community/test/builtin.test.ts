@@ -1,15 +1,15 @@
-// 野牛族、熔岩族（M7-3）：用清单拼出来的记录（src/builtin.ts）和写成代码的版本（src/factions/）一模一样。
-//  1. 记录合法；翻成模块以后数值表和代码版一样（编号除外）
+// 野牛族、熔岩族、改造家（M7-3 起）：用清单拼出来的记录（src/builtin.ts）和写成代码的版本（src/factions/）一模一样。
+//  1. 记录合法；翻成模块以后数值表、能力说明和代码版一样（编号除外）
 //  2. 对照测试（differential testing）：代码版打一局随机对局，记录版照同样的指令走，每一步两边的局面、事件都一样（编号换掉再比）。
 //     三种开局方式都打（熔岩族的宫殿在固定组合开局和轮抽开局走的是两条路），2~5 人轮着换
-// 过了这一份，服务器才能把这两份记录当成野牛族、熔岩族搬进存档（M7-3 第 3 步）。
+// 过了这一份，服务器才能把这些记录当成内置民间派系搬进存档。
 import { afterAll, describe, expect, it } from "vitest";
 import {
     ALL_FACTION_IDS, applyMove, clearFactions, createGame, factionModule, getLegalMoves, pickRandomMove, validateMove,
     type FactionId, type GameState, type SetupMode, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { BUILTIN_RECORDS, canonicalJson, recordToModule, registerCommunity, registerRecord, validateRecord } from "../src/index.ts";
-import { FULL, draftGame, randomFrom } from "./helpers.ts";
+import { FULL, answerAll, draftGame, placeAll, randomFrom, seatOf, setsGame, turnOf, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
 
@@ -62,12 +62,12 @@ function start(options: SetupOptions, seed: string, faction: FactionId): GameSta
 
 describe("对照测试：记录版和代码版照同样的指令打一局，每一步都一样", () => {
     let n = 0;
-    for (const { from, record } of BUILTIN_RECORDS) {
+    for (const [index, { from, record }] of BUILTIN_RECORDS.entries()) {
         for (const [m, { name, mode }] of MODES.entries()) {
             for (let playerCount = 2; playerCount <= 5; playerCount++) {
                 n++;
                 // 平常每种开局方式打一局（人数轮着换），彻底版 2~5 人都打
-                const run = FULL || playerCount === 2 + ((m + (from === "c-lava" ? 1 : 0)) % 4);
+                const run = FULL || playerCount === 2 + ((m + index) % 4);
                 it.skipIf(!run)(`${record.name}，${name}，${playerCount} 人`, () => {
                     registerCommunity();
                     const copyId = registerRecord(record);
@@ -112,4 +112,55 @@ describe("对照测试：记录版和代码版照同样的指令打一局，每�
             }
         }
     }
+});
+
+describe("对照测试：改造家的四种拆分在记录版和代码版完全一致", () => {
+    it("宫殿、大学（含选能力板块）、学校、行会依次拆开，每一步局面和事件都一字不差", () => {
+        registerCommunity();
+        const entry = BUILTIN_RECORDS.find((b) => b.from === "c-reformer")!;
+        const copyId = registerRecord(entry.record);
+        expect(recordToModule(entry.record).text.lines).toEqual(factionModule("c-reformer")!.text.lines);
+
+        const hexes = ["F8", "F9", "F10", "F11"] as const;
+        const types = ["palace", "university", "school", "guild"] as const;
+        const prepare = (faction: FactionId): GameState => {
+            let s = answerAll(placeAll(setsGame([faction, "goblins"], { expansion: true })).state).state;
+            const seat = seatOf(s, faction);
+            types.forEach((t, i) => { s = withStructure(s, hexes[i], seat, t); });
+            return turnOf(s, seat);
+        };
+
+        let a = prepare("c-reformer");
+        let b = prepare(copyId);
+        const seat = seatOf(a, "c-reformer");
+        const same = (x: unknown): string => JSON.stringify(x).replaceAll(copyId, "c-reformer");
+        expect(same(b)).toBe(JSON.stringify(a));
+
+        for (const hex of hexes) {
+            a = turnOf(a, seat);
+            b = turnOf(b, seat);
+            const move = { t: "factionAction" as const, action: "split", args: { hex } };
+            expect(validateMove(a, seat, move)).toBeNull();
+            expect(validateMove(b, seat, move)).toBeNull();
+            const ra = applyMove(a, seat, move);
+            const rb = applyMove(b, seat, move);
+            expect(same(rb.state)).toBe(JSON.stringify(ra.state));
+            expect(canonicalJson(JSON.parse(same(rb.events)))).toBe(canonicalJson(ra.events));
+            a = ra.state;
+            b = rb.state;
+            // 大学拆出学校会排一张选能力板块的决定，两边选同一块以后仍然一致
+            while (a.pending.length > 0) {
+                const pendingSeat = a.pending[0].seat;
+                const pick = getLegalMoves(a, pendingSeat)[0];
+                expect(validateMove(b, pendingSeat, pick)).toBeNull();
+                const da = applyMove(a, pendingSeat, pick);
+                const db = applyMove(b, pendingSeat, pick);
+                expect(same(db.state)).toBe(JSON.stringify(da.state));
+                expect(canonicalJson(JSON.parse(same(db.events)))).toBe(canonicalJson(da.events));
+                a = da.state;
+                b = db.state;
+            }
+        }
+        expect(hexes.every((h) => b.hexes[h].second !== undefined)).toBe(true);
+    });
 });
