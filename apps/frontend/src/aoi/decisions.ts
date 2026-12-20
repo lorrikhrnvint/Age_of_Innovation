@@ -36,7 +36,11 @@ function what(d: Decision): string {
             return `${d.spades} 把免费铲子${d.freeWorkshop === true ? " + 免费工坊" : ""}`;
         case "bridge": return d.neutral === true ? "建白桥" : "建桥";
         case "scienceLevels": return `学科前进 ${d.levels} 级`;
-        case "competency": return "选能力板块";
+        case "competency":
+            // 带 plain 的那一块不给那一格的学科和书，和普通"选能力板块"效果不同，不合成一个"还剩 2 次"按钮，并列展示让玩家自己选先拿哪块
+            return d.plain === true ? "选能力板块（这一块不拿那一格的学科和书）"
+                : d.extra === undefined ? "选能力板块"
+                : `选能力板块（那一格多 +${d.extra.levels} 级、+${d.extra.books} 书）`;
         case "palaceTile": return "选宫殿板块";
         case "cityTile": return "选城市板块";
         case "bookColor": return `${d.count} 本书选颜色`;
@@ -57,11 +61,14 @@ function what(d: Decision): string {
 }
 
 /**
- * 粗的分类：来源 + 种类（+ 宫殿板块 15 的哪一份）。
+ * 粗的分类：来源 + 种类（+ 宫殿板块 15 的哪一份 + 选能力板块带不带 plain/extra）。
  * 做完一个决定以后，同一类里还有剩下的（没用完的铲子、下一次学科前进、第 2 座桥），界面接着停在这一类上
  */
 export function decisionKey(d: Decision): string {
-    return `${decisionSource(d) ?? ""}|${d.kind}|${d.pack?.part ?? ""}`;
+    const variant = d.kind === "competency"
+        ? d.plain === true ? "plain" : d.extra !== undefined ? `extra:${d.extra.levels}:${d.extra.books}` : ""
+        : "";
+    return `${decisionSource(d) ?? ""}|${d.kind}|${d.pack?.part ?? ""}|${variant}`;
 }
 
 /** 操作的人点了哪个决定：编号，和它的粗分类（编号没了以后按分类找接着做的那个） */

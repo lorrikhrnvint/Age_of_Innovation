@@ -3,12 +3,12 @@
 // 这几份记录只在测试里（这一课不往游戏里加派系）：在派系工坊里照着录，编号就是一样的。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    BUILDINGS_TOTAL, applyMove, clearFactions, factionModule, getLegalMoves, sailingValue, upgradeCost,
+    BUILDINGS_TOTAL, applyMove, clearFactions, decisionGroup, decisionRun, factionModule, getLegalMoves, sailingValue, upgradeCost,
     type Decision, type FactionId, type GameEvent, type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, acceptFaction, defaultParams, normalizeRecord, recordId, recordToModule, registerRecord, validateRecord, type FactionRecord, type Params } from "../src/index.ts";
 import { MODES, OPPONENTS } from "./build.ts";
-import { FULL, answerAll, placeAll, placeNext, scene, seatOf, setsGame, withPlayer, withStructure } from "./helpers.ts";
+import { FULL, answerAll, draftGame, placeAll, placeNext, scene, seatOf, setsGame, withPlayer, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
 
@@ -247,15 +247,24 @@ describe("开局摆放算，但开局摆放结束时才给", () => {
         }
         expect(mine(state)).toHaveLength(2);
     });
-    it("建出某种建筑时另拿一块：开局摆放时不排，摆放结束时才排", () => {
+    it("建出某种建筑时另拿一块：开局摆放时不排，摆放结束时才排；排在自己的开局决定那一段里，两块并列可选", () => {
         const id = registerRecord({ ...blank("开局板块"), setup: "university", abilities: [{ item: "buildCompetency", params: params("buildCompetency", { university: "plain" }) }] });
-        let state = setsGame([id, "goblins"]);
+        // 让前顺位的对手带沙漠规划板（开局有免费铲子决定），确认后顺位的另拿能力板块不会插到对手前面，轮到自己时两张能力板块并列在一起
+        let state = draftGame([{ faction: "goblins", planning: "desert" }, { faction: id, planning: "swamp" }]);
         const seat = seatOf(state, id);
+        const other = 1 - seat;
         while (state.phase === "setup") {
             expect(competencies(state, seat).filter((d) => d.plain === true)).toEqual([]);
             state = placeNext(state).state;
         }
-        expect(competencies(state, seat).filter((d) => d.plain === true)).toHaveLength(1);
+        expect(competencies(state, seat).map((d) => d.plain)).toEqual([undefined, true]);
+        if (state.turnOrder[0] === other) {
+            expect(state.pending[0].seat).toBe(other);
+            state = answerAll(state, undefined, (s) => s.pending[0]?.seat === seat).state;
+        }
+        const run = decisionRun(state);
+        expect(run.filter((d) => d.kind === "competency").map((d) => (d as Extract<Decision, { kind: "competency" }>).plain)).toEqual([undefined, true]);
+        expect(decisionGroup(state)).toHaveLength(run.length);
     });
 });
 
@@ -266,12 +275,13 @@ describe("混沌法师：建出某种建筑时另拿能力板块", () => {
         const seat = seatOf(s, id);
         expect(sailingValue(s.players[seat])).toBe(s.players[seat].sailing + 1);
     });
-    it("行会升学校：一共两块，另拿的那块不拿学科和书", () => {
+    it("行会升学校：一共两块，普通“选能力板块”在前、“不拿学科和书”在后并列可选，另拿的那块不拿学科和书", () => {
         const id = registerRecord(CHAOS);
         const { before, after, seat } = scene(id, ["guild"], (_s, row) => ({ t: "upgrade", hex: row[0], to: "school" }));
         const both = competencies(after.state, seat);
         expect(both).toHaveLength(2);
-        expect(both.filter((d) => d.plain === true)).toHaveLength(1);
+        expect(both.map((d) => d.plain)).toEqual([undefined, true]);
+        expect(decisionGroup(after.state)).toEqual(both);
         // 先选不拿学科和书的那块：学科、书都不动；再选平常那块：照常
         const plain = both.find((d) => d.plain === true)!;
         const tile = plain.options[0];
