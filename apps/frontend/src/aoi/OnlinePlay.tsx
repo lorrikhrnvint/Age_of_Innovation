@@ -2,6 +2,7 @@ import "./aoi.css";
 import { useEffect, useRef, useState } from "react";
 import { getLegalMoves, isSetupPlacement, pickRandomMove, validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
+import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
 import { clearError, isSpectating, leaveRoom, sendMove, sendMoves, setSpectate, undoMove, useOnline } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
@@ -19,6 +20,7 @@ export function OnlinePlay() {
     const steps = useOnline((s) => s.steps);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
+    const turnSound = useTurnSound((s) => s.on);
     const [autoPlay, setAutoPlay] = useState(false);
 
     const seats = meta ? Object.values(meta.players) : [];
@@ -40,6 +42,7 @@ export function OnlinePlay() {
     const watchers = spectators.length > 0 && <Watchers names={spectators} />;
 
     useTurnTitle(myTurn);
+    useTurnAlertSound(myTurn && !autoPlay, turnSound);
     useAutoPlay(autoPlay && myTurn, actAs);
 
     // 开局前的等人房间在 pages/RoomPage.tsx；这里只管开局以后
@@ -114,6 +117,15 @@ export function OnlinePlay() {
                 <>
                     {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
                     {state.phase !== "ended" && <AutoLeechMenu />}
+                    {state.phase !== "ended" && (
+                        <button
+                            type="button" className={turnSound ? "btn btn-quiet autoleech-on" : "btn btn-quiet"} aria-pressed={turnSound}
+                            title={turnSound ? "轮到你操作或做决定时会响提示音。点一下关掉" : "开启后，轮到你操作或做决定时浏览器会发出提示音"}
+                            onClick={toggleTurnSound}
+                        >
+                            {turnSound ? "提示音：开" : "提示音：关"}
+                        </button>
+                    )}
                     {state.phase !== "ended" && (
                         <button
                             type="button" className={autoPlay ? "btn btn-quiet autoplay-running" : "btn btn-quiet"} aria-pressed={autoPlay}

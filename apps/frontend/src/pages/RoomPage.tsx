@@ -3,6 +3,7 @@ import { Shell } from "../app/Shell.tsx";
 import { requireName } from "../app/profile.ts";
 import { useAccount } from "../app/account.ts";
 import { href, navigate } from "../app/router.ts";
+import { setTurnSound, useTurnSound } from "../app/turnSound.ts";
 import { OnlinePlay } from "../aoi/OnlinePlay.tsx";
 import {
     NO_SPECTATE_TEXT, SPECTATE_OFF_TEXT, addBot, clearError, isSpectating, joinRoom, leaveRoom, recentSeats, rejoinRoom, removeBot, setBot, setSpectate, startGame, tabSeat, useOnline,
@@ -137,6 +138,7 @@ function WaitingRoom() {
     const reconnecting = useOnline((s) => s.reconnecting);
     // 地图、开局方式、派系规则、电脑速度：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
+    const turnSound = useTurnSound((s) => s.on);
     const { mode, reverse, rules, botSpeed, mapId } = prefs;
     const [copied, setCopied] = useState<string | null>(null);
 
@@ -264,6 +266,15 @@ function WaitingRoom() {
                         ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
                         : `开局以后新的人就坐不下了${meta.allowSpectate ? "，只能旁观" : ""}。刷新页面不会丢座位；关掉了也能在首页"回到房间"。`}
                 </p>
+                {!watching && (
+                    <div className="waitroom-sound">
+                        <label className="bot-switch" title="开启后，对局中每当轮到你操作或做决定时，浏览器会发出提示音（切到别的标签页也能听见；对局顶栏里也能随时开关）">
+                            <input type="checkbox" role="switch" checked={turnSound} onChange={(e) => setTurnSound(e.target.checked)} />
+                            <span className="bot-switch-track" aria-hidden />
+                            轮到自己时提示音
+                        </label>
+                    </div>
+                )}
                 <button type="button" className="ui-btn ui-btn-quiet" onClick={leave}>离开房间</button>
             </section>
 
