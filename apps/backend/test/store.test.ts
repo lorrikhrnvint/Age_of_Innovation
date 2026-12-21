@@ -243,3 +243,48 @@ describe("GameStore：做过了没有（meta，M7-3）", () => {
         expect(store.listFactions()).toHaveLength(2);
     });
 });
+
+describe("GameStore：房间聊天与仅自己可见的私密笔记", () => {
+    it("聊天记录按 seq 存取，支持旁观标记与批量转存，删掉对局时一并清理", () => {
+        const store = new GameStore(":memory:");
+        store.createGame("ABCDE", options, "seed-1", seats);
+        store.saveChats("ABCDE", [
+            { seq: 1, seat: null, sender: "Alice", text: "等一下开", at: "2026-12-22T03:00:00.000Z" },
+        ]);
+        store.appendChat("ABCDE", { seq: 2, seat: 0, sender: "Alice", text: "开始了", at: "2026-12-22T03:01:00.000Z" }, "acc-a");
+        store.appendChat("ABCDE", { seq: 3, seat: null, spectator: true, sender: "Carol", text: "来围观", at: "2026-12-22T03:02:00.000Z" }, "acc-c");
+
+        expect(store.loadChat("ABCDE")).toEqual([
+            { seq: 1, seat: null, sender: "Alice", text: "等一下开", at: "2026-12-22T03:00:00.000Z" },
+            { seq: 2, seat: 0, sender: "Alice", text: "开始了", at: "2026-12-22T03:01:00.000Z" },
+            { seq: 3, seat: null, spectator: true, sender: "Carol", text: "来围观", at: "2026-12-22T03:02:00.000Z" },
+        ]);
+        expect(store.loadChat("ZZZZZ")).toEqual([]);
+
+        store.deleteGame("ABCDE");
+        expect(store.loadChat("ABCDE")).toEqual([]);
+    });
+
+    it("私密笔记按 (房间码, 账户) 严格隔离，互不可见；清空不留记录，删局一并清理", () => {
+        const store = new GameStore(":memory:");
+        store.createGame("ABCDE", options, "seed-1", seats);
+        expect(store.getRoomNote("ABCDE", "acc-alice")).toBe("");
+
+        store.setRoomNote("ABCDE", "acc-alice", "先抢工程能力板块，防 Bob 组城");
+        store.setRoomNote("ABCDE", "acc-bob", "留 4 工具第 2 轮升学校");
+        store.setRoomNote("OTHER", "acc-alice", "另一局的笔记");
+
+        expect(store.getRoomNote("ABCDE", "acc-alice")).toBe("先抢工程能力板块，防 Bob 组城");
+        expect(store.getRoomNote("ABCDE", "acc-bob")).toBe("留 4 工具第 2 轮升学校");
+        expect(store.getRoomNote("ABCDE", "acc-carol")).toBe("");
+        expect(store.getRoomNote("OTHER", "acc-alice")).toBe("另一局的笔记");
+
+        // 更新与清空
+        store.setRoomNote("ABCDE", "acc-bob", "");
+        expect(store.getRoomNote("ABCDE", "acc-bob")).toBe("");
+
+        store.deleteGame("ABCDE");
+        expect(store.getRoomNote("ABCDE", "acc-alice")).toBe("");
+        expect(store.getRoomNote("OTHER", "acc-alice")).toBe("另一局的笔记");
+    });
+});

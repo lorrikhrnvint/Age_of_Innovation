@@ -21,9 +21,15 @@ import { create } from "zustand";
 import { diyBothFactionIds, type DiySet, type GameState, type Move, type OfficialFactionId } from "@aoi/engine/aoi";
 import { registerSnapshot } from "./aoi/customFactions.ts";
 import type { default as server } from "@aoi/backend/app.config";
-import type { GameRoom as ServerGameRoom, LoggedStep, Snapshot, SyncReply, Undone } from "@aoi/backend/rooms/GameRoom";
+import type { ChatEntry, GameRoom as ServerGameRoom, LoggedStep, Snapshot, SyncReply, Undone } from "@aoi/backend/rooms/GameRoom";
 import { RULE_ERROR_TEXT } from "./aoi/labels.ts";
 import { api, loginExpired, openAccountDialog, sessionToken, useAccount } from "./app/account.ts";
+
+export type { ChatEntry } from "@aoi/backend/rooms/GameRoom";
+/** 单条聊天最多多少字（和服务器 GameRoom.ts 的 CHAT_TEXT_MAX 一致，前端只引类型不引后端运行时模块） */
+export const CHAT_TEXT_MAX = 300;
+/** 房间私密笔记最多多少字（和服务器 GameRoom.ts 的 NOTE_TEXT_MAX 一致） */
+export const NOTE_TEXT_MAX = 4000;
 
 /**
  * 游戏服务器的地址：
@@ -70,6 +76,12 @@ interface Online {
     state: GameState | null;
     /** 从开局到现在的每一步，日志用 */
     steps: LoggedStep[];
+    /** 房间里的聊天消息（开局前、开局后共用） */
+    chat: ChatEntry[];
+    /** 当前账户在这个房间里仅自己可见的私密笔记 */
+    note: string;
+    /** 私密笔记是否正在同步到服务器 */
+    noteSaving: boolean;
     /** 正在加入房间 */
     joining: boolean;
     /** 断线了，正在自动重连。这时 room 还是断开前的那个（页面照旧显示），但发不了指令 */
@@ -79,7 +91,7 @@ interface Online {
 }
 
 export const useOnline = create<Online>(() => ({
-    room: null, meta: null, state: null, steps: [], joining: false, reconnecting: false, error: null,
+    room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, joining: false, reconnecting: false, error: null,
 }));
 
 const set = useOnline.setState;
@@ -253,10 +265,41 @@ export function resumeAfterReload() {
 
 /** 现在坐的座位（自动重连要用） */
 let currentSeat: SavedSeat | null = null;
+/** 私密笔记防抖保存计时器 */
+let noteSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearNoteTimer() {
+    if (noteSaveTimer !== null) {
+        clearTimeout(noteSaveTimer);
+        noteSaveTimer = null;
+    }
+}
+
+/** 本地笔记缓存键：按登录账户 + 房间码隔离，同一浏览器换账户也互不可见 */
+function localNoteKey(code: string): string {
+    const who = useAccount.getState().account?.id ?? "guest";
+    return `aoi-room-note:${who}:${code}`;
+}
+
+function readLocalNote(code: string): string {
+    try {
+        return localStorage.getItem(localNoteKey(code)) ?? "";
+    } catch {
+        return "";
+    }
+}
+
+function writeLocalNote(code: string, text: string) {
+    try {
+        if (text === "") localStorage.removeItem(localNoteKey(code));
+        else localStorage.setItem(localNoteKey(code), text);
+    } catch { /* 浏览器不让存就算了：登录状态下服务器照样存着 */ }
+}
 
 /** 离开房间：store 回到不在房间里的样子，error 是要给玩家看的提示 */
 function outOfRoom(error: string | null) {
-    set({ room: null, meta: null, state: null, steps: [], reconnecting: false, error });
+    clearNoteTimer();
+    set({ room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, reconnecting: false, error });
 }
 
 export function leaveRoom() {
@@ -291,9 +334,10 @@ async function connect(seat: SavedSeat, join: () => Promise<GameRoom>) {
 
 // 加入成功后立刻注册所有监听，不要等 React 组件挂载，否则可能漏掉第一条消息
 function attach(room: GameRoom, seat: SavedSeat) {
+    clearNoteTimer();
     currentSeat = { ...seat, code: room.roomId };
     remember(currentSeat);
-    set({ room, meta: null, state: null, steps: [], reconnecting: false });
+    set({ room, meta: null, state: null, steps: [], chat: [], note: readLocalNote(room.roomId), noteSaving: false, reconnecting: false });
 
     if (seat.spectate) room.reconnection.enabled = false;   // 旁观的断线不留名额：不等重连，直接重新进（autoRejoin）
     room.onStateChange((meta) => {
@@ -309,6 +353,7 @@ function attach(room: GameRoom, seat: SavedSeat) {
     });
     room.onMessage("snapshot", onSnapshot);
     room.onMessage("undone", onUndone);
+    room.onMessage("chat", onChat);
     room.onDrop(() => set({ reconnecting: true }));   // SDK 自己会先试着重连
     room.onReconnect(() => {
         set({ reconnecting: false });
@@ -401,14 +446,40 @@ async function sync() {
     const undosBefore = undoCount;
     try {
         const reply: SyncReply = await room.request("sync");
-        // 等回复的时候有人撤销了：这份回复过时了，再拿一次
-        if (undoCount !== undosBefore) return void sync();
+        if (get().room !== room) return;
+        // 聊天与私密笔记不受撤销步数影响，先把它们合进来
+        const bySeq = new Map<number, ChatEntry>();
+        for (const c of reply.chat ?? []) bySeq.set(c.seq, c);
+        for (const c of get().chat) bySeq.set(c.seq, c);
+        const mergedChat = [...bySeq.values()].sort((a, b) => a.seq - b.seq).slice(-500);
+        let nextNote = get().note;
+        if (noteSaveTimer === null) {
+            const serverNote = reply.note ?? "";
+            const localNote = readLocalNote(room.roomId);
+            if (serverNote !== "") {
+                nextNote = serverNote;
+                writeLocalNote(room.roomId, serverNote);
+            } else if (localNote !== "") {
+                nextNote = localNote;
+                if (useAccount.getState().account !== null) void room.request("saveNote", { text: localNote }).catch(() => {});
+            } else {
+                nextNote = "";
+            }
+        }
+        // 等回复的时候有人撤销了：这份局面过时了，先更新聊天和笔记，再拿一次局面
+        if (undoCount !== undosBefore) {
+            set({ chat: mergedChat, note: nextNote });
+            return void sync();
+        }
         // 等回复的时候又收到了更新的 snapshot：不要用旧的盖掉新的
         const current = get().state;
-        if (current !== null && reply.state !== null && reply.state.version < current.version) return;
+        if (current !== null && reply.state !== null && reply.state.version < current.version) {
+            set({ chat: mergedChat, note: nextNote });
+            return;
+        }
         // 这局用到的自制派系：照局面里带的快照先登记上，界面才认得它们
         registerSnapshot(reply.state?.options);
-        set({ state: reply.state, steps: reply.steps });
+        set({ state: reply.state, steps: reply.steps, chat: mergedChat, note: nextNote });
     } catch {
         // 正好断线了：重连以后会再 sync
     }
@@ -439,6 +510,12 @@ function onUndone({ state }: Undone) {
         const who = Object.values(meta?.players ?? {}).find((p) => p.seat === removed.seat)?.nickname ?? `座位 ${removed.seat + 1}`;
         set({ error: `${who}撤销了一步` });
     }
+}
+
+function onChat(entry: ChatEntry) {
+    const { chat } = get();
+    if (chat.some((c) => c.seq === entry.seq)) return;
+    set({ chat: [...chat, entry].slice(-500) });
 }
 
 // ---------- 发指令 ----------
@@ -565,6 +642,51 @@ export function clearError() {
     set({ error: null });
 }
 
+/** 在房间里发一条聊天消息（所有人可见）。发送成功返回 true */
+export async function sendChat(text: string): Promise<boolean> {
+    const trimmed = text.trim();
+    if (trimmed === "") return false;
+    const { room, reconnecting } = get();
+    if (!room) return false;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    try {
+        await room.request("chat", { text: trimmed });
+        return true;
+    } catch (e) {
+        set({ error: requestErrorText(e) });
+        return false;
+    }
+}
+
+/** 更新当前房间仅自己可见的私密笔记：本地立即生效并防抖同步到服务器账户名下 */
+export function setRoomNote(text: string) {
+    const { room } = get();
+    if (!room) return;
+    const clipped = text.slice(0, NOTE_TEXT_MAX);
+    const code = room.roomId;
+    writeLocalNote(code, clipped);
+    const loggedIn = useAccount.getState().account !== null;
+    set({ note: clipped, noteSaving: loggedIn });
+    clearNoteTimer();
+    if (!loggedIn) return;
+    noteSaveTimer = setTimeout(() => {
+        noteSaveTimer = null;
+        const active = get().room;
+        if (!active || active.roomId !== code || get().reconnecting) {
+            set({ noteSaving: false });
+            return;
+        }
+        void active.request("saveNote", { text: clipped })
+            .catch(() => {})
+            .finally(() => {
+                if (noteSaveTimer === null) set({ noteSaving: false });
+            });
+    }, 350);
+}
+
 // ---------- 中文提示 ----------
 
 /** 房间自己的拒绝原因（引擎的拒绝原因在 labels.ts 的 RULE_ERROR_TEXT 里） */
@@ -577,6 +699,7 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "need-2-players": "至少要 2 个人才能开始",
     "not-started": "游戏还没开始",
     "not-seated": "你不在座位上（旁观的人只能看）",
+    "not-in-room": "你不在这个房间里",
     "stale-version": "局面刚刚变了，请再点一次",
     "save-failed": "服务器存档失败，刚才这一下没有算数。请再点一次；一直这样的话，看看服务器窗口里的报错",
     "unknown-faction": "勾的民间派系里有服务器不认识的。刷新一下页面再试；还不行的话，服务器和网页不是同一个版本",

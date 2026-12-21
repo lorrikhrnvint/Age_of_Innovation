@@ -1560,4 +1560,52 @@ describe("GameRoom", () => {
             expect(checked).toBeGreaterThan(1);
         }, 120_000);
     });
+
+    describe("房间聊天与仅自己可见的私密笔记", () => {
+        it("等候室与对局中都能聊天并实时广播（含旁观者），私密笔记只对本人可见并在重建房间后保留", async () => {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+
+            // 等候室阶段聊天与记私密笔记
+            const bobHeard = bob.waitForMessage("chat");
+            await alice.request("chat", { text: "  大家好，这局开扩展吗？  " });
+            expect(await bobHeard).toMatchObject({ seq: 1, seat: null, sender: "Alice", text: "大家好，这局开扩展吗？" });
+
+            await alice.request("saveNote", { text: "Alice 的秘密规划：开局抢银行" });
+            await bob.request("saveNote", { text: "Bob 的秘密规划：走航行" });
+
+            // 双方 sync 都看得到聊天，但各自只能看到自己的笔记
+            expect((await alice.request("sync")).note).toBe("Alice 的秘密规划：开局抢银行");
+            expect((await bob.request("sync")).note).toBe("Bob 的秘密规划：走航行");
+
+            // 开局后：等候室聊天与笔记都已转存入库，旁观者进来也能聊天，但看不到任何人的笔记
+            await alice.request("start", { setupMode: "sets" });
+            const carol = await colyseus.connectTo(room, { ...join("Carol"), spectate: true });
+            const carolSync = await carol.request("sync");
+            expect(carolSync.chat).toHaveLength(1);
+            expect(carolSync.note).toBe("");
+
+            const aliceHeardCarol = alice.waitForMessage("chat");
+            await carol.request("chat", { text: "我来旁观学习！" });
+            expect(await aliceHeardCarol).toMatchObject({ seq: 2, seat: null, spectator: true, sender: "Carol", text: "我来旁观学习！" });
+
+            // 所有人离开、房间销毁后再重建：聊天记录和各自的私密笔记都还在，且依然严格隔离
+            await carol.leave();
+            await alice.leave();
+            await bob.leave();
+            await waitUntilGone(code);
+
+            const resumed = await colyseus.createRoom("game", { resume: code, ...join("Alice") });
+            const aliceBack = await colyseus.connectTo(resumed, join("Alice"));
+            const bobBack = await colyseus.connectTo(resumed, join("Bob"));
+            const afterAlice = await aliceBack.request("sync");
+            const afterBob = await bobBack.request("sync");
+            expect(afterAlice.chat?.map((c) => [c.sender, c.text, c.spectator ?? false])).toEqual([
+                ["Alice", "大家好，这局开扩展吗？", false],
+                ["Carol", "我来旁观学习！", true],
+            ]);
+            expect(afterAlice.note).toBe("Alice 的秘密规划：开局抢银行");
+            expect(afterBob.note).toBe("Bob 的秘密规划：走航行");
+        });
+    });
 });

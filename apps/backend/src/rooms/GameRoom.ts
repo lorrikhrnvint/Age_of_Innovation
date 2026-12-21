@@ -17,8 +17,14 @@ import { customFactionName, registerCustomFactions } from "../community.js"; // 
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
-import { store, type SavedSeat } from "./store.js";
+import { ROOM_CHAT_KEEP, store, type RoomChatEntry, type SavedSeat } from "./store.js";
 import { accounts } from "../accounts/accountStore.js";
+
+export type { RoomChatEntry as ChatEntry } from "./store.js";
+/** 单条聊天最多多少个字符 */
+export const CHAT_TEXT_MAX = 300;
+/** 房间里仅自己可见的笔记最多多少个字符 */
+export const NOTE_TEXT_MAX = 4000;
 import { autoLeechMove } from "./autoLeech.js";
 
 /** 现在只有一张地图 */
@@ -215,6 +221,16 @@ const UndoMessage = z.object({
     version: z.number().int().min(0),
 });
 
+/** 房间聊天：所有在房间里的人（座位上的人、旁观的人）都能发，广播给房间里的所有人 */
+const ChatMessage = z.object({
+    text: z.string().trim().min(1).max(CHAT_TEXT_MAX),
+});
+
+/** 仅自己可见的房间笔记：只存到当前连接的登录账户名下，绝不广播给任何人 */
+const SaveNoteMessage = z.object({
+    text: z.string().max(NOTE_TEXT_MAX),
+});
+
 /** 执行过的一步：谁、什么指令、引擎说发生了什么。前端拿来写日志 */
 export interface LoggedStep {
     seat: Seat;
@@ -237,10 +253,13 @@ export interface Undone {
     state: GameState;
 }
 
-/** "sync" 的回复：现在的局面（还没开局是 null）和从开局到现在的每一步 */
+/** "sync" 的回复：现在的局面（还没开局是 null）、从开局到现在的每一步、房间聊天、当前账户仅自己可见的笔记 */
 export interface SyncReply {
     state: GameState | null;
     steps: LoggedStep[];
+    chat?: RoomChatEntry[];
+    /** 仅当前连接登录的这个账户自己可见的房间笔记 */
+    note?: string;
 }
 
 // 生成 5 位房间码（去掉了容易看错的 I、O、0、1）。不能和开着的房间、存档里的重复
@@ -285,6 +304,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private watchers = new Map<string, { accountId: string; admin: boolean }>();
     /** 刚被请出去、连接还没关完的旁观的人（onDrop、onLeave 里认出来，不当成玩家掉线） */
     private leaving = new Set<string>();
+    /** 房间里的聊天记录（最多保留最近 ROOM_CHAT_KEEP 条；开局后同步写进 SQLite） */
+    private chat: RoomChatEntry[] = [];
+    private chatSeq = 0;
+    /** 开局前等候室阶段暂存的个人私密笔记：accountId → 内容（开局存档时一起写进 room_notes） */
+    private waitingNotes = new Map<string, string>();
 
     messages = {
         // 房主开始游戏
@@ -352,10 +376,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 先存档，存成功了才算开局
             try {
                 store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate);
+                if (this.chat.length > 0) store.saveChats(this.roomId, this.chat);
+                for (const [acc, content] of this.waitingNotes) {
+                    if (content !== "") store.setRoomNote(this.roomId, acc, content);
+                }
             } catch (e) {
                 console.error(e);
                 return ctx.reject("save-failed");
             }
+            this.waitingNotes.clear();
             this.game = game;
             this.state.phase = "playing";
             this.lastActivity = Date.now();
@@ -480,10 +509,56 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return { ok: true };
         },
 
-        // 客户端加入、重连以后用它拿到现在的局面和全部日志
-        sync: (): SyncReply => ({
+        // 房间聊天：座位上的玩家和旁观者都能发，广播给房间里的所有人
+        chat: validate(ChatMessage, (client, msg, ctx) => {
+            const player = this.state.players.get(client.sessionId);
+            const spectator = this.state.spectators.get(client.sessionId);
+            if ((!player || player.bot) && !spectator) return ctx.reject("not-in-room");
+            const entry: RoomChatEntry = {
+                seq: ++this.chatSeq,
+                seat: player && this.state.phase !== "waiting" ? player.seat : null,
+                ...(spectator && !player ? { spectator: true as const } : {}),
+                sender: player ? player.nickname : spectator!.nickname,
+                text: msg.text,
+                at: new Date().toISOString(),
+            };
+            if (this.state.phase !== "waiting") {
+                try {
+                    store.appendChat(this.roomId, entry, this.clientAccountId(client.sessionId));
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+            this.chat = [...this.chat, entry].slice(-ROOM_CHAT_KEEP);
+            this.broadcast("chat", entry);
+            return { seq: entry.seq };
+        }),
+
+        // 仅自己可见的私密笔记：只存到当前连接的登录账户名下，不广播给任何人
+        saveNote: validate(SaveNoteMessage, (client, msg, ctx) => {
+            if (!this.state.players.has(client.sessionId) && !this.watchers.has(client.sessionId)) return ctx.reject("not-in-room");
+            const accountId = this.clientAccountId(client.sessionId);
+            if (accountId === null) return ctx.reject("login-required");
+            if (this.state.phase === "waiting") {
+                if (msg.text === "") this.waitingNotes.delete(accountId);
+                else this.waitingNotes.set(accountId, msg.text);
+            } else {
+                try {
+                    store.setRoomNote(this.roomId, accountId, msg.text);
+                } catch (e) {
+                    console.error(e);
+                    return ctx.reject("save-failed");
+                }
+            }
+            return { ok: true };
+        }),
+
+        // 客户端加入、重连以后用它拿到现在的局面、全部日志、房间聊天以及只属于自己的私密笔记
+        sync: (client: Client): SyncReply => ({
             state: this.game ? toPublicState(this.game) : null,
             steps: this.steps,
+            chat: this.chat,
+            note: this.noteOfClient(client.sessionId),
         }),
     };
 
@@ -522,6 +597,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.roomId = code;
         this.game = state;
         this.steps = steps;
+        this.chat = store.loadChat(code);
+        this.chatSeq = this.chat.at(-1)?.seq ?? 0;
         for (const seat of saved.seats) {
             if (seat.bot === true) {
                 // 开关在开局设置里存着，抄回来（对局中只是给人看的，规则看的是开局设置）
@@ -932,6 +1009,25 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const accountId = this.accountAtSeat(seat);
             return accountId === null ? null : accounts.prefsOf(accountId).autoLeech;
         });
+    }
+
+    /** 这个连接对应的登录账户编号（座位上的玩家或旁观者）；没登录是 null */
+    private clientAccountId(sessionId: string): string | null {
+        const watcher = this.watchers.get(sessionId);
+        if (watcher !== undefined) return watcher.accountId;
+        for (const [token, sid] of this.tokens) {
+            if (sid === sessionId) return this.seatAccounts.get(token) ?? null;
+        }
+        return null;
+    }
+
+    /** 读这个连接自己的私密笔记（别人绝拿不到） */
+    private noteOfClient(sessionId: string): string {
+        const accountId = this.clientAccountId(sessionId);
+        if (accountId === null) return "";
+        return this.state.phase === "waiting"
+            ? (this.waitingNotes.get(accountId) ?? "")
+            : store.getRoomNote(this.roomId, accountId);
     }
 
     /** 坐在 seat 号座位上的人的账户；没登录、电脑是 null */

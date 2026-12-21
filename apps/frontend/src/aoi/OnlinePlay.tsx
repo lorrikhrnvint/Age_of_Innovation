@@ -6,7 +6,8 @@ import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSou
 import { clearError, isSpectating, leaveRoom, sendMove, sendMoves, setSpectate, undoMove, useOnline } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
-import { Table } from "./Table.tsx";
+import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
+import { Table, type ExtraSideTab } from "./Table.tsx";
 
 /**
  * 联机：开局以后的整张桌面（开局前的等人房间在 pages/RoomPage.tsx）。和本地试玩是同一个 Table，只是指令发给服务器，我只能操作自己的座位
@@ -18,6 +19,8 @@ export function OnlinePlay() {
     const meta = useOnline((s) => s.meta);
     const state = useOnline((s) => s.state);
     const steps = useOnline((s) => s.steps);
+    const chatCount = useOnline((s) => s.chat.length);
+    const hasNote = useOnline((s) => s.note.trim().length > 0);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
     const turnSound = useTurnSound((s) => s.on);
@@ -50,6 +53,10 @@ export function OnlinePlay() {
 
     const name = (seat: Seat) => seats.find((p) => p.seat === seat)?.nickname ?? `座位 ${seat + 1}`;
     const offline = seats.filter((p) => !p.connected).map((p) => p.seat);
+    const sideBottomTabs: ExtraSideTab[] = [
+        { key: "chat", label: "聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
+        { key: "note", label: "笔记", mobileLabel: "笔记（仅自己可见）", dot: hasNote, fill: true, content: <RoomNotePanel /> },
+    ];
 
     // 旁观：只读的桌面（不传 send）。一开始看房主的玩家板，点玩家卡片换着看
     if (me === null) {
@@ -61,6 +68,7 @@ export function OnlinePlay() {
                 me={view}
                 meLabel="视角"
                 log={steps}
+                sideBottomTabs={sideBottomTabs}
                 notice={error}
                 onCloseNotice={clearError}
                 offline={offline}
@@ -91,6 +99,7 @@ export function OnlinePlay() {
             send={sendMove}
             sendSeq={(moves) => void sendMoves(moves)}
             log={steps}
+            sideBottomTabs={sideBottomTabs}
             notice={error}
             onCloseNotice={clearError}
             offline={offline}

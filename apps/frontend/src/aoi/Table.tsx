@@ -30,6 +30,21 @@ import { PHASE_NAME } from "./labels.ts";
 type PublicTab = "science" | "display" | "supply";
 const PUBLIC_TABS: [PublicTab, string][] = [["science", "学科"], ["display", "创新 · 能力"], ["supply", "奖励 · 城市 · 宫殿"]];
 
+/** 左边栏除了"玩家""日志"以外附加的页签（联机房间的聊天、私密笔记） */
+export interface ExtraSideTab {
+    key: string;
+    label: string;
+    /** 手机折叠栏上的标题（不写就用 label） */
+    mobileLabel?: string;
+    /** 当前总条数（比如聊天消息条数）：不在这一页时新增的条数会显示成未读角标 */
+    count?: number;
+    /** 页签角上亮一个小圆点（比如笔记里有字时） */
+    dot?: boolean;
+    /** 面板内容占满左边栏高度（聊天输入框贴底、笔记文本框撑满） */
+    fill?: boolean;
+    content: ReactNode;
+}
+
 interface Props {
     state: GameState;
     name: (seat: Seat) => string;
@@ -61,6 +76,8 @@ interface Props {
     offline?: readonly Seat[];
     /** 「⋯」菜单里要不要"回首页"的链接。联机时离开房间要点"离开房间"，就不要这个链接 */
     lobbyLink?: boolean;
+    /** 左下角独立可收起、可调高度的面板页签（联机房间的聊天、仅自己可见的笔记），和左边栏同宽 */
+    sideBottomTabs?: readonly ExtraSideTab[];
 }
 
 /**
@@ -73,7 +90,7 @@ interface Props {
  * 手机（窄屏、横过来的矮屏）换一种排法：一列往下滚，行动面板吸在顶上（见下面 mobile 那一段）
  * 预览页、本地试玩、联机共用这一个组件：预览页没有 send；本地试玩的 send 交给浏览器里的引擎；联机的 send 发给服务器
  */
-export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, lobbyLink = true }: Props) {
+export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, lobbyLink = true, sideBottomTabs = [] }: Props) {
     // 同一个人的几个待决定并列，可以挑先做哪个：记住操作的人点了哪个（focus）。
     // 把它挪到队列最前面以后的局面叫 state，下面各块（地图高亮、学科板、板块区、行动面板）都照它画；
     // 发出去的回应带着决定的编号，引擎认并列里的任意一个，所以不用另外告诉引擎
@@ -105,9 +122,10 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     // 右边公共版图看哪一页；底部抽屉开着还是收起
     const [tab, setTab] = useState<PublicTab>("science");
     const [drawerOpen, setDrawerOpen] = useState(true);
-    // 抽屉高度：拖抽屉上边缘调；左边栏宽度：拖它的右边缘调。不拖就用 CSS 里的默认值（--drawer-h、--side-w）
+    // 抽屉高度：拖抽屉上边缘调；左边栏宽度：拖它的右边缘调；左下角聊天/笔记高度：拖它的上边缘调
     const [drawerH, onGripDown, resetDrawerH] = useDragSize(DRAWER_SIZE);
     const [sideW, onSideGripDown, resetSideW] = useDragSize(SIDE_SIZE);
+    const [sideBottomH, onSideBottomGripDown, resetSideBottomH] = useDragSize(SIDE_BOTTOM_SIZE);
     // 左边栏看玩家还是日志；上次看日志时有几步（撤销、重新开局后日志变短了，也跟着变小）
     const [sideTab, setSideTab] = useState<"players" | "log">("players");
     const logCount = log?.length ?? 0;
@@ -116,6 +134,47 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (sideTab === "log" || logCount < seen) setSeen(logCount);
     }, [sideTab, logCount, seen]);
     const unread = logCount - seen;
+    // 左下角面板（聊天 / 笔记）：展开状态记在浏览器里，默认展开；停在别的页签或收起时记未读条数
+    const [bottomOpen, setBottomOpen] = useState<boolean>(() => {
+        try {
+            return localStorage.getItem("aoi-side-bottom-open") !== "0";
+        } catch {
+            return true;
+        }
+    });
+    const toggleBottomOpen = (next: boolean) => {
+        setBottomOpen(next);
+        try {
+            if (next) localStorage.removeItem("aoi-side-bottom-open");
+            else localStorage.setItem("aoi-side-bottom-open", "0");
+        } catch { /* 浏览器不让存不影响当场用 */ }
+    };
+    const [bottomTab, setBottomTab] = useState<string>(() => sideBottomTabs[0]?.key ?? "");
+    const [mobileBottomOpen, setMobileBottomOpen] = useState(false);
+    const activeBottom = sideBottomTabs.find((t) => t.key === bottomTab) ?? sideBottomTabs[0];
+    const bottomCountsKey = sideBottomTabs.map((t) => `${t.key}:${t.count ?? 0}`).join("|");
+    const [bottomSeen, setBottomSeen] = useState<Record<string, number>>(() =>
+        Object.fromEntries(sideBottomTabs.map((t) => [t.key, t.count ?? 0])),
+    );
+    const isBottomVisible = (key: string) =>
+        (bottomOpen && activeBottom?.key === key) || (mobileBottomOpen && activeBottom?.key === key);
+    useEffect(() => {
+        setBottomSeen((prev) => {
+            let changed = false;
+            const next = { ...prev };
+            for (const t of sideBottomTabs) {
+                const c = t.count ?? 0;
+                const s = prev[t.key] ?? c;
+                if (!(t.key in prev) || isBottomVisible(t.key) || c < s) {
+                    if (next[t.key] !== c) {
+                        next[t.key] = c;
+                        changed = true;
+                    }
+                }
+            }
+            return changed ? next : prev;
+        });
+    }, [bottomOpen, mobileBottomOpen, activeBottom?.key, bottomCountsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 换人操作了（本地试玩时轮到下一个人、人机对战替电脑放工坊），就切到这个人的玩家板
     const operator = actAs ?? me;
@@ -443,6 +502,43 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     </summary>
                     <div className="side-log">{logList}</div>
                 </details>
+                {sideBottomTabs.length > 0 && activeBottom !== undefined && (() => {
+                    const totalUnread = sideBottomTabs.reduce(
+                        (sum, t) => sum + Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0))),
+                        0,
+                    );
+                    return (
+                        <details
+                            className="panel m-log"
+                            onToggle={(e) => setMobileBottomOpen((e.currentTarget as HTMLDetailsElement).open)}
+                        >
+                            <summary>
+                                {sideBottomTabs.map((t) => t.label).join(" / ")}
+                                {totalUnread > 0 && <i className="seg-count num">{totalUnread}</i>}
+                            </summary>
+                            <div className="side-log side-mobile-extra">
+                                <div className="seg side-bottom-mobile-tabs" role="tablist">
+                                    {sideBottomTabs.map((t) => {
+                                        const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                        const on = activeBottom.key === t.key;
+                                        return (
+                                            <button
+                                                key={t.key} type="button" role="tab" aria-selected={on}
+                                                className={on ? "seg-on" : undefined}
+                                                onClick={() => setBottomTab(t.key)}
+                                            >
+                                                {t.mobileLabel ?? t.label}
+                                                {!on && tabUnread > 0 && <i className="seg-count num">{tabUnread}</i>}
+                                                {!on && tabUnread === 0 && t.dot && <i className="seg-dot" aria-hidden />}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {activeBottom.content}
+                            </div>
+                        </details>
+                    );
+                })()}
             </div>
             </PlayContext.Provider>
         );
@@ -455,39 +551,87 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             style={{
                 ...(drawerH === null ? {} : { ["--drawer-h" as string]: `${drawerH}px` }),
                 ...(sideW === null ? {} : { ["--side-w" as string]: `${sideW}px` }),
+                ...(sideBottomH === null ? {} : { ["--side-bottom-h" as string]: `${sideBottomH}px` }),
             }}
         >
             <PieceFilters />
             {topbar}
             {overlays}
 
-            <aside className="panel side" aria-label="玩家和日志">
+            <div className="side-col">
                 <div
                     className="side-grip" role="separator" aria-orientation="vertical" aria-label="拖动调整左边栏宽度"
                     title="左右拖动调整宽度（双击恢复默认）" onPointerDown={onSideGripDown} onDoubleClick={resetSideW}
                 />
-                <div className="panel-head">
-                    <div className="seg" role="tablist">
-                        <button type="button" role="tab" aria-selected={sideTab === "players"} className={sideTab === "players" ? "seg-on" : undefined} onClick={() => setSideTab("players")}>
-                            玩家
-                        </button>
-                        <button type="button" role="tab" aria-selected={sideTab === "log"} className={sideTab === "log" ? "seg-on" : undefined} onClick={() => setSideTab("log")}>
-                            日志
-                            {/* 停在"玩家"时有人走了新的一步：日志页签上写新了几步 */}
-                            {unread > 0 && <i className="seg-count num">{unread}</i>}
-                        </button>
+                <aside className="panel side" aria-label="玩家和日志">
+                    <div className="panel-head">
+                        <div className="seg" role="tablist">
+                            <button type="button" role="tab" aria-selected={sideTab === "players"} className={sideTab === "players" ? "seg-on" : undefined} onClick={() => setSideTab("players")}>
+                                玩家
+                            </button>
+                            <button type="button" role="tab" aria-selected={sideTab === "log"} className={sideTab === "log" ? "seg-on" : undefined} onClick={() => setSideTab("log")}>
+                                日志
+                                {/* 停在"玩家"时有人走了新的一步：日志页签上写新了几步 */}
+                                {unread > 0 && <i className="seg-count num">{unread}</i>}
+                            </button>
+                        </div>
                     </div>
-                </div>
-                <div key={sideTab} className={`panel-body side-${sideTab}`}>
-                    {sideTab === "players"
-                        ? <>
-                            {players}
-                            {/* 开局时：地形转换圈，选规划板、放初始工坊时看看家园地形和别的地形隔多远 */}
-                            {state.phase === "setup" && <TerrainWheel />}
-                        </>
-                        : logList}
-                </div>
-            </aside>
+                    <div key={sideTab} className={`panel-body side-${sideTab}`}>
+                        {sideTab === "players"
+                            ? <>
+                                {players}
+                                {/* 开局时：地形转换圈，选规划板、放初始工坊时看看家园地形和别的地形隔多远 */}
+                                {state.phase === "setup" && <TerrainWheel />}
+                            </>
+                            : logList}
+                    </div>
+                </aside>
+
+                {sideBottomTabs.length > 0 && activeBottom !== undefined && (
+                    <section className={bottomOpen ? "panel side-bottom" : "panel side-bottom side-bottom-closed"} aria-label="聊天和笔记">
+                        {bottomOpen && (
+                            <div
+                                className="side-bottom-grip" role="separator" aria-orientation="horizontal" aria-label="拖动调整聊天和笔记高度"
+                                title="上下拖动调整高度（双击恢复默认）" onPointerDown={onSideBottomGripDown} onDoubleClick={resetSideBottomH}
+                            />
+                        )}
+                        <div className="panel-head side-bottom-head">
+                            <div className="seg seg-compact" role="tablist">
+                                {sideBottomTabs.map((t) => {
+                                    const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                    const on = bottomOpen && activeBottom.key === t.key;
+                                    return (
+                                        <button
+                                            key={t.key} type="button" role="tab" aria-selected={on}
+                                            className={on ? "seg-on" : undefined}
+                                            onClick={() => {
+                                                setBottomTab(t.key);
+                                                if (!bottomOpen) toggleBottomOpen(true);
+                                            }}
+                                        >
+                                            {t.label}
+                                            {(!bottomOpen || activeBottom.key !== t.key) && tabUnread > 0 && <i className="seg-count num">{tabUnread}</i>}
+                                            {(!bottomOpen || activeBottom.key !== t.key) && tabUnread === 0 && t.dot && <i className="seg-dot" aria-hidden />}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            <button
+                                type="button" className="side-bottom-toggle" aria-expanded={bottomOpen}
+                                title={bottomOpen ? "收起聊天和笔记" : "展开聊天和笔记"}
+                                onClick={() => toggleBottomOpen(!bottomOpen)}
+                            >
+                                {bottomOpen ? "收起 ▾" : "展开 ▴"}
+                            </button>
+                        </div>
+                        {bottomOpen && (
+                            <div key={activeBottom.key} className="panel-body side-fill side-bottom-body">
+                                {activeBottom.content}
+                            </div>
+                        )}
+                    </section>
+                )}
+            </div>
 
             {stage}
 
@@ -642,6 +786,12 @@ const DRAWER_SIZE: DragSize = {
 const SIDE_SIZE: DragSize = {
     key: "aoi-side-w", axis: "x", min: 200, max: () => Math.min(520, window.innerWidth * 0.32),
     measure: (grip) => grip.parentElement,
+};
+
+/** 左下角聊天 / 笔记面板：最矮 120；最高不超过窗口的 65%，上方给玩家 / 日志留一块 */
+const SIDE_BOTTOM_SIZE: DragSize = {
+    key: "aoi-side-bottom-h", axis: "y", min: 120, max: () => window.innerHeight * 0.65,
+    measure: (grip) => grip.parentElement?.querySelector<HTMLElement>(".side-bottom-body"),
 };
 
 /**

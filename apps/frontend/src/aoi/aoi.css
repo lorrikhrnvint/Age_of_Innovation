@@ -37,6 +37,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
     --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
     /* 三列的宽度跟着屏幕走：左边玩家、右边公共版图；地图占剩下的 */
     --side-w: clamp(218px, 15vw, 270px);
+    --side-bottom-h: clamp(190px, 28vh, 260px);
     --pub-w: clamp(330px, 25vw, 460px);
     --drawer-h: clamp(210px, 28vh, 310px);
 
@@ -203,12 +204,76 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .toast code { margin: 0 4px; padding: 1px 6px; border-radius: 4px; background: rgba(0,0,0,.35); font-size: 12px; }
 .toast button { margin-left: auto; border: 0; background: none; color: inherit; font-size: 18px; cursor: pointer; }
 
-/* ---------- 左边：玩家 / 日志 两个页签 ---------- */
-.side { grid-area: side; }
+/* ---------- 左边栏：上面是玩家 / 日志，左下角是聊天 / 笔记（可收起、可调高度，和玩家 / 日志同宽） ---------- */
+.side-col { grid-area: side; position: relative; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.side { flex: 1; min-height: 120px; }
 .side-players { padding: 8px; gap: 6px; }
 .side-log { padding: 8px 10px; }
+.side-fill { display: flex; flex-direction: column; overflow: hidden; padding: 8px 10px; }
+.side-bottom { flex: none; position: relative; }
+.side-bottom-head { gap: 6px; padding: 6px 8px; }
+.side-bottom-closed .side-bottom-head { border-bottom: 0; }
+.side-bottom-body { flex: none; height: var(--side-bottom-h); }
+.side-bottom-grip {
+    position: absolute; z-index: 5; left: 0; right: 0; top: -11px; height: 12px;
+    cursor: ns-resize; touch-action: none;
+}
+.side-bottom-grip::after {
+    content: ""; position: absolute; left: 50%; top: 4px; width: 44px; height: 4px; margin-left: -22px;
+    border-radius: 2px; background: var(--line-strong); transition: background .15s;
+}
+.side-bottom-grip:hover::after, .side-bottom-grip:active::after { background: var(--accent); }
+.side-bottom-toggle {
+    flex: none; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent;
+    color: var(--text-2); font: 600 11.5px/1 var(--sans); white-space: nowrap; cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.side-bottom-toggle:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+.side-bottom-mobile-tabs { margin-bottom: 8px; }
+.seg-compact button { padding: 4px 3px; font-size: 11.5px; }
+.seg-compact .seg-count { margin-left: 3px; padding: 0 5px; font-size: 10.5px; }
 .seg-count { margin-left: 6px; padding: 0 6px; border-radius: 9px; font: 700 11px/16px var(--sans); font-style: normal; color: #1A1405; background: var(--pick); }
 .seg-on .seg-count { color: var(--pick); background: #0B1018; }
+
+/* 房间聊天与仅自己可见的私密笔记（RoomChatAndNotes.tsx） */
+.room-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.room-chat-empty { flex: 1; margin: 0; font-size: 12px; padding: 4px 2px; }
+.room-chat-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0 2px 0 0; list-style: none; }
+.room-chat-list::-webkit-scrollbar { width: 5px; }
+.room-chat-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .14); border-radius: 3px; }
+.room-chat-list > li {
+    padding: 6px 8px; border-left: 2px solid var(--seat-color, var(--line-strong)); border-radius: 0 6px 6px 0;
+    background: rgba(255, 255, 255, .035); font-size: 12px;
+}
+.room-chat-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 2px; }
+.room-chat-head strong { color: #FFFFFF; font-size: 12px; }
+.room-chat-tag { padding: 0 5px; border-radius: 3px; font: 10.5px/1.4 var(--sans); font-style: normal; color: var(--text-2); background: rgba(255, 255, 255, .08); }
+.room-chat-time { margin-left: auto; font-size: 10.5px; color: var(--text-3); font-weight: 400 !important; }
+.room-chat-text { margin: 0; color: var(--text); line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.room-chat-form { flex: none; display: flex; gap: 6px; }
+.room-chat-input {
+    flex: 1; min-width: 0; height: 30px; padding: 0 9px; border-radius: 6px;
+    border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .32); color: var(--text);
+    font: 12px/1 var(--sans);
+}
+.room-chat-input::placeholder { color: var(--text-3); }
+.room-chat-input:focus { outline: none; border-color: var(--accent); }
+.room-chat-send { flex: none; height: 30px !important; padding: 0 10px !important; }
+
+.room-note { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.room-note-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; }
+.room-note-privacy { color: var(--accent); font-weight: 600; }
+.room-note-status { color: var(--text-3); }
+.room-note-area {
+    flex: 1; width: 100%; min-height: 60px; resize: none; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .28); color: var(--text);
+    font: 12.5px/1.55 var(--sans);
+}
+.room-note-area::placeholder { color: var(--text-3); }
+.room-note-area:focus { outline: none; border-color: var(--accent); }
+.room-note-foot { flex: none; text-align: right; font-size: 10.5px; color: var(--text-3); font-weight: 400 !important; }
+.side-mobile-extra .room-chat-list { max-height: 240px; }
+.side-mobile-extra .room-note-area { min-height: 160px; }
 
 .players { display: grid; gap: 6px; }
 .pcard {

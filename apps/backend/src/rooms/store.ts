@@ -13,8 +13,25 @@ import { nameKey } from "../accounts/names.js";
  *   1：M8-1，有了 users、sessions（accounts/accountStore.ts 建的）
  *   2：M8-2，factions 多一栏 readopt（改过、等再收录），faction_log 多一栏 by_account（谁做的：账户编号）
  *   3：M8-3，新表 game_players（一局里每个真人座位归哪个账户、他隐藏了没有）；games 多两栏 abandoned_at（弃局的时间）、allow_spectate（允许旁观）
+ *   4：新表 room_chat（房间聊天）、room_notes（每个账户在房间里仅自己可见的私密笔记）
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
+
+/** 一个房间最多保留多少条聊天 */
+export const ROOM_CHAT_KEEP = 500;
+
+/** 房间聊天里的一条消息 */
+export interface RoomChatEntry {
+    seq: number;
+    /** 开局后座位上的玩家发的带座位号；开局前或旁观者发的是 null */
+    seat: Seat | null;
+    /** 旁观者发的标 true */
+    spectator?: true;
+    sender: string;
+    text: string;
+    /** ISO 时间（UTC） */
+    at: string;
+}
 
 /** 一局里的一个真人座位归谁（M8-3） */
 export interface GamePlayer {
@@ -215,6 +232,27 @@ export class GameStore {
         `);
         this.ensureColumn("games", "abandoned_at", "TEXT");
         this.ensureColumn("games", "allow_spectate", "INTEGER NOT NULL DEFAULT 1");
+        // 房间聊天与仅自己可见的私密笔记
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS room_chat (
+                code TEXT NOT NULL,
+                seq INTEGER NOT NULL,
+                seat INTEGER,
+                spectator INTEGER NOT NULL DEFAULT 0,
+                sender TEXT NOT NULL,
+                account_id TEXT,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (code, seq)
+            );
+            CREATE TABLE IF NOT EXISTS room_notes (
+                code TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                content TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (code, account_id)
+            );
+        `);
         // 老对局：每个真人座位补一行（只做一次）。M8-1 以后登录着坐下的，存档里本来就记着账户
         if (this.getMeta("game-players-filled") === null) {
             this.atomic(() => {
@@ -344,11 +382,13 @@ export class GameStore {
         this.db.prepare("UPDATE games SET allow_spectate = ? WHERE code = ?").run(allow ? 1 : 0, code);
     }
 
-    /** 真删一局：开局设置、每一步、座位都删掉，回放和统计里都没有了 */
+    /** 真删一局：开局设置、每一步、座位、聊天、笔记都删掉，回放和统计里都没有了 */
     deleteGame(code: string): boolean {
         return this.atomic(() => {
             this.db.prepare("DELETE FROM moves WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM game_players WHERE code = ?").run(code);
+            this.db.prepare("DELETE FROM room_chat WHERE code = ?").run(code);
+            this.db.prepare("DELETE FROM room_notes WHERE code = ?").run(code);
             return this.db.prepare("DELETE FROM games WHERE code = ?").run(code).changes === 1;
         });
     }
@@ -691,6 +731,59 @@ export class GameStore {
     getFactionLog(seq: number): FactionLogEntry | null {
         const row = this.db.prepare("SELECT * FROM faction_log WHERE seq = ?").get(seq) as FactionLogRow | undefined;
         return row === undefined ? null : this.logRow(row, true);
+    }
+    /** 读这一局存下来的聊天记录（按 seq 从早到晚排） */
+    loadChat(code: string): RoomChatEntry[] {
+        const rows = this.db.prepare("SELECT seq, seat, spectator, sender, text, created_at FROM room_chat WHERE code = ? ORDER BY seq").all(code) as {
+            seq: number; seat: number | null; spectator: number; sender: string; text: string; created_at: string;
+        }[];
+        return rows.map((r) => ({
+            seq: r.seq,
+            seat: r.seat,
+            ...(r.spectator === 1 ? { spectator: true as const } : {}),
+            sender: r.sender,
+            text: r.text,
+            at: r.created_at.includes("T") ? r.created_at : `${r.created_at.replace(" ", "T")}Z`,
+        }));
+    }
+
+    /** 记一条聊天消息；超过 ROOM_CHAT_KEEP 条时清掉最老的 */
+    appendChat(code: string, entry: RoomChatEntry, accountId: string | null = null): void {
+        this.atomic(() => {
+            this.db.prepare("INSERT OR REPLACE INTO room_chat (code, seq, seat, spectator, sender, account_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+                .run(code, entry.seq, entry.seat, entry.spectator === true ? 1 : 0, entry.sender, accountId, entry.text, entry.at);
+            this.db.prepare("DELETE FROM room_chat WHERE code = ? AND seq <= ?")
+                .run(code, entry.seq - ROOM_CHAT_KEEP);
+        });
+    }
+
+    /** 开局时把等候室里已经聊过的消息一次性写进存档 */
+    saveChats(code: string, entries: readonly RoomChatEntry[]): void {
+        if (entries.length === 0) return;
+        this.atomic(() => {
+            for (const entry of entries.slice(-ROOM_CHAT_KEEP)) {
+                this.db.prepare("INSERT OR REPLACE INTO room_chat (code, seq, seat, spectator, sender, account_id, text, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)")
+                    .run(code, entry.seq, entry.seat, entry.spectator === true ? 1 : 0, entry.sender, entry.text, entry.at);
+            }
+        });
+    }
+
+    /** 读某个账户在这一局仅自己可见的私密笔记；没写过返回空字符串 */
+    getRoomNote(code: string, accountId: string): string {
+        return (this.db.prepare("SELECT content FROM room_notes WHERE code = ? AND account_id = ?").get(code, accountId) as { content: string } | undefined)?.content ?? "";
+    }
+
+    /** 存某个账户在这一局仅自己可见的私密笔记；清空时删掉那一行 */
+    setRoomNote(code: string, accountId: string, content: string): void {
+        if (content === "") {
+            this.db.prepare("DELETE FROM room_notes WHERE code = ? AND account_id = ?").run(code, accountId);
+            return;
+        }
+        this.db.prepare(`
+            INSERT INTO room_notes (code, account_id, content, updated_at)
+            VALUES (?, ?, ?, datetime('now'))
+            ON CONFLICT(code, account_id) DO UPDATE SET content = excluded.content, updated_at = datetime('now')
+        `).run(code, accountId, content);
     }
 }
 
