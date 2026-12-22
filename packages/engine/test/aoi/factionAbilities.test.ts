@@ -112,6 +112,8 @@ describe("航海家：在河边建工坊 2 分（强化包再加 1 金币）", (
     });
     it("开局放的工坊不算", () => {
         expect(factionTriggers({ ...game, phase: "setup" }, [built(river)]).events).toEqual([]);
+        // 第 8 个初始工坊放下时 phase 已先切到 income，但走子前是 setup，仍不能触发河畔奖励
+        expect(factionTriggers({ ...game, phase: "income" }, [built(river)], "setup").events).toEqual([]);
     });
 });
 

@@ -95,7 +95,7 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const chrono = resolveChronos(state, dispatched.state);
     const result = { state: chrono.state, events: [...dispatched.events, ...chrono.events] };
     const cities = settleCities(result.state, result.events);
-    const faction = factionTriggers(cities.state, [...result.events, ...cities.events]);
+    const faction = factionTriggers(cities.state, [...result.events, ...cities.events], state.phase);
     // 登记进来的派系（extension.ts）：看这一步的指令和事件，给奖励、排决策。没登记时什么都不做
     const hooks = afterMoveHooks(faction.state, seat, move, [...result.events, ...cities.events, ...faction.events]);
     // 等着的"选能力板块"决策：这一步拿走的板块，别的决策里不能再选（12-10）。在自动推进之前：一块都不剩的决策去掉以后，游戏能接着往下走

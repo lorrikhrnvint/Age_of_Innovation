@@ -44,7 +44,7 @@ function afterCityTile(pending: Decision[], cityId: number, decisions: Decision[
  *  - 做了书本行动：3 分，任选学科前进 1 级（机械人）；DIY 版付了 X 本书：X 分，选一门学科前进 X 级
  * 资源马上加，事件的 reason 是 "faction"；要玩家选的排成决策
  */
-export function factionTriggers(state: GameState, events: GameEvent[]): Applied {
+export function factionTriggers(state: GameState, events: GameEvent[], beforePhase: GameState["phase"] = state.phase): Applied {
     let next = state;
     const out: GameEvent[] = [];
     // 任选学科前进 count 次（每次 1 级）：排在队列最前面，和这个人手上别的决定并列（自己挑先做哪个）。
@@ -75,11 +75,11 @@ export function factionTriggers(state: GameState, events: GameEvent[]): Applied 
             levelChoices(e.seat, def.perSpadeLevels * terrainDistance(e.from, e.to), index, "spade");
         }
         if (e.type === "built" && e.structure === "workshop" && def.riverWorkshop !== undefined
-            && next.phase !== "setup" && isRiverside(geometryOf(next), e.hex)) {
+            && beforePhase !== "setup" && isRiverside(geometryOf(next), e.hex)) {
             gain(e.seat, def.riverWorkshop, id);
         }
         if (e.type === "built" && e.structure === "workshop" && def.riverWorkshopLevels !== undefined
-            && next.phase !== "setup" && isRiverside(geometryOf(next), e.hex)) {
+            && beforePhase !== "setup" && isRiverside(geometryOf(next), e.hex)) {
             levelChoices(e.seat, def.riverWorkshopLevels, index, "river");
         }
         if (e.type === "built" && e.structure === "workshop" && def.allWorkshopsCompetency === true) {
