@@ -110,6 +110,15 @@ describe("游戏结束", () => {
         expect(events).toContainEqual({ type: "phase", round: LAST_ROUND, phase: "ended" });
         expect(events[events.length - 1]).toEqual({ type: "gameEnded", scores: state.finalScores });
     });
+    it("第 6 轮 pass 后吸能进碗 II 的能量，终局计分前也会自动牺牲到碗 III", () => {
+        const s: GameState = {
+            ...plainScoring({ [plains]: { coins: 3, power: [0, 4, 0] } }),
+            round: LAST_ROUND,
+        };
+        const { state } = endGame(s);
+        expect(state.players[plains].power).toEqual([0, 0, 2]);
+        expect(state.finalScores![plains].breakdown.resources).toBe(1); // 3 + 2 = 5
+    });
 });
 
 describe("最后一轮 pass：自动牺牲能量", () => {

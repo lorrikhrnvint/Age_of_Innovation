@@ -9,6 +9,7 @@ import { AREA_SCORE_POINTS, COINS_PER_VP, DISCIPLINES, SCIENCE_SCORE_POINTS } fr
 import { canFly } from "./flight.js";
 import { factionOf } from "./faction.js";
 import { flightFrom, groupHexes, reachFrom, tunnelFrom } from "./map.js";
+import { sacrificePower } from "./power.js";
 import { chronoPenalty } from "./chrono.js";
 import { chronoHexesOf, geometryOf, sailingValue, structuresOf } from "./reach.js";
 import { rankPoints } from "./scoring.js";
@@ -83,9 +84,13 @@ const FINAL_PARTS = [
     { key: "chrono", reason: "finalChrono" }, // 过去与未来扩展：时间旅行板块扣分（负数）
 ] as const;
 
-/** 游戏结束：加上终局分，阶段变成 ended，记下每个人的终局分 */
+/** 游戏结束：先把第 6 轮 pass 后通过吸能等进入碗 II 的能量牺牲到碗 III，再加上终局分，阶段变成 ended，记下每个人的终局分 */
 export function endGame(state: GameState): Applied {
-    const scores = finalScores(state);
+    const players = state.players.map((p) => {
+        const sacrifices = Math.floor(p.power[1] / 2);
+        return sacrifices > 0 ? { ...p, power: sacrificePower(p.power, sacrifices)! } : p;
+    });
+    const scores = finalScores({ ...state, players });
     const events: GameEvent[] = [];
     for (const s of scores) {
         for (const part of FINAL_PARTS) {
@@ -98,7 +103,7 @@ export function endGame(state: GameState): Applied {
         state: {
             ...state,
             phase: "ended",
-            players: state.players.map((p) => ({ ...p, vp: scores[p.seat].total })),
+            players: players.map((p) => ({ ...p, vp: scores[p.seat].total })),
             finalScores: scores,
         },
         events,
