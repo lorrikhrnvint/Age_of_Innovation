@@ -13,7 +13,9 @@
     "match": "tsx scripts/match.ts",
     "smoke": "tsx scripts/smoke.ts",
     "speed": "tsx scripts/speed.ts",
-    "legal-snapshot": "tsx scripts/legalSnapshot.ts"
+    "legal-snapshot": "tsx scripts/legalSnapshot.ts",
+    "replay-test": "tsx scripts/testReplay.ts",
+    "export-logs": "tsx scripts/exportLogs.ts"
   },
   "dependencies": {
     "@aoi/engine": "*"

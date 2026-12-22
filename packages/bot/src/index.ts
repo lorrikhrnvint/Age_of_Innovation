@@ -24,3 +24,5 @@ export * from "./weights/index.js";
 export * from "./setup/bpData.js";
 export * from "./setup/bpRates.js";
 export * from "./setup/bpPick.js";
+export * from "./features/index.js";
+export * from "./model/index.js";

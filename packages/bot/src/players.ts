@@ -1,4 +1,10 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
+import { pickRandomMove } from "@aoi/engine/aoi";
+import type { Weights } from "./evaluate/weights.js";
+import {
+    createNeuralSetupPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
+    scoreTurnHybrid, type CompiledNeuralBundle,
+} from "./model/index.js";
 import { randomPlayer, type Player } from "./player.js";
 import { onePlyPlayer } from "./search/onePly.js";
 import { turnAheadPlayer } from "./search/turnAhead.js";
@@ -30,10 +36,61 @@ export function turnAheadPlusBp(table: BpTable): Player {
     return turnAheadPlayer("turnAheadPlusBp", "看完整个回合的 AI 电脑，调出来的权重，开局按 BP 数据选（M9-7）", OFFICIAL_ENHANCED_TUNED, bpPicker(table));
 }
 
+/**
+ * AI Pro 构造器：全流程接管开局轮抽/选组 (DraftNet)、初始建筑落位 (PlacementNet) 与第 1~6 轮残差混合搜索 (TurnResidualNet)。
+ * 若尚未放入 bgaNeural.json 权重文件，则平滑回退到 AI+ 评估 + BP/几何启发式落位，绝不抛错阻塞运行。
+ */
+export function turnAheadProPlayer(
+    name: string,
+    description: string,
+    getBundle: () => CompiledNeuralBundle | null = getDefaultNeuralBundle,
+    bpTable: BpTable | null = null,
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+): Player {
+    const setup = createNeuralSetupPicker(getBundle, bpTable);
+    return {
+        name,
+        description,
+        placesOwnSetup: true,
+        pick(state, seat, moves, random) {
+            if (moves.length <= 1) return moves[0];
+            const chosen = setup(state, seat, moves, random);
+            if (chosen !== null && chosen !== undefined) return chosen;
+            if (state.phase === "setup") return pickRandomMove(state, moves, random);
+            const turnNet = getBundle()?.turnNet ?? null;
+            const scored = scoreTurnHybrid(state, seat, moves, turnNet, weights, setup);
+            if (scored.length === 0) return moves[Math.floor(random() * moves.length)];
+            const picked = pickBestTurn(scored, random);
+            if (picked.action.t === "pass") {
+                return lastRoundCleanupHybrid(state, seat, moves, turnNet, weights) ?? picked.move;
+            }
+            return picked.move;
+        },
+    };
+}
+
+/** AI Pro（基于 BGA 日志训练的神经网络残差估值 + 自主开局轮抽与初始落位） */
+export const turnAheadProV1: Player = turnAheadProPlayer(
+    "turnAheadPro",
+    "AI Pro：基于 BGA 高手日志训练的神经网络 AI（全流程接管轮抽、初始落位与回合残差搜索）",
+);
+
+/** 带 BP 兜底表的 AI Pro */
+export function turnAheadProBp(table: BpTable): Player {
+    return turnAheadProPlayer(
+        "turnAheadProBp",
+        "AI Pro：神经网络全流程接管（带 BP 胜率兜底表）",
+        getDefaultNeuralBundle,
+        table,
+    );
+}
+
 /** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
 export const SERVER_AI: Player = turnAheadV1;
 /** 线上房间里的 AI+ 用哪一个（M9-7）。speed.ts --ai turnAheadPlus 量它 */
 export const SERVER_AI_PLUS: Player = turnAheadPlusV1;
+/** 线上房间里的 AI Pro 用哪一个。speed.ts --ai turnAheadPro 量它 */
+export const SERVER_AI_PRO: Player = turnAheadProV1;
 
 /** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
@@ -45,11 +102,17 @@ export function serverAiPlus(table: BpTable | null): Player {
     return table === null ? SERVER_AI_PLUS : turnAheadPlusBp(table);
 }
 
+/** 线上房间里的 AI Pro：若 bgaNeural.json 尚未就绪则自动平滑回退到 AI+ / BP */
+export function serverAiPro(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_PRO : turnAheadProBp(table);
+}
+
 const registry = new Map<string, Player>([
     [randomPlayer.name, randomPlayer],
     [onePlyV1.name, onePlyV1],
     [turnAheadV1.name, turnAheadV1],
     [turnAheadPlusV1.name, turnAheadPlusV1],
+    [turnAheadProV1.name, turnAheadProV1],
 ]);
 
 /** 现在能拿来对打的电脑 */

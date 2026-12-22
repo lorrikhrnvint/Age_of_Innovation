@@ -6,6 +6,8 @@ export interface Player {
     readonly name: string;
     /** 一句话说明，命令行列出可选的电脑时显示 */
     readonly description: string;
+    /** 为 true 时该电脑自行决策开局建筑落位（initialWorkshop / setup placeBuilding），不由房主或随机代摆 */
+    readonly placesOwnSetup?: boolean;
     /**
      * 挑一步。
      * state 是公开的局面（toPublicState 处理过的，和真人看到的一样）；

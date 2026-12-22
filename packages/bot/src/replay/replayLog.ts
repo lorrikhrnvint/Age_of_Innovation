@@ -884,6 +884,54 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
             return sum;
         };
 
+        // 2b. 检查同轮我方为拿"[3钱]相邻对手折扣"升级公会所需的跨河邻接桥，以及对手拿"[3钱]"公会折扣所需的桥
+        const hasAdjOpponent = (bList: GameState["bridges"], gHex: HexId, who: Seat, extraStructHexes?: Map<HexId, Seat>): boolean => {
+            for (const hx of Object.keys(state.hexes) as HexId[]) {
+                if (hx === gHex) continue;
+                const owner = state.hexes[hx].structure?.owner ?? extraStructHexes?.get(hx);
+                if (owner !== undefined && owner !== who && isAdjacent(BASE_GEO, bList, gHex, hx)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const needDiscountForSeat: HexId[] = [];
+        const needDiscountForOpp: Array<{ hex: HexId; opp: Seat }> = [];
+        const projOwners = new Map<HexId, Seat>();
+        let seatBuiltAnotherBridge = false;
+        for (let k = fromIdx; k < lines.length; k++) {
+            const nt = lines[k].text;
+            const mm = matchPlayer(nt, sortedNames, seatByName);
+            if (!mm) continue;
+            const nr = mm.rest;
+            if (mm.seat === seat && (nr.includes("builds a Bridge") || nr.includes("建造1座桥梁") || nr.includes("建造桥梁"))) {
+                seatBuiltAnotherBridge = true;
+            }
+            const hm = /\[([A-I]\d+)\]/.exec(nr);
+            if (!hm) continue;
+            let hx: HexId;
+            try {
+                hx = bgaHexToEngine(hm[1]);
+            } catch {
+                continue;
+            }
+            if (nr.includes("以[2工人][3钱]将1个工坊升级至1个公会")) {
+                if (mm.seat === seat && !seatBuiltAnotherBridge) {
+                    if (!hasAdjOpponent(state.bridges, hx, seat, projOwners)) {
+                        needDiscountForSeat.push(hx);
+                    }
+                } else if (mm.seat !== seat) {
+                    if (!hasAdjOpponent(state.bridges, hx, mm.seat, projOwners)) {
+                        needDiscountForOpp.push({ hex: hx, opp: mm.seat });
+                    }
+                }
+            }
+            if ((nr.includes("建造1个工坊") && nr.includes("以[")) || nr.startsWith("放置1个") || nr.includes("免费放置1个公会")) {
+                if (!state.hexes[hx]?.structure && !projOwners.has(hx)) {
+                    projOwners.set(hx, mm.seat);
+                }
+            }
+        }
         const pSeat = state.players[seat];
         const reach = pSeat ? reachRange(pSeat) : 0;
         const ownBridgesBefore = state.bridges.filter((x) => x.owner === seat);
@@ -918,6 +966,16 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
             const ownBridgesAfter = [...ownBridgesBefore, { a, b, owner: seat }];
             if (cityProj) {
                 score += scoreCityProjection(seat, cityProj, ownBridgesBefore, ownBridgesAfter);
+            }
+            for (const gHx of needDiscountForSeat) {
+                if (hasAdjOpponent(bridgesAfter, gHx, seat, projOwners)) {
+                    score += 55000;
+                }
+            }
+            for (const item of needDiscountForOpp) {
+                if (hasAdjOpponent(bridgesAfter, item.hex, item.opp, projOwners)) {
+                    score += 22000;
+                }
             }
             const reachAfter = new Set(hexesInReach(BASE_GEO, ownedHexes, reach, ownBridgesAfter));
             for (const [mHex, rnk] of mustReachBeforeNextBridge.entries()) {
@@ -1051,6 +1109,68 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
             }
         }
 
+        // 2b. 反推本中立建筑的因果邻接证据：
+        // (a) seat 本人后续在 [L_HEX] 发生吸能/拒吸，但截至该行 seat 没有任何显式坐标建筑与 [L_HEX] 相邻；
+        // (b) 对手 opp 后续在 [G_HEX] 以 [3钱] 折扣升级公会，但截至该行 [G_HEX] 周围没有任何非 opp 的显式坐标建筑相邻。
+        const unexplainedOwnLeechTargets = new Set<HexId>();
+        const unexplainedOppGuildTargets = new Set<HexId>();
+        {
+            const knownOwners = new Map<HexId, Seat>();
+            for (const id of Object.keys(state.hexes) as HexId[]) {
+                const st = state.hexes[id].structure;
+                if (st) knownOwners.set(id, st.owner);
+            }
+            const knownBridges = [...state.bridges];
+            for (let k = fromIdx; k < lines.length; k++) {
+                const nt = lines[k].text;
+                const mm = matchPlayer(nt, sortedNames, seatByName);
+                if (!mm) continue;
+                const nr = mm.rest;
+                const hm = /\[([A-I]\d+)\]/.exec(nr);
+                if (!hm) continue;
+                let hx: HexId;
+                try {
+                    hx = bgaHexToEngine(hm[1]);
+                } catch {
+                    continue;
+                }
+                if (mm.seat === seat && (nr.includes("通过建筑获得") || nr.includes("拒绝通过建筑获得"))) {
+                    let hasKnownAdj = false;
+                    for (const [oid, own] of knownOwners.entries()) {
+                        if (own === seat && oid !== hx && isAdjacent(BASE_GEO, knownBridges, oid, hx)) {
+                            hasKnownAdj = true;
+                            break;
+                        }
+                    }
+                    if (!hasKnownAdj) unexplainedOwnLeechTargets.add(hx);
+                    continue;
+                }
+                if (mm.seat !== seat && nr.includes("以[2工人][3钱]将1个工坊升级至1个公会")) {
+                    let hasKnownOppAdj = false;
+                    for (const [oid, own] of knownOwners.entries()) {
+                        if (own !== mm.seat && oid !== hx && isAdjacent(BASE_GEO, knownBridges, oid, hx)) {
+                            hasKnownOppAdj = true;
+                            break;
+                        }
+                    }
+                    if (!hasKnownOppAdj) unexplainedOppGuildTargets.add(hx);
+                }
+                if (
+                    nr.includes("改造1个地形格") ||
+                    (nr.includes("建造1个工坊") && nr.includes("以[")) ||
+                    nr.startsWith("放置1个") ||
+                    nr.includes("免费放置1个公会")
+                ) {
+                    if (
+                        (nr.includes("建造1个工坊") && nr.includes("以[")) ||
+                        nr.startsWith("放置1个") ||
+                        nr.includes("免费放置1个公会")
+                    ) {
+                        if (!knownOwners.has(hx)) knownOwners.set(hx, mm.seat);
+                    }
+                }
+            }
+        }
         const immediateCity = hasImmediateCityAfter(seat, fromIdx);
         const cityHexes = cityTriggerHexes.get(seat) ?? new Set<HexId>();
         const areaBefore = largestArea(state, seat);
@@ -1065,6 +1185,12 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
             const hx = m.choice.hex;
             let score = 0;
             if (exactLeechHexes.has(hx)) score += 80000;
+            for (const lHx of unexplainedOwnLeechTargets) {
+                if (lHx !== hx && isAdjacent(BASE_GEO, state.bridges, hx, lHx)) score += 65000;
+            }
+            for (const gHx of unexplainedOppGuildTargets) {
+                if (gHx !== hx && isAdjacent(BASE_GEO, state.bridges, hx, gHx)) score += 55000;
+            }
             try {
                 const ns = applyMove(state, seat, m).state;
                 const createsCity = ns.pending.some((p) => p.kind === "cityTile" && p.seat === seat);
@@ -1290,9 +1416,65 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
         }
         if (sawBonusRiverVp && byId("riverWorkshop")) return byId("riverWorkshop")!;
         if (sawBonusScholarVp && byId("scholarSend")) return byId("scholarSend")!;
-        // 没有收入书时，优先在金币数匹配池 pool 中排除需要选书的 spadeAction / bridgeAction
+        // 没有收入书时，优先在金币数匹配池 pool 中排除需要选书的 spadeAction / bridgeAction，同时避开同轮后续 pass 玩家明确使用/唯一锁定的版面奖励板
+        const reservedByLaterPassers = new Set<string>();
+        const boardTileIds = new Set(state.board.bonusTiles.map((t) => t.id));
+        const laterSeats = new Set<Seat>();
+        for (let k = fromIdx; k < Math.min(lines.length, fromIdx + 260); k++) {
+            const nt = lines[k].text;
+            if (nt.startsWith("~ 科学奖励") || nt.startsWith("~ 清理阶段") || nt.startsWith("~ 收入阶段")) break;
+            const mm = matchPlayer(nt, sortedNames, seatByName);
+            if (!mm || mm.seat === seat) continue;
+            if (mm.rest.startsWith("跳过")) laterSeats.add(mm.seat);
+        }
+        for (const lSeat of laterSeats) {
+            const lName = init.names[lSeat];
+            let lSawInc = false;
+            for (let k = fromIdx; k < Math.min(lines.length, fromIdx + 700); k++) {
+                const nt = lines[k].text;
+                if (!nt.startsWith(lName)) continue;
+                const lr = nt.slice(lName.length).trimStart();
+                if (!lSawInc) {
+                    if (lr.includes("(Income Phase)")) {
+                        lSawInc = true;
+                        const lc = Number(/\[(\d+)钱\]/.exec(lr)?.[1] ?? 0);
+                        const lt = Number(/\[(\d+)工人\]/.exec(lr)?.[1] ?? 0);
+                        const lpw = Number(/\[(\d+)魔力\]/.exec(lr)?.[1] ?? 0);
+                        const ls = Number(/\[(\d+)学者\]/.exec(lr)?.[1] ?? 0);
+                        const lb = Number(/\[(\d+)\]/.exec(lr)?.[1] ?? 0);
+                        const lpNoBonus = { ...state.players[lSeat], bonusTile: null };
+                        const lBase = incomeOf(lpNoBonus, state.options, state.bridges, state.hexes);
+                        const cands = [...boardTileIds].filter((bid) => {
+                            const bInc = bonusTileDef(bid, state.options).income;
+                            return (
+                                (bInc.coins ?? 0) === lc - (lBase.coins ?? 0) &&
+                                (bInc.tools ?? 0) === lt - (lBase.tools ?? 0) &&
+                                (lBase.power ?? 0) + (bInc.power ?? 0) >= lpw &&
+                                (bInc.scholars ?? 0) === ls - (lBase.scholars ?? 0) &&
+                                (bInc.books?.gray ?? 0) === lb - (lBase.books?.gray ?? 0)
+                            );
+                        });
+                        if (cands.length === 1) reservedByLaterPassers.add(cands[0]);
+                    }
+                    continue;
+                }
+                if (lr.includes("改造1个地形格") && lr.includes("（奖励板块）") && boardTileIds.has("spadeAction")) reservedByLaterPassers.add("spadeAction");
+                if (lr.includes("提升") && lr.includes("（奖励板块）") && boardTileIds.has("levelAction")) reservedByLaterPassers.add("levelAction");
+                if (lr.includes("gains [3VP] (Bonus Card)") && boardTileIds.has("guildBuild")) reservedByLaterPassers.add("guildBuild");
+                if (lr.startsWith("跳过")) {
+                    for (let m = k + 1; m < Math.min(lines.length, k + 6); m++) {
+                        if (lines[m].text.startsWith(lName) && /gains \[(4|8|12)VP\] \(Bonus Card\)/.test(lines[m].text) && boardTileIds.has("bigBuildingsPass")) {
+                            reservedByLaterPassers.add("bigBuildingsPass");
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         const noBook = pool.filter((m) => m.bonusTile !== "spadeAction" && m.bonusTile !== "bridgeAction");
-        return noBook[0] ?? pool[0];
+        const unreservedNoBook = noBook.filter((m) => !m.bonusTile || !reservedByLaterPassers.has(m.bonusTile));
+        const unreservedPool = pool.filter((m) => !m.bonusTile || !reservedByLaterPassers.has(m.bonusTile));
+        return unreservedNoBook[0] ?? noBook[0] ?? unreservedPool[0] ?? pool[0];
     };
 
     /** 若引擎停在 cityTile 决策（BGA 允许在领城市板块前做一次转换/爆能），向前最多 12 行寻找同一玩家的"建立1个城市"并提前消费 */
@@ -2209,11 +2391,73 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
                     if (err) return fail(`neutralBuilding: ${err}`, ln);
                     continue;
                 }
-                const dSpadeFree = decideOf(seat, "spades");
+                const dSpadeFree =
+                    decisionGroup(state).find(
+                        (d): d is Extract<Decision, { kind: "spades" }> => d.seat === seat && d.kind === "spades" && d.freeWorkshop === true,
+                    ) ?? decideOf(seat, "spades");
                 if (rest.startsWith("放置1个工坊") && dSpadeFree) {
                     if (state.hexes[hex]?.structure?.owner === seat && state.hexes[hex]?.structure?.type === "workshop") {
                         lastMovedHexBySeat.set(seat, hex);
                         continue;
+                    }
+                    // 蜥蜴人建城奖励：BGA 允许先"放置1个工坊 [hex]"再用赠送的 1 把免费铲"花费[1铲]改造1个地形格 [hex2]"；
+                    // 引擎在空家园格先 build:true 会作废剩余的 1 铲，因此在同回合内把紧随的 1 铲改造提前到放免费工坊之前执行（终态 100% 等价）
+                    if (dSpadeFree.freeWorkshop === true && dSpadeFree.spades >= 1) {
+                        const pName = init.names[seat];
+                        let kSpade = -1;
+                        let spadeHex: HexId | null = null;
+                        let spadeIsHome = true;
+                        let spadeFlight = false;
+                        let spadeTunnel = false;
+                        for (let k = i + 1; k < Math.min(lines.length, i + 16); k++) {
+                            if (consumedLines.has(k)) continue;
+                            const nt = lines[k].text;
+                            if (nt.startsWith("~")) break;
+                            const mmS = matchPlayer(nt, sortedNames, seatByName);
+                            if (!mmS) continue;
+                            if (mmS.seat !== seat) {
+                                if (mmS.rest.includes("通过建筑获得") || mmS.rest.includes("拒绝通过建筑获得") || mmS.rest.includes("时间王牌")) continue;
+                                break;
+                            }
+                            const nr = mmS.rest;
+                            if (nr.startsWith("拒绝执行资源转换") || nr.startsWith("gains [")) continue;
+                            if (nr.includes("改造1个地形格") && !nr.includes("工人]→")) {
+                                const m2 = /\[([A-I]\d+)\]/.exec(nr);
+                                const sp2 = Number(/\[(\d+)铲\]/.exec(nr)?.[1] ?? 1);
+                                if (m2 && sp2 <= dSpadeFree.spades) {
+                                    kSpade = k;
+                                    spadeHex = bgaHexToEngine(m2[1]);
+                                    const tm2 = /改造1个地形格\[[^\]]+\]→\[([^\]]+)\]/.exec(nr);
+                                    spadeIsHome = tm2 ? lookupTerrain(tm2[1]) === state.players[seat]?.homeTerrain : true;
+                                    spadeFlight = nr.includes("(Flight)") || (nr.includes("[1学者]") && nr.includes("改造1个地形格"));
+                                    spadeTunnel = hasTunnelEcho(k, pName);
+                                }
+                                break;
+                            }
+                            break;
+                        }
+                        if (kSpade !== -1 && spadeHex !== null) {
+                            const legalFirst = getLegalMoves(state, seat).filter(
+                                (m): m is Extract<Move, { t: "decide" }> =>
+                                    m.t === "decide" && m.id === dSpadeFree.id && m.choice.kind === "spades" && !("skip" in m.choice) && m.choice.hex === spadeHex && m.choice.build === false,
+                            );
+                            const preferFirst =
+                                legalFirst.find((m) => m.choice.kind === "spades" && !("skip" in m.choice) && Boolean(m.choice.flight) === spadeFlight && Boolean(m.choice.tunnel) === spadeTunnel && (spadeIsHome ? !("use" in m.choice && m.choice.use !== undefined) : ("use" in m.choice && m.choice.use === 1))) ??
+                                legalFirst.find((m) => m.choice.kind === "spades" && !("skip" in m.choice) && Boolean(m.choice.flight) === spadeFlight && Boolean(m.choice.tunnel) === spadeTunnel) ??
+                                legalFirst[0];
+                            if (preferFirst && tryStep(seat, preferFirst) === null) {
+                                consumedLines.add(kSpade);
+                                const dRest =
+                                    decisionGroup(state).find(
+                                        (d): d is Extract<Decision, { kind: "spades" }> => d.seat === seat && d.kind === "spades" && d.freeWorkshop === true,
+                                    ) ?? decideOf(seat, "spades");
+                                if (dRest && tryStep(seat, { t: "decide", id: dRest.id, choice: { kind: "spades", hex, build: true } }) === null) {
+                                    lastMovedHexBySeat.set(seat, hex);
+                                    flushQueued();
+                                    continue;
+                                }
+                            }
+                        }
                     }
                     const err = tryStep(seat, { t: "decide", id: dSpadeFree.id, choice: { kind: "spades", hex, build: true } });
                     if (err === null) {
@@ -2420,7 +2664,7 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
                 if (hm) hex = bgaHexToEngine(hm[1]);
             }
             const baMove: Move = { t: "bookAction", id, books, ...(hex ? { hex } : {}) };
-            if (id === "spade3") preRunSpadeConversions(seat, i + 1, baMove);
+            if (id === "spade3" || id === "freeGuild") preRunSpadeConversions(seat, i + 1, baMove);
             const err = tryStep(seat, baMove);
             if (err) return fail(`bookAction ${id}: ${err}`, ln);
             continue;
@@ -2619,6 +2863,7 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
                         { lineIdx: i, bgaHex, hex, flight, tunnel, isHome: isHomeTarget, spadesUsed },
                     ];
                     let targetIdx = -1;
+                    let buildLineIdx = -1;
                     for (let k = i + 1; k < Math.min(lines.length, i + 18); k++) {
                         const nt = lines[k].text;
                         if (nt.startsWith("~")) break;
@@ -2653,17 +2898,23 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
                             const m2 = /\[([A-I]\d+)\]/.exec(nrest);
                             if (m2) {
                                 targetIdx = batch.findIndex((b) => b.bgaHex === m2[1]);
+                                buildLineIdx = k;
                             }
                             break;
                         }
                     }
                     if (targetIdx > 0 && batch[targetIdx].isHome) {
                         const ordered = [batch[targetIdx], ...batch.filter((_, idx) => idx !== targetIdx)];
-                        for (let bi = 1; bi < batch.length; bi++) consumedLines.add(batch[bi].lineIdx);
+                        // 先在副本状态上预演整组重排，只有全部合法时才真正落子并标记 consumedLines，防止目标格不可达时误吞行号
+                        let simState = state;
+                        const plannedMoves: Move[] = [];
+                        let simOk = true;
                         for (const item of ordered) {
-                            const ds = decideOf(seat, "spades");
-                            if (!ds) break;
-                            const legalSpades = getLegalMoves(state, seat).filter(
+                            const ds = decisionGroup(simState).find(
+                                (d): d is Extract<Decision, { kind: "spades" }> => d.seat === seat && d.kind === "spades",
+                            );
+                            if (!ds) { simOk = false; break; }
+                            const legalSpades = getLegalMoves(simState, seat).filter(
                                 (m): m is Extract<Move, { t: "decide" }> =>
                                     m.t === "decide" && m.id === ds.id && m.choice.kind === "spades" && !("skip" in m.choice) && m.choice.hex === item.hex,
                             );
@@ -2676,17 +2927,26 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
                                 legalSpades.find((m) => m.choice.kind === "spades" && !("skip" in m.choice) && m.choice.build === false && Boolean(m.choice.flight) === item.flight && Boolean(m.choice.tunnel) === item.tunnel && matchUse(m)) ??
                                 legalSpades.find((m) => m.choice.kind === "spades" && !("skip" in m.choice) && m.choice.build === false && Boolean(m.choice.flight) === item.flight && Boolean(m.choice.tunnel) === item.tunnel) ??
                                 legalSpades[0];
-                            if (!prefer || tryStep(seat, prefer) !== null) break;
-                            lastMovedHexBySeat.set(seat, item.hex);
+                            if (!prefer || validateMove(simState, seat, prefer) !== null) { simOk = false; break; }
+                            simState = applyMove(simState, seat, prefer).state;
+                            plannedMoves.push(prefer);
                         }
-                        // 此时如果只剩"要不要在 firstHex 建工坊"，立刻建上
-                        const dsAfter = decideOf(seat, "spades");
-                        if (dsAfter && dsAfter.spades === 0 && dsAfter.firstHex === ordered[0].hex && dsAfter.canBuild) {
-                            tryStep(seat, { t: "decide", id: dsAfter.id, choice: { kind: "spades", hex: ordered[0].hex, build: true } });
-                            lastMovedHexBySeat.set(seat, ordered[0].hex);
+                        if (simOk) {
+                            for (let bi = 1; bi < batch.length; bi++) consumedLines.add(batch[bi].lineIdx);
+                            for (let mi = 0; mi < plannedMoves.length; mi++) {
+                                tryStep(seat, plannedMoves[mi]);
+                                lastMovedHexBySeat.set(seat, ordered[mi].hex);
+                            }
+                            const dsAfter = decideOf(seat, "spades");
+                            if (dsAfter && dsAfter.spades === 0 && dsAfter.firstHex === ordered[0].hex && dsAfter.canBuild) {
+                                if (tryStep(seat, { t: "decide", id: dsAfter.id, choice: { kind: "spades", hex: ordered[0].hex, build: true } }) === null) {
+                                    if (buildLineIdx !== -1) consumedLines.add(buildLineIdx);
+                                    lastMovedHexBySeat.set(seat, ordered[0].hex);
+                                }
+                            }
+                            flushQueued();
+                            continue;
                         }
-                        flushQueued();
-                        continue;
                     }
                 }
                 const legalSpades = getLegalMoves(state, seat).filter(
@@ -2807,7 +3067,9 @@ export function replayBgaLog(rawText: string, options: { recordSteps?: boolean }
             if (hm) {
                 ensureEndTurn(i, true);
                 const hex = bgaHexToEngine(hm[1]);
-                const err = tryStep(seat, { t: "specialAction", source: "palace:4", hex });
+                const p4Move: Move = { t: "specialAction", source: "palace:4", hex };
+                preRunSpadeConversions(seat, i + 1, p4Move);
+                const err = tryStep(seat, p4Move);
                 if (err === null) continue;
             }
         }

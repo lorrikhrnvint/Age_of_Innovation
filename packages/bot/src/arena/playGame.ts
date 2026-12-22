@@ -27,6 +27,8 @@ export interface GameSpec {
      * 和线上"房主替电脑放"一样不归电脑管。随机放用的是这一局自己的一串随机数
      */
     sharedSetup?: boolean;
+    /** sharedSetup=false 时，是否允许 placesOwnSetup=true 的电脑自主摆初始工坊（默认 true） */
+    ownPlacement?: boolean;
     maxSteps?: number;
 }
 
@@ -59,7 +61,8 @@ export function playGame(spec: GameSpec): GameResult {
             if (seat === undefined) return fail("没有人需要操作");
             const moves = getLegalMoves(state, seat);
             if (moves.length === 0) return fail(`座位 ${seat} 一条能走的指令都没有`);
-            const neutral: boolean = state.phase === "setup" && (shared || isSetupPlacement(state));
+            const canPlaceOwn: boolean = !shared && (spec.ownPlacement ?? true) && spec.lineup[seat].placesOwnSetup === true;
+            const neutral: boolean = state.phase === "setup" && (shared || (isSetupPlacement(state) && !canPlaceOwn));
             const move: Move = neutral
                 ? pickRandomMove(state, moves, setupRandom)
                 : spec.lineup[seat].pick(toPublicState(state), seat, moves, seatRandom[seat]);
