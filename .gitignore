@@ -26,3 +26,6 @@ ability-drafts/
 packages/bot/runs/
 packages/bot/train/.venv/
 packages/bot/train/__pycache__/
+packages/bot/docs/
+
+logs

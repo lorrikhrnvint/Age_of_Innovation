@@ -93,8 +93,8 @@ remote "set -e
     ln -sfn $AOI_ROOT/releases/$release $AOI_ROOT/current
     pm2 startOrReload $AOI_ROOT/current/tools/deploy/ecosystem.config.cjs --update-env
     pm2 save >/dev/null
-    # 只留最近 3 个版本
-    cd $AOI_ROOT/releases && ls -1 | sort | head -n -3 | xargs -r rm -rf"
+    # 只留最近 2 个版本
+    cd $AOI_ROOT/releases && ls -1 | sort | head -n -2 | xargs -r rm -rf"
 
 step "更新 Caddy 配置"
 render_caddy
