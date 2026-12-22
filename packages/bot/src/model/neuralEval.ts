@@ -15,17 +15,22 @@ import { phaseWeights, type Weights } from "../evaluate/weights.js";
 import {
     COMMON_FEATURE_DIM, confidenceAlpha, extractCommonFeatures,
 } from "../features/commonFeatures.js";
+import {
+    POLICY_FEATURE_DIM, capturePolicyStartSnapshot, extractPolicyFeatures, isPolicySubDecisionMove,
+} from "../features/policyFeatures.js";
 import { convertPlans } from "../search/convertPlan.js";
 import { FREE, MAX_TURN_STEPS, endsTurn, myMove, tryApply } from "../search/turn.js";
 import { pickBestTurn, type TurnScored } from "../search/turnAhead.js";
 import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
 import {
-    compileNeuralBundle, type CompiledNeuralBundle, type CompiledResidualMlp, type NeuralBundleSpec,
+    compileNeuralBundle, type CompiledMlp, type CompiledNeuralBundle, type CompiledResidualMlp, type NeuralBundleSpec,
 } from "./nnMath.js";
 
 export const RESIDUAL_CLAMP = 45;
+export const POLICY_CLAMP = 18;
 
 const scratchCommon = new Float32Array(COMMON_FEATURE_DIM);
+const scratchPolicy = new Float32Array(POLICY_FEATURE_DIM);
 
 const sumValues = (o: object): number => {
     let s = 0;
@@ -103,7 +108,7 @@ export function evaluateHybrid(
 
 const DET_ZERO = () => 0;
 
-/** 从 state 往下走完本回合，强制单步零评估直通，建宫殿/免费落位与 setupPicker 一致，其余多分支快速择优 */
+/** 从 state 往下走完本回合，强制单步零评估直通，建宫殿/免费落位与 setupPicker 一致，能力板/城市板支持 PolicyNet 协同精挑 */
 export function finishTurnHybrid(
     state: GameState,
     seat: Seat,
@@ -111,6 +116,7 @@ export function finishTurnHybrid(
     _turnNet: CompiledResidualMlp | null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
     setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
+    policyNet: CompiledMlp | null = null,
 ): GameState {
     let s = state;
     let move = last;
@@ -135,6 +141,37 @@ export function finishTurnHybrid(
                 }
             }
         }
+
+        const useSubPolicy = policyNet !== null && isPolicySubDecisionMove(s, nonFree[0]);
+        if (useSubPolicy) {
+            const snap = capturePolicyStartSnapshot(s, seat);
+            const alpha = confidenceAlpha(s);
+            const subCands: Array<{ state: GameState; move: Move; base: number }> = [];
+            let maxBase = -Infinity;
+            for (const m of nonFree) {
+                const next = tryApply(s, seat, m);
+                if (next === null) continue;
+                const base = evaluate(next, seat, weights).total;
+                if (base > maxBase) maxBase = base;
+                subCands.push({ state: next, move: m, base });
+            }
+            let bestSub: { state: GameState; move: Move; value: number } | null = null;
+            for (const c of subCands) {
+                const rawPol = policyNet!.forward(
+                    extractPolicyFeatures(s, snap, c.move, c.state, false, c.base - maxBase, scratchPolicy),
+                )[0];
+                const pol = !Number.isFinite(rawPol)
+                    ? 0
+                    : rawPol < -POLICY_CLAMP ? -POLICY_CLAMP : rawPol > POLICY_CLAMP ? POLICY_CLAMP : rawPol;
+                const value = c.base + alpha * pol;
+                if (bestSub === null || value > bestSub.value) bestSub = { state: c.state, move: c.move, value };
+            }
+            if (bestSub === null) break;
+            s = bestSub.state;
+            move = bestSub.move;
+            continue;
+        }
+
         let best: { state: GameState; move: Move; value: number } | null = null;
         for (const m of nonFree) {
             const next = tryApply(s, seat, m);
@@ -150,6 +187,7 @@ export function finishTurnHybrid(
 }
 
 const MAX_NEURAL_RERANK = 8;
+const MAX_POLICY_RERANK = 20;
 
 export function turnValueHybrid(
     state: GameState,
@@ -158,10 +196,11 @@ export function turnValueHybrid(
     turnNet: CompiledResidualMlp | null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
     setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
+    policyNet: CompiledMlp | null = null,
 ): number | null {
     const next = tryApply(state, seat, move);
     if (next === null) return null;
-    const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker);
+    const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker, policyNet);
     return evaluateHybrid(endState, seat, turnNet, weights);
 }
 
@@ -172,6 +211,7 @@ export function scoreTurnHybrid(
     turnNet: CompiledResidualMlp | null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
     setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
+    policyNet: CompiledMlp | null = null,
 ): TurnScored[] {
     interface RolledCandidate {
         move: Move;
@@ -179,27 +219,32 @@ export function scoreTurnHybrid(
         converts: boolean;
         endState: GameState;
         base: number;
+        anchor: number;
     }
     const rolled: RolledCandidate[] = [];
     const candidates = moves.filter((m) => !FREE.includes(m.t));
     for (const move of candidates.length > 0 ? candidates : moves) {
         const next = tryApply(state, seat, move);
         if (next === null) continue;
-        const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker);
-        rolled.push({ move, action: move, converts: false, endState, base: evaluate(endState, seat, weights).total });
+        const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker, policyNet);
+        const base = evaluate(endState, seat, weights).total;
+        rolled.push({ move, action: move, converts: false, endState, base, anchor: base });
     }
     if (state.pending.length === 0 && state.turn?.seat === seat && !state.turn.mainActionDone) {
         for (const { plan, ready } of convertPlans(state, seat, moves)) {
             const next = tryApply(ready, seat, plan.action);
             if (next === null) continue;
-            const endState = finishTurnHybrid(next, seat, plan.action, turnNet, weights, setupSubPicker);
-            rolled.push({ move: plan.steps[0], action: plan.action, converts: true, endState, base: evaluate(endState, seat, weights).total });
+            const endState = finishTurnHybrid(next, seat, plan.action, turnNet, weights, setupSubPicker, policyNet);
+            const base = evaluate(endState, seat, weights).total;
+            rolled.push({ move: plan.steps[0], action: plan.action, converts: true, endState, base, anchor: base });
         }
     }
     if (rolled.length === 0) return [];
 
-    // 第 1~3 轮或无权重时无需跑残差前向，直接复用已算好的单座锚点分
-    if (turnNet === null || roundResidualScale(state.round) <= 0) {
+    const hasRes = turnNet !== null && roundResidualScale(state.round) > 0;
+    const hasPol = policyNet !== null;
+
+    if (!hasRes && !hasPol) {
         return rolled.map((item) => ({
             move: item.move,
             action: item.action,
@@ -208,12 +253,13 @@ export function scoreTurnHybrid(
         }));
     }
 
-    // 第 4~6 轮：候选数较少 (<= 10) 时全量残差精评；候选数众多时初筛前 8 名 + 所有 pass 候选再做残差精排
+    // 二期开启 PolicyNet 时保留前 16 名候选 + 所有 pass；仅一期时保留前 8 名 + 所有 pass
+    const rerankCap = hasPol ? MAX_POLICY_RERANK : MAX_NEURAL_RERANK;
     let toScore = rolled;
-    if (rolled.length > MAX_NEURAL_RERANK + 2) {
+    if (rolled.length > rerankCap + 2) {
         const sorted = [...rolled].sort((a, b) => b.base - a.base);
         const picked = new Set<RolledCandidate>();
-        for (let i = 0; i < sorted.length && picked.size < MAX_NEURAL_RERANK; i++) {
+        for (let i = 0; i < sorted.length && picked.size < rerankCap; i++) {
             picked.add(sorted[i]);
         }
         for (const item of sorted) {
@@ -222,21 +268,57 @@ export function scoreTurnHybrid(
         toScore = Array.from(picked);
     }
 
-    return toScore.map((item) => {
-        const alpha = confidenceAlpha(item.endState);
-        const beta = roundResidualScale(item.endState.round);
-        if (alpha <= 0 || beta <= 0 || item.endState.phase === "ended") {
-            return { move: item.move, action: item.action, converts: item.converts, value: item.base };
+    // 第一步：计算一期残差锚点分 (anchor = base + α * β(r) * TurnResidualNet)
+    let bestAnchor = -Infinity;
+    for (const item of toScore) {
+        let anchor = item.base;
+        if (hasRes && item.endState.phase !== "ended") {
+            const alphaEnd = confidenceAlpha(item.endState);
+            const betaEnd = roundResidualScale(item.endState.round);
+            if (alphaEnd > 0 && betaEnd > 0) {
+                const rawRes = turnNet!.forward(extractCommonFeatures(item.endState, seat, scratchCommon))[0];
+                const clamped = !Number.isFinite(rawRes)
+                    ? 0
+                    : rawRes < -RESIDUAL_CLAMP ? -RESIDUAL_CLAMP : rawRes > RESIDUAL_CLAMP ? RESIDUAL_CLAMP : rawRes;
+                anchor += alphaEnd * betaEnd * clamped;
+            }
         }
-        const rawRes = turnNet.forward(extractCommonFeatures(item.endState, seat, scratchCommon))[0];
-        const clamped = !Number.isFinite(rawRes)
+        item.anchor = anchor;
+        if (anchor > bestAnchor) bestAnchor = anchor;
+    }
+
+    if (!hasPol) {
+        return toScore.map((item) => ({
+            move: item.move,
+            action: item.action,
+            converts: item.converts,
+            value: item.anchor,
+        }));
+    }
+
+    // 第二步：叠加二期 PolicyNet State-Action 策略先验偏置 (覆盖第 1~6 轮主行动 + 付费吸能/能力板/城市板)
+    const alphaNow = confidenceAlpha(state);
+    if (alphaNow <= 0) {
+        return toScore.map((item) => ({
+            move: item.move,
+            action: item.action,
+            converts: item.converts,
+            value: item.anchor,
+        }));
+    }
+    const snap = capturePolicyStartSnapshot(state, seat);
+    return toScore.map((item) => {
+        const rawPol = policyNet!.forward(
+            extractPolicyFeatures(state, snap, item.action, item.endState, item.converts, item.anchor - bestAnchor, scratchPolicy),
+        )[0];
+        const pol = !Number.isFinite(rawPol)
             ? 0
-            : rawRes < -RESIDUAL_CLAMP ? -RESIDUAL_CLAMP : rawRes > RESIDUAL_CLAMP ? RESIDUAL_CLAMP : rawRes;
+            : rawPol < -POLICY_CLAMP ? -POLICY_CLAMP : rawPol > POLICY_CLAMP ? POLICY_CLAMP : rawPol;
         return {
             move: item.move,
             action: item.action,
             converts: item.converts,
-            value: item.base + alpha * beta * clamped,
+            value: item.anchor + alphaNow * pol,
         };
     });
 }

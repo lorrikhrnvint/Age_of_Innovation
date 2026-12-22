@@ -9,11 +9,11 @@ import {
 } from "@aoi/engine/aoi";
 import { describe, expect, it } from "vitest";
 import {
-    COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM,
-    confidenceAlpha, evaluateRelativeAll, extractCommonFeatures, extractDraftFeatures,
-    extractPlaceFeatures, extractPlacementTarget, isOfficialUnmodifiedBookAction,
-    isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedCompetency, isOfficialUnmodifiedFaction,
-    isOfficialUnmodifiedInnovation, isOfficialUnmodifiedPalace,
+    COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM, POLICY_FEATURE_DIM,
+    capturePolicyStartSnapshot, confidenceAlpha, evaluateRelativeAll, extractCommonFeatures,
+    extractDraftFeatures, extractPlaceFeatures, extractPlacementTarget, extractPolicyFeatures,
+    isOfficialUnmodifiedBookAction, isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedCompetency,
+    isOfficialUnmodifiedFaction, isOfficialUnmodifiedInnovation, isOfficialUnmodifiedPalace,
 } from "../src/features/index.ts";
 import { evaluateRelativeFast } from "../src/model/neuralEval.ts";
 import { OFFICIAL_ENHANCED_TUNED, setupModeOf, streamFor } from "../src/index.ts";
@@ -120,6 +120,12 @@ describe("多配置特征提取完整性（零 NaN、零越界、维度恒定）
             for (const p of st.players) {
                 const common = extractCommonFeatures(st, p.seat);
                 assertCleanVector(common, COMMON_FEATURE_DIM);
+            }
+            const activeSeat = st.turn!.seat;
+            const snap = capturePolicyStartSnapshot(st, activeSeat);
+            for (const m of getLegalMoves(st, activeSeat).slice(0, 5)) {
+                const next = applyMove(st, activeSeat, m).state;
+                assertCleanVector(extractPolicyFeatures(st, snap, m, next, false, -1.5), POLICY_FEATURE_DIM);
             }
             // 同时校验快速相对估值与逐座相对估值完全一致
             const relAll = evaluateRelativeAll(st, OFFICIAL_ENHANCED_TUNED);

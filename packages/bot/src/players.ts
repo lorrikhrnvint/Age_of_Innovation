@@ -57,8 +57,10 @@ export function turnAheadProPlayer(
             const chosen = setup(state, seat, moves, random);
             if (chosen !== null && chosen !== undefined) return chosen;
             if (state.phase === "setup") return pickRandomMove(state, moves, random);
-            const turnNet = getBundle()?.turnNet ?? null;
-            const scored = scoreTurnHybrid(state, seat, moves, turnNet, weights, setup);
+            const bundle = getBundle();
+            const turnNet = bundle?.turnNet ?? null;
+            const policyNet = bundle?.policyNet ?? null;
+            const scored = scoreTurnHybrid(state, seat, moves, turnNet, weights, setup, policyNet);
             if (scored.length === 0) return moves[Math.floor(random() * moves.length)];
             const picked = pickBestTurn(scored, random);
             if (picked.action.t === "pass") {

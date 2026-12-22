@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { CONTRACT_VERSION, createGame, applyMove, getLegalMoves, pickRandomMove } from "@aoi/engine/aoi";
 import {
-    COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM,
+    COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM, POLICY_FEATURE_DIM,
     CompiledMlp, CompiledResidualMlp, RESIDUAL_CLAMP, compileNeuralBundle, decodeTensor,
     evaluate, evaluateHybrid, OFFICIAL_ENHANCED_TUNED, playGame, roundResidualScale, setupModeOf,
     streamFor, turnAheadPlusV1, turnAheadProPlayer, turnAheadProV1,
@@ -119,6 +119,7 @@ function makeFullSyntheticBundle(seed = 42, residualBias = 0): NeuralBundleSpec 
         draftNet: makeMlp(DRAFT_FEATURE_DIM),
         placementNet: makeMlp(PLACE_FEATURE_DIM),
         turnNet,
+        policyNet: makeMlp(POLICY_FEATURE_DIM),
     };
 }
 

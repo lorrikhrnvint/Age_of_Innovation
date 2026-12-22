@@ -69,6 +69,7 @@ export interface NeuralBundleSpec {
     draftNet?: MlpNetSpec;
     placementNet?: MlpNetSpec;
     turnNet?: ResidualNetSpec;
+    policyNet?: MlpNetSpec;
 }
 
 /** IEEE-754 half-precision (FP16) 转 float32 */
@@ -387,10 +388,11 @@ export class CompiledResidualMlp {
 }
 
 export interface CompiledNeuralBundle {
-    meta: Omit<NeuralBundleSpec, "draftNet" | "placementNet" | "turnNet">;
+    meta: Omit<NeuralBundleSpec, "draftNet" | "placementNet" | "turnNet" | "policyNet">;
     draftNet: CompiledMlp | null;
     placementNet: CompiledMlp | null;
     turnNet: CompiledResidualMlp | null;
+    policyNet: CompiledMlp | null;
 }
 
 export function compileNeuralBundle(spec: NeuralBundleSpec): CompiledNeuralBundle {
@@ -405,5 +407,6 @@ export function compileNeuralBundle(spec: NeuralBundleSpec): CompiledNeuralBundl
         draftNet: spec.draftNet ? new CompiledMlp(spec.draftNet) : null,
         placementNet: spec.placementNet ? new CompiledMlp(spec.placementNet) : null,
         turnNet: spec.turnNet ? new CompiledResidualMlp(spec.turnNet) : null,
+        policyNet: spec.policyNet ? new CompiledMlp(spec.policyNet) : null,
     };
 }
