@@ -14,12 +14,11 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  *    （有电脑时还有一个例外：电脑的初始工坊由房主来放，那时房主替电脑的座位操作）。
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
-/** "自动替我走"可选的五种 AI 玩家 */
+/** "自动替我走"可选的四种 AI 玩家 */
 const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; desc: string; nnOnly?: boolean }[] = [
     { id: "random", name: "随机电脑", short: "随机电脑", desc: "从能走的指令里按基础经验随机挑一步" },
     { id: "ai", name: "AI 电脑", short: "AI", desc: "开局按 BP 胜率选，回合内推演至回合结束" },
     { id: "plus", name: "AI+", short: "AI+", desc: "自博弈调优权重的增强评估器" },
-    { id: "nn", name: "NN（融合版）", short: "NN", desc: "@一千 AoI-Value 价值网络 + AI+ 融合评估", nnOnly: true },
     { id: "nnBase", name: "NN-Base（原味）", short: "NN-Base", desc: "baseLambda = 1 纯原味 AoI-Value 直接打分", nnOnly: true },
 ];
 
@@ -266,7 +265,7 @@ function OnlineAutoPlayMenu({ active, canUseNn, onSelect }: { active: BotKind | 
                                 <button
                                     key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent} disabled={disabled}
                                     className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
-                                    title={disabled ? "NN / NN-Base 仅支持基础地图的 4 人局" : opt.desc}
+                                    title={disabled ? "NN-Base 仅支持基础地图的 4 人局" : opt.desc}
                                     onClick={() => { setOpen(false); onSelect(opt.id); }}
                                 >
                                     <span className="online-autoplay-opt-head">
