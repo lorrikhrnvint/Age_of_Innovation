@@ -1,9 +1,9 @@
 import "./aoi.css";
 import { useEffect, useRef, useState } from "react";
-import { getLegalMoves, isSetupPlacement, pickRandomMove, validateUndo, type Seat } from "@aoi/engine/aoi";
+import { isSetupPlacement, validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
 import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
-import { clearError, isSpectating, leaveRoom, sendMove, sendMoves, setSpectate, undoMove, useOnline } from "../net.ts";
+import { clearError, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
@@ -14,6 +14,15 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  *    （有电脑时还有一个例外：电脑的初始工坊由房主来放，那时房主替电脑的座位操作）。
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
+/** "自动替我走"可选的五种 AI 玩家 */
+const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; desc: string; nnOnly?: boolean }[] = [
+    { id: "random", name: "随机电脑", short: "随机电脑", desc: "从能走的指令里按基础经验随机挑一步" },
+    { id: "ai", name: "AI 电脑", short: "AI", desc: "开局按 BP 胜率选，回合内推演至回合结束" },
+    { id: "plus", name: "AI+", short: "AI+", desc: "自博弈调优权重的增强评估器" },
+    { id: "nn", name: "NN（融合版）", short: "NN", desc: "@一千 AoI-Value 价值网络 + AI+ 融合评估", nnOnly: true },
+    { id: "nnBase", name: "NN-Base（原味）", short: "NN-Base", desc: "baseLambda = 1 纯原味 AoI-Value 直接打分", nnOnly: true },
+];
+
 export function OnlinePlay() {
     const room = useOnline((s) => s.room)!;
     const meta = useOnline((s) => s.meta);
@@ -24,12 +33,13 @@ export function OnlinePlay() {
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
     const turnSound = useTurnSound((s) => s.on);
-    const [autoPlay, setAutoPlay] = useState(false);
+    const [autoKind, setAutoKind] = useState<BotKind | null>(null);
+    const autoPlay = autoKind !== null;
 
     const seats = meta ? Object.values(meta.players) : [];
     const me = meta?.players[room.sessionId]?.seat ?? null;
-    // 轮到电脑的开局摆放（初始工坊等）时，由房主替电脑放；房主不在线时谁都能替它放（服务器也是这么认的）
-    const botSeats = seats.filter((p) => p.bot).map((p) => p.seat);
+    // 轮到电脑的开局摆放（初始工坊等）时，由房主替电脑放（自主落位的 NN / NN-Base 电脑由服务器自己放）；房主不在线时谁都能替它放
+    const botSeats = seats.filter((p) => p.bot && !p.nn && !p.nnBase).map((p) => p.seat);
     const isHost = meta?.hostSessionId === room.sessionId;
     const hostOnline = meta?.players[meta.hostSessionId]?.connected === true;
     const botPlacing = state !== null && isSetupPlacement(state) && botSeats.includes(state.pending[0].seat) ? state.pending[0].seat : null;
@@ -46,7 +56,7 @@ export function OnlinePlay() {
 
     useTurnTitle(myTurn);
     useTurnAlertSound(myTurn && !autoPlay, turnSound);
-    useAutoPlay(autoPlay && myTurn, actAs);
+    useAutoPlay(myTurn ? autoKind : null, actAs, () => setAutoKind(null));
 
     // 开局前的等人房间在 pages/RoomPage.tsx；这里只管开局以后
     if (meta === null || state === null || (me === null && !watching)) return <Loading text={meta === null ? "正在进入房间…" : "正在同步局面…"} />;
@@ -119,7 +129,11 @@ export function OnlinePlay() {
                             ↶ 撤销
                         </button>
                     )}
-                    {autoPlay && <span className="online-status online-auto" role="status">电脑替你走中</span>}
+                    {autoKind !== null && (
+                        <span className="online-status online-auto" role="status">
+                            {AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "电脑"} 替你走中
+                        </span>
+                    )}
                 </>
             }
             more={
@@ -136,12 +150,11 @@ export function OnlinePlay() {
                         </button>
                     )}
                     {state.phase !== "ended" && (
-                        <button
-                            type="button" className={autoPlay ? "btn btn-quiet autoplay-running" : "btn btn-quiet"} aria-pressed={autoPlay}
-                            title="测试用：轮到你的时候，电脑替你随机走一步" onClick={() => setAutoPlay(!autoPlay)}
-                        >
-                            {autoPlay ? "停止自动走" : "自动替我走"}
-                        </button>
+                        <OnlineAutoPlayMenu
+                            active={autoKind}
+                            canUseNn={state.options.playerCount === 4 && state.options.mapId === "aoi-base"}
+                            onSelect={setAutoKind}
+                        />
                     )}
                     {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
                     {isHost && (
@@ -195,23 +208,119 @@ function useTurnTitle(myTurn: boolean) {
     }, [myTurn]);
 }
 
-/**
- * 测试用的"自动替我走"：轮到我时，从 getLegalMoves 里随机挑一条发给服务器。
- * 每个标签页都打开，几个标签页就会自己把一局打完
- */
-function useAutoPlay(on: boolean, me: Seat | null) {
-    const state = useOnline((s) => s.state);
-    // 每个版本只发一次，免得服务器还没回、局面还没变的时候又发一遍
-    const sentVersion = useRef(-1);
+/** 联机顶栏"自动替我走"菜单：可选择由哪一位 AI 玩家（随机 / AI / AI+ / NN / NN-Base）替自己走，运行中支持一键停下或随时切换 AI */
+function OnlineAutoPlayMenu({ active, canUseNn, onSelect }: { active: BotKind | null; canUseNn: boolean; onSelect: (kind: BotKind | null) => void }) {
+    const [open, setOpen] = useState(false);
+    const box = useRef<HTMLSpanElement>(null);
     useEffect(() => {
-        if (!on || state === null || me === null || sentVersion.current === state.version) return;
+        if (!open) return;
+        const close = (e: Event) => {
+            if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false);
+        };
+        document.addEventListener("pointerdown", close);
+        document.addEventListener("keydown", close);
+        return () => {
+            document.removeEventListener("pointerdown", close);
+            document.removeEventListener("keydown", close);
+        };
+    }, [open]);
+
+    const currentShort = active === null ? null : (AUTO_AI_OPTIONS.find((o) => o.id === active)?.short ?? "AI");
+
+    return (
+        <span className={active !== null ? "autoplay autoplay-on" : "autoplay"} ref={box}>
+            {active !== null ? (
+                <>
+                    <button
+                        type="button" className="btn btn-quiet autoplay-running"
+                        title={`正在由 ${currentShort} 替你自动操作，点一下立即停止`}
+                        onClick={() => { setOpen(false); onSelect(null); }}
+                    >
+                        停止自动走（{currentShort}）
+                    </button>
+                    <button
+                        type="button" className="btn btn-quiet" aria-expanded={open}
+                        title="切换替你走的 AI 玩家"
+                        onClick={() => setOpen(!open)}
+                    >
+                        换 AI ▾
+                    </button>
+                </>
+            ) : (
+                <button
+                    type="button" className="btn btn-quiet" aria-expanded={open}
+                    title="轮到你时，选择由哪个 AI 玩家自动替你走"
+                    onClick={() => setOpen(!open)}
+                >
+                    自动替我走 ▾
+                </button>
+            )}
+            {open && (
+                <span className="popover autoplay-panel online-autoplay-panel" role="dialog" aria-label="选择替你走的 AI 玩家">
+                    <b className="popover-title">选择替你走的 AI 玩家</b>
+                    <span className="online-autoplay-list" role="menu">
+                        {AUTO_AI_OPTIONS.map((opt) => {
+                            const disabled = opt.nnOnly === true && !canUseNn;
+                            const isCurrent = active === opt.id;
+                            return (
+                                <button
+                                    key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent} disabled={disabled}
+                                    className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
+                                    title={disabled ? "NN / NN-Base 仅支持基础地图的 4 人局" : opt.desc}
+                                    onClick={() => { setOpen(false); onSelect(opt.id); }}
+                                >
+                                    <span className="online-autoplay-opt-head">
+                                        <b>{opt.name}</b>
+                                        {isCurrent && <em>当前</em>}
+                                    </span>
+                                    <small>{disabled ? "仅限基础地图 4 人局（当前对局不可用）" : opt.desc}</small>
+                                </button>
+                            );
+                        })}
+                    </span>
+                    {active !== null && (
+                        <button type="button" className="btn btn-quiet online-autoplay-stop" onClick={() => { setOpen(false); onSelect(null); }}>
+                            停止自动走
+                        </button>
+                    )}
+                </span>
+            )}
+        </span>
+    );
+}
+
+/**
+ * "自动替我走"：轮到我（或需要我替电脑摆初始建筑）时，请求服务器按所选 AI（随机 / AI / AI+ / NN / NN-Base）走一步。
+ */
+function useAutoPlay(kind: BotKind | null, me: Seat | null, onStop: () => void) {
+    const state = useOnline((s) => s.state);
+    const reconnecting = useOnline((s) => s.reconnecting);
+    const stopRef = useRef(onStop);
+    stopRef.current = onStop;
+    // 每个 (局面版本 + AI 类型 + 座位) 只发一次；停止或断线重连时清空，确保撤销后再开也能继续走
+    const sentKey = useRef("");
+    useEffect(() => {
+        if (kind === null || reconnecting) {
+            sentKey.current = "";
+            return;
+        }
+        if (state === null || me === null) return;
+        const key = `${state.version}:${kind}:${me}`;
+        if (sentKey.current === key) return;
+        const version = state.version;
         const timer = setTimeout(() => {
-            sentVersion.current = state.version;
-            const moves = getLegalMoves(state, me);
-            if (moves.length > 0) void sendMove(pickRandomMove(state, moves));
+            if (sentKey.current === key) return;
+            sentKey.current = key;
+            void sendAutoMove(kind, version).then((ok) => {
+                if (!ok) {
+                    const now = useOnline.getState();
+                    // 若局面未变且并非断线重连（说明服务器明确拒绝），自动停下免得循环重试
+                    if (!now.reconnecting && now.state?.version === version) stopRef.current();
+                }
+            });
         }, 300);
         return () => clearTimeout(timer);
-    }, [on, state, me]);
+    }, [kind, reconnecting, state, me]);
 }
 
 /** 进房间、同步局面的时候：桌面的位置先放一句话 */

@@ -9,7 +9,7 @@ import {
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
-import { serverAi, serverAiPlus, type Player } from "@aoi/bot";
+import { serverAi, serverAiNn, serverAiNnBase, serverAiPlus, type Player } from "@aoi/bot";
 import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
@@ -51,15 +51,18 @@ export const ROOM_EMPTY = 4102;
 const BOT_KEY = "bot-";
 /** 电脑玩家的名字：电脑 1、电脑 2…… */
 const BOT_NAME = "电脑";
-/** AI 电脑叫"AI 1""AI 2"……，AI+ 叫"AI+ 1"……，和随机电脑（"电脑 1"……）分得开 */
+/** AI 电脑叫"AI 1""AI 2"……，AI+ 叫"AI+ 1"……，NN 叫"NN 1"……，NN-Base 叫"NN-Base 1"……，和随机电脑（"电脑 1"……）分得开 */
 const AI_NAME = "AI";
 const AI_PLUS_NAME = "AI+";
-/** 电脑自己起的名字（"电脑 N""AI N""AI+ N"）：换种类时跟着换名字 */
-const DEFAULT_BOT_NAME = /^(电脑|AI\+?) \d+$/;
+const AI_NN_NAME = "NN";
+const AI_NN_BASE_NAME = "NN-Base";
+/** 电脑自己起的名字（"电脑 N""AI N""AI+ N""NN N""NN-Base N"）：换种类时跟着换名字 */
+const DEFAULT_BOT_NAME = /^(电脑|AI\+|AI|NN-Base|NN) \d+$/;
 
-/** 电脑的种类：随机电脑、AI 电脑（M9-3）、AI+（M9-7，调出来的权重） */
-type BotKind = "random" | "ai" | "plus";
-const kindOf = (p: { ai: boolean; plus: boolean }): BotKind => (!p.ai ? "random" : p.plus ? "plus" : "ai");
+/** 电脑的种类：随机电脑、AI 电脑（M9-3）、AI+（M9-7）、NN（AoI-Value 融合）、NN-Base（baseLambda=1 纯 AoI-Value） */
+type BotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+const kindOf = (p: { ai: boolean; plus: boolean; nn: boolean; nnBase?: boolean }): BotKind =>
+    (!p.ai ? "random" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai");
 
 /** BP 数据（M9-4）：服务器启动时读一次，AI、AI+ 开局都按它选 */
 const BP_TABLE = loadBpTable();
@@ -177,10 +180,12 @@ const SetSpectateMessage = z.object({
     allow: z.boolean(),
 });
 
-/** 房主加一个电脑。ai：加 AI 电脑（M9-3）；再写 plus：加 AI+（M9-7）；都不写是随机电脑 */
+/** 房主加一个电脑。ai：加 AI 电脑；plus：加 AI+；nn：加 NN（融合）；nnBase：加 NN-Base（λ=1 纯原味）；都不写是随机电脑 */
 const AddBotMessage = z.object({
     ai: z.boolean().optional(),
     plus: z.boolean().optional(),
+    nn: z.boolean().optional(),
+    nnBase: z.boolean().optional(),
 }).optional();
 
 /** 房主移走一个电脑：它坐的座位号 */
@@ -205,6 +210,8 @@ const SetBotMessage = z.object({
     seat: z.number().int().min(0),
     ai: z.boolean().optional(),
     plus: z.boolean().optional(),
+    nn: z.boolean().optional(),
+    nnBase: z.boolean().optional(),
     freeResources: z.boolean().optional(),
     freeTracks: z.boolean().optional(),
     strength: z.enum(["low", "mid", "high"]).optional(),
@@ -218,6 +225,12 @@ const MoveMessage = z.object({
 
 /** "undo" 的消息格式：客户端看到的局面版本号。撤销的是这个版本的最后一步 */
 const UndoMessage = z.object({
+    version: z.number().int().min(0),
+});
+
+/** 前端"自动替我走"：让指定的 AI 玩家（随机 / AI / AI+ / NN / NN-Base）替当前客户端可操作的座位走一步 */
+const AutoPlayMessage = z.object({
+    kind: z.enum(["random", "ai", "plus", "nn", "nnBase"]),
     version: z.number().int().min(0),
 });
 
@@ -283,6 +296,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     static ai: Player = serverAi(BP_TABLE);
     /** 房间里的 AI+（M9-7）：和 AI 电脑一样，权重是调出来的 */
     static aiPlus: Player = serverAiPlus(BP_TABLE);
+    /** 房间里的 NN：AoI-Value 价值网络 + AI+ 融合搜索，开局与初始建筑落位由 DraftNet + PlacementNet 自主接管 */
+    static aiNn: Player = serverAiNn(BP_TABLE);
+    /** 房间里的 NN-Base：baseLambda=1 纯原味 AoI-Value 直接搜回合，开局与初始建筑落位由 DraftNet + PlacementNet 自主接管 */
+    static aiNnBase: Player = serverAiNnBase(BP_TABLE);
     // 5 个座位，再给断线的人留 5 个名额：断线的人在等重连的时候也占一个名额，
     // 房间满了会被自动锁上，锁上以后谁都加不进来，带令牌的人也不行。
     // 旁观的人（M8-4）另算：最多 20 个，再给管理员留 2 个。座位和旁观各有几个人由房间自己数（onJoin）
@@ -344,6 +361,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
             // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
             if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
+            // NN 与 NN-Base 电脑仅支持 4 人局与基础大地图（aoi-base）
+            const mapId = msg.mapId ?? MAP_ID;
+            if (this.bots().some((b) => b.nn || b.nnBase) && (this.state.players.size !== 4 || mapId !== "aoi-base")) {
+                return ctx.reject("nn-4p-base-only");
+            }
             this.state.botSpeed = msg.botSpeed ?? "normal";
             // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
             if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
@@ -409,13 +431,16 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return { ok: true };
         }),
 
-        // 房主加一个电脑（随机电脑或者 AI 电脑）：坐在第一个空座位上。只能在开局前
+        // 房主加一个电脑（随机电脑 / AI / AI+ / NN / NN-Base）：坐在第一个空座位上。只能在开局前
         addBot: validate(AddBotMessage, (client, msg, ctx) => {
             if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
             if (this.state.phase !== "waiting") return ctx.reject("already-started");
             if (this.state.players.size >= MAX_PLAYERS) return ctx.reject("room-full");
-            const plus = msg?.plus === true;
-            this.addBot(this.nextFreeSeat(), undefined, undefined, plus || msg?.ai === true, plus);
+            const nnBase = msg?.nnBase === true;
+            const nn = !nnBase && msg?.nn === true;
+            if ((nn || nnBase) && this.state.players.size >= 4) return ctx.reject("nn-4p-base-only");
+            const plus = !nn && !nnBase && msg?.plus === true;
+            this.addBot(this.nextFreeSeat(), undefined, undefined, nnBase || nn || plus || msg?.ai === true, plus, nn, nnBase);
             return { ok: true };
         }),
 
@@ -436,16 +461,21 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const key = this.botKeyAt(msg.seat);
             if (key === undefined) return ctx.reject("not-a-bot");
             const bot = this.state.players.get(key)!;
-            // 种类：写了 plus: true 是 AI+；写了 ai 没写 plus，按 ai 是普通 AI 或随机；都没写不变
-            const ai = msg.plus === true ? true : msg.ai ?? bot.ai;
-            const plus = ai && (msg.plus ?? (msg.ai !== undefined ? false : bot.plus));
+            if ((msg.nn === true || msg.nnBase === true) && this.state.players.size > 4) return ctx.reject("nn-4p-base-only");
+            // 种类：写了 nnBase: true 是 NN-Base；写了 nn: true 是 NN；写了 plus: true 是 AI+；写了 ai 没写其它按 ai 是普通 AI 或随机；都没写不变
+            const ai = msg.nnBase === true || msg.nn === true || msg.plus === true ? true : msg.ai ?? bot.ai;
+            const nnBase = ai && (msg.nnBase === true ? true : msg.nnBase === false || msg.nn === true || msg.plus === true || msg.ai !== undefined ? false : bot.nnBase);
+            const nn = ai && !nnBase && (msg.nn === true ? true : msg.nn === false || msg.nnBase === true || msg.plus === true || msg.ai !== undefined ? false : bot.nn);
+            const plus = ai && !nn && !nnBase && (msg.plus === true ? true : msg.plus === false || msg.nn === true || msg.nnBase === true || msg.ai !== undefined ? false : bot.plus);
             if (ai && (msg.freeResources === true || msg.freeTracks === true)) return ctx.reject("ai-no-switches");
-            const kind = kindOf({ ai, plus });
+            const kind = kindOf({ ai, plus, nn, nnBase });
             if (kind !== kindOf(bot)) {
-                // 换了种类：名字是自己起的（"电脑 N""AI N""AI+ N"）就跟着换，免得 AI 电脑还叫"电脑 1"
+                // 换了种类：名字是自己起的（"电脑 N""AI N""AI+ N""NN N""NN-Base N"）就跟着换
                 if (DEFAULT_BOT_NAME.test(bot.nickname)) bot.nickname = this.freeBotName(kind);
                 bot.ai = ai;
                 bot.plus = plus;
+                bot.nn = nn;
+                bot.nnBase = nnBase;
             }
             if (ai) {
                 // 改成 AI 电脑：开关关掉、强度回到中（AI 电脑按正常规则打）
@@ -470,6 +500,30 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (msg.version !== this.game.version) return ctx.reject("stale-version");
 
             const error = this.play(this.seatFor(client.sessionId, player.seat), msg.move);
+            if (error) return ctx.reject(error);
+            return { version: this.game.version };
+        }),
+
+        // 前端"自动替我走"：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base）替当前座位算一步并执行
+        autoPlay: validate(AutoPlayMessage, (client, msg, ctx) => {
+            if (!this.game) return ctx.reject("not-started");
+
+            const player = this.state.players.get(client.sessionId);
+            if (!player || player.bot) return ctx.reject("not-seated");
+            if (msg.version !== this.game.version) return ctx.reject("stale-version");
+            if ((msg.kind === "nn" || msg.kind === "nnBase") && (this.game.options.playerCount !== 4 || this.game.options.mapId !== "aoi-base")) {
+                return ctx.reject("nn-4p-base-only");
+            }
+
+            const seat = this.seatFor(client.sessionId, player.seat);
+            const moves = getLegalMoves(this.game, seat);
+            if (moves.length === 0) return ctx.reject("not-your-turn");
+
+            const move = msg.kind === "random" ? pickRandomMove(this.game, moves) : this.aiMove(this.game, seat, moves, msg.kind);
+            let error = this.play(seat, move);
+            if (msg.kind !== "random" && error !== null && error !== "save-failed") {
+                error = this.play(seat, pickRandomMove(this.game, moves));
+            }
             if (error) return ctx.reject(error);
             return { version: this.game.version };
         }),
@@ -602,7 +656,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         for (const seat of saved.seats) {
             if (seat.bot === true) {
                 // 开关在开局设置里存着，抄回来（对局中只是给人看的，规则看的是开局设置）
-                this.addBot(seat.seat, seat.nickname, saved.options.bots?.find((b) => b.seat === seat.seat), seat.ai === true, seat.plus === true);
+                this.addBot(seat.seat, seat.nickname, saved.options.bots?.find((b) => b.seat === seat.seat), seat.ai === true || seat.nn === true || seat.nnBase === true, seat.plus === true, seat.nn === true, seat.nnBase === true);
                 continue;
             }
             const player = new PlayerMeta();
@@ -855,7 +909,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ...(accountId !== undefined ? { accountId } : {}),
             };
         });
-        for (const bot of this.bots()) seats.push({ seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true, ...(bot.ai ? { ai: true } : {}), ...(bot.plus ? { plus: true } : {}) });
+        for (const bot of this.bots()) seats.push({ seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true, ...(bot.ai ? { ai: true } : {}), ...(bot.plus ? { plus: true } : {}), ...(bot.nn ? { nn: true } : {}), ...(bot.nnBase ? { nnBase: true } : {}) });
         return seats;
     }
 
@@ -911,24 +965,31 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * 名字不给的话起"电脑 N"（AI 电脑起"AI N"，AI+ 起"AI+ N"），N 是还没被别的电脑用掉的最小编号。
      * ai：AI 电脑（M9-3），不能带开关；plus：AI+（M9-7，只在 ai 时算）
      */
-    private addBot(seat: Seat, nickname?: string, switches?: BotOption, ai = false, plus = false) {
+    private addBot(seat: Seat, nickname?: string, switches?: BotOption, ai = false, plus = false, nn = false, nnBase = false) {
         let k = 0;
         while (this.state.players.has(`${BOT_KEY}${k}`)) k++;
         const bot = new PlayerMeta();
-        bot.nickname = nickname ?? this.freeBotName(kindOf({ ai, plus: ai && plus }));
+        bot.nickname = nickname ?? this.freeBotName(kindOf({ ai, plus: ai && !nn && !nnBase && plus, nn: ai && !nnBase && nn, nnBase: ai && nnBase }));
         bot.seat = seat;
         bot.bot = true;
         bot.ai = ai;
-        bot.plus = ai && plus;
+        bot.plus = ai && !nn && !nnBase && plus;
+        bot.nn = ai && !nnBase && nn;
+        bot.nnBase = ai && nnBase;
         bot.freeResources = !ai && switches?.freeResources === true;
         bot.freeTracks = !ai && switches?.freeTracks === true;
         bot.strength = switches?.strength ?? "mid";
         this.state.players.set(`${BOT_KEY}${k}`, bot);
     }
 
-    /** 新电脑的名字："电脑 N""AI N""AI+ N"，N 是还没被别的电脑用掉的最小编号 */
+    /** 新电脑的名字："电脑 N""AI N""AI+ N""NN N""NN-Base N"，N 是还没被别的电脑用掉的最小编号 */
     private freeBotName(kind: BotKind): string {
-        const prefix = kind === "plus" ? AI_PLUS_NAME : kind === "ai" ? AI_NAME : BOT_NAME;
+        const prefix =
+            kind === "nnBase" ? AI_NN_BASE_NAME :
+            kind === "nn" ? AI_NN_NAME :
+            kind === "plus" ? AI_PLUS_NAME :
+            kind === "ai" ? AI_NAME :
+            BOT_NAME;
         const names = new Set(this.bots().map((b) => b.nickname));
         let n = 1;
         while (names.has(`${prefix} ${n}`)) n++;
@@ -968,15 +1029,24 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         return this.botKeyAt(seat) !== undefined;
     }
 
+    /** seat 号座位上的电脑是否由自己接管开局初始建筑落位（NN / NN-Base 的 PlacementNet） */
+    private botPlacesOwnSetup(seat: Seat): boolean {
+        const key = this.botKeyAt(seat);
+        if (key === undefined) return false;
+        const bot = this.state.players.get(key)!;
+        if (bot.nnBase) return GameRoom.aiNnBase.placesOwnSetup === true;
+        return bot.nn && GameRoom.aiNn.placesOwnSetup === true;
+    }
+
     /**
      * 人发来的指令替哪个座位走：
-     * 开局摆放（初始工坊、奥马尔的塔、僧侣的大学）轮到电脑时，由房主替电脑放；别的时候就是人自己的座位。
+     * 开局摆放（初始工坊、奥马尔的塔、僧侣的大学）轮到需要代摆的电脑时，由房主替电脑放；自主落位的 NN 电脑不代摆。
      * 房主不在线（断线、离开了）的时候，别的真人也能替电脑放，免得卡住
      */
     private seatFor(sessionId: string, seat: Seat): Seat {
         if (!this.canPlaceForBots(sessionId) || !this.game || !isSetupPlacement(this.game)) return seat;
         const placing = this.game.pending[0].seat;
-        return this.isBotSeat(placing) ? placing : seat;
+        return this.isBotSeat(placing) && !this.botPlacesOwnSetup(placing) ? placing : seat;
     }
 
     /**
@@ -994,7 +1064,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return;
         }
         const seat = this.state.activeSeat;
-        if (seat < 0 || !this.isBotSeat(seat) || isSetupPlacement(this.game)) return;
+        if (seat < 0 || !this.isBotSeat(seat)) return;
+        if (isSetupPlacement(this.game) && !this.botPlacesOwnSetup(seat)) return;
         const delay = GameRoom.botDelayMs ?? BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal;
         this.botTimer = this.clock.setTimeout(() => this.botMove(seat), delay);
     }
@@ -1065,10 +1136,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             console.error(`房间 ${this.roomId}：轮到电脑，可是没有能走的指令`);
             return;
         }
-        const { ai, plus } = this.state.players.get(this.botKeyAt(seat)!)!;
-        let error = this.play(seat, ai ? this.aiMove(game, seat, moves, plus) : pickRandomMove(game, moves));
-        if (ai && error !== null && error !== "save-failed") {
-            console.error(`房间 ${this.roomId}：${plus ? "AI+" : "AI 电脑"}（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
+        const bot = this.state.players.get(this.botKeyAt(seat)!)!;
+        const kind = kindOf(bot);
+        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : "AI 电脑";
+        let error = this.play(seat, kind !== "random" ? this.aiMove(game, seat, moves, kind) : pickRandomMove(game, moves));
+        if (kind !== "random" && error !== null && error !== "save-failed") {
+            console.error(`房间 ${this.roomId}：${label}（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
             error = this.play(seat, pickRandomMove(game, moves));
         }
         // 存档失败：过一会儿再试一次；引擎不认（不应该发生）：打出来，不再试
@@ -1076,12 +1149,17 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         else if (error) console.error(`房间 ${this.roomId}：电脑走的一步被拒绝了：${error}`);
     }
 
-    /** AI 电脑（plus：AI+）挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */
-    private aiMove(game: GameState, seat: Seat, moves: Move[], plus = false): Move {
+    /** AI 电脑（AI / AI+ / NN / NN-Base）挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */
+    private aiMove(game: GameState, seat: Seat, moves: Move[], kind: Exclude<BotKind, "random"> = "ai"): Move {
         const start = Date.now();
-        const label = plus ? "AI+" : "AI 电脑";
+        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : "AI 电脑";
+        const agent =
+            kind === "nnBase" ? GameRoom.aiNnBase :
+            kind === "nn" ? GameRoom.aiNn :
+            kind === "plus" ? GameRoom.aiPlus :
+            GameRoom.ai;
         try {
-            const move = (plus ? GameRoom.aiPlus : GameRoom.ai).pick(toPublicState(game), seat, moves, Math.random);
+            const move = agent.pick(toPublicState(game), seat, moves, Math.random);
             const ms = Date.now() - start;
             if (ms > AI_SLOW_MS) console.warn(`房间 ${this.roomId}：${label}（座位 ${seat}）这一步想了 ${ms} 毫秒`);
             return move;

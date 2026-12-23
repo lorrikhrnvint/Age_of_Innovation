@@ -2,7 +2,7 @@
 // 读到了就登记 onePlyBp、turnAheadBp、turnAheadPlusBp（开局按 BP 选的 AI 电脑）；读不到就不登记，用到它时会报"没有叫 onePlyBp 的电脑"
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildBpTable, onePlyBp, registerPlayer, turnAheadBp, turnAheadPlusBp, turnAheadProBp, type BpData } from "../src/index.ts";
+import { buildBpTable, nnBaseBp, nnBp, onePlyBp, registerPlayer, turnAheadBp, turnAheadPlusBp, turnAheadProBp, type BpData } from "../src/index.ts";
 
 export const BP_FILE = fileURLToPath(new URL("../../../apps/frontend/public/game-assets/bp-data.json", import.meta.url));
 
@@ -13,5 +13,7 @@ export function registerBpPlayers(): boolean {
     registerPlayer(turnAheadBp(table));
     registerPlayer(turnAheadPlusBp(table));
     registerPlayer(turnAheadProBp(table));
+    registerPlayer(nnBp(table));
+    registerPlayer(nnBaseBp(table));
     return true;
 }

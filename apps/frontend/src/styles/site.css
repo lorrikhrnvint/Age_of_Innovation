@@ -206,10 +206,16 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .bot-strength { width: auto; }
 .bot-strength button { min-width: 0; height: 24px; padding: 0 10px; font-size: 12px; }
 .waitroom-left > .add-bot { justify-self: start; }
-/* 加电脑的两个按钮（随机 / AI，M9-3）并排；座位上的"随机 | AI"切换和强度一样小 */
+/* 加电脑的按钮（随机 / AI / AI+ / NN）与"AI玩家声明"并排；座位上的种类切换和强度一样小 */
 .add-bots { display: flex; flex-wrap: wrap; gap: 8px; justify-self: start; }
+.ai-declare-btn { border-color: rgba(245, 196, 81, .45); color: #FFE394; }
+.ai-declare-btn:hover:not(:disabled) { background: rgba(245, 196, 81, .14); border-color: #FFD978; }
+.ai-declare-dialog { width: min(560px, calc(100vw - 32px)); }
+.ai-declare-dialog a { color: var(--accent); text-decoration: underline; }
+.ai-author-yellow { color: #FFD978; font-weight: 700; }
 .bot-kind { margin-left: 4px; }
 .bot-kind button { min-width: 0; height: 24px; padding: 0 10px; font-size: 12px; }
+.bot-kind button:disabled { opacity: .38; cursor: not-allowed; }
 .bot-speed { margin-top: 14px; display: grid; gap: 6px; justify-items: start; }
 .waitroom-left > .ui-btn-quiet { justify-self: start; }
 .waitroom-guest { display: grid; justify-items: center; gap: 10px; padding: 60px 20px; text-align: center; }

@@ -548,9 +548,18 @@ export async function startGame(
     }));
 }
 
-/** 房主加一个电脑（坐到第一个空座位上）：随机电脑、AI 电脑（M9-3）、AI+（M9-7） */
-export async function addBot(kind: "random" | "ai" | "plus" = "random") {
-    await request((room) => room.request("addBot", kind === "plus" ? { ai: true, plus: true } : kind === "ai" ? { ai: true } : {}));
+/** 联机支持的五种电脑 / AI 玩家类型 */
+export type BotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+
+/** 房主加一个电脑（坐到第一个空座位上）：随机电脑、AI 电脑（M9-3）、AI+（M9-7）、NN / NN-Base（AoI-Value） */
+export async function addBot(kind: BotKind = "random") {
+    const payload =
+        kind === "nnBase" ? { ai: true, nnBase: true } :
+        kind === "nn" ? { ai: true, nn: true } :
+        kind === "plus" ? { ai: true, plus: true } :
+        kind === "ai" ? { ai: true } :
+        {};
+    await request((room) => room.request("addBot", payload));
 }
 
 /** 房主移走坐在 seat 号座位上的电脑 */
@@ -561,8 +570,8 @@ export async function removeBot(seat: number) {
 /** 电脑的强度：开了"无视资源"才有用，决定它每轮做几个主行动（引擎 bot.ts 的 BOT_ACTIONS_PER_ROUND） */
 export type BotStrength = "low" | "mid" | "high";
 
-/** 房主改坐在 seat 号座位上的电脑：随机 / AI、开关、强度（只写要改的那几项）。换成 AI 时服务器把开关关掉 */
-export async function setBot(seat: number, patch: { ai?: boolean; plus?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
+/** 房主改坐在 seat 号座位上的电脑：随机 / AI / AI+ / NN / NN-Base、开关、强度（只写要改的那几项）。换成 AI 时服务器把开关关掉 */
+export async function setBot(seat: number, patch: { ai?: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
     await request((room) => room.request("setBot", { seat, ...patch }));
 }
 
@@ -608,6 +617,26 @@ export async function sendMoves(moves: Move[]) {
             set({ error: requestErrorText(e) });
             return;
         }
+    }
+}
+
+/** "自动替我走"：让服务器用指定的 AI（随机 / AI / AI+ / NN / NN-Base）替你当前可操作的座位走一步 */
+export async function sendAutoMove(kind: BotKind, version: number): Promise<boolean> {
+    const { room, state, reconnecting } = get();
+    if (!room || !state || state.version !== version) return false;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    set({ error: null });
+    try {
+        await room.request("autoPlay", { kind, version });
+        return true;
+    } catch (e) {
+        // 刚刚局面已经变了（比如手快自己点了一步）：不算报错，安静跳过等下一版
+        if ((e as { reason?: string } | null)?.reason === "stale-version") return false;
+        set({ error: requestErrorText(e) });
+        return false;
     }
 }
 
@@ -694,6 +723,7 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "not-host": "只有房主可以做",
     "not-a-bot": "这个座位上不是电脑",
     "ai-no-switches": "AI 电脑按正常规则打，不能开「无视资源」「无视航行轨 / 改造轨」",
+    "nn-4p-base-only": "NN / NN-Base 电脑仅支持基础地图的 4 人局：请凑满 4 个座位并选择基础地图（或换成 AI+）",
     "room-full": "房间满了（最多 5 人）",
     "already-started": "游戏已经开始了",
     "need-2-players": "至少要 2 个人才能开始",

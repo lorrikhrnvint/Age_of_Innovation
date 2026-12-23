@@ -1,0 +1,336 @@
+// 第二、三层适配：AoI-Value 相对分差 + AI+ evaluate 加权融合搜索，以及 DraftNet + PlacementNet 开局接管
+// 特性：
+//  1. 开局与落位：全权委托给 NN-bot 分支的 createNeuralSetupPicker（DraftNet + PlacementNet，placesOwnSetup: true）
+//  2. 4 人标准局融合：V_hybrid = (1 - λ(r)) * E_AI+ + λ(r) * (S_me - γ_opp * mean(S_opp))，前期兼顾 AI+ 基建节奏，中后期放大 AoI-Value 终局视野
+//  3. 扩展 / DIY / 民间派系 4 人局融合：自动下调 λ_variant，由引擎动态算账的 E_AI+ 兜底新机制，同时保留 AoI-Value 地图与学科大局观
+//  4. 非 4 人局 / 小地图 / 终局边界：终局直接按真实 finalScores 结算，非 4p/aoi-small 平滑退回 AI+ 绝不崩溃
+import { LAST_ROUND, getLegalMoves, pickRandomMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
+import { evaluate, scoresNow } from "../evaluate/evaluate.js";
+import type { Weights } from "../evaluate/weights.js";
+import { confidenceAlpha } from "../features/commonFeatures.js";
+import { createNeuralSetupPicker, getDefaultNeuralBundle, type CompiledNeuralBundle } from "../model/index.js";
+import type { Player } from "../player.js";
+import { convertPlans } from "../search/convertPlan.js";
+import { FREE, MAX_TURN_STEPS, endsTurn, myMove, tryApply } from "../search/turn.js";
+import { pickBestTurn, type TurnScored } from "../search/turnAhead.js";
+import type { SetupPicker } from "../setup/bpPick.js";
+import type { BpTable } from "../setup/bpRates.js";
+import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
+import defaultBlendRaw from "../weights/aoiValueBlend.json" with { type: "json" };
+import { toAoiValueBoard } from "./adapter.js";
+import { encodeAoiValueAllSeats } from "./encode.js";
+import { getDefaultAoiValueModels, predictAoiValue, type CompiledAoiValueModel } from "./predict.js";
+
+/** AoI-Value 与 AI+ 融合评估的标量超参数 */
+export interface AoiValueBlendParams {
+    /** 标准 4 人基础/强化包局的中间轮次（第 3~4 轮）融合权重 λ_base ∈ [0, 1]（0 = 纯 AI+，1 = 纯 AoI-Value） */
+    readonly baseLambda: number;
+    /** 前后期轮次斜率 δ_late：第 1~2 轮取 λ_base - δ_late，第 5~6 轮取 λ_base + δ_late（裁剪至 [0, 1]） */
+    readonly lateSlope: number;
+    /** 4 人局对手预测分牵制权重 γ_opp ∈ [0, 1]：V_aoi = S_me - γ_opp * mean(S_opp) */
+    readonly oppWeight: number;
+    /** 开启扩展 / DIY / 民间派系的 4 人局相对于标准局的降权比例 variantScale ∈ [0, 1] */
+    readonly variantScale: number;
+    /**
+     * true 时为完全原汁原味的纯 AoI-Value 模式（λ ≡ 1）：
+     *  - 不修改任何编码特征（raw: true）
+     *  - 不做 AI+ Top-K 粗排截断，所有合法回合终点全部直接用 AoI-Value 评估
+     *  - 吸能决策与变体 4 人局同样保持 λ = 1，直接用原始 predictAoiValue 输出估值
+     */
+    readonly pureRaw?: boolean;
+}
+
+export const DEFAULT_AOI_VALUE_BLEND: AoiValueBlendParams = {
+    baseLambda: defaultBlendRaw.baseLambda,
+    lateSlope: defaultBlendRaw.lateSlope,
+    oppWeight: defaultBlendRaw.oppWeight,
+    variantScale: defaultBlendRaw.variantScale,
+};
+
+/** 完全原汁原味的纯 AoI-Value 参数（baseLambda = 1，无 AI+ 融合、无特征干预、无对手扣减） */
+export const PURE_AOI_VALUE_BLEND: AoiValueBlendParams = {
+    baseLambda: 1.0,
+    lateSlope: 0.0,
+    oppWeight: 0.0,
+    variantScale: 1.0,
+    pureRaw: true,
+};
+
+/** 4 人局对手预测分折减系数 */
+export const AOI_VALUE_OPP_WEIGHT = DEFAULT_AOI_VALUE_BLEND.oppWeight;
+
+function clamp01(v: number): number {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/**
+ * 计算 AoI-Value 在当前局面下的融合权重 λ(state) ∈ [0, 1]：
+ *  - 非 4 人局或非 aoi-base 大地图：返回 0（完全由 AI+ 评估）
+ *  - 标准 4 人基础/强化包局（confidenceAlpha === 1.0）：按 baseLambda ± lateSlope 分轮次取值
+ *  - 开启扩展 / DIY / 民间派系的 4 人局（confidenceAlpha < 1.0）：乘 variantScale 降权，由 AI+ 动态算账主导新机制
+ */
+export function aoiValueBlendWeight(
+    state: GameState,
+    params: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+): number {
+    if (state.players.length !== 4 || state.options.mapId !== "aoi-base") return 0;
+    if (params.pureRaw === true) return 1;
+    const rawRound =
+        state.round <= 2 ? params.baseLambda - params.lateSlope :
+        state.round <= 4 ? params.baseLambda :
+        params.baseLambda + params.lateSlope;
+    const baseByRound = clamp01(rawRound);
+    const isStandard = confidenceAlpha(state) >= 0.99;
+    return isStandard ? baseByRound : clamp01(baseByRound * params.variantScale);
+}
+
+/** 计算 AoI-Value 四座位预测分及 seat 的相对预测分（oppWeight=0 时仅编码并预测 seat 本人，省 3/4 耗时）；无法编码时返回 null */
+export function evaluateAoiValueRelative(
+    state: GameState,
+    seat: Seat,
+    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    oppWeight = DEFAULT_AOI_VALUE_BLEND.oppWeight,
+    rawEncoding = false,
+): number | null {
+    if (state.phase === "ended") {
+        const scores = scoresNow(state);
+        if (scores.length !== 4) return null;
+        const my = scores[seat] ?? 0;
+        if (oppWeight === 0) return my;
+        let oppSum = 0;
+        for (let i = 0; i < 4; i++) if (i !== seat) oppSum += scores[i];
+        return my - oppWeight * (oppSum / 3);
+    }
+    const board = toAoiValueBoard(state, rawEncoding ? { raw: true } : undefined);
+    if (board === null) return null;
+    try {
+        const encodedAll = encodeAoiValueAllSeats(board);
+        if (oppWeight === 0) {
+            const myPred = predictAoiValue(encodedAll[seat], models);
+            return Number.isFinite(myPred) ? myPred : null;
+        }
+        let myPred = 0;
+        let oppSum = 0;
+        for (let i = 0; i < 4; i++) {
+            const p = predictAoiValue(encodedAll[i], models);
+            if (!Number.isFinite(p)) return null;
+            if (i === seat) myPred = p;
+            else oppSum += p;
+        }
+        return myPred - oppWeight * (oppSum / 3);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 融合评估函数：
+ *   V_hybrid(s, seat) = (1 - λ(s)) * E_AI+(s, seat) + λ(s) * V_AoIValue(s, seat)
+ * 两者均以「预期终局 VP」为量纲，1 分对 1 分直接线性对齐。
+ */
+export function evaluateAoiValueHybrid(
+    state: GameState,
+    seat: Seat,
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+): number {
+    const lam = aoiValueBlendWeight(state, blend);
+    if (lam >= 1) {
+        const aoiOnly = evaluateAoiValueRelative(state, seat, models, blend.oppWeight, blend.pureRaw === true);
+        if (aoiOnly !== null && Number.isFinite(aoiOnly)) return aoiOnly;
+    }
+    const aiPlus = evaluate(state, seat, weights).total;
+    if (lam <= 0) return aiPlus;
+    const aoiRel = evaluateAoiValueRelative(state, seat, models, blend.oppWeight, blend.pureRaw === true);
+    if (aoiRel === null || !Number.isFinite(aoiRel)) return aiPlus;
+    return (1 - lam) * aiPlus + lam * aoiRel;
+}
+
+const DET_ZERO = () => 0;
+
+/** 从当前动作继续推演到本回合结束：pureRaw (NN-Base) 模式下连回合中途子决策也 100% 由原始 AoI-Value 打分挑选，零 AI+ 介入 */
+export function finishTurnForAoiValue(
+    state: GameState,
+    seat: Seat,
+    last: Move,
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    setupSubPicker?: SetupPicker | null,
+    models?: readonly [CompiledAoiValueModel, CompiledAoiValueModel],
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+): GameState {
+    const isPureRaw = blend.pureRaw === true;
+    let s = state;
+    let move = last;
+    for (let step = 0; step < MAX_TURN_STEPS && !endsTurn(move) && myMove(s, seat); step++) {
+        const nonFree = getLegalMoves(s, seat).filter((m) => !FREE.includes(m.t));
+        if (nonFree.length === 0) break;
+        if (nonFree.length === 1) {
+            const only = tryApply(s, seat, nonFree[0]);
+            if (only === null) break;
+            s = only;
+            move = nonFree[0];
+            continue;
+        }
+        if (setupSubPicker) {
+            const sub = setupSubPicker(s, seat, nonFree, DET_ZERO);
+            if (sub !== null) {
+                const next = tryApply(s, seat, sub);
+                if (next !== null) {
+                    s = next;
+                    move = sub;
+                    continue;
+                }
+            }
+        }
+        let best: { state: GameState; move: Move; value: number } | null = null;
+        for (const m of nonFree) {
+            const next = tryApply(s, seat, m);
+            if (next === null) continue;
+            const value = isPureRaw
+                ? evaluateAoiValueHybrid(next, seat, weights, models ?? getDefaultAoiValueModels(), blend)
+                : evaluate(next, seat, weights).total;
+            if (best === null || value > best.value) best = { state: next, move: m, value };
+        }
+        if (best === null) break;
+        s = best.state;
+        move = best.move;
+    }
+    return s;
+}
+
+export const MAX_AOI_VALUE_RERANK = 8;
+
+/** 对当前座位的所有合法候选（含 convertPlan 最省转换方案）推演到回合末，先由 AI+ 粗排，再对前 K 名 + 所有 pass 进行 AoI-Value 四座融合精排 */
+export function scoreTurnAoiValue(
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    setupSubPicker?: SetupPicker | null,
+    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+): TurnScored[] {
+    interface Rolled {
+        move: Move;
+        action: Move;
+        converts: boolean;
+        endState: GameState;
+        base: number;
+    }
+    const rolled: Rolled[] = [];
+    const isPureRaw = blend.pureRaw === true;
+    const candidates = moves.filter((m) => !FREE.includes(m.t));
+    for (const move of candidates.length > 0 ? candidates : moves) {
+        const next = tryApply(state, seat, move);
+        if (next === null) continue;
+        const endState = finishTurnForAoiValue(next, seat, move, weights, setupSubPicker, models, blend);
+        const base = isPureRaw ? 0 : evaluate(endState, seat, weights).total;
+        rolled.push({ move, action: move, converts: false, endState, base });
+    }
+    if (state.pending.length === 0 && state.turn?.seat === seat && !state.turn.mainActionDone) {
+        for (const { plan, ready } of convertPlans(state, seat, moves)) {
+            const next = tryApply(ready, seat, plan.action);
+            if (next === null) continue;
+            const endState = finishTurnForAoiValue(next, seat, plan.action, weights, setupSubPicker, models, blend);
+            const base = isPureRaw ? 0 : evaluate(endState, seat, weights).total;
+            rolled.push({ move: plan.steps[0], action: plan.action, converts: true, endState, base });
+        }
+    }
+    if (rolled.length === 0) return [];
+
+    // pureRaw 模式下吸能也直接走原始 AoI-Value，且不经过 AI+ Top-K 粗排截断
+    const isOffTurnLeech = !isPureRaw && state.pending[0]?.kind === "leech";
+    const lamNow = isOffTurnLeech ? 0 : aoiValueBlendWeight(state, blend);
+    if (lamNow <= 0) {
+        return rolled.map((r) => ({
+            move: r.move,
+            action: r.action,
+            converts: r.converts,
+            value: isPureRaw ? evaluate(r.endState, seat, weights).total : r.base,
+        }));
+    }
+
+    let pool = rolled;
+    if (!isPureRaw && rolled.length > MAX_AOI_VALUE_RERANK + 2) {
+        const sorted = [...rolled].sort((a, b) => b.base - a.base);
+        const picked = new Set<Rolled>();
+        for (let i = 0; i < sorted.length && picked.size < MAX_AOI_VALUE_RERANK; i++) {
+            picked.add(sorted[i]);
+        }
+        for (const item of sorted) {
+            if (item.action.t === "pass") picked.add(item);
+        }
+        pool = [...picked];
+    }
+
+    return pool.map((item) => {
+        const lam = aoiValueBlendWeight(item.endState, blend);
+        if (lam <= 0) {
+            const fallback = isPureRaw ? evaluate(item.endState, seat, weights).total : item.base;
+            return { move: item.move, action: item.action, converts: item.converts, value: fallback };
+        }
+        const aoiRel = evaluateAoiValueRelative(item.endState, seat, models, blend.oppWeight, isPureRaw);
+        if (aoiRel === null || !Number.isFinite(aoiRel)) {
+            const fallback = isPureRaw ? evaluate(item.endState, seat, weights).total : item.base;
+            return { move: item.move, action: item.action, converts: item.converts, value: fallback };
+        }
+        const value = lam >= 1 ? aoiRel : (1 - lam) * item.base + lam * aoiRel;
+        return { move: item.move, action: item.action, converts: item.converts, value };
+    });
+}
+
+export function lastRoundCleanupAoiValue(
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+): Move | null {
+    if (state.round !== LAST_ROUND) return null;
+    const now = evaluateAoiValueHybrid(state, seat, weights, models, blend);
+    let best: { move: Move; value: number } | null = null;
+    for (const m of moves) {
+        if (m.t !== "convert" && m.t !== "sacrificePower") continue;
+        const next = tryApply(state, seat, m);
+        if (next === null) continue;
+        const value = evaluateAoiValueHybrid(next, seat, weights, models, blend);
+        if (value > now + 1e-6 && (best === null || value > best.value)) best = { move: m, value };
+    }
+    return best?.move ?? null;
+}
+
+/**
+ * 构造 NN 玩家（AoI-Value 价值网络 + AI+ 融合搜索 + DraftNet/PlacementNet 全流程开局与初始建筑摆放）
+ */
+export function createAoiValuePlayer(
+    name: string,
+    description: string,
+    getBundle: () => CompiledNeuralBundle | null = getDefaultNeuralBundle,
+    bpTable: BpTable | null = null,
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+    getModels: () => readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels,
+): Player {
+    const setup = createNeuralSetupPicker(getBundle, bpTable);
+    return {
+        name,
+        description,
+        placesOwnSetup: true,
+        pick(state, seat, moves, random) {
+            if (moves.length <= 1) return moves[0];
+            const chosen = setup(state, seat, moves, random);
+            if (chosen !== null && chosen !== undefined) return chosen;
+            if (state.phase === "setup") return pickRandomMove(state, moves, random);
+            const models = getModels();
+            const scored = scoreTurnAoiValue(state, seat, moves, weights, setup, models, blend);
+            if (scored.length === 0) return moves[Math.floor(random() * moves.length)];
+            const picked = pickBestTurn(scored, random);
+            if (picked.action.t === "pass") {
+                return lastRoundCleanupAoiValue(state, seat, moves, weights, models, blend) ?? picked.move;
+            }
+            return picked.move;
+        },
+    };
+}

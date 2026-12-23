@@ -1,5 +1,6 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
 import { pickRandomMove } from "@aoi/engine/aoi";
+import { PURE_AOI_VALUE_BLEND, createAoiValuePlayer } from "./aoiValue/index.js";
 import type { Weights } from "./evaluate/weights.js";
 import {
     createNeuralSetupPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
@@ -87,12 +88,54 @@ export function turnAheadProBp(table: BpTable): Player {
     );
 }
 
+/** NN（@一千 AoI-Value 价值网络 + AI+ 融合搜索 + DraftNet/PlacementNet 接管轮抽与初始工坊摆放） */
+export const nnV1: Player = createAoiValuePlayer(
+    "nn",
+    "NN：AoI-Value 价值网络 + AI+ 融合搜索，DraftNet/PlacementNet 接管轮抽与初始落位（适用 4 人基础地图）",
+);
+
+/** 带 BP 兜底表的 NN */
+export function nnBp(table: BpTable): Player {
+    return createAoiValuePlayer(
+        "nnBp",
+        "NN：AoI-Value 价值网络 + AI+ 融合搜索（带 BP 胜率兜底表）",
+        getDefaultNeuralBundle,
+        table,
+    );
+}
+
+/** NN-Base（baseLambda=1：完全原汁原味由 @一千 AoI-Value 价值网络直接给回合与子决策打分，不融合 AI+、不改任何编码特征） */
+export const nnBaseV1: Player = createAoiValuePlayer(
+    "nnBase",
+    "NN-Base (λ=1)：完全原汁原味使用 AoI-Value 价值网络直接搜回合（无 AI+ 融合、无特征干预，适用 4 人基础地图）",
+    getDefaultNeuralBundle,
+    null,
+    OFFICIAL_ENHANCED_TUNED,
+    PURE_AOI_VALUE_BLEND,
+);
+
+/** 带 BP 兜底表的 NN-Base */
+export function nnBaseBp(table: BpTable): Player {
+    return createAoiValuePlayer(
+        "nnBaseBp",
+        "NN-Base (λ=1)：完全原汁原味 AoI-Value 直接搜回合（带 BP 胜率兜底表）",
+        getDefaultNeuralBundle,
+        table,
+        OFFICIAL_ENHANCED_TUNED,
+        PURE_AOI_VALUE_BLEND,
+    );
+}
+
 /** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
 export const SERVER_AI: Player = turnAheadV1;
 /** 线上房间里的 AI+ 用哪一个（M9-7）。speed.ts --ai turnAheadPlus 量它 */
 export const SERVER_AI_PLUS: Player = turnAheadPlusV1;
 /** 线上房间里的 AI Pro 用哪一个。speed.ts --ai turnAheadPro 量它 */
 export const SERVER_AI_PRO: Player = turnAheadProV1;
+/** 线上房间里的 NN 用哪一个。speed.ts --ai nn 量它 */
+export const SERVER_AI_NN: Player = nnV1;
+/** 线上房间里的 NN-Base（baseLambda=1）用哪一个。speed.ts --ai nnBase 量它 */
+export const SERVER_AI_NN_BASE: Player = nnBaseV1;
 
 /** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
@@ -109,12 +152,24 @@ export function serverAiPro(table: BpTable | null): Player {
     return table === null ? SERVER_AI_PRO : turnAheadProBp(table);
 }
 
+/** 线上房间里的 NN（AoI-Value 价值网络融合 + DraftNet/PlacementNet 开局与落位） */
+export function serverAiNn(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_NN : nnBp(table);
+}
+
+/** 线上房间里的 NN-Base（baseLambda=1，原汁原味 AoI-Value 直接搜回合 + DraftNet/PlacementNet 开局与落位） */
+export function serverAiNnBase(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_NN_BASE : nnBaseBp(table);
+}
+
 const registry = new Map<string, Player>([
     [randomPlayer.name, randomPlayer],
     [onePlyV1.name, onePlyV1],
     [turnAheadV1.name, turnAheadV1],
     [turnAheadPlusV1.name, turnAheadPlusV1],
     [turnAheadProV1.name, turnAheadProV1],
+    [nnV1.name, nnV1],
+    [nnBaseV1.name, nnBaseV1],
 ]);
 
 /** 现在能拿来对打的电脑 */

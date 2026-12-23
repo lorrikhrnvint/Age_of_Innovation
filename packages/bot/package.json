@@ -15,7 +15,8 @@
     "speed": "tsx scripts/speed.ts",
     "legal-snapshot": "tsx scripts/legalSnapshot.ts",
     "replay-test": "tsx scripts/testReplay.ts",
-    "export-logs": "tsx scripts/exportLogs.ts"
+    "export-logs": "tsx scripts/exportLogs.ts",
+    "build-colab-grid": "tsx scripts/buildColabGrid.ts"
   },
   "dependencies": {
     "@aoi/engine": "*"

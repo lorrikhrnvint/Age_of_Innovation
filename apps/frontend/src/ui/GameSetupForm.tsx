@@ -97,12 +97,15 @@ interface Props {
     /** 允许旁观（M8-4，只有联机房间有）：不传就不显示这个开关 */
     allowSpectate?: boolean;
     onAllowSpectate?: (allow: boolean) => void;
+    /** 房间里有 NN 电脑时禁止切到小地图 */
+    disableSmallMap?: boolean;
+    smallMapDisabledReason?: string;
     /** 传了就在最下面显示"恢复默认"（设置和默认的一样时不显示按钮） */
     onReset?: () => void;
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, allowSpectate, onAllowSpectate, onReset, isDefault }: Props) {
+export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, allowSpectate, onAllowSpectate, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -120,11 +123,19 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
             <section>
                 <h3 className="ui-kicker">地图</h3>
                 <div className="ui-seg" role="radiogroup" aria-label="地图">
-                    {MAP_CHOICES.map((m) => (
-                        <button key={m.id} type="button" role="radio" aria-checked={mapId === m.id} className={mapId === m.id ? "on" : undefined} onClick={() => onMap(m.id)}>
-                            {m.name}
-                        </button>
-                    ))}
+                    {MAP_CHOICES.map((m) => {
+                        const blocked = m.id === "aoi-small" && disableSmallMap === true;
+                        return (
+                            <button
+                                key={m.id} type="button" role="radio" aria-checked={mapId === m.id}
+                                className={mapId === m.id ? "on" : undefined} disabled={blocked}
+                                title={blocked ? smallMapDisabledReason : m.text}
+                                onClick={() => { if (!blocked) onMap(m.id); }}
+                            >
+                                {m.name}
+                            </button>
+                        );
+                    })}
                 </div>
             </section>
             <section>

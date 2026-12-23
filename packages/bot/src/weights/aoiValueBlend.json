@@ -1,0 +1,7 @@
+{
+  "note": "Colab 高并发网格寻优胜出参数（对手=nn, 留出集 32 种子/256 局净胜 +0.93 VP, 95% CI [-1.01, 2.86], 结论=没定论）",
+  "baseLambda": 0.55,
+  "lateSlope": 0.1,
+  "oppWeight": 0.32,
+  "variantScale": 0.8
+}

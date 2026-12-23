@@ -7,6 +7,8 @@ export const PlayerMeta = schema({
     bot: t.boolean().default(false),     // 电脑玩家（房主加的）
     ai: t.boolean().default(false),      // 电脑是 AI 电脑（M9-3）；false 是随机电脑。AI 电脑不能开下面两个开关
     plus: t.boolean().default(false),    // AI 电脑是 AI+（M9-7，调出来的权重）；只在 ai 时为 true
+    nn: t.boolean().default(false),      // AI 电脑是 NN（AoI-Value 价值网络 + AI+ 融合，自主摆初始工坊，仅限 4 人基础地图）；只在 ai 时为 true
+    nnBase: t.boolean().default(false),  // AI 电脑是 NN-Base（baseLambda=1 纯原味 AoI-Value 直接搜回合，自主摆初始工坊，仅限 4 人基础地图）；只在 ai 时为 true
     // 电脑的开关和强度（房主开局前定，开局时写进开局设置的 bots）。真人的这三项没用
     freeResources: t.boolean().default(false),   // 无视资源
     freeTracks: t.boolean().default(false),      // 无视航行轨 / 改造轨
