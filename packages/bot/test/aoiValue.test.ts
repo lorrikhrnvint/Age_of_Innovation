@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
     MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid,
     evaluateAoiValueRelative, fastForwardToActionsPhase, lastRoundCleanupAoiValue, nnBaseV1, nnV1, playGame,
-    predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow, toAoiValueBoard,
-    type AoiValueBoard,
+    predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow, settlePendingOpponentLeeches,
+    toAoiValueBoard, type AoiValueBoard,
 } from "../src/index.js";
 
 const BOARD_SAMPLE = fileURLToPath(new URL("../../../AoI-Value-main/board.json", import.meta.url));
@@ -228,5 +228,102 @@ describe("AoI-Value 三层适配与融合评估", () => {
         const picked = lastRoundCleanupAoiValue(r6WithBowl2, seat, movesWithBowl2);
         expect(picked).not.toBeNull();
         expect(picked!.t).toBe("sacrificePower");
+    });
+
+    it("对手待回应吸能模拟结算：第 1~4 轮送能会真实更新对手能量碗并影响 oppWeight 相对分，第 6 轮已 pass 对手拒绝付费吸能", () => {
+        let state = createGame(
+            { playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true },
+            "aoi-value-opp-leech",
+        );
+        const rng = randomFrom(17);
+        while (state.phase !== "actions") {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            state = applyMove(state, seat, randomPlayer.pick(state, seat, getLegalMoves(state, seat), rng)).state;
+        }
+        const me = state.turn!.seat;
+        const opp = ((me + 1) % 4) as 0 | 1 | 2 | 3;
+
+        // 第 1 轮挂一条对手 4 能量（付 3 分）的待回应吸能
+        const withR1Leech = {
+            ...state,
+            players: state.players.map((p) => (p.seat === opp ? { ...p, vp: 25, power: [4, 4, 0] as [number, number, number] } : p)),
+            pending: [{ id: "leech-test-r1", seat: opp, kind: "leech" as const, from: me, power: 4, vpCost: 3 }],
+        };
+        const settledR1 = settlePendingOpponentLeeches(withR1Leech, me);
+        expect(settledR1.pending).toHaveLength(0);
+        expect(settledR1.players[opp].vp).toBe(22);
+        expect(settledR1.players[opp].power).toEqual([0, 8, 0]);
+
+        // 相对评估应反映对手吸能后的变化（与无吸能局面不同）
+        const noLeech = { ...withR1Leech, pending: [] };
+        const relWithLeech = evaluateAoiValueRelative(withR1Leech, me, undefined, 0.32, false)!;
+        const relNoLeech = evaluateAoiValueRelative(noLeech, me, undefined, 0.32, false)!;
+        expect(Number.isFinite(relWithLeech)).toBe(true);
+        expect(relWithLeech).not.toBeCloseTo(relNoLeech, 4);
+
+        // 第 6 轮已 pass 对手遇到付费吸能时应拒绝，不扣分也不涨能量
+        const withR6PassedLeech = {
+            ...withR1Leech,
+            round: 6,
+            players: withR1Leech.players.map((p) => (p.seat === opp ? { ...p, passed: true } : p)),
+        };
+        const settledR6 = settlePendingOpponentLeeches(withR6PassedLeech, me);
+        expect(settledR6.pending).toHaveLength(0);
+        expect(settledR6.players[opp].vp).toBe(25);
+        expect(settledR6.players[opp].power).toEqual([4, 4, 0]);
+    });
+
+    it("扩展 / DIY 局掩码完整性：改版创新板与书本行动正确掩码为 -1/隐藏，且被掩码宫殿不误触 one-hot 0 号位", () => {
+        let state = createGame(
+            {
+                playerCount: 4,
+                mapId: "aoi-base",
+                setupMode: { kind: "sets" },
+                enhanced: true,
+                diyBalance: true,
+                diyTiles: true,
+            },
+            "aoi-value-diy-mask",
+        );
+        const rng = randomFrom(31);
+        while (state.phase !== "actions") {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            state = applyMove(state, seat, randomPlayer.pick(state, seat, getLegalMoves(state, seat), rng)).state;
+        }
+        const seat = state.turn!.seat;
+        // 给该座位装上一块 DIY 改版创新板（guild）、一块未改版创新板（libraries）以及一块 DIY 改版宫殿板（1 号）
+        const patched = {
+            ...state,
+            players: state.players.map((p) => (p.seat === seat ? {
+                ...p,
+                innovations: ["guild" as const, "libraries" as const],
+                palaceTile: 1 as const,
+            } : p)),
+            board: {
+                ...state.board,
+                // 把第 0 格创新展示位设成 DIY 改版块 guild，第 1 格设成未改版块 libraries
+                innovationDisplay: state.board.innovationDisplay.map((sp, idx) => (
+                    idx === 0 ? { ...sp, tile: "guild" as const, takenBy: null }
+                        : idx === 1 ? { ...sp, tile: "libraries" as const, takenBy: null }
+                        : sp
+                )),
+            },
+        };
+        const board = toAoiValueBoard(patched)!;
+        expect(board.ps[seat].inv).toEqual([-1, 8]);
+        expect(board.shelf[0].id).toBe(-1);
+        expect(board.shelf[1].id).toBe(8);
+        expect(board.ps[seat].palace).toBe(0);
+        expect(board.ps[seat].plan).toBe(0);
+
+        // 编码后宫殿 one-hot（索引 92..108）应全为 0，不能把 0 号位（索引 92）误点亮成 1
+        const encoded = encodeAoiValue(board, seat);
+        for (let j = 0; j < 17; j++) {
+            expect(encoded.features[92 + j]).toBe(0);
+        }
+        // 扩展 / DIY 局仍由 AoI-Value 主导（variantScale = 0.95，第 1 轮权重 > 0.4 且低于标准局 0.45）
+        const w = aoiValueBlendWeight(patched);
+        expect(w).toBeGreaterThan(0.4);
+        expect(w).toBeLessThan(0.45);
     });
 });

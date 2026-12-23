@@ -8,15 +8,15 @@
 //     - scienceBonus / income 过渡阶段通过引擎原生 advance + 确定性子决策快进到下一轮 actions 起点
 //     - 第 1~5 轮已 pass 座位投影至下一轮收入后的 actions 起点（贴合 AoI-Value 2.2x 轮首训练分布，消除同轮未跨轮 OOD 幻觉与 pass 分双计）
 import {
-    DISCIPLINES, LAST_ROUND, STRUCTURE_POWER, activePalace, advance, applyMove, getLegalMoves,
+    DISCIPLINES, LAST_ROUND, STRUCTURE_POWER, activePalace, advance, applyLeech, applyMove, getLegalMoves,
     reachSet, resourceValue, scienceCap, terrainDistance,
     type BookActionId, type BonusTileId, type CompetencyId, type Discipline, type FinalRoundScoreId,
     type GameState, type HexId, type InnovationId, type Move, type OfficialFactionId, type PowerActionId,
     type RoundScoreId, type Seat, type Structure, type StructureType, type Terrain,
 } from "@aoi/engine/aoi";
 import {
-    isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedCompetency, isOfficialUnmodifiedFaction,
-    isOfficialUnmodifiedPalace,
+    isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedBookAction, isOfficialUnmodifiedCompetency,
+    isOfficialUnmodifiedFaction, isOfficialUnmodifiedInnovation, isOfficialUnmodifiedPalace,
 } from "../features/commonFeatures.js";
 import { engineHexToBga } from "../replay/coordMap.js";
 import type {
@@ -188,6 +188,53 @@ function pickPrimaryStructure(s1: Structure, s2?: Structure): AoiValueBuilding {
 
 const fastForwardCache = new WeakMap<GameState, GameState>();
 const nextRoundProjCache = new WeakMap<GameState, GameState>();
+const opponentLeechCache = new WeakMap<GameState, Map<Seat, GameState>>();
+
+/**
+ * 模拟结算队列前端属于「其他座位（非 excludeSeat）」的待回应吸能决策：
+ *  - 结束回合后，本回合建造/升级触发的对手付费吸能会挂在 state.pending 中尚未生效；
+ *  - 若直接把含未结算 leech 的 endState 送进 AoI-Value，对手能量碗和 VP 毫无变化，oppWeight 无法感知送能代价；
+ *  - 按轮次与已 pass 状态模拟对手理性回应（第 6 轮已 pass 必拒付费吸能；第 1~4 轮及第 5 轮未 pass/低代价接受；第 6 轮未 pass 仅接受 ≤2 分代价），
+ *    让对手能量增益真实反映到 AoI-Value 四座相对评估中。
+ */
+export function settlePendingOpponentLeeches(state: GameState, excludeSeat: Seat): GameState {
+    if (state.phase !== "actions" || state.pending.length === 0) return state;
+    const first = state.pending[0];
+    if (first.kind !== "leech" || first.seat === excludeSeat) return state;
+
+    let bySeat = opponentLeechCache.get(state);
+    const cached = bySeat?.get(excludeSeat);
+    if (cached !== undefined) return cached;
+
+    let s = state;
+    let guard = 0;
+    while (s.phase === "actions" && s.pending.length > 0 && guard++ < 16) {
+        const d = s.pending[0];
+        if (d.kind !== "leech" || d.seat === excludeSeat) break;
+        const opp = s.players[d.seat];
+        let accept = false;
+        if (d.vpCost === 0) {
+            accept = true;
+        } else if (s.round < LAST_ROUND) {
+            accept = s.round <= 4 || !opp.passed || d.vpCost <= 2;
+        } else {
+            // 第 6 轮：已 pass 能量仅 5:1 折分绝不付 VP 吸能；未 pass 时仅在低代价（≤2 VP，即 2~3 能量）接受
+            accept = !opp.passed && d.vpCost <= 2;
+        }
+        try {
+            s = applyLeech(s, d.seat, accept).state;
+        } catch {
+            break;
+        }
+    }
+
+    if (bySeat === undefined) {
+        bySeat = new Map();
+        opponentLeechCache.set(state, bySeat);
+    }
+    bySeat.set(excludeSeat, s);
+    return s;
+}
 
 function tryApplyStep(state: GameState, seat: Seat, move: Move): GameState | null {
     try {
@@ -379,12 +426,14 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
         if (idx !== undefined) sharedUsed.push(`p${idx}`);
     }
     for (const ba of state.board.bookActionsUsed) {
+        if (!isOfficialUnmodifiedBookAction(ba, state.options)) continue;
         const idx = BOOK_ACTION_INDEX[ba];
         if (idx !== undefined) sharedUsed.push(`b${idx}`);
     }
 
     const bookActions: number[] = [];
     for (const ba of state.board.bookActions) {
+        if (!isOfficialUnmodifiedBookAction(ba, state.options)) continue;
         const idx = BOOK_ACTION_INDEX[ba];
         if (idx !== undefined) bookActions.push(idx);
     }
@@ -397,7 +446,7 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
             if ((space.books[DISCIPLINES[d]] ?? 0) >= 2) disc.push(d);
         }
         shelf.push({
-            id: AOI_VALUE_INNOVATION_ID[space.tile] ?? -1,
+            id: isOfficialUnmodifiedInnovation(space.tile, state.options) ? (AOI_VALUE_INNOVATION_ID[space.tile] ?? -1) : -1,
             disc,
         });
     }
@@ -447,7 +496,9 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
             used: mapPlayerSpecialsUsed(p.specialsUsed, !rawMode && p.passed),
             keys: p.keys,
             cities: p.cityTiles.map((_, idx) => idx),
-            inv: p.innovations.map((id) => AOI_VALUE_INNOVATION_ID[id] ?? -1),
+            inv: p.innovations.map((id) =>
+                isOfficialUnmodifiedInnovation(id, state.options) ? (AOI_VALUE_INNOVATION_ID[id] ?? -1) : -1,
+            ),
             skills: p.competencies.map((id) =>
                 isOfficialUnmodifiedCompetency(id, state.options) ? (AOI_VALUE_COMPETENCY_ID[id] ?? -1) : -1,
             ),

@@ -3,5 +3,5 @@
   "baseLambda": 0.55,
   "lateSlope": 0.1,
   "oppWeight": 0.32,
-  "variantScale": 0.8
+  "variantScale": 0.95
 }

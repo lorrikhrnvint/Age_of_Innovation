@@ -17,7 +17,9 @@ import type { SetupPicker } from "../setup/bpPick.js";
 import type { BpTable } from "../setup/bpRates.js";
 import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
 import defaultBlendRaw from "../weights/aoiValueBlend.json" with { type: "json" };
-import { fastForwardToActionsPhase, projectPassedToNextRound, toAoiValueBoard } from "./adapter.js";
+import {
+    fastForwardToActionsPhase, projectPassedToNextRound, settlePendingOpponentLeeches, toAoiValueBoard,
+} from "./adapter.js";
 import { encodeAoiValue, encodeAoiValueAllSeats } from "./encode.js";
 import { getDefaultAoiValueModels, predictAoiValue, type CompiledAoiValueModel } from "./predict.js";
 
@@ -113,7 +115,7 @@ export function evaluateAoiValueRelative(
     if (state.phase === "ended") {
         return relativeFinalScore(state, seat, oppWeight);
     }
-    const cur = (state.phase === "scienceBonus" || state.phase === "income")
+    let cur = (state.phase === "scienceBonus" || state.phase === "income")
         ? fastForwardToActionsPhase(state)
         : state;
     if (cur.phase === "ended") {
@@ -121,6 +123,10 @@ export function evaluateAoiValueRelative(
     }
     if (cur.players.length !== 4 || cur.options.mapId !== "aoi-base" || cur.phase !== "actions") {
         return null;
+    }
+    // 开启对手牵制权重（oppWeight > 0）时，先模拟结算挂在 pending 里的对手付费吸能，避免对送能代价失明
+    if (oppWeight > 0 && cur.pending.length > 0 && cur.pending[0].kind === "leech" && cur.pending[0].seat !== seat) {
+        cur = settlePendingOpponentLeeches(cur, seat);
     }
 
     const boardOpts = rawEncoding ? { raw: true } : undefined;
@@ -304,10 +310,9 @@ export function scoreTurnAoiValue(
     }
     if (rolled.length === 0) return [];
 
-    // pureRaw 模式下吸能也直接走原始 AoI-Value，且不做任何粗排截断
-    const isOffTurnLeech = !isPureRaw && state.pending[0]?.kind === "leech";
-    // λ 统一取决策起点 state，避免第 2/4 轮最后一人 pass 跨轮后 endState.round 递增导致 λ 凭空 +lateSlope 的虚假偏置
-    const lamNow = isOffTurnLeech ? 0 : aoiValueBlendWeight(state, blend);
+    // λ 统一取决策起点 state，避免第 2/4 轮最后一人 pass 跨轮后 endState.round 递增导致 λ 凭空 +lateSlope 的虚假偏置；
+    // 本座吸能决策同样接入 AoI-Value 融合评估（第 1~5 轮已 pass 会投影至下轮起点，第 6 轮已 pass 精确按终局 5:1 算分）
+    const lamNow = aoiValueBlendWeight(state, blend);
     if (lamNow <= 0) {
         return rolled.map((r) => ({
             move: r.move,

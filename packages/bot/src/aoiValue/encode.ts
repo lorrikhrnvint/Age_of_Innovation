@@ -396,7 +396,7 @@ function position(
         [6, r - 1],
         [12, p.f],
         [7, WHEEL.indexOf(p.home)],
-        [17, p.palace || p.plan || 0],
+        [17, p.palace || p.plan || -1],
         [10, p.bonus],
         [12, s.rounds[r - 1] ?? -1],
         [12, s.rounds[r] ?? -1],
