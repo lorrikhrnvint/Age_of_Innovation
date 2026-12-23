@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url";
 import { applyMove, createGame, getLegalMoves, validateMove } from "@aoi/engine/aoi";
 import { describe, expect, it } from "vitest";
 import {
-    PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid, evaluateAoiValueRelative,
-    fastForwardToActionsPhase, nnBaseV1, nnV1, playGame, predictAoiValue, projectPassedToNextRound,
-    randomFrom, randomPlayer, scoresNow, toAoiValueBoard, type AoiValueBoard,
+    MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid,
+    evaluateAoiValueRelative, fastForwardToActionsPhase, lastRoundCleanupAoiValue, nnBaseV1, nnV1, playGame,
+    predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow, toAoiValueBoard,
+    type AoiValueBoard,
 } from "../src/index.js";
 
 const BOARD_SAMPLE = fileURLToPath(new URL("../../../AoI-Value-main/board.json", import.meta.url));
@@ -195,5 +196,37 @@ describe("AoI-Value 三层适配与融合评估", () => {
         }
         expect(cur.phase).toBe("ended");
         expect(checkedR6Passed).toBe(true);
+    });
+
+    it("第 6 轮收官清理按精确 5:1 终局资源算分：只爆碗 II 能量，不触发 scholarToTool / power3ToTool 等零收益或倒赔转换", () => {
+        expect(MAX_AOI_VALUE_RERANK).toBeGreaterThanOrEqual(64);
+        let state = createGame(
+            { playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true },
+            "aoi-value-r6-cleanup",
+        );
+        const rng = randomFrom(99);
+        while (state.phase !== "actions") {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            state = applyMove(state, seat, randomPlayer.pick(state, seat, getLegalMoves(state, seat), rng)).state;
+        }
+        const seat = state.turn!.seat;
+        // 构造第 6 轮有学者、工具、碗 III 能量但碗 II 为 0 的局面：任何 convert 都不会增加终局 5:1 资源总值，应返回 null
+        const r6NoBowl2 = {
+            ...state,
+            round: 6,
+            players: state.players.map((p) => (p.seat === seat ? { ...p, scholars: 2, tools: 2, coins: 3, power: [0, 0, 5] as [number, number, number] } : p)),
+        };
+        const movesNoBowl2 = getLegalMoves(r6NoBowl2, seat);
+        expect(lastRoundCleanupAoiValue(r6NoBowl2, seat, movesNoBowl2)).toBeNull();
+
+        // 构造第 6 轮碗 II 有 4 能量的局面：应优先选择 sacrificePower 把碗 II 爆进碗 III 增加终局 5:1 价值
+        const r6WithBowl2 = {
+            ...r6NoBowl2,
+            players: r6NoBowl2.players.map((p) => (p.seat === seat ? { ...p, power: [0, 4, 2] as [number, number, number] } : p)),
+        };
+        const movesWithBowl2 = getLegalMoves(r6WithBowl2, seat);
+        const picked = lastRoundCleanupAoiValue(r6WithBowl2, seat, movesWithBowl2);
+        expect(picked).not.toBeNull();
+        expect(picked!.t).toBe("sacrificePower");
     });
 });

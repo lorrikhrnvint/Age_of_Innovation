@@ -4,7 +4,7 @@
 //  2. 4 人标准局融合：V_hybrid = (1 - λ(r)) * E_AI+ + λ(r) * (S_me - γ_opp * mean(S_opp))，前期兼顾 AI+ 基建节奏，中后期放大 AoI-Value 终局视野
 //  3. 扩展 / DIY / 民间派系 4 人局融合：自动下调 λ_variant，由引擎动态算账的 E_AI+ 兜底新机制，同时保留 AoI-Value 地图与学科大局观
 //  4. 非 4 人局 / 小地图 / 终局边界：终局直接按真实 finalScores 结算，非 4p/aoi-small 平滑退回 AI+ 绝不崩溃
-import { LAST_ROUND, getLegalMoves, pickRandomMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
+import { LAST_ROUND, getLegalMoves, pickRandomMove, resourceValue, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
 import { evaluate, scoresNow } from "../evaluate/evaluate.js";
 import type { Weights } from "../evaluate/weights.js";
 import { confidenceAlpha } from "../features/commonFeatures.js";
@@ -257,9 +257,16 @@ export function finishTurnForAoiValue(
     return s;
 }
 
-export const MAX_AOI_VALUE_RERANK = 8;
+/**
+ * 精排候选上限：原 Top-8 粗排会切掉约 40% 的 AoI-Value 首选走法，
+ * 放宽至 64 后常规回合（通常 15~50 候选）全部直通 AoI-Value 精排，仅在极端高分支回合保护线上单步时延。
+ */
+export const MAX_AOI_VALUE_RERANK = 64;
 
-/** 对当前座位的所有合法候选（含 convertPlan 最省转换方案）推演到回合末，先由 AI+ 粗排，再对前 K 名 + 所有 pass 进行 AoI-Value 四座融合精排 */
+/** 极端高分支回合被粗排保护时仍强制保送进入 AoI-Value 精排的关键战略行动类型 */
+const ALWAYS_RERANK_ACTIONS = new Set<Move["t"]>(["pass", "advanceTrack", "developInnovation", "bookAction", "specialAction"]);
+
+/** 对当前座位的所有合法候选（含 convertPlan 最省转换方案）推演到回合末，统一按决策起点 λ 做 AoI-Value 四座融合精排 */
 export function scoreTurnAoiValue(
     state: GameState,
     seat: Seat,
@@ -297,8 +304,9 @@ export function scoreTurnAoiValue(
     }
     if (rolled.length === 0) return [];
 
-    // pureRaw 模式下吸能也直接走原始 AoI-Value，且不经过 AI+ Top-K 粗排截断
+    // pureRaw 模式下吸能也直接走原始 AoI-Value，且不做任何粗排截断
     const isOffTurnLeech = !isPureRaw && state.pending[0]?.kind === "leech";
+    // λ 统一取决策起点 state，避免第 2/4 轮最后一人 pass 跨轮后 endState.round 递增导致 λ 凭空 +lateSlope 的虚假偏置
     const lamNow = isOffTurnLeech ? 0 : aoiValueBlendWeight(state, blend);
     if (lamNow <= 0) {
         return rolled.map((r) => ({
@@ -310,50 +318,58 @@ export function scoreTurnAoiValue(
     }
 
     let pool = rolled;
-    if (!isPureRaw && rolled.length > MAX_AOI_VALUE_RERANK + 2) {
+    if (!isPureRaw && rolled.length > MAX_AOI_VALUE_RERANK) {
         const sorted = [...rolled].sort((a, b) => b.base - a.base);
         const picked = new Set<Rolled>();
         for (let i = 0; i < sorted.length && picked.size < MAX_AOI_VALUE_RERANK; i++) {
             picked.add(sorted[i]);
         }
         for (const item of sorted) {
-            if (item.action.t === "pass") picked.add(item);
+            if (ALWAYS_RERANK_ACTIONS.has(item.action.t)) picked.add(item);
         }
         pool = [...picked];
     }
 
     return pool.map((item) => {
-        const lam = aoiValueBlendWeight(item.endState, blend);
-        if (lam <= 0) {
-            const fallback = isPureRaw ? evaluate(item.endState, seat, weights).total : item.base;
-            return { move: item.move, action: item.action, converts: item.converts, value: fallback };
-        }
         const aoiRel = evaluateAoiValueRelative(item.endState, seat, models, blend.oppWeight, isPureRaw);
         if (aoiRel === null || !Number.isFinite(aoiRel)) {
             const fallback = isPureRaw ? evaluate(item.endState, seat, weights).total : item.base;
             return { move: item.move, action: item.action, converts: item.converts, value: fallback };
         }
-        const value = lam >= 1 ? aoiRel : (1 - lam) * item.base + lam * aoiRel;
+        const value = lamNow >= 1 ? aoiRel : (1 - lamNow) * item.base + lamNow * aoiRel;
         return { move: item.move, action: item.action, converts: item.converts, value };
     });
 }
 
+/** 第 6 轮临 pass 前精确终局估值：已得 VP + 区域/学科排名 + 连续化 5:1 剩余资源值 */
+function lastRoundCleanupValue(state: GameState, seat: Seat): number {
+    const p = state.players[seat];
+    const baseFinal = scoresNow(state)[seat] ?? p.vp;
+    if (p.free?.resources === true) return baseFinal;
+    const resVal = resourceValue(p);
+    return baseFinal - Math.floor(resVal / 5) + resVal / 5;
+}
+
+/**
+ * 第 6 轮准备 pass 前的收官清理：按精确 5:1 终局资源价值判断是否做爆能/转换，
+ * 只接受严格提升终局分或剩余资源总值的操作（如碗 II 爆进碗 III），拒绝 scholarToTool / power3ToTool 等零收益或倒赔转换。
+ */
 export function lastRoundCleanupAoiValue(
     state: GameState,
     seat: Seat,
     moves: readonly Move[],
-    weights: Weights = OFFICIAL_ENHANCED_TUNED,
-    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
-    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+    _weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    _models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    _blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
 ): Move | null {
     if (state.round !== LAST_ROUND) return null;
-    const now = evaluateAoiValueHybrid(state, seat, weights, models, blend);
+    const now = lastRoundCleanupValue(state, seat);
     let best: { move: Move; value: number } | null = null;
     for (const m of moves) {
         if (m.t !== "convert" && m.t !== "sacrificePower") continue;
         const next = tryApply(state, seat, m);
         if (next === null) continue;
-        const value = evaluateAoiValueHybrid(next, seat, weights, models, blend);
+        const value = lastRoundCleanupValue(next, seat);
         if (value > now + 1e-6 && (best === null || value > best.value)) best = { move: m, value };
     }
     return best?.move ?? null;
