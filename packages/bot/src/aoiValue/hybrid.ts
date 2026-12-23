@@ -17,8 +17,8 @@ import type { SetupPicker } from "../setup/bpPick.js";
 import type { BpTable } from "../setup/bpRates.js";
 import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
 import defaultBlendRaw from "../weights/aoiValueBlend.json" with { type: "json" };
-import { toAoiValueBoard } from "./adapter.js";
-import { encodeAoiValueAllSeats } from "./encode.js";
+import { fastForwardToActionsPhase, projectPassedToNextRound, toAoiValueBoard } from "./adapter.js";
+import { encodeAoiValue, encodeAoiValueAllSeats } from "./encode.js";
 import { getDefaultAoiValueModels, predictAoiValue, type CompiledAoiValueModel } from "./predict.js";
 
 /** AoI-Value 与 AI+ 融合评估的标量超参数 */
@@ -84,7 +84,25 @@ export function aoiValueBlendWeight(
     return isStandard ? baseByRound : clamp01(baseByRound * params.variantScale);
 }
 
-/** 计算 AoI-Value 四座位预测分及 seat 的相对预测分（oppWeight=0 时仅编码并预测 seat 本人，省 3/4 耗时）；无法编码时返回 null */
+function relativeFinalScore(state: GameState, seat: Seat, oppWeight: number): number | null {
+    const scores = scoresNow(state);
+    if (scores.length !== 4) return null;
+    const my = scores[seat] ?? 0;
+    if (oppWeight === 0) return my;
+    let oppSum = 0;
+    for (let i = 0; i < 4; i++) if (i !== seat) oppSum += scores[i];
+    return my - oppWeight * (oppSum / 3);
+}
+
+/**
+ * 计算 AoI-Value 四座位预测分及 seat 的相对预测分（oppWeight=0 时仅编码并预测 seat 本人，省 3/4 耗时）；无法编码时返回 null。
+ *
+ * 已 pass 座位分布对齐（消除同轮 p.passed=true OOD 幻觉与 pass 分双计）：
+ *  - scienceBonus / income 过渡阶段：先快进到下一轮 actions 起点（或终局 ended）
+ *  - 未 pass 座位：直接在当前轮次 actions 盘面上按 AoI-Value 评估
+ *  - 第 1~5 轮已 pass 座位：在该座位已锁定下一轮顺位与新奖励板的前提下，投影到下一轮收入后的 actions 起点评估（贴合 2.2x 轮首训练分布）
+ *  - 第 6 轮已 pass 座位：本局已无任何后续行动、收入或科学奖励，直接取 scoresNow 精确终局分（与第 4 人 pass 进入 ended 完全连续）
+ */
 export function evaluateAoiValueRelative(
     state: GameState,
     seat: Seat,
@@ -93,26 +111,66 @@ export function evaluateAoiValueRelative(
     rawEncoding = false,
 ): number | null {
     if (state.phase === "ended") {
-        const scores = scoresNow(state);
-        if (scores.length !== 4) return null;
-        const my = scores[seat] ?? 0;
-        if (oppWeight === 0) return my;
-        let oppSum = 0;
-        for (let i = 0; i < 4; i++) if (i !== seat) oppSum += scores[i];
-        return my - oppWeight * (oppSum / 3);
+        return relativeFinalScore(state, seat, oppWeight);
     }
-    const board = toAoiValueBoard(state, rawEncoding ? { raw: true } : undefined);
-    if (board === null) return null;
+    const cur = (state.phase === "scienceBonus" || state.phase === "income")
+        ? fastForwardToActionsPhase(state)
+        : state;
+    if (cur.phase === "ended") {
+        return relativeFinalScore(cur, seat, oppWeight);
+    }
+    if (cur.players.length !== 4 || cur.options.mapId !== "aoi-base" || cur.phase !== "actions") {
+        return null;
+    }
+
+    const boardOpts = rawEncoding ? { raw: true } : undefined;
     try {
-        const encodedAll = encodeAoiValueAllSeats(board);
         if (oppWeight === 0) {
-            const myPred = predictAoiValue(encodedAll[seat], models);
-            return Number.isFinite(myPred) ? myPred : null;
+            if (!cur.players[seat].passed) {
+                const board = toAoiValueBoard(cur, boardOpts);
+                if (board === null) return null;
+                const pred = predictAoiValue(encodeAoiValue(board, seat), models);
+                return Number.isFinite(pred) ? pred : null;
+            }
+            if (cur.round >= LAST_ROUND) {
+                const scores = scoresNow(cur);
+                return scores.length === 4 ? (scores[seat] ?? null) : null;
+            }
+            const projBoard = toAoiValueBoard(projectPassedToNextRound(cur), boardOpts);
+            if (projBoard === null) return null;
+            const pred = predictAoiValue(encodeAoiValue(projBoard, seat), models);
+            return Number.isFinite(pred) ? pred : null;
         }
+
+        const anyActive = cur.players.some((p) => !p.passed);
+        const anyPassed = cur.players.some((p) => p.passed);
+
+        let activeEnc: ReturnType<typeof encodeAoiValueAllSeats> | null = null;
+        if (anyActive) {
+            const board = toAoiValueBoard(cur, boardOpts);
+            if (board === null) return null;
+            activeEnc = encodeAoiValueAllSeats(board);
+        }
+
+        let projEnc: ReturnType<typeof encodeAoiValueAllSeats> | null = null;
+        let r6Scores: number[] | null = null;
+        if (anyPassed) {
+            if (cur.round < LAST_ROUND) {
+                const projBoard = toAoiValueBoard(projectPassedToNextRound(cur), boardOpts);
+                if (projBoard === null) return null;
+                projEnc = encodeAoiValueAllSeats(projBoard);
+            } else {
+                r6Scores = scoresNow(cur);
+                if (r6Scores.length !== 4) return null;
+            }
+        }
+
         let myPred = 0;
         let oppSum = 0;
         for (let i = 0; i < 4; i++) {
-            const p = predictAoiValue(encodedAll[i], models);
+            const p = cur.players[i].passed
+                ? (cur.round < LAST_ROUND ? predictAoiValue(projEnc![i], models) : r6Scores![i])
+                : predictAoiValue(activeEnc![i], models);
             if (!Number.isFinite(p)) return null;
             if (i === seat) myPred = p;
             else oppSum += p;

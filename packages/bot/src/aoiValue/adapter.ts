@@ -4,12 +4,15 @@
 //  2. 全量数字编号对照表（派系、能力板、创新板、回合计分板、奖励板、书本与能量行动）
 //  3. 宫殿「已拿未建 (plan)」与「已建生效 (palace)」严格区分
 //  4. 扩展 / DIY / 民间派系条件掩码（未知或被 DIY 改版的专属编号置 -1 / 0，防特征越界与误套原版数值）
-//  5. 已 pass 座位修正：当轮特殊行动置为已用；第 6 轮已 pass 座位剩余可花资源按 5:1 折算入 VP 并清零活跃手牌
+//  5. 跨轮过渡与已 pass 座位对齐：
+//     - scienceBonus / income 过渡阶段通过引擎原生 advance + 确定性子决策快进到下一轮 actions 起点
+//     - 第 1~5 轮已 pass 座位投影至下一轮收入后的 actions 起点（贴合 AoI-Value 2.2x 轮首训练分布，消除同轮未跨轮 OOD 幻觉与 pass 分双计）
 import {
-    DISCIPLINES, LAST_ROUND, STRUCTURE_POWER, activePalace, resourceValue,
-    type BookActionId, type BonusTileId, type CompetencyId, type FinalRoundScoreId, type GameState,
-    type InnovationId, type OfficialFactionId, type PowerActionId, type RoundScoreId, type Structure,
-    type StructureType, type Terrain,
+    DISCIPLINES, LAST_ROUND, STRUCTURE_POWER, activePalace, advance, applyMove, getLegalMoves,
+    reachSet, resourceValue, scienceCap, terrainDistance,
+    type BookActionId, type BonusTileId, type CompetencyId, type Discipline, type FinalRoundScoreId,
+    type GameState, type HexId, type InnovationId, type Move, type OfficialFactionId, type PowerActionId,
+    type RoundScoreId, type Seat, type Structure, type StructureType, type Terrain,
 } from "@aoi/engine/aoi";
 import {
     isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedCompetency, isOfficialUnmodifiedFaction,
@@ -183,6 +186,145 @@ function pickPrimaryStructure(s1: Structure, s2?: Structure): AoiValueBuilding {
     };
 }
 
+const fastForwardCache = new WeakMap<GameState, GameState>();
+const nextRoundProjCache = new WeakMap<GameState, GameState>();
+
+function tryApplyStep(state: GameState, seat: Seat, move: Move): GameState | null {
+    try {
+        return applyMove(state, seat, move).state;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 将停留在 scienceBonus 或 income 过渡阶段的局面确定性快进到下一轮 actions（或第 6 轮 ended）：
+ *  - bookColor：优先补齐数量最少的学科书（便于凑齐展示区 2 本同色门槛）
+ *  - scienceLevels：有 passLowestScience 时抬最低学科，否则优先推未满 9 级的最高学科
+ *  - spades（轮末非建造免费铲）：优先把可达空地朝家园地形推进
+ */
+export function fastForwardToActionsPhase(state: GameState): GameState {
+    if (state.phase !== "scienceBonus" && state.phase !== "income") return state;
+    const cached = fastForwardCache.get(state);
+    if (cached !== undefined) return cached;
+
+    let s = advance(state);
+    let guard = 0;
+    while ((s.phase === "scienceBonus" || s.phase === "income") && guard++ < 64) {
+        const d = s.pending[0];
+        if (d === undefined) {
+            const next = advance(s);
+            if (next === s) break;
+            s = next;
+            continue;
+        }
+        const pSeat = d.seat;
+        const p = s.players[pSeat];
+        let move: Move | null = null;
+        if (d.kind === "bookColor") {
+            const counts: Record<Discipline, number> = { ...p.books };
+            const pickBooks: Partial<Record<Discipline, number>> = {};
+            for (let k = 0; k < d.count; k++) {
+                let bestD: Discipline = DISCIPLINES[0];
+                for (const disc of DISCIPLINES) {
+                    if (counts[disc] < counts[bestD]) bestD = disc;
+                }
+                counts[bestD]++;
+                pickBooks[bestD] = (pickBooks[bestD] ?? 0) + 1;
+            }
+            move = { t: "decide", id: d.id, choice: { kind: "bookColor", books: pickBooks } };
+        } else if (d.kind === "scienceLevels") {
+            const hasLowest = p.competencies.includes("passLowestScience");
+            let bestDisc: Discipline | null = null;
+            let bestScore = -Infinity;
+            for (const disc of DISCIPLINES) {
+                const lv = p.science[disc];
+                if (lv >= scienceCap(s, pSeat, disc)) continue;
+                const sc = hasLowest ? -lv : (lv < 9 ? lv : lv - 2);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestDisc = disc;
+                }
+            }
+            move = bestDisc !== null
+                ? { t: "decide", id: d.id, choice: { kind: "scienceLevels", discipline: bestDisc } }
+                : { t: "decide", id: d.id, choice: { kind: "scienceLevels", skip: true } };
+        } else if (d.kind === "spades") {
+            let bestHex: HexId | null = null;
+            let bestDist = 99;
+            if (d.spades > 0) {
+                for (const hex of reachSet(s, pSeat)) {
+                    const h = s.hexes[hex];
+                    if (!h || h.structure !== null || (h.chrono !== undefined && h.chrono !== null && h.chrono !== pSeat)) {
+                        continue;
+                    }
+                    if (d.firstHex !== undefined && hex === d.firstHex) continue;
+                    const dist = terrainDistance(h.terrain, p.homeTerrain);
+                    if (dist >= 1 && dist < bestDist) {
+                        bestDist = dist;
+                        bestHex = hex;
+                        if (dist <= d.spades) break;
+                    }
+                }
+            }
+            move = bestHex !== null
+                ? { t: "decide", id: d.id, choice: { kind: "spades", hex: bestHex, build: false } }
+                : { t: "decide", id: d.id, choice: { kind: "spades", skip: true } };
+        } else {
+            const legal = getLegalMoves(s, pSeat);
+            move = legal[0] ?? null;
+        }
+        if (move === null) break;
+        const applied = tryApplyStep(s, pSeat, move);
+        if (applied !== null) {
+            s = applied;
+        } else {
+            const legal = getLegalMoves(s, pSeat);
+            const fallback = legal[0] !== undefined ? tryApplyStep(s, pSeat, legal[0]) : null;
+            if (fallback === null) break;
+            s = fallback;
+        }
+    }
+
+    fastForwardCache.set(state, s);
+    return s;
+}
+
+/**
+ * 将第 1~5 轮含已 pass 座位的 actions 局面投影到下一轮（round + 1）收入结算后的行动起点：
+ *  - AoI-Value 特征没有 p.passed 位，训练集仅含未 pass 的行动起点（且轮首状态带 2.2x 权重）；
+ *  - 直接编码同轮 p.passed=true 会漏扣轮次 offset 并双计当轮 pass 分与新奖励板收益，诱发带资源提前 pass；
+ *  - 投影保留已 pass 座位锁定的下一轮顺位（nextTurnOrder）与新换奖励板，经引擎原生 advance 结算当轮科学奖励与下轮收入。
+ */
+export function projectPassedToNextRound(state: GameState): GameState {
+    if (state.phase === "scienceBonus" || state.phase === "income") {
+        return fastForwardToActionsPhase(state);
+    }
+    if (state.phase !== "actions" || state.round < 1 || state.round >= LAST_ROUND) {
+        return state;
+    }
+    const cached = nextRoundProjCache.get(state);
+    if (cached !== undefined) return cached;
+
+    const nextOrder: Seat[] = [...state.nextTurnOrder];
+    for (const seat of state.turnOrder) {
+        if (!nextOrder.includes(seat)) nextOrder.push(seat);
+    }
+    for (const p of state.players) {
+        if (!nextOrder.includes(p.seat)) nextOrder.push(p.seat);
+    }
+    const allPassed: GameState = {
+        ...state,
+        pending: [],
+        turn: null,
+        nextTurnOrder: nextOrder,
+        players: state.players.map((p) => (p.passed ? p : { ...p, passed: true })),
+    };
+    const projected = fastForwardToActionsPhase(advance(allPassed));
+    nextRoundProjCache.set(state, projected);
+    return projected;
+}
+
 /** 当前对局是否满足 AoI-Value 编码的硬性几何前提（4 人局 + aoi-base 81 格基础地图 + 第 1~6 轮） */
 export function canEncodeAoiValue(state: GameState): boolean {
     return (
@@ -205,9 +347,13 @@ export interface ToAoiValueBoardOptions {
 
 /**
  * 将 @aoi/engine 的 GameState 转换为 AoI-Value 的 AoiValueBoard；
+ * 若处在 scienceBonus / income 跨轮过渡阶段，先快进到下一轮 actions 起点再编码；
  * 若不满足 4 人 + aoi-base + 第 1~6 轮前提，返回 null。
  */
-export function toAoiValueBoard(state: GameState, opts?: ToAoiValueBoardOptions): AoiValueBoard | null {
+export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptions): AoiValueBoard | null {
+    const state = (rawState.phase === "scienceBonus" || rawState.phase === "income")
+        ? fastForwardToActionsPhase(rawState)
+        : rawState;
     if (!canEncodeAoiValue(state)) return null;
     const rawMode = opts?.raw === true;
 

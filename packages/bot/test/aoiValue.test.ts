@@ -3,8 +3,9 @@ import { fileURLToPath } from "node:url";
 import { applyMove, createGame, getLegalMoves, validateMove } from "@aoi/engine/aoi";
 import { describe, expect, it } from "vitest";
 import {
-    PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid, nnBaseV1, nnV1, playGame, predictAoiValue,
-    randomFrom, randomPlayer, toAoiValueBoard, type AoiValueBoard,
+    PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid, evaluateAoiValueRelative,
+    fastForwardToActionsPhase, nnBaseV1, nnV1, playGame, predictAoiValue, projectPassedToNextRound,
+    randomFrom, randomPlayer, scoresNow, toAoiValueBoard, type AoiValueBoard,
 } from "../src/index.js";
 
 const BOARD_SAMPLE = fileURLToPath(new URL("../../../AoI-Value-main/board.json", import.meta.url));
@@ -130,5 +131,69 @@ describe("AoI-Value 三层适配与融合评估", () => {
         expect(aoiValueBlendWeight(twoP)).toBe(0);
         expect(toAoiValueBoard(twoP)).toBeNull();
         expect(Number.isFinite(evaluateAoiValueHybrid(twoP, 0))).toBe(true);
+    });
+
+    it("pass 估值分布对齐：第 1~5 轮满手资源不抢 pass、跨轮过渡快进到下轮起点、第 6 轮已 pass 精确对齐终局分", () => {
+        let state = createGame(
+            { playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true },
+            "aoi-value-pass-alignment",
+        );
+        const rng = randomFrom(42);
+        while (state.phase !== "actions") {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            const m = nnBaseV1.pick(state, seat, getLegalMoves(state, seat), rng);
+            state = applyMove(state, seat, m).state;
+        }
+
+        // 1. 第 1 轮刚开局满手资源：NN 与 NN-Base 均不应因同轮 p.passed=true OOD 幻觉而直接抢 pass
+        const firstSeat = state.turn!.seat;
+        const firstMoves = getLegalMoves(state, firstSeat);
+        expect(nnV1.pick(state, firstSeat, firstMoves, rng).t).not.toBe("pass");
+        expect(nnBaseV1.pick(state, firstSeat, firstMoves, rng).t).not.toBe("pass");
+
+        // 2. 第 1~5 轮某座位 pass 后：projectPassedToNextRound 投影到 round+1 的干净 actions 起点，且保留锁定的顺位
+        const passMove = firstMoves.find((m) => m.t === "pass")!;
+        let afterPass = applyMove(state, firstSeat, passMove).state;
+        while (afterPass.pending.length > 0 && afterPass.pending[0].seat === firstSeat) {
+            afterPass = applyMove(afterPass, firstSeat, getLegalMoves(afterPass, firstSeat)[0]).state;
+        }
+        afterPass = applyMove(afterPass, firstSeat, { t: "endTurn" }).state;
+        expect(afterPass.players[firstSeat].passed).toBe(true);
+
+        const projected = projectPassedToNextRound(afterPass);
+        expect(projected.round).toBe(state.round + 1);
+        expect(projected.phase).toBe("actions");
+        expect(projected.turnOrder[0]).toBe(firstSeat);
+        expect(projected.players.every((p) => !p.passed)).toBe(true);
+        const projBoard = toAoiValueBoard(projected, { raw: true })!;
+        expect(projBoard.passed).toHaveLength(0);
+
+        // 3. 推进到跨轮过渡或第 6 轮首个 pass：验证 scienceBonus/income 快进与第 6 轮已 pass 精确终局分
+        let cur = state;
+        let checkedR6Passed = false;
+        let guard = 0;
+        while (cur.phase !== "ended" && guard++ < 2000) {
+            if (cur.phase === "scienceBonus" || cur.phase === "income") {
+                const ff = fastForwardToActionsPhase(cur);
+                expect(ff.phase === "actions" || ff.phase === "ended").toBe(true);
+                const b = toAoiValueBoard(cur);
+                expect(b).not.toBeNull();
+                expect(b!.passed.length).toBeLessThanOrEqual(3);
+            }
+            if (cur.phase === "actions" && cur.round === 6 && !checkedR6Passed) {
+                const passedPlayer = cur.players.find((p) => p.passed);
+                if (passedPlayer !== undefined) {
+                    const exact = scoresNow(cur)[passedPlayer.seat];
+                    expect(evaluateAoiValueRelative(cur, passedPlayer.seat, undefined, 0, false)).toBe(exact);
+                    expect(evaluateAoiValueRelative(cur, passedPlayer.seat, undefined, 0, true)).toBe(exact);
+                    checkedR6Passed = true;
+                }
+            }
+            const seat = cur.pending[0]?.seat ?? cur.turn?.seat ?? 0;
+            const m = randomPlayer.pick(cur, seat, getLegalMoves(cur, seat), rng);
+            cur = applyMove(cur, seat, m).state;
+        }
+        expect(cur.phase).toBe("ended");
+        expect(checkedR6Passed).toBe(true);
     });
 });
