@@ -324,10 +324,6 @@ function WaitingRoom() {
                     {isHost && seats.length < MAX_SEATS && (
                         <>
                             <button type="button" className="ui-btn add-bot" disabled={addOtherDisabledByNn !== null}
-                                title={addOtherDisabledByNn ?? RANDOM_BOT_TEXT} onClick={() => void addBot()}>＋ 加一个随机电脑</button>
-                            <button type="button" className="ui-btn add-bot" disabled={addOtherDisabledByNn !== null}
-                                title={addOtherDisabledByNn ?? AI_BOT_TEXT} onClick={() => void addBot("ai")}>＋ 加一个 AI 电脑</button>
-                            <button type="button" className="ui-btn add-bot" disabled={addOtherDisabledByNn !== null}
                                 title={addOtherDisabledByNn ?? AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
                             <button type="button" className="ui-btn add-bot" disabled={addNnDisabledReason !== null}
                                 title={addNnDisabledReason ?? AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
@@ -338,18 +334,22 @@ function WaitingRoom() {
                 {isHost && nnStartProblem !== null && (
                     <p className="picks-short">{nnStartProblem}</p>
                 )}
-                {(spectators.length > 0 || !meta.allowSpectate) && (
+                {spectators.length > 0 && (
                     <p className="waitroom-spectators">
                         <span className="ui-kicker">旁观</span>
-                        {!meta.allowSpectate && <span className="ui-tag" title="房主在开局设置里关了旁观：只有座位上的人和管理员能看">不让旁观</span>}
-                        {spectators.length > 0 && <span>{spectators.length} 人在看：{spectators.join("、")}</span>}
+                        <span>{spectators.length} 人在看：{spectators.join("、")}</span>
                     </p>
                 )}
                 <p className="muted waitroom-note">
-                    {botCount > 0 ? "所有电脑（随机 / AI / AI+ / NN-Base）均自己选派系、由 PlacementNet 自动摆放初始工坊、做决定并行动，无需房主代摆。随机电脑其余行动随便挑；AI 电脑开局按 BP 模拟器的统计挑胜率高的，之后每一步把能走的都试一下，挑对自己最有利的，按正常规则打；AI+ 想法和 AI 电脑一样，打分用的是调出来的数，更强；NN-Base 是基于 @一千 的 AoI-Value 价值网络的纯原味基线（仅限基础地图 4 人局，详见“AI玩家声明”）。想让随机电脑更难对付，房主可以给它开「无视资源」「无视航行轨 / 改造轨」（鼠标停在开关上看说明）。这些开局以后都不能再改。" : ""}
-                    {watching
-                        ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : `开局以后新的人就坐不下了${meta.allowSpectate ? "，只能旁观" : ""}。刷新页面不会丢座位；关掉了也能在首页"回到房间"。`}
+                    {watching ? (
+                        "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
+                    ) : (
+                        <>
+                            AI+：支持2～5人局、新人级别；
+                            <br />
+                            NN-Base：支持4人局、比AI+强
+                        </>
+                    )}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">
