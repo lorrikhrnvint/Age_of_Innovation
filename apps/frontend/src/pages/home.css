@@ -131,6 +131,14 @@
 .home-qq-link { display: none; }
 @media (pointer: coarse) { .home-qq-link { display: inline-flex; } }
 
+.home-github {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
+    margin-top: 14px; max-width: 560px; font-size: 13px; color: var(--text-2);
+}
+.home-github span { font-weight: 600; color: var(--paper); }
+.home-github a { color: var(--accent); text-decoration: none; word-break: break-all; }
+.home-github a:hover { text-decoration: underline; }
+
 /* ---------- 下面：左边最近一天的更新，右边回到房间 ---------- */
 .home-lower {
     display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "updates recent";

@@ -67,15 +67,16 @@ function clamp01(v: number): number {
 
 /**
  * 计算 AoI-Value 在当前局面下的融合权重 λ(state) ∈ [0, 1]：
- *  - 非 4 人局或非 aoi-base 大地图：返回 0（完全由 AI+ 评估）
+ *  - 5 人局或非 aoi-base 大地图：返回 0（完全由 AI+ 评估）
  *  - 标准 4 人基础/强化包局（confidenceAlpha === 1.0）：按 baseLambda ± lateSlope 分轮次取值
- *  - 开启扩展 / DIY / 民间派系的 4 人局（confidenceAlpha < 1.0）：乘 variantScale 降权，由 AI+ 动态算账主导新机制
+ *  - 2~3 人局或开启扩展 / DIY / 民间派系（confidenceAlpha < 1.0）：乘 variantScale 降权（pureRaw 模式下恒为 1）
  */
 export function aoiValueBlendWeight(
     state: GameState,
     params: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
 ): number {
-    if (state.players.length !== 4 || state.options.mapId !== "aoi-base") return 0;
+    const supportedMap = state.options.mapId === "aoi-base" || state.options.mapId === "aoi-small";
+    if (state.players.length < 2 || state.players.length > 4 || !supportedMap) return 0;
     if (params.pureRaw === true) return 1;
     const rawRound =
         state.round <= 2 ? params.baseLambda - params.lateSlope :
@@ -88,12 +89,13 @@ export function aoiValueBlendWeight(
 
 function relativeFinalScore(state: GameState, seat: Seat, oppWeight: number): number | null {
     const scores = scoresNow(state);
-    if (scores.length !== 4) return null;
+    const n = scores.length;
+    if (n < 2 || n > 4) return null;
     const my = scores[seat] ?? 0;
     if (oppWeight === 0) return my;
     let oppSum = 0;
-    for (let i = 0; i < 4; i++) if (i !== seat) oppSum += scores[i];
-    return my - oppWeight * (oppSum / 3);
+    for (let i = 0; i < n; i++) if (i !== seat) oppSum += scores[i];
+    return my - oppWeight * (oppSum / (n - 1));
 }
 
 /**
@@ -121,7 +123,9 @@ export function evaluateAoiValueRelative(
     if (cur.phase === "ended") {
         return relativeFinalScore(cur, seat, oppWeight);
     }
-    if (cur.players.length !== 4 || cur.options.mapId !== "aoi-base" || cur.phase !== "actions") {
+    const n = cur.players.length;
+    const supportedMap = cur.options.mapId === "aoi-base" || cur.options.mapId === "aoi-small";
+    if (n < 2 || n > 4 || !supportedMap || cur.phase !== "actions") {
         return null;
     }
     // 开启对手牵制权重（oppWeight > 0）时，先模拟结算挂在 pending 里的对手付费吸能，避免对送能代价失明
@@ -140,7 +144,7 @@ export function evaluateAoiValueRelative(
             }
             if (cur.round >= LAST_ROUND) {
                 const scores = scoresNow(cur);
-                return scores.length === 4 ? (scores[seat] ?? null) : null;
+                return scores.length === n ? (scores[seat] ?? null) : null;
             }
             const projBoard = toAoiValueBoard(projectPassedToNextRound(cur), boardOpts);
             if (projBoard === null) return null;
@@ -167,13 +171,13 @@ export function evaluateAoiValueRelative(
                 projEnc = encodeAoiValueAllSeats(projBoard);
             } else {
                 r6Scores = scoresNow(cur);
-                if (r6Scores.length !== 4) return null;
+                if (r6Scores.length !== n) return null;
             }
         }
 
         let myPred = 0;
         let oppSum = 0;
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < n; i++) {
             const p = cur.players[i].passed
                 ? (cur.round < LAST_ROUND ? predictAoiValue(projEnc![i], models) : r6Scores![i])
                 : predictAoiValue(activeEnc![i], models);
@@ -181,7 +185,7 @@ export function evaluateAoiValueRelative(
             if (i === seat) myPred = p;
             else oppSum += p;
         }
-        return myPred - oppWeight * (oppSum / 3);
+        return myPred - oppWeight * (oppSum / (n - 1));
     } catch {
         return null;
     }

@@ -15,7 +15,7 @@ import { UPDATES } from "./updates.ts";
 import qqGroupQr from "./qq-group.png";
 
 /**
- * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群，右边"开一个房间"的框（创建、房间码加入、和电脑打、本地试玩）；
+ * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群与 GitHub，右边"开一个房间"的框（创建、房间码加入、我的对局）；
  * 下面左边是最近一天的更新，右边是回到房间、正在进行的对局（M8-4，登录了才有，能点进去旁观）。
  * 手机上一列：标题、测试群、开房间的框、回到房间、正在进行的对局、更新
  */
@@ -57,7 +57,11 @@ export function HomePage() {
                             </p>
                         )}
                         <h2>开一个房间</h2>
-                        <p className="home-console-note">开好以后把链接发给朋友，点开就能进来</p>
+                        <p className="home-console-note">
+                            开好以后把链接发给朋友，点开就能进来。
+                            <br />
+                            缺人时试试加入AI玩家！
+                        </p>
                         <button type="button" className="ui-btn ui-btn-primary home-create" disabled={joining} onClick={() => requireName((n) => void createRoom(n))}>
                             创建房间
                         </button>
@@ -66,14 +70,6 @@ export function HomePage() {
                         <JoinByCode disabled={joining} />
 
                         <div className="home-others">
-                            <button type="button" className="home-other" disabled={joining} onClick={() => requireName((n) => void createRoom(n, true))}>
-                                <b>和电脑打</b>
-                                <span>先坐一个电脑，进了房间还能多加</span>
-                            </button>
-                            <a className="home-other" href={href({ name: "local" })}>
-                                <b>本地试玩</b>
-                                <span>一台电脑轮流操作，测规则用</span>
-                            </a>
                             {/* 我的对局（M8-3）：没登录先弹登录框，登好了再过去 */}
                             <a
                                 className="home-other home-other-wide" href={href({ name: "games" })}
@@ -362,6 +358,7 @@ function Updates() {
 
 /** 测试群（标题下面）：QQ 群的二维码、群号（点了复制）、手机上直接打开 QQ 的加群链接（电脑上扫码，不显示这个按钮） */
 const QQ_GROUP = { name: "大创aoi测试群", number: "2169073891", link: "https://qm.qq.com/q/O8KLyl9d6e" };
+const GITHUB_URL = "https://github.com/tangqiuyuan724/Age_of_Innovation";
 
 function TestGroup() {
     const [copied, setCopied] = useState(false);
@@ -375,17 +372,23 @@ function TestGroup() {
         }
     };
     return (
-        <section className="home-qq" aria-label="测试群">
-            <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
-            <div className="home-qq-info">
-                <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」</p>
-                <p className="home-qq-number">
-                    QQ 群号 <span className="num">{QQ_GROUP.number}</span>
-                    <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
-                    <a className="ui-btn ui-btn-sm home-qq-link" href={QQ_GROUP.link} target="_blank" rel="noreferrer">打开 QQ 加群</a>
-                </p>
-                <p className="home-qq-note">遇到 bug、想要的功能都可以在群里说。</p>
-            </div>
-        </section>
+        <>
+            <section className="home-qq" aria-label="测试群">
+                <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
+                <div className="home-qq-info">
+                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」</p>
+                    <p className="home-qq-number">
+                        QQ 群号 <span className="num">{QQ_GROUP.number}</span>
+                        <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
+                        <a className="ui-btn ui-btn-sm home-qq-link" href={QQ_GROUP.link} target="_blank" rel="noreferrer">打开 QQ 加群</a>
+                    </p>
+                    <p className="home-qq-note">遇到 bug、想要的功能都可以在群里说。</p>
+                </div>
+            </section>
+            <p className="home-github">
+                <span>GitHub</span>
+                <a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a>
+            </p>
+        </>
     );
 }

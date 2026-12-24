@@ -20,7 +20,7 @@ import {
 } from "../features/commonFeatures.js";
 import { engineHexToBga } from "../replay/coordMap.js";
 import type {
-    AoiBuildingChar, AoiEventKey, AoiTerrainChar, AoiValueBoard, AoiValueBuilding, AoiValuePlayer,
+    AoiBuildingChar, AoiEventKey, AoiTerrainChar, AoiValueBoard, AoiValueBuilding, AoiValueMapId, AoiValuePlayer,
 } from "./encode.js";
 
 const TERRAIN_TO_CHAR: Record<Terrain, AoiTerrainChar> = {
@@ -374,11 +374,12 @@ export function projectPassedToNextRound(state: GameState): GameState {
     return projected;
 }
 
-/** 当前对局是否满足 AoI-Value 编码的硬性几何前提（4 人局 + aoi-base 81 格基础地图 + 第 1~6 轮） */
+/** 当前对局是否满足 AoI-Value 编码的硬性前提（2~4 人局 + aoi-base/aoi-small 地图 + 第 1~6 轮） */
 export function canEncodeAoiValue(state: GameState): boolean {
     return (
-        state.players.length === 4 &&
-        state.options.mapId === "aoi-base" &&
+        state.players.length >= 2 &&
+        state.players.length <= 4 &&
+        (state.options.mapId === "aoi-base" || state.options.mapId === "aoi-small") &&
         state.round >= 1 &&
         state.round <= LAST_ROUND &&
         state.phase !== "setup" &&
@@ -405,11 +406,12 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
         : rawState;
     if (!canEncodeAoiValue(state)) return null;
     const rawMode = opts?.raw === true;
+    const mapId = state.options.mapId as AoiValueMapId;
 
     const terrain: Record<string, AoiTerrainChar> = {};
     const b: Record<string, AoiValueBuilding> = {};
     for (const [engHex, hexState] of Object.entries(state.hexes)) {
-        const bgaHex = engineHexToBga(engHex);
+        const bgaHex = engineHexToBga(engHex, mapId);
         terrain[bgaHex] = TERRAIN_TO_CHAR[hexState.terrain];
         if (hexState.structure !== null) {
             b[bgaHex] = pickPrimaryStructure(hexState.structure, hexState.second);
@@ -417,8 +419,8 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
     }
 
     const bridges = state.bridges.map((br) => ({
-        a: engineHexToBga(br.a),
-        b: engineHexToBga(br.b),
+        a: engineHexToBga(br.a, mapId),
+        b: engineHexToBga(br.b, mapId),
         i: br.owner,
     }));
 
@@ -516,11 +518,14 @@ export function toAoiValueBoard(rawState: GameState, opts?: ToAoiValueBoardOptio
     const passed = state.nextTurnOrder.length > 0
         ? [...state.nextTurnOrder]
         : state.players.filter((p) => p.passed).map((p) => p.seat);
-    const order = state.turnOrder.length === 4 ? [...state.turnOrder] : [0, 1, 2, 3];
+    const order = state.turnOrder.length === state.players.length
+        ? [...state.turnOrder]
+        : state.players.map((p) => p.seat);
     const rounds = state.board.roundScores.map((id) => AOI_VALUE_ROUND_SCORE_ID[id]);
     const extra = AOI_VALUE_FINAL_ROUND_EXTRA[state.board.finalRoundScore] ?? ["w", 2];
 
     return {
+        mapId,
         round: state.round,
         phase: "action",
         ps,

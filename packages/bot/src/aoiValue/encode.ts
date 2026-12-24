@@ -2,6 +2,7 @@
 // Adapted from AoI Value by @一千 (Kry4ta1)
 // Required Notice: Copyright (c) 2026 Kry4ta1 (https://github.com/Kry4ta1/AoI-Value)
 // Code License: PolyForm Noncommercial License 1.0.0
+import { MAPS } from "@aoi/engine/aoi";
 import type { AoiValueInput } from "./predict.js";
 
 export type AoiTerrainChar = "D" | "P" | "S" | "L" | "F" | "M" | "W";
@@ -48,7 +49,10 @@ export interface AoiValueBridge {
     i: number;
 }
 
+export type AoiValueMapId = "aoi-base" | "aoi-small";
+
 export interface AoiValueBoard {
+    mapId?: AoiValueMapId;
     round: number;
     phase: "action";
     ps: AoiValuePlayer[];
@@ -110,56 +114,94 @@ interface CellGeo {
     border: boolean;
 }
 
-const CELLS: Record<string, CellGeo> = {};
-export const AOI_VALUE_LAND: readonly string[] = (() => {
+interface MapTopo {
+    cells: Record<string, CellGeo>;
+    land: readonly string[];
+    sails: Record<string, Record<string, number>>;
+}
+
+function cellDistance(cells: Record<string, CellGeo>, a: string, b: string): number {
+    const A = cells[a];
+    const B = cells[b];
+    const dy = Math.abs(A.r - B.r);
+    return Math.max(dy, Math.abs(A.x - B.x) + dy / 2);
+}
+
+function finalizeTopo(cells: Record<string, CellGeo>, land: string[]): MapTopo {
+    for (const cell of Object.values(cells)) {
+        const { id } = cell;
+        cell.near = Object.keys(cells).filter((k) => cellDistance(cells, id, k) === 1);
+        cell.coast = cell.near.some((k) => k[0] === "~");
+        cell.border = cell.near.length < 6;
+    }
+    const sails: Record<string, Record<string, number>> = {};
+    for (const a of land) {
+        const depths: Record<string, number> = {};
+        sails[a] = depths;
+        let frontier = [a];
+        const seen = new Set<string>();
+        for (let n = 0; n <= 4; n++) {
+            const next: string[] = [];
+            for (const f of frontier) {
+                for (const k of cells[f].near) {
+                    if (k[0] !== "~") {
+                        if (k !== a && depths[k] === undefined) depths[k] = n;
+                    } else if (!seen.has(k)) {
+                        seen.add(k);
+                        next.push(k);
+                    }
+                }
+            }
+            frontier = next;
+        }
+    }
+    return { cells, land, sails };
+}
+
+function buildBaseTopo(): MapTopo {
+    const cells: Record<string, CellGeo> = {};
     const land: string[] = [];
     for (const [r, row] of ROWS.entries()) {
         let n = 0;
         for (const [index, t] of [...row].entries()) {
             const c = index - Number(r === 7);
             const id = t === "." ? `~${r}-${c}` : `${"ABCDEFGHI"[r]}${++n}`;
-            CELLS[id] = { id, r, x: c + (r % 2) * 0.5, near: [], coast: false, border: false };
+            cells[id] = { id, r, x: c + (r % 2) * 0.5, near: [], coast: false, border: false };
             if (t !== ".") land.push(id);
         }
     }
-    return land;
-})();
-
-function distance(a: string, b: string): number {
-    const A = CELLS[a];
-    const B = CELLS[b];
-    const dy = Math.abs(A.r - B.r);
-    return Math.max(dy, Math.abs(A.x - B.x) + dy / 2);
+    return finalizeTopo(cells, land);
 }
 
-for (const cell of Object.values(CELLS)) {
-    const { id } = cell;
-    cell.near = Object.keys(CELLS).filter((k) => distance(id, k) === 1);
-    cell.coast = cell.near.some((k) => k[0] === "~");
-    cell.border = cell.near.length < 6;
-}
-
-const SAILS: Record<string, Record<string, number>> = {};
-for (const a of AOI_VALUE_LAND) {
-    const depths: Record<string, number> = {};
-    SAILS[a] = depths;
-    let frontier = [a];
-    const seen = new Set<string>();
-    for (let n = 0; n <= 4; n++) {
-        const next: string[] = [];
-        for (const f of frontier) {
-            for (const k of CELLS[f].near) {
-                if (k[0] !== "~") {
-                    if (k !== a && depths[k] === undefined) depths[k] = n;
-                } else if (!seen.has(k)) {
-                    seen.add(k);
-                    next.push(k);
-                }
-            }
+function buildSmallTopo(): MapTopo {
+    const cells: Record<string, CellGeo> = {};
+    const land: string[] = [];
+    const rows = MAPS["aoi-small"].rows;
+    for (const [r, row] of rows.entries()) {
+        let n = 0;
+        for (const [c, ch] of [...row].entries()) {
+            if (ch === ".") continue; // 版图外：不是格子
+            const isRiver = ch === "~";
+            const id = isRiver ? `~${r}-${c}` : `${"ABCDEFGHI"[r]}${++n}`;
+            cells[id] = { id, r, x: c + (r % 2) * 0.5, near: [], coast: false, border: false };
+            if (!isRiver) land.push(id);
         }
-        frontier = next;
     }
+    return finalizeTopo(cells, land);
 }
+
+const BASE_TOPO = buildBaseTopo();
+const SMALL_TOPO = buildSmallTopo();
+const TOPO_BY_MAP: Record<AoiValueMapId, MapTopo> = {
+    "aoi-base": BASE_TOPO,
+    "aoi-small": SMALL_TOPO,
+};
+
+function topoOf(s: AoiValueBoard): MapTopo {
+    return TOPO_BY_MAP[s.mapId ?? "aoi-base"] ?? BASE_TOPO;
+}
+
+export const AOI_VALUE_LAND: readonly string[] = BASE_TOPO.land;
 
 function terrainDistance(t: string, home: string): number {
     const d = Math.abs(WHEEL.indexOf(t) - WHEEL.indexOf(home));
@@ -173,19 +215,19 @@ const COSTS: Record<AoiTerrainChar, Record<AoiTerrainChar, number>> = Object.fro
 const has = (p: AoiValuePlayer, k: number): number => Number(p.skills.includes(k));
 const owns = (p: AoiValuePlayer, k: number): number => Number(p.inv.includes(k));
 const available = (s: AoiValueBoard, p: AoiValuePlayer): number => Math.max(0, 7 - s.deployed[p.i] - p.sch);
-const adjacent = (s: AoiValueBoard, a: string, b: string): boolean =>
-    CELLS[a].near.includes(b) || s.bridges.some((r) => (r.a === a && r.b === b) || (r.b === a && r.a === b));
+const adjacent = (s: AoiValueBoard, topo: MapTopo, a: string, b: string): boolean =>
+    topo.cells[a].near.includes(b) || s.bridges.some((r) => (r.a === a && r.b === b) || (r.b === a && r.a === b));
 const buildingsOf = (s: AoiValueBoard, p: AoiValuePlayer): string[] =>
     Object.keys(s.b).filter((k) => s.b[k].i === p.i);
 const countBuildings = (s: AoiValueBoard, p: AoiValuePlayer, t: AoiBuildingChar, supply = false): number =>
     buildingsOf(s, p).filter((k) => s.b[k].t === t && (!supply || !s.b[k].neutral)).length;
 const strength = (b: AoiValueBuilding): number => FORCE[b.t] + (b.annex ? 1 : 0);
 
-function reach(s: AoiValueBoard, p: AoiValuePlayer, a: string, b: string): boolean {
-    return adjacent(s, a, b) || (SAILS[a][b] ?? 99) <= p.sail;
+function reach(s: AoiValueBoard, topo: MapTopo, p: AoiValuePlayer, a: string, b: string): boolean {
+    return adjacent(s, topo, a, b) || (topo.sails[a][b] ?? 99) <= p.sail;
 }
 
-function groups(s: AoiValueBoard, p: AoiValuePlayer, isFinal = false): string[][] {
+function groups(s: AoiValueBoard, topo: MapTopo, p: AoiValuePlayer, isFinal = false): string[][] {
     const left = new Set(buildingsOf(s, p));
     const out: string[][] = [];
     while (left.size > 0) {
@@ -195,10 +237,10 @@ function groups(s: AoiValueBoard, p: AoiValuePlayer, isFinal = false): string[][
         for (const a of group) {
             for (const b of [...left]) {
                 const linked = isFinal
-                    ? reach(s, p, a, b) ||
-                      (p.f === 7 && distance(a, b) === 2) ||
-                      (p.palace === 9 && distance(a, b) <= 3)
-                    : adjacent(s, a, b);
+                    ? reach(s, topo, p, a, b) ||
+                      (p.f === 7 && cellDistance(topo.cells, a, b) === 2) ||
+                      (p.palace === 9 && cellDistance(topo.cells, a, b) <= 3)
+                    : adjacent(s, topo, a, b);
                 if (linked) {
                     group.push(b);
                     left.delete(b);
@@ -219,19 +261,19 @@ function ranked(list: readonly number[], prizes: readonly number[]): number[] {
     });
 }
 
-function standingAll(s: AoiValueBoard): { area: number; size: number; science: number }[] {
-    const sizes = s.ps.map((p) => Math.max(0, ...groups(s, p, true).map((g) => g.length)));
+function standingAll(s: AoiValueBoard, topo: MapTopo): { area: number; size: number; science: number }[] {
+    const sizes = s.ps.map((p) => Math.max(0, ...groups(s, topo, p, true).map((g) => g.length)));
     const areas = ranked(sizes, [18, 12, 6]);
     const sciByDisc = [0, 1, 2, 3].map((d) => ranked(s.ps.map((p) => p.science[d]), [8, 4, 2]));
-    return [0, 1, 2, 3].map((i) => ({
+    return s.ps.map((_, i) => ({
         area: areas[i],
         size: sizes[i],
         science: sciByDisc[0][i] + sciByDisc[1][i] + sciByDisc[2][i] + sciByDisc[3][i],
     }));
 }
 
-function standing(s: AoiValueBoard, i: number): { area: number; size: number; science: number } {
-    return standingAll(s)[i];
+function standing(s: AoiValueBoard, topo: MapTopo, i: number): { area: number; size: number; science: number } {
+    return standingAll(s, topo)[i];
 }
 
 const GUILD_MAGIC_TABLE = [0, 1, 2, 4, 6] as const;
@@ -285,17 +327,19 @@ function scienceIncome(p: AoiValuePlayer) {
 
 function position(
     s: AoiValueBoard,
+    topo: MapTopo,
     i: number,
     preStanding?: { area: number; size: number; science: number },
 ): number[] {
+    const { cells, sails } = topo;
     const p = s.ps[i];
     const r = s.round;
     const own = buildingsOf(s, p);
-    const blocs = groups(s, p);
+    const blocs = groups(s, topo, p);
     const base = income(s, p);
     const extra = scienceIncome(p);
     const levels = p.science;
-    const me = preStanding ?? standing(s, i);
+    const me = preStanding ?? standing(s, topo, i);
     const w = Number(p.skills.includes(7));
     const future = 6 - r;
     const hasPalace = p.palaceBuilt ?? Boolean(p.palace);
@@ -329,7 +373,7 @@ function position(
         me.science / 20,
         own.length / 12,
         blocs.length / 5,
-        (turnOrderIdx >= 0 ? turnOrderIdx : i) / 3,
+        (turnOrderIdx >= 0 ? turnOrderIdx : i) / Math.max(1, s.ps.length - 1),
         s.bridges.filter((b) => b.i === i).length / 3,
     ];
 
@@ -362,8 +406,8 @@ function position(
         const gap = Math.max(0, need - size) + Math.max(0, (p.palace === 8 ? 6 : 7) - power);
         const room = new Set(
             g.flatMap((z) =>
-                CELLS[z].near.filter(
-                    (j) => s.terrain[j] && !s.b[j] && !CELLS[j].near.some((b) => s.b[b]?.i === i && s.b[b].city),
+                cells[z].near.filter(
+                    (j) => s.terrain[j] && !s.b[j] && !cells[j].near.some((b) => s.b[b]?.i === i && s.b[b].city),
                 ),
             ),
         );
@@ -376,13 +420,13 @@ function position(
     for (const z in s.terrain) {
         if (!s.b[z]) {
             const d = COSTS[s.terrain[z]][p.home];
-            if (own.some((j) => adjacent(s, j, z))) near[d]++;
+            if (own.some((j) => adjacent(s, topo, j, z))) near[d]++;
             if (
                 own.some(
                     (j) =>
-                        (SAILS[j][z] ?? 99) <= p.sail + Number(p.bonus === 0) ||
-                        (p.f === 7 && distance(j, z) === 2) ||
-                        (p.palace === 9 && distance(j, z) <= 3),
+                        (sails[j][z] ?? 99) <= p.sail + Number(p.bonus === 0) ||
+                        (p.f === 7 && cellDistance(cells, j, z) === 2) ||
+                        (p.palace === 9 && cellDistance(cells, j, z) <= 3),
                 )
             ) {
                 ways[d]++;
@@ -411,13 +455,15 @@ function position(
 
 function opportunities(
     s: AoiValueBoard,
+    topo: MapTopo,
     i: number,
     preStanding?: { area: number; size: number; science: number },
 ): number[] {
+    const { cells, sails, land } = topo;
     const p = s.ps[i];
     const r = s.round;
     const left = 6 - r;
-    const x = position(s, i, preStanding);
+    const x = position(s, topo, i, preStanding);
     const own = buildingsOf(s, p);
     const w = own.filter((z) => s.b[z].t === "w" && !s.b[z].neutral);
     const cnt = (t: AoiBuildingChar) => own.filter((z) => s.b[z].t === t).length;
@@ -458,7 +504,7 @@ function opportunities(
         (p.cities.length * left) / 8,
         (sk(9) * left) / 5,
         h === 7 ? (cnt("s") * left) / 12 : 0,
-        s.passed.length / 3,
+        s.passed.length / Math.max(1, s.ps.length - 1),
         s.used.length / 8,
         s.pool.reduce((q, y) => Math.max(q, y.coins), 0) / 4,
     );
@@ -495,23 +541,23 @@ function opportunities(
     const edges = [0, 0, 0, 0];
     let blocked = 0;
     const flexible = own.filter((z) => !s.b[z].city);
-    for (const z of AOI_VALUE_LAND) {
+    for (const z of land) {
         if (s.b[z]) continue;
         const far = own.some(
             (k) =>
-                (SAILS[k][z] ?? 99) <= p.sail + Number(bonus === 0) ||
-                (p.f === 7 && distance(k, z) === 2) ||
-                (h === 9 && distance(k, z) <= 3),
+                (sails[k][z] ?? 99) <= p.sail + Number(bonus === 0) ||
+                (p.f === 7 && cellDistance(cells, k, z) === 2) ||
+                (h === 9 && cellDistance(cells, k, z) <= 3),
         );
         if (!far) continue;
         const c = COSTS[s.terrain[z]][p.home];
-        const near = CELLS[z].near;
-        if (CELLS[z].border) edges[c]++;
+        const near = cells[z].near;
+        if (cells[z].border) edges[c]++;
         if (near.some((k) => s.b[k]?.i === i && s.b[k].city)) blocked += Number(c <= 1);
         else if (near.some((k) => s.b[k]?.i === i)) open[c]++;
     }
     const deficits = [0, 0, 0, 0];
-    for (const g of groups(s, p)) {
+    for (const g of groups(s, topo, p)) {
         if (s.b[g[0]].city) continue;
         const need = g.some((z) => s.b[z].t === "m") ? 2 : g.some((z) => s.b[z].t === "u") ? 3 : 4;
         const gap =
@@ -519,7 +565,7 @@ function opportunities(
             Math.max(0, (h === 8 ? 6 : 7) - sum(g.map((z) => strength(s.b[z]))));
         deficits[Math.min(3, Math.max(0, gap - 1))]++;
     }
-    const cheap = w.filter((z) => CELLS[z].near.some((k) => s.b[k] && s.b[k].i !== i));
+    const cheap = w.filter((z) => cells[z].near.some((k) => s.b[k] && s.b[k].i !== i));
     x.push(
         ...open.map((n) => Math.min(n, 8) / 4),
         ...edges.map((n) => Math.min(n, 8) / 4),
@@ -535,12 +581,14 @@ function opportunities(
 
 function vector(
     s: AoiValueBoard,
+    topo: MapTopo,
     i: number,
     preStanding?: { area: number; size: number; science: number },
     prePrize?: readonly (readonly number[])[],
 ): number[] {
+    const { cells, sails, land } = topo;
     const p = s.ps[i];
-    const x = opportunities(s, i, preStanding);
+    const x = opportunities(s, topo, i, preStanding);
     const own = buildingsOf(s, p);
     const r = s.round;
     const left = 6 - r;
@@ -614,35 +662,35 @@ function vector(
     let sites = 0;
     let near = 0;
     const costMap: Record<string, number> = {};
-    for (const z of AOI_VALUE_LAND) {
+    for (const z of land) {
         if (s.b[z]) continue;
         const route =
-            mobile && own.some((k) => (f === 7 && distance(k, z) === 2) || (h === 9 && distance(k, z) <= 3));
-        if (!route && !own.some((k) => (SAILS[k][z] ?? 99) <= range || CELLS[k].near.includes(z))) continue;
+            mobile && own.some((k) => (f === 7 && cellDistance(cells, k, z) === 2) || (h === 9 && cellDistance(cells, k, z) <= 3));
+        if (!route && !own.some((k) => (sails[k][z] ?? 99) <= range || cells[k].near.includes(z))) continue;
         const d = COSTS[s.terrain[z]][p.home];
         costMap[z] = d * rate + 1;
         const factor = 1 / costMap[z];
         usableLand += factor;
-        if (CELLS[z].coast) coast += factor;
-        if (CELLS[z].border) border += factor;
-        const a = CELLS[z].near.filter((q) => s.b[q]?.i === i);
+        if (cells[z].coast) coast += factor;
+        if (cells[z].border) border += factor;
+        const a = cells[z].near.filter((q) => s.b[q]?.i === i);
         if (!a.length) {
             alone += factor;
             if (route) hop += factor;
         } else if (a.every((q) => !s.b[q].city)) {
             sites += factor;
         }
-        if (CELLS[z].near.some((q) => s.b[q] && s.b[q].i !== i)) near += factor;
+        if (cells[z].near.some((q) => s.b[q] && s.b[q].i !== i)) near += factor;
     }
     const towns: number[] = [];
-    for (const group of groups(s, p)) {
+    for (const group of groups(s, topo, p)) {
         if (group.some((z) => s.b[z].city)) continue;
         const want = group.some((z) => s.b[z].t === "m") ? 2 : group.some((z) => s.b[z].t === "u") ? 3 : 4;
         const size = group.length + group.filter((z) => s.b[z].annex).length;
         const adj = [
             ...new Set(
                 group.flatMap((z) =>
-                    CELLS[z].near.filter((q) => costMap[q] && !CELLS[q].near.some((a) => s.b[a]?.i === i && s.b[a].city)),
+                    cells[z].near.filter((q) => costMap[q] && !cells[q].near.some((a) => s.b[a]?.i === i && s.b[a].city)),
                 ),
             ),
         ];
@@ -706,61 +754,66 @@ function vector(
     return x;
 }
 
-/** 将 AoI-Value 局面结构编码为单座位的 392 维特征输入 */
+/** 将 AoI-Value 局面结构编码为单座位的 392 维特征输入（支持 2~4 人局，大/小地图） */
 export function encodeAoiValue(state: AoiValueBoard, seat = 0): AoiValueInput {
-    if (!Number.isInteger(seat) || seat < 0 || seat > 3) {
-        throw new RangeError("Seat must be 0, 1, 2 or 3");
-    }
+    const n = state?.ps?.length ?? 0;
     if (
-        state?.ps?.length !== 4 ||
+        n < 2 ||
+        n > 4 ||
         state.ps.some((p, i) => p.i !== i) ||
         state.phase !== "action" ||
         !Number.isInteger(state.round) ||
         state.round < 1 ||
         state.round > 6
     ) {
-        throw new Error("Expected a four-seat action-phase snapshot, rounds 1 through 6");
+        throw new Error("Expected a 2-to-4-seat action-phase snapshot, rounds 1 through 6");
     }
-    if (!state.terrain || AOI_VALUE_LAND.some((k) => !Object.hasOwn(COSTS, state.terrain[k]))) {
-        throw new Error("Expected the complete 81-land terrain map");
+    if (!Number.isInteger(seat) || seat < 0 || seat >= n) {
+        throw new RangeError(`Seat must be between 0 and ${n - 1}`);
+    }
+    const topo = topoOf(state);
+    if (!state.terrain || topo.land.some((k) => !Object.hasOwn(COSTS, state.terrain[k]))) {
+        throw new Error(`Expected the complete ${topo.land.length}-land terrain map`);
     }
     const vp = state.ps[seat].vp;
-    const features = vector(state, seat);
+    const features = vector(state, topo, seat);
     if (features.length !== 392 || !Number.isFinite(vp) || !features.every(Number.isFinite)) {
         throw new Error("Incomplete state or invalid feature vector");
     }
     return { round: state.round, vp, features };
 }
 
-/** 一次共享棋盘级排名与轮次奖励表，批量编码全部 4 个座位（与单座 encodeAoiValue 输出逐位完全一致） */
-export function encodeAoiValueAllSeats(state: AoiValueBoard): [AoiValueInput, AoiValueInput, AoiValueInput, AoiValueInput] {
+/** 一次共享棋盘级排名与轮次奖励表，批量编码全部座位（2~4 人，大/小地图，与单座 encodeAoiValue 输出逐位完全一致） */
+export function encodeAoiValueAllSeats(state: AoiValueBoard): AoiValueInput[] {
+    const n = state?.ps?.length ?? 0;
     if (
-        state?.ps?.length !== 4 ||
+        n < 2 ||
+        n > 4 ||
         state.ps.some((p, i) => p.i !== i) ||
         state.phase !== "action" ||
         !Number.isInteger(state.round) ||
         state.round < 1 ||
         state.round > 6
     ) {
-        throw new Error("Expected a four-seat action-phase snapshot, rounds 1 through 6");
+        throw new Error("Expected a 2-to-4-seat action-phase snapshot, rounds 1 through 6");
     }
-    if (!state.terrain || AOI_VALUE_LAND.some((k) => !Object.hasOwn(COSTS, state.terrain[k]))) {
-        throw new Error("Expected the complete 81-land terrain map");
+    const topo = topoOf(state);
+    if (!state.terrain || topo.land.some((k) => !Object.hasOwn(COSTS, state.terrain[k]))) {
+        throw new Error(`Expected the complete ${topo.land.length}-land terrain map`);
     }
-    const standings = standingAll(state);
+    const standings = standingAll(state, topo);
     const prize = EVENTS.map((k) =>
         SEQUENCE.map((n) => {
             const [ev, v] = TILES[state.rounds[n - 1]] ?? ["w", 0, 0, 1];
             return (ev === k ? v : 0) + (n === 6 && state.extra[0] === k ? state.extra[1] : 0);
         }),
     );
-    const out = [0, 1, 2, 3].map((seat): AoiValueInput => {
+    return state.ps.map((_, seat): AoiValueInput => {
         const vp = state.ps[seat].vp;
-        const features = vector(state, seat, standings[seat], prize);
+        const features = vector(state, topo, seat, standings[seat], prize);
         if (features.length !== 392 || !Number.isFinite(vp) || !features.every(Number.isFinite)) {
             throw new Error("Incomplete state or invalid feature vector");
         }
         return { round: state.round, vp, features };
     });
-    return [out[0], out[1], out[2], out[3]];
 }

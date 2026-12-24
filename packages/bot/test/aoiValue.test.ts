@@ -117,21 +117,47 @@ describe("AoI-Value 三层适配与融合评估", () => {
         expect(result.scores!.every((s) => Number.isFinite(s) && s > 20)).toBe(true);
     }, 45_000);
 
-    it("非 4 人局或小地图下调用融合评估时平滑回退为 AI+（融合权重为 0，不抛错）", () => {
-        let twoP = createGame(
-            { playerCount: 2, mapId: "aoi-small", setupMode: { kind: "sets" }, enhanced: true },
-            "aoi-value-fallback-2p",
+    it("NN-Base 在 2 人小地图与 3 人大地图局中均正常启用 AoI-Value 编码并完整完赛", () => {
+        for (const cfg of [
+            { playerCount: 2 as const, mapId: "aoi-small" as const },
+            { playerCount: 3 as const, mapId: "aoi-base" as const },
+        ]) {
+            const lineup = [nnBaseV1, ...Array.from({ length: cfg.playerCount - 1 }, () => randomPlayer)];
+            const result = playGame({
+                options: {
+                    playerCount: cfg.playerCount,
+                    mapId: cfg.mapId,
+                    setupMode: { kind: "sets" },
+                    enhanced: true,
+                },
+                seed: 20261225 + cfg.playerCount + (cfg.mapId === "aoi-small" ? 10 : 0),
+                lineup,
+                sharedSetup: false,
+                ownPlacement: true,
+            });
+            expect(result.error).toBeUndefined();
+            expect(result.scores).not.toBeNull();
+            expect(result.scores!).toHaveLength(cfg.playerCount);
+            expect(result.scores!.every((s) => Number.isFinite(s) && s > 20)).toBe(true);
+        }
+    }, 90_000);
+
+    it("5 人局下调用融合评估时平滑回退为 AI+（融合权重为 0，不抛错）", () => {
+        let st = createGame(
+            { playerCount: 5, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true },
+            "aoi-value-fallback-5p",
         );
         const rng = randomFrom(7);
-        while (twoP.phase !== "actions") {
-            const seat = twoP.pending[0]?.seat ?? twoP.turn?.seat ?? 0;
-            const m = randomPlayer.pick(twoP, seat, getLegalMoves(twoP, seat), rng);
-            twoP = applyMove(twoP, seat, m).state;
+        while (st.phase !== "actions") {
+            const seat = st.pending[0]?.seat ?? st.turn?.seat ?? 0;
+            const m = randomPlayer.pick(st, seat, getLegalMoves(st, seat), rng);
+            st = applyMove(st, seat, m).state;
         }
-        expect(twoP.phase).toBe("actions");
-        expect(aoiValueBlendWeight(twoP)).toBe(0);
-        expect(toAoiValueBoard(twoP)).toBeNull();
-        expect(Number.isFinite(evaluateAoiValueHybrid(twoP, 0))).toBe(true);
+        expect(st.phase).toBe("actions");
+        expect(aoiValueBlendWeight(st)).toBe(0);
+        expect(aoiValueBlendWeight(st, PURE_AOI_VALUE_BLEND)).toBe(0);
+        expect(toAoiValueBoard(st)).toBeNull();
+        expect(Number.isFinite(evaluateAoiValueHybrid(st, 0))).toBe(true);
     });
 
     it("pass 估值分布对齐：第 1~5 轮满手资源不抢 pass、跨轮过渡快进到下轮起点、第 6 轮已 pass 精确对齐终局分", () => {

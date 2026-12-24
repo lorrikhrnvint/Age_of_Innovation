@@ -1607,18 +1607,33 @@ describe("GameRoom", () => {
         });
     });
 
-    describe("NN 与 NN-Base 电脑（AoI-Value 融合版 / 原味基线版 + 自主摆初始工坊 + 4 人大地图限制）", () => {
-        it("拦截非 4 人局与小地图；支持 NN 与 NN-Base 添加、互切、自主摆放初始工坊及存档重建", async () => {
+    describe("NN 与 NN-Base 电脑（AoI-Value 融合版 / 原味基线版 + 自主摆初始工坊 + 2~4 人大/小地图）", () => {
+        it("拦截 5 人局；支持 2~4 人大/小地图下 NN / NN-Base 添加、互切、自主摆放初始工坊及存档重建", async () => {
+            // 2 人小地图：NN-Base 可直接开局并完成开局阶段
+            const { clients: [alice2p] } = await roomWith("Alice");
+            await alice2p.request("addBot", { nnBase: true });
+            await alice2p.request("start", { setupMode: "sets", mapId: "aoi-small", enhanced: true });
+            let s2p = (await alice2p.request("sync")).state!;
+            const rnd2 = randomFrom(2025);
+            for (let guard = 0; guard < 1500 && (s2p.phase === "setup" || s2p.phase === "income"); guard++) {
+                if (actingSeat(s2p) === 0) {
+                    await alice2p.request("move", { move: pick(s2p, getLegalMoves(s2p, 0), rnd2), version: s2p.version });
+                } else {
+                    await new Promise((r) => setTimeout(r, 10));
+                }
+                s2p = (await alice2p.request("sync")).state!;
+            }
+            expect(s2p.phase).toBe("actions");
+            expect(s2p.round).toBe(1);
+
+            // 4 人基础地图：NN / NN-Base 不能开作弊开关、满 4 人后禁止加第 5 个；支持互切与存档重建
             const { room, clients: [alice] } = await roomWith("Alice");
             await alice.request("addBot", { nn: true });
             const botAt = (seat: number) => [...room.state.players.values()].find((p) => p.bot && p.seat === seat)!;
             expect([botAt(1).nickname, botAt(1).ai, botAt(1).plus, botAt(1).nn, botAt(1).nnBase]).toEqual(["NN 1", true, false, true, false]);
 
-            // NN / NN-Base 不能开作弊开关；未满 4 人（当前 2 人）不能开局
             await expect(alice.request("setBot", { seat: 1, freeResources: true })).rejects.toMatchObject({ reason: "ai-no-switches" });
-            await expect(alice.request("start", { setupMode: "sets" })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
 
-            // 加入 NN-Base，并测试座位切换（NN <-> NN-Base 默认名同步更新）；满 4 人后禁止再加第 5 个，小地图也不允许开局
             await alice.request("addBot", { nnBase: true });
             await alice.request("addBot", { nn: true });
             expect([botAt(2).nickname, botAt(2).nn, botAt(2).nnBase]).toEqual(["NN-Base 1", false, true]);
@@ -1627,7 +1642,6 @@ describe("GameRoom", () => {
             expect([botAt(3).nickname, botAt(3).nn, botAt(3).nnBase]).toEqual(["NN-Base 2", false, true]);
 
             await expect(alice.request("addBot", { nnBase: true })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
-            await expect(alice.request("start", { setupMode: "sets", mapId: "aoi-small" })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
 
             // 4 人基础地图正常开局：NN 与 NN-Base 电脑均自主选组并自主摆放初始工坊，无需房主代摆
             await alice.request("start", { setupMode: "sets", mapId: "aoi-base", enhanced: true });
@@ -1667,20 +1681,28 @@ describe("GameRoom", () => {
             ]);
         }, 30_000);
 
-        it("前端「自动替我走」(autoPlay) 支持按所选 AI（random / ai / plus / nn / nnBase）替当前座位走棋，非 4 人基础地图拦截 nn / nnBase", async () => {
-            // 1. 2 人局：random / ai / plus 可替玩家走，nn / nnBase 被拦截
-            const { clients: [alice2p, bob2p] } = await roomWith("Alice", "Bob");
-            await alice2p.request("start", { setupMode: "sets", mapId: "aoi-base", enhanced: true });
-            let s2 = (await alice2p.request("sync")).state!;
-            const firstActor2p = actingSeat(s2) === 0 ? alice2p : bob2p;
-            const other2p = firstActor2p === alice2p ? bob2p : alice2p;
-            await expect(other2p.request("autoPlay", { kind: "plus", version: s2.version })).rejects.toMatchObject({ reason: "not-your-turn" });
-            await expect(firstActor2p.request("autoPlay", { kind: "nn", version: s2.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
-            await expect(firstActor2p.request("autoPlay", { kind: "nnBase", version: s2.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
-            const rPlus = await firstActor2p.request("autoPlay", { kind: "plus", version: s2.version });
-            expect(rPlus).toEqual({ version: s2.version + 1 });
+        it("前端「自动替我走」(autoPlay) 支持按所选 AI（random / ai / plus / nn / nnBase）替当前座位走棋，5 人局拦截 nn / nnBase，2~4 人大/小地图放行", async () => {
+            // 1. 5 人局：plus 可替玩家走，nn / nnBase 被拦截
+            const { clients: [alice5p, bob5p, carol5p, dave5p, eve5p] } = await roomWith("Alice", "Bob", "Carol", "Dave", "Eve");
+            await alice5p.request("start", { setupMode: "sets", mapId: "aoi-base", enhanced: true });
+            const s5 = (await alice5p.request("sync")).state!;
+            const clients5p = [alice5p, bob5p, carol5p, dave5p, eve5p];
+            const firstActor5p = clients5p[actingSeat(s5)];
+            const other5p = clients5p[(actingSeat(s5) + 1) % 5];
+            await expect(other5p.request("autoPlay", { kind: "plus", version: s5.version })).rejects.toMatchObject({ reason: "not-your-turn" });
+            await expect(firstActor5p.request("autoPlay", { kind: "nn", version: s5.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
+            await expect(firstActor5p.request("autoPlay", { kind: "nnBase", version: s5.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
+            const rPlus = await firstActor5p.request("autoPlay", { kind: "plus", version: s5.version });
+            expect(rPlus).toEqual({ version: s5.version + 1 });
 
-            // 2. 4 人基础地图局：真人座位可自由使用 nn / nnBase / plus / ai / random 替自己完成轮抽、初始工坊摆放与第 1 轮行动
+            // 2. 2 人小地图局：nnBase 同样可替当前座位走棋
+            const { clients: [alice2s, bob2s] } = await roomWith("Alice", "Bob");
+            await alice2s.request("start", { setupMode: "sets", mapId: "aoi-small", enhanced: true });
+            const s2s = (await alice2s.request("sync")).state!;
+            const firstActor2s = actingSeat(s2s) === 0 ? alice2s : bob2s;
+            expect(await firstActor2s.request("autoPlay", { kind: "nnBase", version: s2s.version })).toEqual({ version: s2s.version + 1 });
+
+            // 3. 4 人基础地图局：真人座位可自由使用 nn / nnBase / plus / ai / random 替自己完成轮抽、初始工坊摆放与第 1 轮行动
             const { clients: [alice4p] } = await roomWith("Alice");
             await alice4p.request("addBot", { nn: true });
             await alice4p.request("addBot", { plus: true });

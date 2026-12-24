@@ -34,7 +34,7 @@ const BOT_STRENGTHS: { id: BotStrength; name: string }[] = [
 const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神经网络自动摆放，其余从能走的里面按几条经验随便挑。可以开「无视资源」「无视航行轨 / 改造轨」让它更碍事";
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
-const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；仅支持基础地图的 4 人局，非商用";
+const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～4 人局（大/小地图均支持），非商用";
 /** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味） */
 const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean } }[] = [
     { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false } },
@@ -82,9 +82,9 @@ function AiDeclarationDialog() {
                         <section>
                             <h3 className="ui-kicker">适用对局范围与变体说明</h3>
                             <p>
-                                <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，因此 <strong>NN-Base</strong>{" "}
-                                <strong>仅适用基础 4 人局</strong>（非 4 人局及小地图禁止加入或使用）。
-                                在开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的 4 人局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>扩展等变体下的实际表现效果待观察</strong>。
+                                <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，<strong>NN-Base</strong>{" "}
+                                <strong>支持 2～4 人局（基础地图与小地图均支持</strong>，5 人局暂不支持）。
+                                在 2～3 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
                             </p>
                         </section>
                     </div>
@@ -199,24 +199,18 @@ function WaitingRoom() {
     const spectators = Object.values(meta.spectators ?? {}).map((s) => s.nickname);
     const botCount = seats.filter(([, p]) => p.bot).length;
     const hasNn = seats.some(([, p]) => p.bot && (p.nn || p.nnBase));
-    const smallMap = mapId !== "aoi-base";
-    // NN-Base 仅支持基础地图的 4 人局：小地图或人数不为 4 时禁止开局，也禁止在小地图/超 4 人时加入或切换为 NN-Base
-    const nnBlockedReason = smallMap
-        ? "小地图不支持 NN-Base 电脑，请先在右侧将地图切换为「基础地图」"
-        : seats.length > 4
-        ? "5 人局不支持 NN-Base 电脑（仅限基础地图 4 人局）"
+    // NN-Base 支持 2～4 人局（大/小地图均支持）；5 人局禁止加入、切换或开局
+    const nnBlockedReason = seats.length > 4
+        ? "5 人局不支持 NN-Base 电脑（仅限 2～4 人局）"
         : null;
-    const addNnDisabledReason = smallMap
-        ? "小地图不支持加入 NN-Base 电脑，请先在右侧将地图切换为「基础地图」"
-        : seats.length >= 4
-        ? "NN-Base 电脑仅支持 4 人局，当前已满 4 个座位，不能再加第 5 人"
+    const addNnDisabledReason = seats.length >= 4
+        ? "NN-Base 电脑仅支持 2～4 人局，当前已满 4 个座位，不能再加第 5 人"
         : null;
     const addOtherDisabledByNn = hasNn && seats.length >= 4
-        ? "房间内有 NN-Base 电脑，仅支持 4 人局，不能再加第 5 个座位"
+        ? "房间内有 NN-Base 电脑，仅支持 2～4 人局，不能再加第 5 个座位"
         : null;
     const nnStartProblem = !hasNn ? null
-        : smallMap ? "含 NN-Base 电脑的对局仅支持基础地图（请切回基础地图，或换成 AI+）"
-        : seats.length !== 4 ? `含 NN-Base 电脑的对局仅限 4 人局（当前 ${seats.length} 人，${seats.length < 4 ? `还需加 ${4 - seats.length} 人` : "请移走 1 人"}）`
+        : seats.length > 4 ? `含 NN-Base 电脑的对局仅限 2～4 人局（当前 ${seats.length} 人，请移走 ${seats.length - 4} 人）`
         : null;
     // 允许旁观（M8-4）：房主在开局设置里选的（记在浏览器里），房间里的跟着它走，等人的时候大家就看得到
     const { allowSpectate } = prefs;
@@ -341,15 +335,9 @@ function WaitingRoom() {
                     </p>
                 )}
                 <p className="muted waitroom-note">
-                    {watching ? (
-                        "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                    ) : (
-                        <>
-                            AI+：支持2～5人局、新人级别；
-                            <br />
-                            NN-Base：支持4人局、比AI+强
-                        </>
-                    )}
+                    {watching
+                        ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
+                        : "强度：AI+<NN-Base"}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">
@@ -377,7 +365,6 @@ function WaitingRoom() {
                             reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                             shortage={shortage}
                             allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            disableSmallMap={hasNn} smallMapDisabledReason="房间里有 NN-Base 电脑，只能使用基础地图（小地图不支持）"
                             onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate"])}
                         />
                         {botCount > 0 && (

@@ -21,17 +21,26 @@ function buildCoordMap(mapId: string): { bgaToEngine: Map<string, HexId>; engine
     return { bgaToEngine, engineToBga };
 }
 
-const BASE_COORDS = buildCoordMap("aoi-base");
+const COORDS_BY_MAP = new Map<string, { bgaToEngine: Map<string, HexId>; engineToBga: Map<HexId, string> }>();
 
-export function bgaHexToEngine(bgaHex: string): HexId {
+function coordsFor(mapId: string) {
+    let cached = COORDS_BY_MAP.get(mapId);
+    if (cached === undefined) {
+        cached = buildCoordMap(mapId);
+        COORDS_BY_MAP.set(mapId, cached);
+    }
+    return cached;
+}
+
+export function bgaHexToEngine(bgaHex: string, mapId = "aoi-base"): HexId {
     const key = bgaHex.trim().toUpperCase();
-    const eng = BASE_COORDS.bgaToEngine.get(key);
-    if (eng === undefined) throw new Error(`未知 BGA 格号：${bgaHex}`);
+    const eng = coordsFor(mapId).bgaToEngine.get(key);
+    if (eng === undefined) throw new Error(`未知 BGA 格号（${mapId}）：${bgaHex}`);
     return eng;
 }
 
-export function engineHexToBga(engHex: HexId): string {
-    const bga = BASE_COORDS.engineToBga.get(engHex);
-    if (bga === undefined) throw new Error(`未知引擎格号：${engHex}`);
+export function engineHexToBga(engHex: HexId, mapId = "aoi-base"): string {
+    const bga = coordsFor(mapId).engineToBga.get(engHex);
+    if (bga === undefined) throw new Error(`未知引擎格号（${mapId}）：${engHex}`);
     return bga;
 }

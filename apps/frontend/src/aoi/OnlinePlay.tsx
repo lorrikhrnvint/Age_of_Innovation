@@ -14,12 +14,10 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  *    （所有电脑的开局初始工坊均由服务器通过 PlacementNet 自主落位，无需房主代摆）。
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
-/** "自动替我走"可选的四种 AI 玩家 */
-const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; desc: string; nnOnly?: boolean }[] = [
-    { id: "random", name: "随机电脑", short: "随机电脑", desc: "初始工坊由 PlacementNet 自动落位，其余按基础经验随机挑" },
-    { id: "ai", name: "AI 电脑", short: "AI", desc: "开局 BP 选组 + PlacementNet 摆工坊，回合内推演至回合结束" },
-    { id: "plus", name: "AI+", short: "AI+", desc: "自博弈调优权重 + PlacementNet 自动摆初始工坊" },
-    { id: "nnBase", name: "NN-Base（原味）", short: "NN-Base", desc: "baseLambda = 1 纯原味 AoI-Value 直接打分", nnOnly: true },
+/** "自动替我走"可选的 AI 玩家 */
+const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; nnOnly?: boolean }[] = [
+    { id: "plus", name: "AI+", short: "AI+" },
+    { id: "nnBase", name: "NN-Base", short: "NN-Base", nnOnly: true },
 ];
 
 export function OnlinePlay() {
@@ -144,7 +142,7 @@ export function OnlinePlay() {
                     {state.phase !== "ended" && (
                         <OnlineAutoPlayMenu
                             active={autoKind}
-                            canUseNn={state.options.playerCount === 4 && state.options.mapId === "aoi-base"}
+                            canUseNn={state.options.playerCount <= 4}
                             onSelect={setAutoKind}
                         />
                     )}
@@ -258,14 +256,13 @@ function OnlineAutoPlayMenu({ active, canUseNn, onSelect }: { active: BotKind | 
                                 <button
                                     key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent} disabled={disabled}
                                     className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
-                                    title={disabled ? "NN-Base 仅支持基础地图的 4 人局" : opt.desc}
+                                    title={disabled ? "NN-Base 仅支持 2～4 人局" : undefined}
                                     onClick={() => { setOpen(false); onSelect(opt.id); }}
                                 >
                                     <span className="online-autoplay-opt-head">
                                         <b>{opt.name}</b>
                                         {isCurrent && <em>当前</em>}
                                     </span>
-                                    <small>{disabled ? "仅限基础地图 4 人局（当前对局不可用）" : opt.desc}</small>
                                 </button>
                             );
                         })}

@@ -363,9 +363,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
             // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
             if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
-            // NN 与 NN-Base 电脑仅支持 4 人局与基础大地图（aoi-base）
-            const mapId = msg.mapId ?? MAP_ID;
-            if (this.bots().some((b) => b.nn || b.nnBase) && (this.state.players.size !== 4 || mapId !== "aoi-base")) {
+            // NN 与 NN-Base 电脑支持 2~4 人局（大/小地图均支持，仅拦截 5 人局）
+            if (this.bots().some((b) => b.nn || b.nnBase) && this.state.players.size > 4) {
                 return ctx.reject("nn-4p-base-only");
             }
             this.state.botSpeed = msg.botSpeed ?? "normal";
@@ -513,7 +512,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const player = this.state.players.get(client.sessionId);
             if (!player || player.bot) return ctx.reject("not-seated");
             if (msg.version !== this.game.version) return ctx.reject("stale-version");
-            if ((msg.kind === "nn" || msg.kind === "nnBase") && (this.game.options.playerCount !== 4 || this.game.options.mapId !== "aoi-base")) {
+            if ((msg.kind === "nn" || msg.kind === "nnBase") && this.game.options.playerCount > 4) {
                 return ctx.reject("nn-4p-base-only");
             }
 

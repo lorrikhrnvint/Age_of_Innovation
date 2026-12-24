@@ -723,7 +723,7 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "not-host": "只有房主可以做",
     "not-a-bot": "这个座位上不是电脑",
     "ai-no-switches": "AI 电脑按正常规则打，不能开「无视资源」「无视航行轨 / 改造轨」",
-    "nn-4p-base-only": "NN-Base 电脑仅支持基础地图的 4 人局：请凑满 4 个座位并选择基础地图（或换成 AI+）",
+    "nn-4p-base-only": "NN-Base 电脑仅支持 2～4 人局：请保持 2～4 个座位（或换成 AI+）",
     "room-full": "房间满了（最多 5 人）",
     "already-started": "游戏已经开始了",
     "need-2-players": "至少要 2 个人才能开始",
