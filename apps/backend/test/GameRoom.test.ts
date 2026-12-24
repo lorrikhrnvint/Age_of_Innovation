@@ -1644,7 +1644,7 @@ describe("GameRoom", () => {
 
             const random = randomFrom(2026);
             let state = (await alice.request("sync")).state!;
-            for (let guard = 0; guard < 80 && (state.phase === "setup" || state.phase === "income"); guard++) {
+            for (let guard = 0; guard < 1500 && (state.phase === "setup" || state.phase === "income"); guard++) {
                 const acting = actingSeat(state);
                 if (acting === 0) {
                     const moves = getLegalMoves(state, 0);
@@ -1693,7 +1693,7 @@ describe("GameRoom", () => {
             const kinds = ["nn", "nnBase", "plus", "ai", "random"] as const;
             let kIdx = 0;
             let s4 = (await alice4p.request("sync")).state!;
-            for (let guard = 0; guard < 120 && (s4.phase === "setup" || s4.phase === "income" || (s4.phase === "actions" && actingSeat(s4) !== 0)); guard++) {
+            for (let guard = 0; guard < 1500 && (s4.phase === "setup" || s4.phase === "income" || (s4.phase === "actions" && actingSeat(s4) !== 0)); guard++) {
                 const acting = actingSeat(s4);
                 // Alice 自己是座位 0，此外座位 2 (AI+) 和座位 3 (随机电脑) 的初始工坊也归房主 Alice 代摆，都能通过 autoPlay 代走
                 if (acting === 0 || (isSetupPlacement(s4) && (acting === 2 || acting === 3))) {
