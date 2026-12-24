@@ -1,5 +1,5 @@
 import {
-    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
+    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
     type BuildingType, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -84,6 +84,8 @@ interface Props {
     incomeNote: string;
     /** 这一轮轮末的科学奖励（PlayerList 的 roundBonus）；第 6 轮、开局时是 null */
     bonus: ResourceBundle | null;
+    /** 当前是第几轮（第 6 轮没有下一轮收入，全部写 0） */
+    round: number;
 }
 
 /**
@@ -92,7 +94,7 @@ interface Props {
  * 板子右边两栏：当前拥有（资源、板块、附楼）和供应区（还没拿到的学者、还没建的桥，蜻蜓人还没拿的专属能力板块）。
  * 分数和收入在左边的玩家卡片上
  */
-export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus }: Props) {
+export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus, round }: Props) {
     const color = TERRAIN_COLOR[p.homeTerrain];
     const bg = assetUrl("planning", p.planning);
     const notchClip = useId();
@@ -195,7 +197,7 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus 
 
             {/* 当前拥有：手上的资源、拿到的板块、还没放出去的附楼 */}
             <div className="pboard-stack">
-                <Income p={p} color={color} base={income} note={incomeNote} bonus={bonus} options={options} />
+                <Income p={p} color={color} base={income} note={incomeNote} bonus={bonus} options={options} round={round} />
                 <Owned p={p} color={color} options={options} />
             </div>
 
@@ -229,21 +231,24 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus 
  * 和左边玩家卡片上的"收入"一样算。
  * 鼠标停上去看分开的两部分
  */
-function Income({ p, color, base, note, bonus, options }: {
-    p: PlayerState; color: string; base: ResourceBundle; note: string; bonus: ResourceBundle | null; options: SetupOptions;
+function Income({ p, color, base, note, bonus, options, round }: {
+    p: PlayerState; color: string; base: ResourceBundle; note: string; bonus: ResourceBundle | null; options: SetupOptions; round: number;
 }) {
-    const income = bonus ? addBundles(base, bonus) : base;
-    const title = bonus
-        ? `收入 = 下一轮收入阶段拿的 ${describeBundle(base)} + 本轮轮末科学奖励 ${describeBundle(bonus)}${note}`
-        : `下一轮收入阶段拿的：${describeBundle(base)}${note}`;
+    const lastRound = round >= LAST_ROUND;
+    const income = lastRound ? {} : bonus ? addBundles(base, bonus) : base;
+    const title = lastRound
+        ? "第 6 轮是最后一轮，没有下一轮收入"
+        : bonus
+            ? `收入 = 下一轮收入阶段拿的 ${describeBundle(base)} + 本轮轮末科学奖励 ${describeBundle(bonus)}${note}`
+            : `下一轮收入阶段拿的：${describeBundle(base)}${note}`;
     // 书：四种颜色的分开写；任选颜色的（能力板块、宫殿板块、轮末科学奖励常给这种）用灰白的书。一本都没有时写"书 +0"
     const books = DISCIPLINES.filter((d) => (income.books?.[d] ?? 0) > 0);
     const anyBooks = income.books?.gray ?? 0;
-    // 能力板块、回合奖励板块"工坊"（过去与未来扩展）"收入时任选学科前进 1 级"：不在资源里，单独数
-    const levels = p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].incomeLevels ?? 0), 0)
+    // 能力板块、回合奖励板块"工坊"（过去与未来扩展）"收入时任选学科前进 1 级"：不在资源里，单独数；第 6 轮没有下一轮收入
+    const levels = lastRound ? 0 : p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].incomeLevels ?? 0), 0)
         + (p.bonusTile === null ? 0 : BONUS_TILES[p.bonusTile].incomeLevels ?? 0);
-    // 宫殿板块 11 的 DIY 版：收入时一门学科前进 2 级（同一门）
-    const palaceLevels = palaceIncomeLevels(p, options);
+    // 宫殿板块 11 的 DIY 版：收入时一门学科前进 2 级（同一门）；第 6 轮没有下一轮收入
+    const palaceLevels = lastRound ? 0 : palaceIncomeLevels(p, options);
     return (
         <div className="pboard-zone pboard-income" aria-label="收入" title={title}>
             <h4 className="pboard-zone-title">收入</h4>

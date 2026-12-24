@@ -91,6 +91,7 @@ export const EVENT_DOCS: EventDocs = {
     terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形" } },
     cityFounded: { what: "组成了一座城市", common: true, fields: { seat: WHO, cityId: "第几座城市", hexes: "城里的格子", river: "隔着哪格河组的（宫殿板块 14 才有）" } },
     science: { what: "一门学科的等级变了（前进、下降都是它，看 from 和 to 谁大）", common: true, fields: { seat: WHO, discipline: "哪门学科", from: "原来几级", to: "现在几级" } },
+    scienceKeySkipped: { what: "学科到 7 级可继续前进时，玩家选择不用城市钥匙、停在 7 级", fields: { seat: WHO, discipline: "哪门学科" } },
     scholarSent: { what: "派了一个学者到学科板上", common: true, fields: { seat: WHO, discipline: "哪门学科", space: "放在第几格；\"return\" 是退回供应区的那一种" } },
     track: { what: "航行轨、改造轨前进了", common: true, fields: { seat: WHO, track: "\"sailing\" 航行轨 / \"terraforming\" 改造轨", from: "原来几级", to: "现在几级" } },
     bridgeBuilt: { what: "建了一座桥", common: true, fields: { seat: WHO, a: "桥的一头", b: "桥的另一头" } },

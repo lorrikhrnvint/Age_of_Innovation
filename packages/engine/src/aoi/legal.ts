@@ -115,6 +115,11 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 ...DISCIPLINES.map((discipline) => decide({ kind: "scienceLevels", discipline })),
                 decide({ kind: "scienceLevels", skip: true }),
             ];
+        case "scienceKey":
+            return [
+                decide({ kind: "scienceKey", useKey: true }),
+                decide({ kind: "scienceKey", useKey: false }),
+            ];
         case "bookColor":
             return bookSplits(d.count).map((books) => decide({ kind: "bookColor", books }));
         case "competency":

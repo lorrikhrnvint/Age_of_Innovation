@@ -1,8 +1,8 @@
 // 把引擎里的数据写成一句中文：资源、待决策、指令、事件。
 // labels.ts 放"一个 id 对应一个名字"的表，这里放"拼句子"的函数。
 import {
-    DISCIPLINES, FUTURIST_INCOME_ROUNDS, INNOVATION_COINS_WITHOUT_PALACE,
-    factionDef, factionModule, factionVersion, nextSetupPiece, palaceTileIncome, setupPieceChoices,
+    DISCIPLINES, FUTURIST_INCOME_ROUNDS, INNOVATION_COINS_WITHOUT_PALACE, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX,
+    factionDef, factionModule, factionVersion, nextSetupPiece, palaceTileIncome, scienceCap, setupPieceChoices,
     type ActionSpace, type FactionId, type FactionReward, type FactionRules, type FactionVersion, type GameState, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40, type LibellasTileId, type SetupOptions,
     type BonusTileId, type BookColor, type CompetencyId, type Decision, type DraftItem, type GameEvent, type HexId,
     type InnovationId, type Move, type PalaceTileId, type ResourceBundle, type Seat, type StructureType,
@@ -180,6 +180,11 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         case "bridge": return d.id.startsWith("setup-bridge-") ? "河流守卫开局：免费建一座桥（用自己的桥），选择位置"
             : d.neutral === true ? "建一座白桥（创新板块「老桥」，不占自己 3 座桥的名额）：选择位置" : "选择桥的位置";
         case "scienceLevels": return `选择一门学科前进 ${d.levels} 级`;
+        case "scienceKey": {
+            const cap = state !== undefined ? scienceCap(state, d.seat, d.discipline) : SCIENCE_MAX;
+            const to = Math.min(SCIENCE_KEY_THRESHOLD + d.levels, cap);
+            return `${DISCIPLINE_NAME[d.discipline]}已到 7 级：是否使用 1 把城市钥匙继续前进到 ${to} 级`;
+        }
         case "competency": return d.plain === true ? "选择一个能力板块（这一块不拿那一格的学科和书）"
             : d.extra === undefined ? "选择一个能力板块"
             : `选择一个能力板块（宫殿板块：那一格的学科多前进 ${d.extra.levels} 级、那种颜色的书多拿 ${d.extra.books} 本）`;
@@ -276,6 +281,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                     return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? "并建工坊" : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
                 case "bridge": return "skip" in c ? "放弃建桥" : `在 ${n.hex(c.a)} 和 ${n.hex(c.b)} 之间建桥`;
                 case "scienceLevels": return "skip" in c ? "放弃学科前进" : `选学科：${DISCIPLINE_NAME[c.discipline]}`;
+                case "scienceKey": return c.useKey ? "使用钥匙继续前进" : "不用钥匙，不前进";
                 case "bookColor": return `选书：${describeBundle({ books: c.books })}`;
                 case "competency": return `拿能力板块「${competencyLabel(c.tile, { diyTiles: n.tiles }).short}」`;
                 case "palaceTile": return `拿宫殿板块 #${c.tile}`;
@@ -368,6 +374,7 @@ export function describeEvent(e: GameEvent, n: Namer): string {
                 ? `${n.name(e.seat)}吸了 ${e.power} 能量${e.vpCost > 0 ? `，扣 ${e.vpCost} 分` : ""}`
                 : `${n.name(e.seat)}没要这 ${e.power} 能量`;
         case "science": return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}：${e.from} → ${e.to} 级`;
+        case "scienceKeySkipped": return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}停在 7 级（不用钥匙，不前进）`;
         case "cityFounded":
             return `${n.name(e.seat)}组成了城市（${e.hexes.length} 个格子${e.river === undefined ? "" : `，隔着 ${n.hex(e.river)}`}）`;
         case "track": return `${n.name(e.seat)}的${e.track === "sailing" ? "航行" : "改造"}轨：${e.from} → ${e.to} 级`;

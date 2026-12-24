@@ -17,7 +17,7 @@ import { applyNeutralBuilding, validateNeutralBuilding } from "./neutral.js";
 import { applyPlaceBuilding, validatePlaceBuilding } from "./palace.js";
 import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
-import { applyScienceLevels, validateScienceLevels } from "./science.js";
+import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
     applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, continueSetup, nextSetupPiece,
     validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet,
@@ -63,16 +63,19 @@ export function spadesInProgress(d: Decision): boolean {
  *  - 同一批里已经做了一个，剩下的那几个（begun：几次"学科前进 1 级"做了一次……）
  */
 export function decisionBusy(d: Decision): boolean {
-    return d.begun === true || d.pack?.started === true || spadesInProgress(d);
+    return d.kind === "scienceKey" || d.begun === true || d.pack?.started === true || spadesInProgress(d);
 }
 
 /**
  * 现在能回应的决策。都还没开始：decisionRun 里的哪个都行，自己挑先做哪件。
+ * 有学科钥匙决定（scienceKey）时优先处理，避免同一门学科还在等是否用钥匙就被别的决定继续推；
  * 有一件事开始了、还没做完（decisionBusy）：只能接着做它，做完或放弃之前别的都不能动。
  * 宫殿板块 15 的三份奖励不能混着做，也是这一条管的
  */
 export function decisionGroup(state: GameState): Decision[] {
     const run = decisionRun(state);
+    const keys = run.filter((d) => d.kind === "scienceKey");
+    if (keys.length > 0) return keys;
     const busy = run.filter(decisionBusy);
     return busy.length > 0 ? busy : run;
 }
@@ -137,6 +140,7 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
         case "scienceLevels":
             if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
             return validateScienceLevels(state, seat, choice.discipline);
+        case "scienceKey": return validateScienceKey(state, seat);
         case "competency": return validateCompetency(state, seat, choice.tile);
         case "spades":
             if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
@@ -192,6 +196,7 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
         case "leech": return applyLeech(state, seat, choice.accept);
         case "palaceTile": return applyPalaceTile(state, seat, choice.tile);
         case "scienceLevels": return "skip" in choice ? applySkip(state) : applyScienceLevels(state, seat, choice.discipline);
+        case "scienceKey": return applyScienceKey(state, seat, choice.useKey);
         case "competency": return applyCompetency(state, seat, choice.tile);
         case "spades": return "skip" in choice ? applySkipSpades(state) : applySpades(state, seat, choice.hex, choice.build, choice.flight, choice.tunnel, spadesHow(choice))
         case "bridge": return "skip" in choice ? applySkip(state) : applyBridge(state, seat, choice.a, choice.b);

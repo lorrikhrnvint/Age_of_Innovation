@@ -914,15 +914,27 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 
 /* ---------- 终局计分：一张计分表，盖在桌面上 ---------- */
 .finalsheet {
-    width: min(880px, calc(100vw - 48px)); max-height: calc(100vh - 48px);
+    width: min(960px, calc(100vw - 40px)); max-height: calc(100vh - 40px);
     padding: 0; color: var(--text); background: rgba(17, 24, 35, .98);
     border: 1px solid var(--line-strong); border-radius: 14px;
     box-shadow: 0 24px 60px rgba(0,0,0,.6);
+    display: flex; flex-direction: column; overflow: hidden;
 }
+.finalsheet:not([open]) { display: none; }
 .finalsheet::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(4px); }
-.finalsheet-head { padding: 22px 28px 14px; border-bottom: 1px solid var(--line); }
-.finalsheet-head h2 { margin: 0; font: 700 26px/1.2 var(--serif); letter-spacing: .06em; }
-.finalsheet-winner { margin-top: 4px; font-size: 16px; color: var(--pick); }
+.finalsheet-head { flex: none; padding: 18px 26px 14px; border-bottom: 1px solid var(--line); }
+.finalsheet-head-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; }
+.finalsheet-head h2 { margin: 0; font: 700 24px/1.2 var(--serif); letter-spacing: .06em; }
+.finalsheet-winner { margin: 4px 0 0; font-size: 15px; color: var(--pick); }
+.finalsheet-tabs { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(255,255,255,.05); border: 1px solid var(--line); }
+.finalsheet-tab {
+    padding: 6px 14px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--text-2); font: 600 13px/1.2 var(--sans); cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.finalsheet-tab:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.finalsheet-tab.is-on { background: rgba(255,241,208,.16); color: var(--pick); box-shadow: inset 0 0 0 1px rgba(255,241,208,.28); }
+.finalsheet-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
 .finalsheet-table { width: 100%; border-collapse: collapse; }
 .finalsheet-table th, .finalsheet-table td { padding: 10px 14px; text-align: right; vertical-align: middle; }
 .finalsheet-table thead th { padding-top: 12px; padding-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line); }
@@ -940,8 +952,116 @@ td.finalsheet-rank { font: 700 22px var(--sans); }
 .finalsheet-pts small { max-width: 13em; font-size: 11px; line-height: 1.35; color: var(--text-2); }
 .finalsheet-zero b { color: var(--text-3); font-weight: 400; }
 td.finalsheet-total { font: 800 28px/1 var(--sans); color: #FFFFFF; }
-.finalsheet-foot { display: flex; align-items: flex-end; gap: 24px; padding: 14px 28px 20px; }
-.finalsheet-foot p { flex: 1; max-width: 60em; font-size: 12px; color: var(--text-2); }
+.finalsheet-foot { flex: none; display: flex; align-items: flex-end; gap: 24px; padding: 12px 26px 16px; border-top: 1px solid var(--line); }
+.finalsheet-foot p { flex: 1; margin: 0; max-width: 64em; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+
+/* 终局弹窗 · Tab 2：BGA 风格数值统计表 */
+.fs-stats-wrap { overflow-x: auto; }
+.fs-stats-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.fs-stats-table th, .fs-stats-table td { padding: 8px 14px; border-bottom: 1px solid rgba(255,255,255,.06); vertical-align: middle; }
+.fs-stats-table thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: rgba(17, 24, 35, .98); border-bottom: 1px solid var(--line);
+    padding-top: 10px; padding-bottom: 10px;
+}
+.fs-stats-metric {
+    position: sticky; left: 0; z-index: 1;
+    text-align: left; font-weight: 500; color: var(--text-2); white-space: nowrap;
+    background: rgba(17, 24, 35, .98); min-width: 10.5em;
+}
+.fs-stats-table thead .fs-stats-metric { z-index: 3; font-size: 12px; font-weight: 600; }
+.fs-stats-player { text-align: right; border-top: 3px solid var(--seat); }
+.fs-stats-who { display: inline-flex; align-items: center; gap: 8px; text-align: left; }
+.fs-stats-who b { display: block; font-size: 13.5px; line-height: 1.2; color: var(--text); white-space: nowrap; }
+.fs-stats-who small { display: block; font-size: 11px; font-weight: 400; color: var(--text-2); white-space: nowrap; }
+.fs-stats-sec th {
+    padding: 7px 14px; text-align: left; font-size: 11.5px; font-weight: 700; letter-spacing: .06em;
+    color: var(--pick); background: rgba(255,241,208,.07); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.fs-stats-val { text-align: right; white-space: nowrap; }
+.fs-stats-val b { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
+.fs-stats-val small { display: block; font-size: 11px; color: var(--text-3); margin-top: 1px; }
+.fs-stats-zero b { color: var(--text-3); font-weight: 400; }
+.fs-stats-neg b { color: #FF9B8A; }
+.fs-stats-best b { color: var(--pick); font-weight: 700; }
+.fs-stats-em td, .fs-stats-em th { background: rgba(255,241,208,.06); border-top: 1px solid var(--line-strong); }
+.fs-stats-em .fs-stats-metric { color: var(--text); font-weight: 700; background: #1c222a; }
+.fs-stats-em .fs-stats-val b { font-size: 18px; font-weight: 800; color: #FFFFFF; }
+
+/* 终局弹窗 · Tab 3：数值曲线（左侧竖向 tab 切换分数与各类建筑曲线） */
+.fs-curve { padding: 14px 22px 18px; display: flex; flex-direction: column; gap: 12px; }
+.fs-curve-layout { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 16px; align-items: start; }
+.fs-curve-nav {
+    display: flex; flex-direction: column; gap: 4px;
+    padding-right: 12px; border-right: 1px solid var(--line);
+}
+.fs-curve-nav-item {
+    width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--text-2); font: 500 13px/1.25 var(--sans); text-align: left; cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.fs-curve-nav-item:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.fs-curve-nav-item.is-on { background: rgba(255,241,208,.15); color: var(--pick); font-weight: 600; box-shadow: inset 0 0 0 1px rgba(255,241,208,.26); }
+.fs-curve-nav-item.is-split { margin-top: 6px; position: relative; }
+.fs-curve-nav-item.is-split::before {
+    content: ""; position: absolute; left: 4px; right: 4px; top: -5px; height: 1px; background: var(--line);
+}
+.fs-curve-main { min-width: 0; }
+.fs-curve-block { display: flex; flex-direction: column; gap: 10px; }
+.fs-curve-heading { margin: 0; font-size: 13.5px; font-weight: 700; letter-spacing: .04em; color: var(--pick); }
+.fs-curve-legend { display: flex; flex-wrap: wrap; gap: 8px; }
+.fs-curve-chip {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px;
+    border-radius: 999px; border: 1px solid var(--line); background: rgba(255,255,255,.04);
+    color: var(--text); font-size: 12.5px; cursor: pointer; transition: opacity .15s, border-color .15s, background .15s;
+}
+.fs-curve-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.fs-curve-chip b { font-weight: 600; }
+.fs-curve-chip small { color: var(--text-2); font-size: 11.5px; }
+.fs-curve-chip span { color: var(--pick); font-weight: 700; }
+.fs-curve-chip.is-focus { border-color: var(--pick); background: rgba(255,241,208,.12); }
+.fs-curve-chip.is-dim { opacity: .4; }
+.fs-curve-stage { position: relative; width: 100%; }
+.fs-curve-svg { display: block; width: 100%; height: auto; }
+.fs-curve-grid { stroke: rgba(255,255,255,.08); stroke-width: 1; }
+.fs-curve-axis { stroke: rgba(255,255,255,.22); stroke-width: 1; }
+.fs-curve-final-sep { stroke: rgba(255,241,208,.22); stroke-width: 1; stroke-dasharray: 4 4; }
+.fs-curve-cursor { stroke: rgba(255,241,208,.45); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.fs-curve-tick { fill: var(--text-2); font: 500 11.5px var(--sans); }
+.fs-curve-tick-on { fill: var(--pick); font-weight: 700; }
+.fs-curve-series { transition: opacity .15s; }
+.fs-curve-series.is-dim { opacity: .18; }
+.fs-curve-hit { fill: transparent; cursor: pointer; outline: none; }
+.fs-curve-tip {
+    position: absolute; top: 8px; transform: translateX(-50%); pointer-events: none; z-index: 5;
+    min-width: 164px; padding: 8px 10px; border-radius: 8px;
+    background: rgba(11, 16, 24, .95); border: 1px solid var(--line-strong);
+    box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    display: flex; flex-direction: column; gap: 4px; font-size: 12px;
+}
+.fs-curve-tip-title { font-weight: 700; color: var(--pick); padding-bottom: 3px; border-bottom: 1px solid rgba(255,255,255,.08); }
+.fs-curve-tip-row { display: flex; align-items: center; gap: 6px; }
+.fs-curve-tip-row i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.fs-curve-tip-name { flex: 1; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-curve-tip-row b { color: #FFFFFF; font-weight: 700; }
+.fs-curve-tip-row em { font-style: normal; font-size: 11px; min-width: 2.6em; text-align: right; }
+.fs-delta-up { color: #7CEFA6; }
+.fs-delta-down { color: #FF9B8A; }
+
+.fs-curve-table-wrap { overflow-x: auto; border-top: 1px solid var(--line); padding-top: 10px; }
+.fs-curve-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.fs-curve-table th, .fs-curve-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid rgba(255,255,255,.06); white-space: nowrap; }
+.fs-curve-table thead th { color: var(--text-2); font-size: 11.5px; font-weight: 600; }
+.fs-curve-table tbody tr { cursor: pointer; transition: opacity .15s, background .15s; }
+.fs-curve-table tbody tr:hover { background: rgba(255,255,255,.04); }
+.fs-curve-table tbody tr.is-focus { background: rgba(255,241,208,.08); }
+.fs-curve-table tbody tr.is-dim { opacity: .38; }
+.fs-curve-row-who { display: inline-flex; align-items: center; gap: 7px; }
+.fs-curve-row-who i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.fs-curve-row-who b { color: var(--text); font-weight: 600; }
+.fs-curve-table td b { display: block; color: var(--text); font-weight: 600; }
+.fs-curve-table td small { display: block; font-size: 10.5px; color: var(--text-3); }
+.fs-curve-td-final b { color: var(--pick); font-weight: 800; }
 
 /* ---------- 动画 ----------
    都是一次性的：元素刚出现、或者刚加上某个 class 的时候播一遍。哪些东西"刚变了"由 anim.tsx 比较前后两次的游戏状态算出来 */
@@ -1192,10 +1312,17 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .m-log > .side-log { padding: 0 10px 10px; max-height: 60vh; overflow: auto; }
 
 /* 终局计分表：手机上占满屏幕，表格横着滚 */
-.table-mobile .finalsheet { width: calc(100vw - 12px); max-height: calc(100vh - 12px); overflow: auto; }
+.table-mobile .finalsheet { width: calc(100vw - 12px); max-height: calc(100vh - 12px); }
 .table-mobile .finalsheet-head, .table-mobile .finalsheet-foot { padding-left: 14px; padding-right: 14px; }
 .table-mobile .finalsheet-foot { flex-wrap: wrap; }
 .table-mobile .finalsheet-table th, .table-mobile .finalsheet-table td { padding: 8px 6px; }
+.table-mobile .fs-stats-table th, .table-mobile .fs-stats-table td { padding: 7px 8px; }
+.table-mobile .fs-curve { padding: 10px 12px 14px; }
+.table-mobile .fs-curve-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.table-mobile .fs-curve-nav { flex-direction: row; flex-wrap: wrap; padding-right: 0; padding-bottom: 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+.table-mobile .fs-curve-nav-item { width: auto; padding: 5px 9px; font-size: 12px; }
+.table-mobile .fs-curve-nav-item.is-split { margin-top: 0; }
+.table-mobile .fs-curve-nav-item.is-split::before { display: none; }
 
 /* ======================================================================
    自动吸能（AutoLeechMenu.tsx）：联机对局顶栏上的按钮和点开的小面板
@@ -1204,7 +1331,7 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .aoi-root .autoleech-on { color: var(--accent); }
 .autoleech-panel {
     position: absolute; z-index: 45; top: calc(100% + 8px); right: 0;
-    width: min(340px, calc(100vw - 24px)); white-space: normal; text-align: left;
+    width: min(370px, calc(100vw - 24px)); white-space: normal; text-align: left;
 }
 .autoleech-note, .autoleech-explain { font-size: 12px; line-height: 1.5; color: var(--text-2); }
 .autoleech-explain { padding: 6px 8px; border-radius: 6px; background: rgba(92, 200, 240, .08); color: var(--text); }

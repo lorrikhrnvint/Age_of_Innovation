@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 49; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）
+export const CONTRACT_VERSION = 50; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件
 
 // ---------- 基础 ----------
 
@@ -685,6 +685,7 @@ export type Decision =
     | (DecisionBase & { kind: "spades"; spades: number; canBuild: boolean; firstHex?: HexId; flown?: boolean; tunneled?: boolean; freeWorkshop?: boolean; reach?: number; anyHome?: true })
     | (DecisionBase & { kind: "bridge"; neutral?: true })   // 建桥；neutral：建的是白桥（创新板块"老桥"），不占名额
     | (DecisionBase & { kind: "scienceLevels"; levels: number })    // 选科学轨前进
+    | (DecisionBase & { kind: "scienceKey"; discipline: Discipline; levels: number }) // 学科到 7 级且有空余城市钥匙：选择是否使用钥匙继续前进
     /** 选能力板块。extra：拿到的这块那一格的学科多前进几级、那种颜色的书多拿几本（宫殿板块 5 的 DIY 版）；平常不写 */
     // extra：宫殿板块 5（DIY 版）这一格多给的学科、书；plain（M7-4）：这一块不拿那一格的学科和书（混沌法师建出学校另拿的那块），写了 extra 也不给
     | (DecisionBase & { kind: "competency"; options: CompetencyId[]; extra?: { levels: number; books: number }; plain?: true })
@@ -737,6 +738,7 @@ export type DecisionChoice =
     | { kind: "bridge"; skip: true } // 放弃建桥
     | { kind: "scienceLevels"; discipline: Discipline }
     | { kind: "scienceLevels"; skip: true } // 放弃前进
+    | { kind: "scienceKey"; useKey: boolean } // 学科到 7 级时：使用钥匙继续前进 / 不用钥匙不前进
     | { kind: "bookColor"; books: Partial<Record<Discipline, number>> }
     | { kind: "draftPick"; item: DraftItem }
     | { kind: "competency"; tile: CompetencyId }
@@ -834,6 +836,7 @@ export type GameEvent =
     | { type: "bridgeBuilt"; seat: Seat; a: HexId; b: HexId }   // 建桥
     | { type: "leech"; seat: Seat; from: Seat; power: number; vpCost: number; accepted: boolean }   // 吸能结果
     | { type: "science"; seat: Seat; discipline: Discipline; from: number; to: number } // 学科前进
+    | { type: "scienceKeySkipped"; seat: Seat; discipline: Discipline } // 学科到 7 级且可继续前进时，选择不用钥匙不前进
     | { type: "cityFounded"; seat: Seat; cityId: number; hexes: HexId[]; river?: HexId }   // 组成城市（river：隔着这格河，宫殿板块 14）
     | { type: "track"; seat: Seat; track: "sailing" | "terraforming"; from: number; to: number }   // 航行轨、改造轨前进
     | { type: "scholarSent"; seat: Seat; discipline: Discipline; space: number | "return" }   // 派学者

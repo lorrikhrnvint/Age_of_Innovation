@@ -6,6 +6,9 @@ import { api } from "./account.ts";
 
 export type { AutoLeech } from "@aoi/backend/accounts/prefs";
 
+/** upTo 写这个表示"自动完全不吸"（和服务器的 NEVER 一样） */
+export const LEECH_NONE = 1;
+
 /** upTo 写这个表示"都吸"（和服务器的 ALWAYS 一样） */
 export const LEECH_ALWAYS = 99;
 
@@ -49,8 +52,9 @@ export async function saveAutoLeech(autoLeech: AutoLeech, onSaved?: () => void) 
     }
 }
 
-/** 按钮上的一句："关"、"≤3 点"、"都吸" */
+/** 按钮上的一句："关"、"全不吸"、"≤3 点"、"都吸" */
 export function autoLeechLabel(s: AutoLeech | undefined): string {
     if (s === undefined || s.upTo <= 0) return "关";
+    if (s.upTo === LEECH_NONE) return "全不吸";
     return s.upTo >= LEECH_ALWAYS ? "都吸" : `≤${s.upTo} 点`;
 }

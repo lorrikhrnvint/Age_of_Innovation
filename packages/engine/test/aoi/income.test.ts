@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
-    collectIncome, incomeOf, type GameState, type PlayerState,
+    applyMove, collectIncome, incomeOf, startRound, type GameState, type PlayerState,
 } from "../../src/aoi/index.ts";
+import { readyGame, seatOf, withPlayer } from "./fixtures.ts";
 
 function player(overrides: Partial<PlayerState> = {}): PlayerState {
     return {
@@ -94,5 +95,61 @@ describe("collectIncome", () => {
         collectIncome(state);
         expect(state.players[0].tools).toBe(0);
         expect(state.pending).toEqual([]);
+    });
+    it("按本轮行动顺序（turnOrder）结算收入与排队学科/选书决策", () => {
+        const ordered = {
+            round: 3,
+            turnOrder: [2, 0, 1],
+            pending: [],
+            players: [
+                player({ seat: 0, competencies: ["incomeToolLevel"] }),
+                player({ seat: 1, competencies: ["incomeToolLevel"] }),
+                player({ seat: 2, competencies: ["incomeToolLevel"] }),
+            ],
+        } as unknown as GameState;
+        const next = collectIncome(ordered);
+        expect(next.pending.map((d) => d.seat)).toEqual([2, 0, 1]);
+    });
+    it("回合收入阶段先手玩家先结算学科收入：两人都 11 级时先手先抢到 12 级", () => {
+        const base = readyGame();
+        const plains = seatOf(base, "plains");
+        const swamp = seatOf(base, "swamp");
+        const forest = seatOf(base, "forest");
+        let s: GameState = {
+            ...base,
+            round: 2,
+            phase: "income",
+            turn: null,
+            turnOrder: [swamp, plains, forest],
+        };
+        s = withPlayer(s, plains, { competencies: ["incomeToolLevel"], science: { banking: 11, law: 0, engineering: 0, medicine: 0 }, keys: 1 });
+        s = withPlayer(s, swamp, { competencies: ["incomeToolLevel"], science: { banking: 11, law: 0, engineering: 0, medicine: 0 }, keys: 1 });
+
+        const started = startRound(s);
+        // 收入事件与待决策队列都按 turnOrder（swamp 在前，plains 在后）排
+        const incomeSeats = started.events.filter((e) => e.type === "resources" && e.reason === "income").map((e) => "seat" in e ? e.seat : -1);
+        expect(incomeSeats).toEqual([swamp, plains, forest]);
+        expect(started.state.pending.map((d) => d.seat)).toEqual([swamp, plains]);
+
+        // 先手 swamp 先结算并占住 12 级，后手 plains 只能停在 11 级
+        const afterSwamp = applyMove(started.state, swamp, { t: "decide", id: started.state.pending[0].id, choice: { kind: "scienceLevels", discipline: "banking" } }).state;
+        expect(afterSwamp.players[swamp].science.banking).toBe(12);
+        expect(afterSwamp.board.level12.banking).toBe(swamp);
+        const afterPlains = applyMove(afterSwamp, plains, { t: "decide", id: afterSwamp.pending[0].id, choice: { kind: "scienceLevels", discipline: "banking" } }).state;
+        expect(afterPlains.players[plains].science.banking).toBe(11);
+    });
+    it("老对局（contractVersion < 50）：保持按座位号顺序结算，不影响老对局回放", () => {
+        const legacy = {
+            contractVersion: 49,
+            round: 3,
+            turnOrder: [2, 0, 1],
+            pending: [],
+            players: [
+                player({ seat: 0, competencies: ["incomeToolLevel"] }),
+                player({ seat: 1, competencies: ["incomeToolLevel"] }),
+                player({ seat: 2, competencies: ["incomeToolLevel"] }),
+            ],
+        } as unknown as GameState;
+        expect(collectIncome(legacy).pending.map((d) => d.seat)).toEqual([0, 1, 2]);
     });
 });

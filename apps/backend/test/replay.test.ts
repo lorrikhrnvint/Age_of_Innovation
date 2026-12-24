@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applyMove, createGame, getLegalMoves, type GameState, type Move, type Seat, type SetupOptions } from "@aoi/engine/aoi";
+import { CONTRACT_VERSION, applyMove, createGame, getLegalMoves, type GameState, type Move, type Seat, type SetupOptions } from "@aoi/engine/aoi";
 import { recordGame, recordedGameJson, replay } from "../src/rooms/replay.js";
 import type { SavedGame } from "../src/rooms/store.js";
 
@@ -32,8 +32,8 @@ function playRandom(options: SetupOptions, seed: string, steps: number) {
 
 const options: SetupOptions = { playerCount: 3, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" } };
 
-function saved(moves: { seat: Seat; move: Move }[]): SavedGame {
-    return { code: "ABCDE", options, seed: "replay-test", seats: [], contractVersion: 8, moves };
+function saved(moves: { seat: Seat; move: Move }[], contractVersion = CONTRACT_VERSION): SavedGame {
+    return { code: "ABCDE", options, seed: "replay-test", seats: [], contractVersion, moves };
 }
 
 describe("replay：用存档把局面重新算出来", () => {
@@ -55,13 +55,28 @@ describe("replay：用存档把局面重新算出来", () => {
         broken[4] = { seat: broken[4].seat, move: { t: "pass", bonusTile: null } };
         expect(() => replay(saved(broken))).toThrow("第 5 步");
     });
+    it("老对局（contractVersion < 50）：按旧规则重放（不排 scienceKey，不改变收入结算顺序）", () => {
+        const random = randomFrom(7);
+        let state = createGame(options, "legacy-49", 49);
+        const moves: { seat: Seat; move: Move }[] = [];
+        for (let i = 0; i < 400 && state.phase !== "ended"; i++) {
+            const seat = state.pending[0]?.seat ?? state.turn!.seat;
+            const legal = getLegalMoves(state, seat);
+            expect(legal.some((m) => m.t === "decide" && m.choice.kind === "scienceKey")).toBe(false);
+            const move = legal.find((m) => m.t === "endTurn") ?? legal[Math.floor(random() * legal.length)];
+            state = applyMove(state, seat, move).state;
+            moves.push({ seat, move });
+        }
+        const replayed = replay({ code: "OLD49", options, seed: "legacy-49", seats: [], contractVersion: 49, moves });
+        expect(replayed.state).toEqual(state);
+    });
 });
 
 describe("recordGame：把打完的一局导出来", () => {
     const two: SetupOptions = { playerCount: 2, mapId: "aoi-base", setupMode: { kind: "sets" } };
     const finished = playRandom(two, "record-test", 5000);
     const game: SavedGame = {
-        code: "FGHJK", options: two, seed: "record-test", contractVersion: 15, moves: finished.moves,
+        code: "FGHJK", options: two, seed: "record-test", contractVersion: CONTRACT_VERSION, moves: finished.moves,
         seats: [{ seat: 0, nickname: "甲", seatToken: "secret-0" }, { seat: 1, nickname: "乙", seatToken: "secret-1" }],
     };
 

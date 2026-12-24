@@ -3,7 +3,7 @@
 import { describe, it, expect } from "vitest";
 import type { GameState } from "@aoi/engine/aoi";
 import { autoLeechChoice, autoLeechMove } from "../src/rooms/autoLeech.js";
-import { ALWAYS, AUTO_LEECH_OFF, readPrefs, type AutoLeech } from "../src/accounts/prefs.js";
+import { ALWAYS, AUTO_LEECH_OFF, NEVER, readPrefs, type AutoLeech } from "../src/accounts/prefs.js";
 import { GameStore } from "../src/rooms/store.js";
 import { AccountStore } from "../src/accounts/accountStore.js";
 
@@ -20,9 +20,11 @@ const set = (upTo: number, over: AutoLeech["over"] = "ask", lastRound = true): A
 describe("自动吸能：该怎么回应", () => {
     const s = stateWith(3, false, []);
 
-    it("关着：都留给自己点", () => {
+    it("关着：平时留给自己点；自动完全不吸（NEVER）：一律自动拒绝", () => {
         expect(autoLeechChoice(AUTO_LEECH_OFF, { power: 2 }, s, 1)).toBeNull();
         expect(autoLeechChoice(set(0, "decline"), { power: 5 }, s, 1)).toBeNull();
+        expect(autoLeechChoice(set(NEVER, "ask", false), { power: 2 }, s, 1)).toBe(false);
+        expect(autoLeechChoice(set(NEVER, "ask", false), { power: 6 }, s, 1)).toBe(false);
     });
 
     it("不超过设的点数就吸；超过的看设置：问我，或者不吸", () => {
@@ -33,10 +35,13 @@ describe("自动吸能：该怎么回应", () => {
         expect(autoLeechChoice(set(ALWAYS), { power: 9 }, s, 1)).toBe(true);
     });
 
-    it("第 6 轮自己 pass 了：当作超过（开着这一项时）；没 pass、别的轮、关了这一项照常", () => {
+    it("第 6 轮自己 pass 后：默认自动拒绝扣分吸能（即便开关关着或超过的选问我）；没 pass、别的轮、取消勾选时照常", () => {
         const passed6 = stateWith(6, true, []);
-        expect(autoLeechChoice(set(3), { power: 2 }, passed6, 1)).toBeNull();
+        expect(autoLeechChoice(AUTO_LEECH_OFF, { power: 2 }, passed6, 1)).toBe(false);
+        expect(autoLeechChoice(set(3), { power: 2 }, passed6, 1)).toBe(false);
         expect(autoLeechChoice(set(3, "decline"), { power: 2 }, passed6, 1)).toBe(false);
+        expect(autoLeechChoice(set(ALWAYS), { power: 5 }, passed6, 1)).toBe(false);
+        expect(autoLeechChoice(set(0, "ask", false), { power: 2 }, passed6, 1)).toBeNull();
         expect(autoLeechChoice(set(3, "ask", false), { power: 2 }, passed6, 1)).toBe(true);
         expect(autoLeechChoice(set(3), { power: 2 }, stateWith(6, false, []), 1)).toBe(true);
         expect(autoLeechChoice(set(3), { power: 2 }, stateWith(5, true, []), 1)).toBe(true);

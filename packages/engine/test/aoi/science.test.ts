@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-    advanceScience, applyDecide, gainPower, scienceCap, validateDecide, type GameState,
+    advanceScience, applyDecide, applyMove, gainPower, scienceCap, validateDecide, type GameState,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, withPlayer } from "./fixtures.ts";
 
@@ -52,8 +52,69 @@ describe("城市钥匙和 12 级", () => {
         expect(scienceCap(lawAt(6), plains, "law")).toBe(7);
         expect(advanceScience(lawAt(6), plains, "law", 3).state.players[plains].science.law).toBe(7);
     });
-    it("有 1 把钥匙：可以越过 7 级", () => {
-        expect(advanceScience(lawAt(6, 1), plains, "law", 3).state.players[plains].science.law).toBe(9);
+    it("有 1 把钥匙：先推到 7 级并询问是否使用钥匙；选使用钥匙越过 7 级，选不用钥匙停在 7 级并在日志标识", () => {
+        const paused = advanceScience(lawAt(6, 1), plains, "law", 3);
+        expect(paused.state.players[plains].science.law).toBe(7);
+        expect(paused.state.pending).toHaveLength(1);
+        expect(paused.state.pending[0]).toMatchObject({ seat: plains, kind: "scienceKey", discipline: "law", levels: 2 });
+
+        const d = paused.state.pending[0];
+        expect(validateDecide(paused.state, plains, d.id, { kind: "scienceKey", useKey: true })).toBeNull();
+        expect(validateDecide(paused.state, swamp, d.id, { kind: "scienceKey", useKey: true })).toBe("not-your-decision");
+
+        // 选择使用钥匙：从 7 级继续前进到 9 级
+        const used = applyDecide(paused.state, plains, { kind: "scienceKey", useKey: true });
+        expect(used.state.players[plains].science.law).toBe(9);
+        expect(used.state.pending).toEqual([]);
+        expect(used.events).toContainEqual({ type: "science", seat: plains, discipline: "law", from: 7, to: 9 });
+
+        // 选择不用钥匙：停在 7 级、保留钥匙，并在事件中标识
+        const skipped = applyDecide(paused.state, plains, { kind: "scienceKey", useKey: false });
+        expect(skipped.state.players[plains].science.law).toBe(7);
+        expect(skipped.state.pending).toEqual([]);
+        expect(scienceCap(skipped.state, plains, "law")).toBe(12);
+        expect(skipped.events).toEqual([{ type: "scienceKeySkipped", seat: plains, discipline: "law" }]);
+    });
+    it("已在 7 级且有空余钥匙再前进：排 scienceKey，两门同时到 7 级只有 1 把钥匙时用掉一把后另一门自动清理", () => {
+        const g = withPlayer(game, plains, { science: { banking: 7, law: 7, engineering: 0, medicine: 0 }, keys: 1 });
+        const step1 = advanceScience(g, plains, "banking", 1).state;
+        const step2 = advanceScience(step1, plains, "law", 1).state;
+        expect(step2.pending.map((d) => d.kind === "scienceKey" ? d.discipline : null)).toEqual(["banking", "law"]);
+
+        // 银行不用钥匙 -> 法律仍可选择使用钥匙
+        const skipBanking = applyMove(step2, plains, { t: "decide", id: step2.pending[0].id, choice: { kind: "scienceKey", useKey: false } });
+        expect(skipBanking.events).toContainEqual({ type: "scienceKeySkipped", seat: plains, discipline: "banking" });
+        expect(skipBanking.state.pending).toHaveLength(1);
+        const useLaw = applyMove(skipBanking.state, plains, { t: "decide", id: skipBanking.state.pending[0].id, choice: { kind: "scienceKey", useKey: true } });
+        expect(useLaw.state.players[plains].science).toMatchObject({ banking: 7, law: 8 });
+        expect(useLaw.state.pending).toEqual([]);
+
+        // 银行用掉唯一钥匙 -> 法律的 scienceKey 自动移出队列
+        const useBanking = applyMove(step2, plains, { t: "decide", id: step2.pending[0].id, choice: { kind: "scienceKey", useKey: true } });
+        expect(useBanking.state.players[plains].science).toMatchObject({ banking: 8, law: 7 });
+        expect(useBanking.state.pending).toEqual([]);
+    });
+    it("收入阶段用钥匙升到 9 级：当场补发 9 级学科收入；不用钥匙则不发", () => {
+        const g: GameState = {
+            ...withPlayer(game, plains, { science: { ...p.science, banking: 7 }, keys: 1 }),
+            phase: "income",
+            turn: { seat: plains, mainActionDone: false, builtHexes: [] },
+        };
+        const paused = advanceScience(g, plains, "banking", 2).state;
+        const used = applyDecide(paused, plains, { kind: "scienceKey", useKey: true });
+        expect(used.state.players[plains].science.banking).toBe(9);
+        expect(used.state.players[plains].coins).toBe(g.players[plains].coins + 3);
+        expect(used.events).toContainEqual({ type: "resources", seat: plains, delta: { coins: 3 }, reason: "scienceIncome" });
+
+        const skipped = applyDecide(paused, plains, { kind: "scienceKey", useKey: false });
+        expect(skipped.state.players[plains].science.banking).toBe(7);
+        expect(skipped.state.players[plains].coins).toBe(g.players[plains].coins);
+    });
+    it("老对局（contractVersion < 50）：有钥匙时直接越过 7 级，不排 scienceKey 决策", () => {
+        const legacy = { ...lawAt(6, 1), contractVersion: 49 };
+        const result = advanceScience(legacy, plains, "law", 3);
+        expect(result.state.players[plains].science.law).toBe(9);
+        expect(result.state.pending).toEqual([]);
     });
     it("唯一的钥匙已经用在银行学上：法律还是只能到 7", () => {
         const g = withPlayer(lawAt(6, 1), plains, { science: { ...p.science, banking: 8, law: 6 } });

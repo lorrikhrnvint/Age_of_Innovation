@@ -1,7 +1,7 @@
 // 同一个人的几个待决定并列（引擎的 decisionRun / decisionGroup）：界面上并排几个按钮，点哪个先做哪个。
 // 这里管三件事：按钮上写什么（来源：做什么）、哪几个决定合成一个按钮、记住操作的人选了哪个。
 import { ALL_COMPETENCY_IDS, decisionBusy, decisionGroup, focusDecision, type Decision, type GameState } from "@aoi/engine/aoi";
-import { REWARD_PACKAGE_LABEL, STRUCTURE_NAME } from "./labels.ts";
+import { DISCIPLINE_NAME, REWARD_PACKAGE_LABEL, STRUCTURE_NAME } from "./labels.ts";
 
 /**
  * 这个决定是哪里来的：城市板块、能力板块、创新板块、宫殿板块、派系能力、学科奖励、收入。
@@ -36,6 +36,7 @@ function what(d: Decision): string {
             return `${d.spades} 把免费铲子${d.freeWorkshop === true ? " + 免费工坊" : ""}`;
         case "bridge": return d.neutral === true ? "建白桥" : "建桥";
         case "scienceLevels": return `学科前进 ${d.levels} 级`;
+        case "scienceKey": return `${DISCIPLINE_NAME[d.discipline]}是否用钥匙`;
         case "competency":
             // 带 plain 的那一块不给那一格的学科和书，和普通"选能力板块"效果不同，不合成一个"还剩 2 次"按钮，并列展示让玩家自己选先拿哪块
             return d.plain === true ? "选能力板块（这一块不拿那一格的学科和书）"
@@ -67,7 +68,7 @@ function what(d: Decision): string {
 export function decisionKey(d: Decision): string {
     const variant = d.kind === "competency"
         ? d.plain === true ? "plain" : d.extra !== undefined ? `extra:${d.extra.levels}:${d.extra.books}` : ""
-        : "";
+        : d.kind === "scienceKey" ? d.discipline : "";
     return `${decisionSource(d) ?? ""}|${d.kind}|${d.pack?.part ?? ""}|${variant}`;
 }
 
@@ -106,6 +107,7 @@ export interface DecisionTab {
 
 /** 灰按钮上的原因：blocker 是做到一半的那件事（引擎的 decisionBusy），做完或放弃之前别的都不能做 */
 function lockedHint(blocker: Decision): string {
+    if (blocker.kind === "scienceKey") return `先决定${DISCIPLINE_NAME[blocker.discipline]}是否使用钥匙前进`;
     if (blocker.pack !== undefined) return `先把「${REWARD_PACKAGE_LABEL[blocker.pack.part]}」做完（或者放弃）`;
     if (blocker.kind === "spades") return "先把正在用的这次免费铲子整个做完（多的铲子用完或者放弃，建不建工坊也定了）";
     return `先把剩下的「${what(blocker)}」做完（或者放弃）`;

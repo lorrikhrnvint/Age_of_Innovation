@@ -296,6 +296,8 @@ export function fastForwardToActionsPhase(state: GameState): GameState {
             move = bestDisc !== null
                 ? { t: "decide", id: d.id, choice: { kind: "scienceLevels", discipline: bestDisc } }
                 : { t: "decide", id: d.id, choice: { kind: "scienceLevels", skip: true } };
+        } else if (d.kind === "scienceKey") {
+            move = { t: "decide", id: d.id, choice: { kind: "scienceKey", useKey: true } };
         } else if (d.kind === "spades") {
             let bestHex: HexId | null = null;
             let bestDist = 99;

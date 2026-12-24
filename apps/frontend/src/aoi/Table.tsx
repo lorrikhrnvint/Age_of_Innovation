@@ -240,7 +240,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     // 公共版图哪一页上有要操作的人点的东西
     const tabWants: Record<PublicTab, boolean> = {
-        science: myDecision?.kind === "scienceLevels",
+        science: myDecision?.kind === "scienceLevels" || myDecision?.kind === "scienceKey",
         display: myDecision?.kind === "competency",
         supply: (passing && canAct) || myDecision?.kind === "cityTile" || myDecision?.kind === "palaceTile",
     };
@@ -375,7 +375,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     const overlays = (
         <>
-            {ended && showFinal && <FinalScoreSheet state={state} name={name} onClose={() => setShowFinal(false)} />}
+            {ended && showFinal && <FinalScoreSheet state={state} name={name} log={log} onClose={() => setShowFinal(false)} />}
 
             {(notice || missing.length > 0) && (
                 <div className="toasts">
@@ -474,7 +474,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
         ? <SetupPanel state={state} actor={actor} name={name} send={send} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
-            income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} />;
+            income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round} />;
 
     if (mobile) {
         // 手机：一列往下排，顺序照 BGA：顶栏 → 玩家 → 行动（吸在顶上）→ 地图 → 规划板 → 公共版图 → 日志

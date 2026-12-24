@@ -60,6 +60,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("bridge"), skip: z.literal(true) }),
     z.object({ kind: z.literal("scienceLevels"), discipline: Discipline }),
     z.object({ kind: z.literal("scienceLevels"), skip: z.literal(true) }),
+    z.object({ kind: z.literal("scienceKey"), useKey: z.boolean() }),
     z.object({ kind: z.literal("bookColor"), books: Books }),
     z.object({ kind: z.literal("draftPick"), item: DraftItem }),
     z.object({ kind: z.literal("competency"), tile: z.enum(ALL_COMPETENCY_IDS) }),

@@ -10,12 +10,13 @@ import type { SavedGame } from "./store.js";
 
 /**
  * 把存档重放成现在的局面和每一步的日志。
- * 某一步引擎不认了（比如改了规则以后读旧存档），抛错，说明是第几步
+ * 某一步引擎不认了（比如改了规则以后读旧存档），抛错，说明是第几步。
+ * 传入 saved.contractVersion 让引擎按开局时的规则版本重放，保证老对局回放不受新规则影响
  */
 export function replay(saved: SavedGame): { state: GameState; steps: LoggedStep[] } {
     // 这一局用到的自制派系：记录抄在开局设置里，先登记上
     registerCustomFactions(saved.options.customFactions);
-    let state = createGame(saved.options, saved.seed);
+    let state = createGame(saved.options, saved.seed, saved.contractVersion);
     const steps: LoggedStep[] = [];
     saved.moves.forEach(({ seat, move, at }, i) => {
         const error = validateMove(state, seat, move);

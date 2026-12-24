@@ -78,9 +78,10 @@ describe("学科下降（kit.science.lower）", () => {
         expect(canRise(state, seat, "law")).toBe(false);
         const down = lower(state, seat, "banking", 1).state;
         expect(canRise(down, seat, "law")).toBe(true);
-        expect(science(advanceScience(down, seat, "law", 2).state, seat).law).toBe(9);
+        const raised = advanceScience(down, seat, "law", 2, { useKey: true }).state;
+        expect(science(raised, seat).law).toBe(9);
         // 钥匙现在在法律上，银行又上不去了
-        expect(canRise(advanceScience(down, seat, "law", 2).state, seat, "banking")).toBe(false);
+        expect(canRise(raised, seat, "banking")).toBe(false);
     });
     it("越过了哪几个能量格（3、5、7、12 级）：原来在那一级或更高、现在在它下面", () => {
         expect(crossedDown(6, 3)).toEqual([5]);
@@ -159,7 +160,9 @@ describe("御灵者的特殊行动：一门降 1 级，另一门升 3 级", () =
         const labelOf = (down: string, up: string) => options.find((o) => JSON.stringify(o.args) === JSON.stringify({ down, up }))!.label;
         expect(labelOf("banking", "law")).toBe("银行 −1，法律 +3");
         expect(labelOf("engineering", "law")).toBe("工程 −1，法律 +3（升不动，作废）");
-        const after = act(state, seat, "scienceSwap", { down: "banking", up: "law" }).state;
+        const paused = act(state, seat, "scienceSwap", { down: "banking", up: "law" }).state;
+        expect(paused.pending[0]).toMatchObject({ seat, kind: "scienceKey", discipline: "law", levels: 3 });
+        const after = applyMove(paused, seat, { t: "decide", id: paused.pending[0].id, choice: { kind: "scienceKey", useKey: true } }).state;
         expect(science(after, seat)).toMatchObject({ banking: 7, law: 10 });
     });
     it("升的时候超过上限的作废，日志里写作废了几级：10 级升 3 级只到 12 级；没有钥匙的 6 级升 3 级只到 7 级", () => {
@@ -219,7 +222,8 @@ describe("御灵者的特殊行动：一门降 1 级，另一门升 3 级", () =
 describe("学科升到 9 级时，当场拿一次那门学科的收入", () => {
     it("特殊行动把银行从 7 级升到 10 级：当场拿 3 金币", () => {
         const { state, seat } = table(SPIRIT, { science: { ...each(1), banking: 7 }, keys: 1 });
-        const after = act(state, seat, "scienceSwap", { down: "law", up: "banking" });
+        const paused = act(state, seat, "scienceSwap", { down: "law", up: "banking" }).state;
+        const after = applyMove(paused, seat, { t: "decide", id: paused.pending[0].id, choice: { kind: "scienceKey", useKey: true } });
         expect(science(after.state, seat).banking).toBe(10);
         expect(after.state.players[seat].coins - state.players[seat].coins).toBe(3);
         expect(after.events).toContainEqual({ type: "faction", seat, text: "银行升到 9 级，当场拿一次收入" });
@@ -255,7 +259,8 @@ describe("学科升到 9 级时，当场拿一次那门学科的收入", () => {
     });
     it("派学者升上去的也给：银行 7 级派学者到第一格（+3 级）到 10 级，拿 3 金币", () => {
         const { state, seat } = table(SPIRIT, { science: { ...each(1), banking: 7 }, keys: 1, scholars: 1 });
-        const after = applyMove(state, seat, { t: "sendScholar", discipline: "banking", space: 0 }).state;
+        const paused = applyMove(state, seat, { t: "sendScholar", discipline: "banking", space: 0 }).state;
+        const after = applyMove(paused, seat, { t: "decide", id: paused.pending[0].id, choice: { kind: "scienceKey", useKey: true } }).state;
         expect(science(after, seat).banking).toBe(10);
         expect(after.players[seat].coins - state.players[seat].coins).toBe(3);
     });
@@ -417,6 +422,7 @@ describe("伪装者的特殊行动：降几格就升几格（可以少升），�
         let s = act(state, seat, "scienceShift", "banking").state;
         s = choose(s, seat, "stop").state;
         s = choose(s, seat, "law").state;
+        s = applyMove(s, seat, { t: "decide", id: s.pending[0].id, choice: { kind: "scienceKey", useKey: true } }).state;
         expect(science(s, seat)).toEqual({ banking: 7, law: 8, engineering: 7, medicine: 7 });
     });
     it("从 12 级降下来：12 级的位置空出来", () => {

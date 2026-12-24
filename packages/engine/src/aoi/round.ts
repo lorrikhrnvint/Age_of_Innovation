@@ -10,7 +10,7 @@ import { futuristIncome } from "./futurist.js";
 import { collectIncome, incomeOf } from "./income.js";
 import { gainResources, scaleBundle } from "./resources.js";
 import type { Applied } from "./turn.js";
-import type { Decision, GameEvent, GameState, PlayerState, ResourceBundle, Seat } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type PlayerState, type ResourceBundle, type Seat } from "./types.js";
 
 /**
  * 收入阶段：所有人拿收入，然后开始行动阶段，轮到行动顺序第一个人。
@@ -26,7 +26,13 @@ export function startRound(original: GameState): Applied {
     // 双人局：第 6 轮开始时翻开区域计分板块
     const neutral = state.board.neutral;
     if (neutral !== null && state.round === LAST_ROUND) events.push({ type: "areaTileRevealed", area: neutral.area! });
-    for (const p of state.players) {
+    // 兼容老对局（contractVersion < 50）：以前按座位号顺序发收入事件，50 起按本轮行动顺序（turnOrder）结算
+    const byTurnOrder = (state.contractVersion ?? CONTRACT_VERSION) >= 50;
+    const order = byTurnOrder && state.turnOrder !== undefined
+        ? state.turnOrder
+        : state.players.map((p) => p.seat);
+    for (const seat of order) {
+        const p = state.players[seat];
         const income = incomeOf(p, state.options, state.bridges, state.hexes);
         if (Object.keys(income).length > 0) events.push({ type: "resources", seat: p.seat, delta: income, reason: "income" });
         const special = futuristIncome(p, state.round); // 未来人第 2、4、6 轮的收入板块

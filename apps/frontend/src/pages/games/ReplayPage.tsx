@@ -31,9 +31,9 @@ interface Frames {
 }
 
 function buildFrames(game: AdminGame): Frames {
-    // 这局用到的自制派系：记录抄在存档的开局设置里，先登记上
+    // 这局用到的自制派系：记录抄在存档的开局设置里，先登记上；传入 contractVersion 保证老对局按旧规则回放
     registerSnapshot(game.options);
-    let state = createGame(game.options, game.seed);
+    let state = createGame(game.options, game.seed, game.contractVersion);
     const states = [state];
     const steps: LogEntry[] = [];
     let broken: Frames["broken"] = null;

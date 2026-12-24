@@ -8,7 +8,7 @@ import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
 import { structuresOn } from "./stack.js";
-import type { Bridge, BuildingType, GameState, PlayerState, ResourceBundle, Seat, SetupOptions, StructureType } from "./types.js";
+import { CONTRACT_VERSION, type Bridge, type BuildingType, type GameState, type PlayerState, type ResourceBundle, type Seat, type SetupOptions, type StructureType } from "./types.js";
 
 const BUILDING_TYPES: readonly BuildingType[] = ["workshop", "guild", "school", "university", "palace"];
 
@@ -86,10 +86,17 @@ export function palaceIncomeLevels(p: PlayerState, options: Pick<SetupOptions, "
     return palaceTileDef(p.palaceTile, options).incomeLevels ?? 0;
 }
 
-/** 收入阶段：所有玩家同时拿收入。要选颜色的书、能力板块的"任选学科前进 1 级"排进待决策队列 */
+/** 收入阶段：按本轮行动顺序结算收入。要选颜色的书、能力板块的"任选学科前进 1 级"也按行动顺序排进待决策队列 */
 export function collectIncome(state: GameState): GameState {
     const pending = [...state.pending];
-    const players = state.players.map((p) => {
+    const players = [...state.players];
+    // 兼容老对局（contractVersion < 50）：以前按座位号顺序结算，50 起按本轮行动顺序（turnOrder）结算
+    const byTurnOrder = (state.contractVersion ?? CONTRACT_VERSION) >= 50;
+    const order = byTurnOrder && state.turnOrder !== undefined
+        ? state.turnOrder
+        : state.players.map((p) => p.seat);
+    for (const seat of order) {
+        const p = players[seat];
         // 未来人（过去与未来扩展）第 2、4、6 轮多拿旁边那块收入板块，拿完弃掉
         const total = addBundles(incomeOf(p, state.options, state.bridges, state.hexes), futuristIncome(p, state.round));
         const gained = gainResources(p, total);
@@ -121,7 +128,7 @@ export function collectIncome(state: GameState): GameState {
         if (palaceLevels > 0) {
             pending.push({ id: `income-${state.round}-${p.seat}-palace`, seat: p.seat, kind: "scienceLevels", levels: palaceLevels });
         }
-        return player;
-    });
+        players[seat] = player;
+    }
     return { ...state, players, pending };
 }

@@ -109,9 +109,9 @@ function outcomeOf(code: string): GameOutcome {
     if (saved === null) throw new Error(`没有 ${code} 这局`);
     let state: GameState;
     try {
-        // 这一局用到的自制派系：记录抄在开局设置里，先登记上
+        // 这一局用到的自制派系：记录抄在开局设置里，先登记上；传入 contractVersion 保持老对局按旧规则重放
         registerCustomFactions(saved.options.customFactions);
-        state = createGame(saved.options, saved.seed);
+        state = createGame(saved.options, saved.seed, saved.contractVersion);
     } catch (e) {
         // 连局都开不出来（比如抄在存档里的派系记录现在的清单不认了）：算作第 1 步之前就坏了，不让整个列表跟着出错
         const seats = Math.max(saved.options.playerCount, ...saved.seats.map((s) => s.seat + 1));

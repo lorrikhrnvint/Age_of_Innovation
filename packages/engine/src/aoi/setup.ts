@@ -51,10 +51,11 @@ export function factionsNeeded(options: Pick<SetupOptions, "playerCount" | "setu
 }
 
 /**
- * 开一局新游戏。只有服务端调用；同一个 seed 永远得到同一局。
- * 人数或地图不对时直接抛错：这是服务端代码写错了，不是玩家操作的问题。
+ * 开一局新游戏。同一个 seed 永远得到同一局。
+ * contractVersion 默认为当前最新版；重放老存档时传入存档记录的 contractVersion，
+ * 引擎自动按旧版规则重放（不触发新版才有的决策/结算顺序改动），保证老对局回放不受影响。
  */
-export function createGame(options: SetupOptions, seed: string): GameState {
+export function createGame(options: SetupOptions, seed: string, contractVersion = CONTRACT_VERSION): GameState {
     const n = options.playerCount;
     if (!Number.isInteger(n) || n < 2 || n > 5) throw new Error(`人数必须是 2~5，收到 ${n}`);
     const mapDef = MAPS[options.mapId];
@@ -135,7 +136,7 @@ export function createGame(options: SetupOptions, seed: string): GameState {
     const neutral = n === 2 ? neutralFaction(take(AREA_SCORE_TILES)[0], roundScores) : null;
 
     const state: GameState = {
-        contractVersion: CONTRACT_VERSION,
+        contractVersion,
         version: 0,
         options,
         rng: 0, // 最后再填，等所有随机都抽完

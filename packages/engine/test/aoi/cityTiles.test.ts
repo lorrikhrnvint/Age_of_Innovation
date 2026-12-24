@@ -115,11 +115,19 @@ describe("选城市板块", () => {
         const { state } = applyCityTile(waiting, plains, "books");
         expect(state.pending).toEqual([{ id: "city-0-books", seat: plains, kind: "bookColor", count: 2 }]);
     });
-    it("7 分 + 每门学科 1 级：钥匙先拿到，法律能从 7 级升到 8 级", () => {
+    it("7 分 + 每门学科 1 级：钥匙先拿到，法律到 7 级会询问是否使用钥匙（用则到 8 级，不用则停在 7 级）", () => {
         const s = withPlayer(waiting, plains, { science: { banking: 2, law: 7, engineering: 0, medicine: 5 } });
-        const p = applyCityTile(s, plains, "levels").state.players[plains];
-        expect(p.science).toEqual({ banking: 3, law: 8, engineering: 1, medicine: 6 });
-        expect(p.vp).toBe(s.players[plains].vp + 7);
+        const afterTile = applyCityTile(s, plains, "levels").state;
+        expect(afterTile.players[plains].vp).toBe(s.players[plains].vp + 7);
+        expect(afterTile.pending).toHaveLength(1);
+        expect(afterTile.pending[0]).toMatchObject({ seat: plains, kind: "scienceKey", discipline: "law", levels: 1 });
+
+        const used = applyMove(afterTile, plains, { t: "decide", id: afterTile.pending[0].id, choice: { kind: "scienceKey", useKey: true } }).state;
+        expect(used.players[plains].science).toEqual({ banking: 3, law: 8, engineering: 1, medicine: 6 });
+
+        const skipped = applyMove(afterTile, plains, { t: "decide", id: afterTile.pending[0].id, choice: { kind: "scienceKey", useKey: false } });
+        expect(skipped.state.players[plains].science).toEqual({ banking: 3, law: 7, engineering: 1, medicine: 6 });
+        expect(skipped.events).toContainEqual({ type: "scienceKeySkipped", seat: plains, discipline: "law" });
     });
     it("8 分 + 1 学者：供应区没有学者就拿不到", () => {
         const none = withPlayer(waiting, plains, { scholarsInSupply: 0 });

@@ -54,7 +54,7 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                 </span>
                                 <span className="pcard-vp" aria-label={`${p ? p.vp : 0} 分`}><span className="num">{p ? <AnimatedNumber value={p.vp} /> : "—"}</span></span>
                             </span>
-                            {p === undefined ? <span className="pcard-sub">还没选派系</span> : <Holdings p={p} color={color} status={status} on={active || deciding} area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)} bonus={roundBonus(state, seat)} milestone={milestoneOf(state, seat)} botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]} />}
+                            {p === undefined ? <span className="pcard-sub">还没选派系</span> : <Holdings p={p} color={color} status={status} on={active || deciding} area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)} bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} milestone={milestoneOf(state, seat)} botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]} />}
                         </button>
                     </li>
                 );
@@ -79,6 +79,8 @@ function sailingExtraText(p: PlayerState): string {
  * pass 时拿到的新板块才是下一轮的，所以 pass 以后才算进来
  */
 export function nextIncome(state: GameState, p: PlayerState): ResourceBundle {
+    // 第 6 轮（最后一轮）没有下一轮收入，全部写 0
+    if (state.round >= LAST_ROUND) return {};
     // 开局（第 0 轮）手上的板块就是第 1 轮的；pass 了以后手上是新拿的板块，都算
     const returning = state.round >= 1 && !p.passed;
     // 第三个参数：整局的桥。河流守卫（过去与未来扩展）每座桥 1 工具
@@ -89,6 +91,7 @@ export function nextIncome(state: GameState, p: PlayerState): ResourceBundle {
 
 /** 这块回合奖励板块现在还算不算进下一轮收入（nextIncome 里不算的话，收入的说明里提一句） */
 export function bonusTileNote(state: GameState, p: PlayerState): string {
+    if (state.round >= LAST_ROUND) return "";
     return state.round >= 1 && !p.passed && p.bonusTile !== null ? "（手上这块回合奖励板块 pass 时要还回去，它的收入不算；pass 时拿的新板块才算）" : "";
 }
 
@@ -112,8 +115,9 @@ function milestoneOf(state: GameState, seat: Seat): { total: number; next: numbe
 }
 
 /** 一位玩家手上的东西。收入 = 下一轮收入阶段拿的（nextIncome）+ 这一轮轮末的科学奖励 */
-function Holdings({ p, color, status, on, area, base, note, bonus, milestone, botLimit }: {
+function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, milestone, botLimit }: {
     p: PlayerState; color: string; status: string; on: boolean; area: number; base: ResourceBundle; note: string; bonus: ResourceBundle | null;
+    lastRound: boolean;
     /** 派系有"建筑能量值合计每到 N 的倍数"的（猫人族、蜥蜴、城市规划师 pyc）：现在合计多少、下一次到多少拿奖励；别的派系是 null */
     milestone: { total: number; next: number } | null;
     /** 这个座位的电脑开了"无视资源"时，每轮做几个主行动就 pass（按它的强度） */
@@ -124,9 +128,11 @@ function Holdings({ p, color, status, on, area, base, note, bonus, milestone, bo
     const profits = p.futurist === undefined ? [] : ([[30, p.futurist.profit30], [40, p.futurist.profit40]] as const)
         .flatMap(([vp, side]) => (side === null ? [] : [[vp, side] as const]));
     const factionStatus = factionModule(p.faction)?.status?.(p) ?? [];
-    const incomeTitle = bonus
-        ? `收入 = 下一轮收入阶段拿的 ${describeBundle(base)} + 本轮轮末科学奖励 ${describeBundle(bonus)}${note}`
-        : `下一轮收入阶段拿的${note}`;
+    const incomeTitle = lastRound
+        ? "第 6 轮是最后一轮，没有下一轮收入"
+        : bonus
+            ? `收入 = 下一轮收入阶段拿的 ${describeBundle(base)} + 本轮轮末科学奖励 ${describeBundle(bonus)}${note}`
+            : `下一轮收入阶段拿的${note}`;
     return (
         <>
             <span className="pcard-sub">

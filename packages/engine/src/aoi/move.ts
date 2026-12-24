@@ -23,6 +23,7 @@ import { sacrificePower } from "./power.js";
 import { applyPowerAction, validatePowerAction } from "./powerActions.js";
 import { autoAdvance } from "./round.js";
 import { actionPoints } from "./roundScore.js";
+import { refreshScienceKeyDecisions } from "./science.js";
 import { applySendScholar, validateSendScholar } from "./scholar.js";
 import { applySpecialAction, validateSpecialAction } from "./specialActions.js";
 import { applyAdvanceTrack, validateAdvanceTrack } from "./tracks.js";
@@ -98,8 +99,8 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const faction = factionTriggers(cities.state, [...result.events, ...cities.events], state.phase);
     // 登记进来的派系（extension.ts）：看这一步的指令和事件，给奖励、排决策。没登记时什么都不做
     const hooks = afterMoveHooks(faction.state, seat, move, [...result.events, ...cities.events, ...faction.events]);
-    // 等着的"选能力板块"决策：这一步拿走的板块，别的决策里不能再选（12-10）。在自动推进之前：一块都不剩的决策去掉以后，游戏能接着往下走
-    const refreshed = refreshCompetencyDecisions(hooks.state);
+    // 等着的"选能力板块"、"学科钥匙"决策：这一步拿走的板块或用掉的钥匙，别的决策里不再有效。在自动推进之前清理
+    const refreshed = refreshScienceKeyDecisions(refreshCompetencyDecisions(hooks.state));
     const points = actionPoints(refreshed, [...result.events, ...cities.events]);
     // 未来人的利润板块：这一步里分数到了 30 / 40 分。先于自动推进检查（排出来的决策要在一轮结束、游戏结束之前做）；
     // 自动推进里也可能得分（收入给的分），推进完再查一次

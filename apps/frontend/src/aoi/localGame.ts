@@ -89,11 +89,11 @@ export function setAutoSpeed(speed: AutoSpeed) {
 
 // ---------- 开局 ----------
 
-function initialState(start: LocalStart): GameState {
+function initialState(start: LocalStart, contractVersion?: number): GameState {
     if (start.kind !== "new") return MOCK_STATE;
     // 这局用到的自制派系：记录抄在开局设置里，先登记上（新开局、读档都走这里）
     registerSnapshot(start.options);
-    return createGame(start.options, start.seed);
+    return createGame(start.options, start.seed, contractVersion);
 }
 
 export function startLocalGame(start: LocalStart, names: string[]) {
@@ -226,14 +226,20 @@ const SAVE_KEY = "aoi-local-game";
 interface Saved {
     start: LocalStart;
     names: string[];
+    /** 开局时的接口版本；旧浏览器存档没记这一项时按 49 兼容重放 */
+    contractVersion?: number;
     /** at：这一步的时间（以前的存档没有） */
     moves: { seat: Seat; move: Move; at?: string }[];
 }
 
 function save() {
-    const { start, names, steps } = useLocalGame.getState();
+    const { start, names, state, steps } = useLocalGame.getState();
     if (start === null) return;
-    const saved: Saved = { start, names, moves: steps.map((s) => ({ seat: s.seat, move: s.move, ...(s.at ? { at: s.at } : {}) })) };
+    const saved: Saved = {
+        start, names,
+        ...(state !== null ? { contractVersion: state.contractVersion } : {}),
+        moves: steps.map((s) => ({ seat: s.seat, move: s.move, ...(s.at ? { at: s.at } : {}) })),
+    };
     try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
     } catch {
@@ -263,7 +269,7 @@ export function resumeSavedGame() {
     }
     if (saved === null) return;
     try {
-        let state = initialState(saved.start);
+        let state = initialState(saved.start, saved.contractVersion ?? 49);
         const steps: Step[] = [];
         let notice: string | null = null;
         for (const [i, { seat, move, at }] of saved.moves.entries()) {

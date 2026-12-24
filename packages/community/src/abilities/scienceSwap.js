@@ -69,12 +69,13 @@ export default function ability(kit) {
                             const pick = /** @type {{ down: Discipline, up: Discipline }} */ (args);
                             const lowered = lower(state, seat, pick.down, down);
                             const raised = advanceScience(lowered.state, seat, pick.up, up);
-                            // 升了几级：超过上限的作废，日志里写一句
-                            const got = raised.state.players[seat].science[pick.up] - lowered.state.players[seat].science[pick.up];
+                            // 升了几级：超过上限（不含正在等 scienceKey 确认是否用钥匙的级数）的作废，日志里写一句
+                            const beforeUp = lowered.state.players[seat].science[pick.up];
+                            const possible = Math.min(beforeUp + up, kit.engine.scienceCap(lowered.state, seat, pick.up)) - beforeUp;
                             /** @type {import("@aoi/engine/aoi").GameEvent[]} */
-                            const lost = got >= up ? [] : [{
+                            const lost = possible >= up ? [] : [{
                                 type: "faction", seat,
-                                text: got === 0 ? `${label[pick.up]}升不动，${up} 级作废` : `${label[pick.up]}只升了 ${got} 级，${up - got} 级作废`,
+                                text: possible === 0 ? `${label[pick.up]}升不动，${up} 级作废` : `${label[pick.up]}只升了 ${possible} 级，${up - possible} 级作废`,
                             }];
                             return { state: kit.special.mark(raised.state, seat, true), events: [...lowered.events, ...raised.events, ...lost] };
                         },

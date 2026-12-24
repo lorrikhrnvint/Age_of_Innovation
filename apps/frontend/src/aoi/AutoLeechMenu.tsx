@@ -1,20 +1,27 @@
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "../app/account.ts";
-import { LEECH_ALWAYS, autoLeechLabel, loadPrefs, saveAutoLeech, usePrefs, type AutoLeech } from "../app/prefs.ts";
+import { LEECH_ALWAYS, LEECH_NONE, autoLeechLabel, loadPrefs, saveAutoLeech, usePrefs, type AutoLeech } from "../app/prefs.ts";
 import { recheckAuto } from "../net.ts";
 
-/** 能拿几点以内自动吸：关、2～5 点、都吸（1 点不用付分，本来就自动给，不用列） */
-const UP_TO: [number, string][] = [[0, "关"], [2, "2 点"], [3, "3 点"], [4, "4 点"], [5, "5 点"], [LEECH_ALWAYS, "都吸"]];
+/** 能拿几点以内自动吸：关、全不吸、2～5 点、都吸（1 点不用付分，本来就自动给） */
+const UP_TO: [number, string][] = [
+    [0, "关"], [LEECH_NONE, "全不吸"], [2, "2 点"], [3, "3 点"], [4, "4 点"], [5, "5 点"], [LEECH_ALWAYS, "都吸"],
+];
 
-/** 没读到设置时按钮上先当作关着 */
+/** 没读到设置时按钮上先当作关着（第 6 轮 pass 后默认拒绝扣分吸能） */
 const OFF: AutoLeech = { upTo: 0, over: "ask", lastRound: true };
 
 /** 面板上那一句：现在这样设，会怎么回应 */
 function explain(s: AutoLeech): string {
-    if (s.upTo <= 0) return "关着：每次吸不吸都自己点（只拿 1 点的不用问）";
+    if (s.upTo === LEECH_NONE) return "自动完全不吸：所有需要扣分的吸能都自动拒绝（免费 1 点仍自动给）";
+    if (s.upTo <= 0) {
+        return s.lastRound
+            ? "关着：平时每次吸不吸都自己点；第 6 轮 pass 后默认自动拒绝扣分吸能（免费 1 点仍自动给）"
+            : "关着：每次吸不吸都自己点（免费 1 点仍自动给）";
+    }
+    if (s.upTo >= LEECH_ALWAYS) return s.lastRound ? "不管几点都吸（第 6 轮你 pass 后自动拒绝扣分吸能）" : "不管几点都吸";
     const over = s.over === "decline" ? "自动不吸" : "留给你自己点";
-    if (s.upTo >= LEECH_ALWAYS) return s.lastRound ? `不管几点都吸（第 6 轮你 pass 以后${over}）` : "不管几点都吸";
-    return `能拿 ${s.upTo} 点以内（最多付 ${s.upTo - 1} 分）自动吸；更多的${over}`;
+    return `能拿 ${s.upTo} 点以内（最多付 ${s.upTo - 1} 分）自动吸；更多的${over}${s.lastRound ? "；第 6 轮 pass 后自动不吸" : ""}`;
 }
 
 /**
@@ -43,6 +50,8 @@ export function AutoLeechMenu() {
 
     const s = prefs?.autoLeech ?? OFF;
     const on = s.upTo > 0;
+    const never = s.upTo === LEECH_NONE;
+    const hasOver = s.upTo >= 2 && s.upTo < LEECH_ALWAYS;
     const change = (patch: Partial<AutoLeech>) => void saveAutoLeech({ ...s, ...patch }, () => void recheckAuto());
 
     return (
@@ -70,17 +79,17 @@ export function AutoLeechMenu() {
                     </span>
 
                     <span className="autoleech-label">超过的</span>
-                    <span className="seg autoleech-seg" role="radiogroup" aria-label="超过的怎么办" aria-disabled={!on}>
+                    <span className="seg autoleech-seg" role="radiogroup" aria-label="超过的怎么办" aria-disabled={!hasOver}>
                         {([["ask", "问我"], ["decline", "不吸"]] as const).map(([v, label]) => (
-                            <button key={v} type="button" role="radio" disabled={!on} aria-checked={s.over === v} className={s.over === v ? "seg-on" : undefined} onClick={() => change({ over: v })}>
+                            <button key={v} type="button" role="radio" disabled={!hasOver} aria-checked={s.over === v} className={s.over === v ? "seg-on" : undefined} onClick={() => change({ over: v })}>
                                 {label}
                             </button>
                         ))}
                     </span>
 
                     <label className="autoleech-check">
-                        <input type="checkbox" checked={s.lastRound} disabled={!on} onChange={(e) => change({ lastRound: e.target.checked })} />
-                        第 6 轮我 pass 以后不自动吸（按“超过的”办）
+                        <input type="checkbox" checked={s.lastRound} disabled={never} onChange={(e) => change({ lastRound: e.target.checked })} />
+                        第 6 轮我 pass 后自动拒绝扣分吸能（默认开启：pass 后无法再行动，扣分吸能不划算；免费 1 点仍自动拿）
                     </label>
 
                     <span className="autoleech-explain">{explain(s)}</span>
