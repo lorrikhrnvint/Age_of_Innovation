@@ -22,11 +22,20 @@ __pycache__
 # 写好了、还没投稿的能力文件（M7-6）：从网站的“能力代码”页上传、投稿，走一遍投稿的整条路再进仓库
 ability-drafts/
 
-# 电脑对打、训练跑出来的结果（M9）
+# 电脑对打、训练跑出来的结果（M9）与部署不需要的文件
 packages/bot/runs/
-packages/bot/train/.venv/
-packages/bot/train/__pycache__/
+packages/bot/train/
 packages/bot/docs/
+packages/bot/scripts/
+packages/bot/src/replay/*
+!packages/bot/src/replay/coordMap.ts
+packages/bot/src/weights/bgaNeuralV1.json
+packages/bot/src/weights/bgaNeuralV2.json
+packages/bot/src/weights/bgaNeural_aoi.json
+packages/bot/src/weights/tuneStartV2.json
+packages/bot/scripts/
+packages/bot/src/replay/
+packages/bot/src/test/
 
 logs
 AoI-Value-main
