@@ -1,6 +1,6 @@
 import "./aoi.css";
 import { useEffect, useRef, useState } from "react";
-import { isSetupPlacement, validateUndo, type Seat } from "@aoi/engine/aoi";
+import { validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
 import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
 import { clearError, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
@@ -11,14 +11,14 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
 
 /**
  * 联机：开局以后的整张桌面（开局前的等人房间在 pages/RoomPage.tsx）。和本地试玩是同一个 Table，只是指令发给服务器，我只能操作自己的座位
- *    （有电脑时还有一个例外：电脑的初始工坊由房主来放，那时房主替电脑的座位操作）。
+ *    （所有电脑的开局初始工坊均由服务器通过 PlacementNet 自主落位，无需房主代摆）。
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
 /** "自动替我走"可选的四种 AI 玩家 */
 const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; desc: string; nnOnly?: boolean }[] = [
-    { id: "random", name: "随机电脑", short: "随机电脑", desc: "从能走的指令里按基础经验随机挑一步" },
-    { id: "ai", name: "AI 电脑", short: "AI", desc: "开局按 BP 胜率选，回合内推演至回合结束" },
-    { id: "plus", name: "AI+", short: "AI+", desc: "自博弈调优权重的增强评估器" },
+    { id: "random", name: "随机电脑", short: "随机电脑", desc: "初始工坊由 PlacementNet 自动落位，其余按基础经验随机挑" },
+    { id: "ai", name: "AI 电脑", short: "AI", desc: "开局 BP 选组 + PlacementNet 摆工坊，回合内推演至回合结束" },
+    { id: "plus", name: "AI+", short: "AI+", desc: "自博弈调优权重 + PlacementNet 自动摆初始工坊" },
     { id: "nnBase", name: "NN-Base（原味）", short: "NN-Base", desc: "baseLambda = 1 纯原味 AoI-Value 直接打分", nnOnly: true },
 ];
 
@@ -37,13 +37,8 @@ export function OnlinePlay() {
 
     const seats = meta ? Object.values(meta.players) : [];
     const me = meta?.players[room.sessionId]?.seat ?? null;
-    // 轮到电脑的开局摆放（初始工坊等）时，由房主替电脑放（自主落位的 NN / NN-Base 电脑由服务器自己放）；房主不在线时谁都能替它放
-    const botSeats = seats.filter((p) => p.bot && !p.nn && !p.nnBase).map((p) => p.seat);
     const isHost = meta?.hostSessionId === room.sessionId;
-    const hostOnline = meta?.players[meta.hostSessionId]?.connected === true;
-    const botPlacing = state !== null && isSetupPlacement(state) && botSeats.includes(state.pending[0].seat) ? state.pending[0].seat : null;
-    const placingForBot = botPlacing !== null && (isHost || !hostOnline);
-    const actAs = placingForBot ? botPlacing : me;
+    const actAs = me;
     const myTurn = state !== null && actAs !== null && state.phase !== "ended" && actingSeat(state) === actAs;
     // 旁观（M8-4）：几个人在看、都是谁；我自己是不是在旁观
     const watching = isSpectating(room, meta);
@@ -116,8 +111,6 @@ export function OnlinePlay() {
             tools={
                 <>
                     {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
-                    {placingForBot && <span className="online-status online-auto" role="status">替{name(botPlacing)}放</span>}
-                    {botPlacing !== null && !placingForBot && <span className="online-status" role="status">等房主替{name(botPlacing)}放</span>}
                     {watchers}
                     <span className="online-code" title="房间码">房间 {room.roomId}</span>
                     {state.phase !== "ended" && (

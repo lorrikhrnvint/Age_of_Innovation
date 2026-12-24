@@ -9,7 +9,7 @@ import {
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
-import { serverAi, serverAiNn, serverAiNnBase, serverAiPlus, type Player } from "@aoi/bot";
+import { SERVER_RANDOM, serverAi, serverAiNn, serverAiNnBase, serverAiPlus, type Player } from "@aoi/bot";
 import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
@@ -289,12 +289,14 @@ function makeRoomCode(): string {
 export class GameRoom extends Room<{ state: RoomMeta }> {
     /** 测试用：不是 null 时电脑每一步都等这么多毫秒，不看房主选的速度。测试里改成 0 */
     static botDelayMs: number | null = null;
+    /** 房间里的随机电脑：开局初始工坊由 PlacementNet 自主落位，其余决策沿用 pickRandomMove */
+    static aiRandom: Player = SERVER_RANDOM;
     /**
-     * 房间里的 AI 电脑（@aoi/bot）。服务器启动时读一次 BP 数据：读到了开局按它选，读不到开局随机选（M9-4）。
+     * 房间里的 AI 电脑（@aoi/bot）。服务器启动时读一次 BP 数据：读到了开局按它选，读不到开局随机选（M9-4）；初始工坊由 PlacementNet 自主落位。
      * 测试里可以换掉
      */
     static ai: Player = serverAi(BP_TABLE);
-    /** 房间里的 AI+（M9-7）：和 AI 电脑一样，权重是调出来的 */
+    /** 房间里的 AI+（M9-7）：和 AI 电脑一样，权重是调出来的，初始工坊由 PlacementNet 自主落位 */
     static aiPlus: Player = serverAiPlus(BP_TABLE);
     /** 房间里的 NN：AoI-Value 价值网络 + AI+ 融合搜索，开局与初始建筑落位由 DraftNet + PlacementNet 自主接管 */
     static aiNn: Player = serverAiNn(BP_TABLE);
@@ -519,9 +521,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const moves = getLegalMoves(this.game, seat);
             if (moves.length === 0) return ctx.reject("not-your-turn");
 
-            const move = msg.kind === "random" ? pickRandomMove(this.game, moves) : this.aiMove(this.game, seat, moves, msg.kind);
+            const move = this.aiMove(this.game, seat, moves, msg.kind);
             let error = this.play(seat, move);
-            if (msg.kind !== "random" && error !== null && error !== "save-failed") {
+            if (error !== null && error !== "save-failed") {
                 error = this.play(seat, pickRandomMove(this.game, moves));
             }
             if (error) return ctx.reject(error);
@@ -1029,13 +1031,16 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         return this.botKeyAt(seat) !== undefined;
     }
 
-    /** seat 号座位上的电脑是否由自己接管开局初始建筑落位（NN / NN-Base 的 PlacementNet） */
+    /** seat 号座位上的电脑是否由自己接管开局初始建筑落位（PlacementNet） */
     private botPlacesOwnSetup(seat: Seat): boolean {
         const key = this.botKeyAt(seat);
         if (key === undefined) return false;
         const bot = this.state.players.get(key)!;
         if (bot.nnBase) return GameRoom.aiNnBase.placesOwnSetup === true;
-        return bot.nn && GameRoom.aiNn.placesOwnSetup === true;
+        if (bot.nn) return GameRoom.aiNn.placesOwnSetup === true;
+        if (bot.plus) return GameRoom.aiPlus.placesOwnSetup === true;
+        if (bot.ai) return GameRoom.ai.placesOwnSetup === true;
+        return GameRoom.aiRandom.placesOwnSetup === true;
     }
 
     /**
@@ -1123,9 +1128,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     /**
-     * 电脑走一步：随机电脑从能走的指令里随机挑一条（引擎的 pickRandomMove）；
-     * AI 电脑（M9-3）用 GameRoom.ai，AI+（M9-7）用 GameRoom.aiPlus：开局选组合、轮抽、建宫殿时选宫殿板块按 BP 数据选（M9-4，没有数据就随机），之后看 1 步。
-     * 开局放初始工坊不走到这里（房主替它放）。
+     * 电脑走一步：所有电脑在开局初始建筑落位阶段均由 PlacementNet 自主落位；
+     * 其余阶段：随机电脑用引擎 pickRandomMove，AI / AI+ 用 BP + 回合搜索，NN / NN-Base 用 AoI-Value。
      * AI 想不出来（出错了）、挑的那一步引擎不认：退回随机挑，打一条日志，对局不卡住
      */
     private botMove(seat: Seat) {
@@ -1138,9 +1142,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         }
         const bot = this.state.players.get(this.botKeyAt(seat)!)!;
         const kind = kindOf(bot);
-        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : "AI 电脑";
-        let error = this.play(seat, kind !== "random" ? this.aiMove(game, seat, moves, kind) : pickRandomMove(game, moves));
-        if (kind !== "random" && error !== null && error !== "save-failed") {
+        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : kind === "ai" ? "AI 电脑" : "随机电脑";
+        let error = this.play(seat, this.aiMove(game, seat, moves, kind));
+        if (error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：${label}（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
             error = this.play(seat, pickRandomMove(game, moves));
         }
@@ -1149,15 +1153,16 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         else if (error) console.error(`房间 ${this.roomId}：电脑走的一步被拒绝了：${error}`);
     }
 
-    /** AI 电脑（AI / AI+ / NN / NN-Base）挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */
-    private aiMove(game: GameState, seat: Seat, moves: Move[], kind: Exclude<BotKind, "random"> = "ai"): Move {
+    /** 电脑 / 自动替我走（随机 / AI / AI+ / NN / NN-Base）挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */
+    private aiMove(game: GameState, seat: Seat, moves: Move[], kind: BotKind = "ai"): Move {
         const start = Date.now();
-        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : "AI 电脑";
+        const label = kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : kind === "ai" ? "AI 电脑" : "随机电脑";
         const agent =
             kind === "nnBase" ? GameRoom.aiNnBase :
             kind === "nn" ? GameRoom.aiNn :
             kind === "plus" ? GameRoom.aiPlus :
-            GameRoom.ai;
+            kind === "ai" ? GameRoom.ai :
+            GameRoom.aiRandom;
         try {
             const move = agent.pick(toPublicState(game), seat, moves, Math.random);
             const ms = Date.now() - start;

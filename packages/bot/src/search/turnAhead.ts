@@ -64,10 +64,17 @@ export function lastRoundCleanup(state: GameState, seat: Seat, moves: readonly M
     return best?.move ?? null;
 }
 
-export function turnAheadPlayer(name: string, description: string, weights: Weights, setup?: SetupPicker): Player {
+export function turnAheadPlayer(
+    name: string,
+    description: string,
+    weights: Weights,
+    setup?: SetupPicker,
+    placesOwnSetup = false,
+): Player {
     return {
         name,
         description,
+        ...(placesOwnSetup ? { placesOwnSetup: true } : {}),
         pick(state, seat, moves, random) {
             const chosen = setup?.(state, seat, moves, random);
             if (chosen !== null && chosen !== undefined) return chosen;

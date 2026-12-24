@@ -6,13 +6,13 @@ import {
 } from "./aoiValue/index.js";
 import type { Weights } from "./evaluate/weights.js";
 import {
-    createNeuralSetupPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
+    createNeuralSetupPicker, createPlacementPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
     scoreTurnHybrid, type CompiledNeuralBundle, type ExternalValueHead,
 } from "./model/index.js";
 import { randomPlayer, type Player } from "./player.js";
 import { onePlyPlayer } from "./search/onePly.js";
 import { turnAheadPlayer } from "./search/turnAhead.js";
-import { bpPicker } from "./setup/bpPick.js";
+import { bpPicker, type SetupPicker } from "./setup/bpPick.js";
 import type { BpTable } from "./setup/bpRates.js";
 import { OFFICIAL_ENHANCED, OFFICIAL_ENHANCED_TUNED } from "./weights/index.js";
 
@@ -24,21 +24,62 @@ export function onePlyBp(table: BpTable): Player {
     return onePlyPlayer("onePlyBp", "看 1 步的 AI 电脑，开局按 BP 数据选胜率高的（M9-4）", OFFICIAL_ENHANCED, bpPicker(table));
 }
 
-/** M9-6：每个候选走到回合结束再打分；资源差一点的主行动配最省的转换补上。开局随机挑 */
-export const turnAheadV1 = turnAheadPlayer("turnAhead", "看完整个回合的 AI 电脑，缺什么补什么（M9-6），开局随机选", OFFICIAL_ENHANCED);
+const defaultPlacementPicker: SetupPicker = createPlacementPicker(getDefaultNeuralBundle);
 
-/** M9-6，开局按 BP 数据选 */
+function withPlacementNet(setup?: SetupPicker): SetupPicker {
+    return (state, seat, moves, random) =>
+        defaultPlacementPicker(state, seat, moves, random) ?? setup?.(state, seat, moves, random) ?? null;
+}
+
+/** M9-6：每个候选走到回合结束再打分；资源差一点的主行动配最省的转换补上。开局随机挑，初始工坊由 PlacementNet 落位 */
+export const turnAheadV1 = turnAheadPlayer(
+    "turnAhead",
+    "看完整个回合的 AI 电脑，缺什么补什么（M9-6），开局随机选、PlacementNet 摆工坊",
+    OFFICIAL_ENHANCED,
+    defaultPlacementPicker,
+    true,
+);
+
+/** M9-6，开局按 BP 数据选、PlacementNet 摆工坊 */
 export function turnAheadBp(table: BpTable): Player {
-    return turnAheadPlayer("turnAheadBp", "看完整个回合的 AI 电脑，缺什么补什么，开局按 BP 数据选（M9-6）", OFFICIAL_ENHANCED, bpPicker(table));
+    return turnAheadPlayer(
+        "turnAheadBp",
+        "看完整个回合的 AI 电脑，缺什么补什么，开局按 BP 数据选、PlacementNet 摆工坊（M9-6）",
+        OFFICIAL_ENHANCED,
+        withPlacementNet(bpPicker(table)),
+        true,
+    );
 }
 
-/** M9-7：看完整个回合，权重是调出来的。开局随机挑。线上叫 AI+ */
-export const turnAheadPlusV1 = turnAheadPlayer("turnAheadPlus", "看完整个回合的 AI 电脑，调出来的权重（M9-7），开局随机选", OFFICIAL_ENHANCED_TUNED);
+/** M9-7：看完整个回合，权重是调出来的。开局随机挑、PlacementNet 摆工坊。线上叫 AI+ */
+export const turnAheadPlusV1 = turnAheadPlayer(
+    "turnAheadPlus",
+    "看完整个回合的 AI 电脑，调出来的权重（M9-7），开局随机选、PlacementNet 摆工坊",
+    OFFICIAL_ENHANCED_TUNED,
+    defaultPlacementPicker,
+    true,
+);
 
-/** M9-7，开局按 BP 数据选 */
+/** M9-7，开局按 BP 数据选、PlacementNet 摆工坊 */
 export function turnAheadPlusBp(table: BpTable): Player {
-    return turnAheadPlayer("turnAheadPlusBp", "看完整个回合的 AI 电脑，调出来的权重，开局按 BP 数据选（M9-7）", OFFICIAL_ENHANCED_TUNED, bpPicker(table));
+    return turnAheadPlayer(
+        "turnAheadPlusBp",
+        "看完整个回合的 AI 电脑，调出来的权重，开局按 BP 数据选、PlacementNet 摆工坊（M9-7）",
+        OFFICIAL_ENHANCED_TUNED,
+        withPlacementNet(bpPicker(table)),
+        true,
+    );
 }
+
+/** 线上房间里的随机电脑：开局初始建筑由 PlacementNet 自主落位，其余沿用引擎 pickRandomMove */
+export const SERVER_RANDOM: Player = {
+    name: "serverRandom",
+    description: "线上随机电脑（开局初始工坊由 PlacementNet 自动落位，其余沿用引擎 pickRandomMove）",
+    placesOwnSetup: true,
+    pick(state, seat, moves, random) {
+        return defaultPlacementPicker(state, seat, moves, random) ?? pickRandomMove(state, moves, random);
+    },
+};
 
 /**
  * AI Pro 构造器：全流程接管开局轮抽/选组 (DraftNet)、初始建筑落位 (PlacementNet) 与第 1~6 轮残差混合搜索 (TurnResidualNet)。

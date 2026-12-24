@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { CONTRACT_VERSION, createGame, applyMove, getLegalMoves, pickRandomMove } from "@aoi/engine/aoi";
 import {
     COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM, POLICY_FEATURE_DIM,
-    CompiledMlp, CompiledResidualMlp, CompiledTdValueEnsemble, RESIDUAL_CLAMP, compileNeuralBundle,
+    CompiledMlp, CompiledResidualMlp, CompiledTdValueEnsemble, RESIDUAL_CLAMP, SERVER_AI, SERVER_AI_PLUS,
+    SERVER_RANDOM, compileNeuralBundle, createPlacementPicker,
     decodeTensor, evaluate, evaluateHybrid, evaluateTdEnsembleRelative, OFFICIAL_ENHANCED_TUNED,
     playGame, roundResidualScale, setupModeOf, streamFor, tdValueBlendWeight, turnAheadPlusV1,
     turnAheadProPlayer, turnAheadProV1,
@@ -342,4 +343,58 @@ describe("残差裁剪、无权重优雅回退与满尺寸网络整局耗时（<
         expect(res.scores).toHaveLength(4);
         expect(elapsedMs / Math.max(1, res.steps)).toBeLessThan(30);
     }, 20_000);
+
+    it("SERVER_RANDOM / SERVER_AI / SERVER_AI_PLUS 均开启 PlacementNet 自主摆初始工坊，兼容 4 人大地图与 2 人小地图", () => {
+        expect(SERVER_RANDOM.placesOwnSetup).toBe(true);
+        expect(SERVER_AI.placesOwnSetup).toBe(true);
+        expect(SERVER_AI_PLUS.placesOwnSetup).toBe(true);
+
+        const picker = createPlacementPicker(() => null);
+        // 4 人基础地图：三类电脑各占一席自主完成开局落位并完赛
+        const res4p = playGame({
+            options: {
+                playerCount: 4,
+                setupMode: setupModeOf("sets"),
+                mapId: "aoi-base",
+                enhanced: true,
+            },
+            seed: 88,
+            lineup: [SERVER_RANDOM, SERVER_AI, SERVER_AI_PLUS, SERVER_RANDOM],
+            sharedSetup: false,
+            ownPlacement: true,
+        });
+        expect(res4p.error).toBeUndefined();
+        expect(res4p.scores).toHaveLength(4);
+
+        // 2 人小地图：跨地图/人数下自动走 α 混合与启发式兜底，照常完赛
+        const res2p = playGame({
+            options: {
+                playerCount: 2,
+                setupMode: setupModeOf("sets"),
+                mapId: "aoi-small",
+                enhanced: true,
+            },
+            seed: 89,
+            lineup: [SERVER_RANDOM, SERVER_AI_PLUS],
+            sharedSetup: false,
+            ownPlacement: true,
+        });
+        expect(res2p.error).toBeUndefined();
+        expect(res2p.scores).toHaveLength(2);
+
+        // 非 setup 阶段 createPlacementPicker 返回 null，不干预回合行动
+        let st = createGame({
+            playerCount: 2,
+            setupMode: setupModeOf("sets"),
+            mapId: "aoi-small",
+            enhanced: true,
+        }, "placement-phase-check");
+        const rnd = streamFor(90, "phase");
+        while (st.phase === "setup" || st.phase === "income") {
+            const seat = st.pending[0]?.seat ?? st.turn!.seat;
+            st = applyMove(st, seat, pickRandomMove(st, getLegalMoves(st, seat), rnd)).state;
+        }
+        const seat = st.pending[0]?.seat ?? st.turn!.seat;
+        expect(picker(st, seat, getLegalMoves(st, seat), rnd)).toBeNull();
+    }, 30_000);
 });

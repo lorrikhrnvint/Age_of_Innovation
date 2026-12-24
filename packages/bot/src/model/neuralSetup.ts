@@ -67,6 +67,38 @@ export function heuristicPlacementScore(state: GameState, seat: Seat, move: Move
 }
 
 /**
+ * 仅接管开局阶段初始建筑落位（initialWorkshop / setup placeBuilding）的 PlacementNet 决策器：
+ *  - 标准 4 人主配置 (α=1.0) 且已加载权重时直接用 PlacementNet 打分
+ *  - 其他人数 / 地图 / 扩展 / DIY / 民间派系 / 电脑开关按 α 与地图无关几何启发式融合
+ *  - 权重未加载时平滑回退到几何启发式
+ *  - 非 setup 阶段或非落位决策返回 null
+ */
+export function createPlacementPicker(
+    getBundle: () => CompiledNeuralBundle | null,
+): SetupPicker {
+    return (state: GameState, seat: Seat, moves: readonly Move[], random: () => number): Move | null => {
+        if (state.phase !== "setup") return null;
+        const placeMoves = moves.filter((m) => extractPlacementTarget(state, seat, m) !== null);
+        if (placeMoves.length === 0) return null;
+        if (placeMoves.length === 1) return placeMoves[0];
+        const bundle = getBundle();
+        const alpha = confidenceAlpha(state);
+        const placeNet = bundle?.placementNet ?? null;
+        if (placeNet !== null) {
+            return pickTopScored(
+                placeMoves,
+                (m) => {
+                    const nnScore = placeNet.forward(extractPlaceFeatures(state, seat, m, scratchPlace))[0];
+                    return alpha >= 0.99 ? nnScore : alpha * nnScore + (1 - alpha) * heuristicPlacementScore(state, seat, m);
+                },
+                random,
+            );
+        }
+        return pickTopScored(placeMoves, (m) => heuristicPlacementScore(state, seat, m), random);
+    };
+}
+
+/**
  * 构造 AI Pro 的全流程开局与落位选择器：
  *  - draftPick / pickSet / palaceTile：优先用 DraftNet（非主配置下与 BP 胜率加权融合），无权重时回退 bpPicker
  *  - initialWorkshop / placeBuilding：优先用 PlacementNet，无权重时回退几何启发式

@@ -678,15 +678,15 @@ describe("GameRoom", () => {
     const botSeatOf = (room: { state: GameRoom["state"] }) => botOf(room).seat;
 
     /**
-     * 等电脑走完：一直 sync，直到打完了、轮到人了，或者轮到人替电脑摆放（开局的初始工坊等）。
+     * 等电脑走完：一直 sync，直到打完了或轮到人操作（当 stopOnBotSetupPlacement 为 true 时，也在轮到电脑开局摆放时停下）。
      * 测试里电脑不用等（botDelayMs = 0），可还是在 Alice 收到回复以后才走，所以要等一会儿。
      * sync 是"发一次 sync 请求"
      */
-    async function untilHuman(sync: () => Promise<SyncReply>, botSeat: Seat | Seat[]): Promise<GameState> {
+    async function untilHuman(sync: () => Promise<SyncReply>, botSeat: Seat | Seat[], stopOnBotSetupPlacement = false): Promise<GameState> {
         const bots = Array.isArray(botSeat) ? botSeat : [botSeat];
         for (let i = 0; i < 1000; i++) {
             const state = (await sync()).state!;
-            if (state.phase === "ended" || !bots.includes(actingSeat(state)) || isSetupPlacement(state)) return state;
+            if (state.phase === "ended" || !bots.includes(actingSeat(state)) || (stopOnBotSetupPlacement && isSetupPlacement(state))) return state;
             await new Promise((resolve) => setTimeout(resolve, 5));
         }
         throw new Error("电脑一直没走完");
@@ -707,33 +707,28 @@ describe("GameRoom", () => {
         expect([...normal.state.players.values()].some((p) => p.bot)).toBe(false);
     });
 
-    it("人机对战：电脑自己走；电脑的初始工坊由人替它放；一直打到终局", async () => {
+    it("人机对战：电脑自己走并通过 PlacementNet 自主摆初始工坊；一直打到终局", async () => {
         const { room, alice } = await botRoom();
         await alice.request("start", { setupMode: "draftAll" });
         const botSeat = botSeatOf(room);
         expect(store.load(room.roomId)!.seats).toContainEqual({ seat: botSeat, nickname: "电脑 1", seatToken: "", bot: true });
 
         const random = randomFrom(21);
-        let placedForBot = 0;
         let state = await untilHuman(() => alice.request("sync"), botSeat);
         for (let i = 0; i < 3000 && state.phase !== "ended"; i++) {
-            const seat = actingSeat(state);   // 轮到 Alice，或者轮到 Alice 替电脑摆放
-            if (seat === botSeat) {
-                expect(isSetupPlacement(state)).toBe(true);
-                placedForBot++;
-            }
+            const seat = actingSeat(state);   // 电脑的初始工坊已由 PlacementNet 自动摆放，全程只轮到 Alice 自己
+            expect(seat).not.toBe(botSeat);
             await alice.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
-            // 替电脑放的，记在电脑名下。看刚走的这一步（第 version + 1 步），不看最后一步：电脑可能已经接着走了
             expect(store.load(room.roomId)!.moves[state.version].seat).toBe(seat);
             state = await untilHuman(() => alice.request("sync"), botSeat);
         }
 
-        expect(placedForBot).toBeGreaterThanOrEqual(1);   // 2 个初始工坊（电脑是僧侣的话是 1 个大学）
         expect(state.phase).toBe("ended");
         expect(state.finalScores).toHaveLength(2);
-        // 电脑自己走的也都存了档：重放出来和现在一样
+        // 电脑自己走的（含初始工坊落位）也都存了档：重放出来和现在一样
         const saved = store.load(room.roomId)!;
         expect(saved.moves.filter((m) => m.seat === botSeat).length).toBeGreaterThan(20);
+        expect(saved.moves.some((m) => m.seat === botSeat && m.move.t === "decide" && (m.move.choice.kind === "initialWorkshop" || m.move.choice.kind === "placeBuilding"))).toBe(true);
         expect(replay(saved).state.finalScores).toEqual(state.finalScores);
     }, 60000);
 
@@ -905,7 +900,7 @@ describe("GameRoom", () => {
         expect((await back.request("sync")).state).toEqual(state);
     });
 
-    it("1 个人 + 1 个朋友 + 2 个电脑：电脑接连走；开局摆放只有房主能替电脑放；一直打到终局", async () => {
+    it("1 个人 + 1 个朋友 + 2 个电脑：电脑接连走并自主摆初始工坊；一直打到终局", async () => {
         const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
         await alice.request("addBot");
         await alice.request("addBot");
@@ -916,59 +911,61 @@ describe("GameRoom", () => {
         expect(store.load(room.roomId)!.seats.filter((s) => s.bot)).toHaveLength(2);
 
         const random = randomFrom(41);
-        let placedForBots = 0;
         let state = await untilHuman(() => alice.request("sync"), botSeats);
         for (let i = 0; i < 4000 && state.phase !== "ended"; i++) {
             const seat = actingSeat(state);
-            if (botSeats.includes(seat)) {
-                expect(isSetupPlacement(state)).toBe(true);
-                // 只有房主能替电脑放：Bob 发的话，算 Bob 自己的座位，引擎不认
-                const move = getLegalMoves(state, seat)[0];
-                await expect(bob.request("move", { move, version: state.version })).rejects.toMatchObject({ reason: "not-your-decision" });
-                await alice.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
-                placedForBots++;
-            } else {
-                await humans.get(seat)!.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
-            }
+            expect(botSeats.includes(seat)).toBe(false);
+            await humans.get(seat)!.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
             state = await untilHuman(() => alice.request("sync"), botSeats);
         }
-        expect(placedForBots).toBeGreaterThanOrEqual(2);
         expect(state.phase).toBe("ended");
         expect(state.finalScores).toHaveLength(4);
         const saved = store.load(room.roomId)!;
-        for (const seat of botSeats) expect(saved.moves.filter((m) => m.seat === seat).length).toBeGreaterThan(20);
+        for (const seat of botSeats) {
+            expect(saved.moves.filter((m) => m.seat === seat).length).toBeGreaterThan(20);
+            expect(saved.moves.some((m) => m.seat === seat && m.move.t === "decide" && (m.move.choice.kind === "initialWorkshop" || m.move.choice.kind === "placeBuilding"))).toBe(true);
+        }
     }, 120000);
 
-    it("房间从存档建回来以后，房主回来还是房主，能替电脑放初始工坊；房主不在时别人也能替电脑放", async () => {
-        const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
-        await alice.request("addBot");
-        await alice.request("start", { setupMode: "draftAll" });
-        const code = room.roomId;
-        expect(store.load(code)!.seats.find((s) => s.nickname === "Alice")).toMatchObject({ host: true });
-        const botSeat = botSeatOf(room);
-        const random = randomFrom(61);
-        const humans = new Map([[room.state.players.get(alice.sessionId)!.seat, alice], [room.state.players.get(bob.sessionId)!.seat, bob]]);
-        // 轮抽拿完，停在第一次轮到电脑放初始工坊
-        let state = await untilHuman(() => alice.request("sync"), botSeat);
-        while (!(isSetupPlacement(state) && actingSeat(state) === botSeat)) {
-            const seat = actingSeat(state);
-            await humans.get(seat)!.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
-            state = await untilHuman(() => alice.request("sync"), botSeat);
+    it("房间从存档建回来以后，房主回来还是房主；若电脑未开启自主落位则房主不在时别人也能替电脑放", async () => {
+        const prevRandom = GameRoom.aiRandom;
+        GameRoom.aiRandom = { ...prevRandom, placesOwnSetup: false };
+        try {
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("addBot");
+            await alice.request("start", { setupMode: "draftAll" });
+            const code = room.roomId;
+            expect(store.load(code)!.seats.find((s) => s.nickname === "Alice")).toMatchObject({ host: true });
+            const botSeat = botSeatOf(room);
+            const random = randomFrom(61);
+            const humans = new Map([[room.state.players.get(alice.sessionId)!.seat, alice], [room.state.players.get(bob.sessionId)!.seat, bob]]);
+            // 轮抽拿完，停在第一次轮到电脑放初始工坊
+            let state = await untilHuman(() => alice.request("sync"), botSeat, true);
+            while (!(isSetupPlacement(state) && actingSeat(state) === botSeat)) {
+                const seat = actingSeat(state);
+                await humans.get(seat)!.request("move", { move: pick(state, getLegalMoves(state, seat), random), version: state.version });
+                state = await untilHuman(() => alice.request("sync"), botSeat, true);
+            }
+            // 房主在线时，只有房主能替电脑放，Bob 不能替放
+            await expect(bob.request("move", { move: getLegalMoves(state, botSeat)[0], version: state.version })).rejects.toMatchObject({ reason: "not-your-decision" });
+
+            await alice.leave();
+            await bob.leave();
+            await waitUntilGone(code);
+
+            // Bob 先回来：房主 Alice 还没回来（不在线），Bob 可以替电脑放
+            const bob2 = await colyseus.sdk.create("game", { ...join("Bob"), resume: code });
+            const resumed = colyseus.getRoomById<GameRoom>(code);
+            expect(resumed.state.hostSessionId).not.toBe(bob2.sessionId);
+            await bob2.request("move", { move: getLegalMoves(state, botSeat)[0], version: state.version });
+            expect(store.load(code)!.moves.at(-1)!.seat).toBe(botSeat);
+
+            // Alice 回来：还是房主
+            const alice2 = await colyseus.connectTo(resumed, join("Alice"));
+            expect(resumed.state.hostSessionId).toBe(alice2.sessionId);
+        } finally {
+            GameRoom.aiRandom = prevRandom;
         }
-        await alice.leave();
-        await bob.leave();
-        await waitUntilGone(code);
-
-        // Bob 先回来：房主 Alice 还没回来（不在线），Bob 可以替电脑放
-        const bob2 = await colyseus.sdk.create("game", { ...join("Bob"), resume: code });
-        const resumed = colyseus.getRoomById<GameRoom>(code);
-        expect(resumed.state.hostSessionId).not.toBe(bob2.sessionId);
-        await bob2.request("move", { move: getLegalMoves(state, botSeat)[0], version: state.version });
-        expect(store.load(code)!.moves.at(-1)!.seat).toBe(botSeat);
-
-        // Alice 回来：还是房主
-        const alice2 = await colyseus.connectTo(resumed, join("Alice"));
-        expect(resumed.state.hostSessionId).toBe(alice2.sessionId);
     });
 
     it("以前的存档没记房主：第一个回来的人当房主", async () => {
@@ -1049,7 +1046,7 @@ describe("GameRoom", () => {
         await expect(alice.request("setBot", { seat: 2, ai: false })).rejects.toMatchObject({ reason: "already-started" });
     });
 
-    it("AI 电脑自己走；初始工坊由房主替它放；离开以后凭存档建回来还是 AI，接着打到终局", async () => {
+    it("AI 电脑自己走并通过 PlacementNet 自主摆初始工坊；离开以后凭存档建回来还是 AI，接着打到终局", async () => {
         const room = await colyseus.createRoom("game", {});
         const alice = await colyseus.connectTo(room, join("Alice"));
         await alice.request("addBot", { ai: true });
@@ -1695,8 +1692,8 @@ describe("GameRoom", () => {
             let s4 = (await alice4p.request("sync")).state!;
             for (let guard = 0; guard < 1500 && (s4.phase === "setup" || s4.phase === "income" || (s4.phase === "actions" && actingSeat(s4) !== 0)); guard++) {
                 const acting = actingSeat(s4);
-                // Alice 自己是座位 0，此外座位 2 (AI+) 和座位 3 (随机电脑) 的初始工坊也归房主 Alice 代摆，都能通过 autoPlay 代走
-                if (acting === 0 || (isSetupPlacement(s4) && (acting === 2 || acting === 3))) {
+                // Alice 自己是座位 0；现在所有电脑（NN / AI+ / 随机电脑）的初始工坊均由 PlacementNet 自主落位，只需在轮到 Alice 时调用 autoPlay
+                if (acting === 0) {
                     const kind = kinds[kIdx++ % kinds.length];
                     const res = await alice4p.request("autoPlay", { kind, version: s4.version });
                     expect(res).toEqual({ version: s4.version + 1 });
