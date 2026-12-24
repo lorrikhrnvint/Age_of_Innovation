@@ -19,6 +19,7 @@ import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
 import { catalogItem } from "@aoi/community";
 import { proposalRoutes } from "./proposalApi.js";
 import { proposalHookRoutes } from "./proposalHookApi.js";
+import { feedbackRoutes } from "./feedbackApi.js";
 import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
@@ -85,6 +86,11 @@ const server = defineServer({
      * 能力的投稿和提案箱（M7-5）：玩家把试跑过的能力代码发上来，管理员在提案箱里看。服务器只存文字、不运行，见 proposalApi.ts 开头
      */
     proposalRoutes(app);
+
+    /**
+     * 玩家反馈悬浮球与管理员反馈表（#/admin/feedback）：玩家随时提交反馈与截图，管理员查看并标记状态与备注，见 feedbackApi.ts
+     */
+    feedbackRoutes(app);
 
     /**
      * 投稿和 GitHub 上的 PR 同步（M7-6）：GitHub Actions 每周来取一趟投稿、开成 PR，见 proposalHookApi.ts 开头。

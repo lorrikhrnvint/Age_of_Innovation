@@ -2,6 +2,8 @@ import "./account.css";
 import { useState } from "react";
 import { Shell } from "../../app/Shell.tsx";
 import { ApiError, NICKNAME_MAX, PASSWORD_MIN, changeNickname, changePassword, logout, openAccountDialog, useAccount, type AccountView } from "../../app/account.ts";
+import { useFeedbackNews } from "../../app/feedbackNews.ts";
+import { href } from "../../app/router.ts";
 
 /** #/account：账户设置（M8-1）。改昵称、改密码、退出登录 */
 export function AccountPage() {
@@ -46,6 +48,7 @@ function useForm() {
 }
 
 function Settings({ account }: { account: AccountView }) {
+    const feedbackNews = useFeedbackNews((s) => s.count);
     return (
         <>
             {account.mustChangePassword && (
@@ -56,6 +59,15 @@ function Settings({ account }: { account: AccountView }) {
                     <dt>邮箱</dt><dd>{account.email}<small>登录用，别人看不到。不能自己改</small></dd>
                     <dt>昵称</dt><dd>{account.nickname}{account.admin && <em className="account-badge">管理员</em>}</dd>
                 </dl>
+            </section>
+            <section className="ui-panel account-card">
+                <h2>我的反馈{feedbackNews > 0 ? `（${feedbackNews} 条状态更新）` : ""}</h2>
+                <p className="muted">查看自己提交的反馈记录与处理进度（已收到 / 已挂起 / 已处理）。</p>
+                <div className="dialog-actions account-start">
+                    <a className="ui-btn ui-btn-primary" href={href({ name: "myFeedback" })}>
+                        查看我的反馈{feedbackNews > 0 ? `（${feedbackNews}）` : ""}
+                    </a>
+                </div>
             </section>
             {!account.mustChangePassword && <NicknameForm account={account} />}
             <PasswordForm mustChange={account.mustChangePassword} />
