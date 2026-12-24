@@ -8,10 +8,11 @@
 // 分数曲线按「开局 → 第 1 轮 → 第 2 轮 → 第 3 轮 → 第 4 轮 → 第 5 轮 → 第 6 轮 → 终局」记录每位玩家各轮全部 pass 结算后的累计分数。
 import {
     DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, STARTING_VP,
-    factionDef, largestArea, structuresOn, terrainDistance,
-    type BuildingType, type FinalScore, type GameState, type Seat, type Terrain,
+    factionDef, innovationDef, largestArea, structuresOn, terrainDistance,
+    type BookActionId, type BuildingType, type CityTileId, type CompetencyId, type FinalScore, type GameState, type InnovationId, type PowerActionId, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
 import type { LogEntry } from "./GameLog.tsx";
+import { CITY_TILE_LABEL, bookActionLabel, competencyLabel, innovationLabel } from "./labels.ts";
 
 /** 统计表的一行 */
 export interface StatRow {
@@ -27,6 +28,8 @@ export interface StatRow {
     emphasis?: boolean;
     /** 负向指标（如吸能扣分、时间旅行扣分） */
     negative?: boolean;
+    /** 子明细行（视觉缩进，归属于上一行汇总指标） */
+    indent?: boolean;
 }
 
 /** 统计表的一个分组 */
@@ -92,6 +95,35 @@ const MAIN_MOVE_TYPES = new Set([
     "placeAnnex", "toolBridge", "pass",
 ]);
 
+const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string }[] = [
+    { id: "bridge", label: "建桥" },
+    { id: "scholar", label: "1 学者" },
+    { id: "tools2", label: "2 工具" },
+    { id: "coins7", label: "7 金币" },
+    { id: "spade1", label: "1 铲改造" },
+    { id: "spade2", label: "2 铲改造" },
+];
+
+const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
+    power5: "5 能量",
+    levels2: "学科 +2",
+    coins6: "6 金币",
+    freeGuild: "免费升行会",
+    guildVp: "行会得分",
+    spade3: "3 铲改造",
+    scholar1: "1 学者",
+    workshopVp: "工坊得分",
+    freeWorkshop: "免费建工坊",
+};
+
+function bookActionShort(id: BookActionId, options: GameState["options"]): string {
+    if (options.diyTiles === true) {
+        if (id === "coins6") return "7 金币";
+        if (id === "guildVp") return "行会得分（+1）";
+    }
+    return BOOK_ACTION_SHORT[id] ?? bookActionLabel(id, options);
+}
+
 interface PerSeatAcc {
     startVp: number;
     vpRoundScore: number;
@@ -107,12 +139,18 @@ interface PerSeatAcc {
     vpLeech: number; // 负数或 0
     vpOther: number;
 
+    vpByCity: Partial<Record<CityTileId, number>>;
+    countByCity: Partial<Record<CityTileId, number>>;
+    vpByCompetency: Partial<Record<CompetencyId, number>>;
+    vpByInnovation: Partial<Record<InnovationId, number>>;
+
     leechPower: number;
     leechFreeCount: number;
     leechPaidCount: number;
     leechDeclinedCount: number;
     sacrifices: number;
     powerActions: number;
+    powerActionsById: Partial<Record<PowerActionId, number>>;
 
     builtCount: Record<BuildingType, number>;
     neutralBuilt: number;
@@ -123,6 +161,7 @@ interface PerSeatAcc {
 
     scholarsSent: number;
     bookActions: number;
+    bookActionsById: Partial<Record<BookActionId, number>>;
     mainActions: number;
     passOrder: (number | null)[]; // 下标 0..5 对应第 1..6 轮（1 开始）
 }
@@ -143,12 +182,18 @@ function emptyAcc(startVp: number): PerSeatAcc {
         vpLeech: 0,
         vpOther: 0,
 
+        vpByCity: {},
+        countByCity: {},
+        vpByCompetency: {},
+        vpByInnovation: {},
+
         leechPower: 0,
         leechFreeCount: 0,
         leechPaidCount: 0,
         leechDeclinedCount: 0,
         sacrifices: 0,
         powerActions: 0,
+        powerActionsById: {},
 
         builtCount: { workshop: 0, guild: 0, school: 0, university: 0, palace: 0 },
         neutralBuilt: 0,
@@ -159,6 +204,7 @@ function emptyAcc(startVp: number): PerSeatAcc {
 
         scholarsSent: 0,
         bookActions: 0,
+        bookActionsById: {},
         mainActions: 0,
         passOrder: Array.from({ length: LAST_ROUND }, () => null),
     };
@@ -276,12 +322,25 @@ export function computeGameStats(
     const accBySeat = new Map<Seat, PerSeatAcc>();
     const liveVp = new Map<Seat, number>();
     const liveBuildings = new Map<Seat, Record<BuildingCurveKind, number>>();
+    const liveCompetencies = new Map<Seat, Set<CompetencyId>>();
+    const liveInnovations = new Map<Seat, Set<InnovationId>>();
+    const liveCityCount = new Map<Seat, number>();
     for (const seat of seats) {
         const start = startVpOf(state, seat);
         accBySeat.set(seat, emptyAcc(start));
         liveVp.set(seat, start);
         liveBuildings.set(seat, emptyBuildingCounts());
+        liveCompetencies.set(seat, new Set());
+        liveInnovations.set(seat, new Set());
+        liveCityCount.set(seat, 0);
     }
+
+    // 记录局内出现过的具体板块顺序（按首次获取顺序），用于分数拆解明细行
+    const seenCities: CityTileId[] = [];
+    const seenCompetencies: CompetencyId[] = [];
+    const seenInnovations: InnovationId[] = [];
+    const noteSeen = <T,>(list: T[], id: T) => { if (!list.includes(id)) list.push(id); };
+    const universityIncomeVp = innovationDef("university", state.options).income?.vp ?? 0;
 
     // 分数曲线：下标 0 = 开局，1..6 = 第 1..6 轮全部 pass 后（终局计分前），7 = 终局总分
     const snapshots = new Map<Seat, (number | null)[]>();
@@ -302,14 +361,46 @@ export function computeGameStats(
         const m = entry.move;
         if (actorAcc !== undefined) {
             if (m.t === "sacrificePower") actorAcc.sacrifices += m.times;
-            if (m.t === "powerAction") actorAcc.powerActions += 1;
-            if (m.t === "bookAction") actorAcc.bookActions += 1;
+            if (m.t === "powerAction") {
+                actorAcc.powerActions += 1;
+                actorAcc.powerActionsById[m.id] = (actorAcc.powerActionsById[m.id] ?? 0) + 1;
+            }
+            if (m.t === "bookAction") {
+                actorAcc.bookActions += 1;
+                actorAcc.bookActionsById[m.id] = (actorAcc.bookActionsById[m.id] ?? 0) + 1;
+            }
             if (currentRound >= 1 && MAIN_MOVE_TYPES.has(m.t)) actorAcc.mainActions += 1;
             if (currentRound >= 1 && m.t === "factionAction") actorAcc.mainActions += 1;
         }
 
+        // 本步里拿到的城市/能力/创新板块，用于把同一步的得分归到具体板块上
+        let stepCityTile: CityTileId | null = null;
+        let stepCompTile: CompetencyId | null = null;
+        let stepInnovTile: InnovationId | null = null;
+        const stepHasScholarSent = entry.events.some((ev) => ev.type === "scholarSent");
+
         for (const e of entry.events) {
             switch (e.type) {
+                case "tileTaken":
+                    if (e.kind === "city") {
+                        const tile = e.tile as CityTileId;
+                        stepCityTile = tile;
+                        noteSeen(seenCities, tile);
+                        liveCityCount.set(e.seat, (liveCityCount.get(e.seat) ?? 0) + 1);
+                        const acc = accBySeat.get(e.seat);
+                        if (acc !== undefined) acc.countByCity[tile] = (acc.countByCity[tile] ?? 0) + 1;
+                    } else if (e.kind === "competency") {
+                        const tile = e.tile as CompetencyId;
+                        stepCompTile = tile;
+                        noteSeen(seenCompetencies, tile);
+                        liveCompetencies.get(e.seat)?.add(tile);
+                    } else if (e.kind === "innovation") {
+                        const tile = e.tile as InnovationId;
+                        stepInnovTile = tile;
+                        noteSeen(seenInnovations, tile);
+                        liveInnovations.get(e.seat)?.add(tile);
+                    }
+                    break;
                 case "phase":
                     if (e.phase === "income") {
                         currentRound = e.round;
@@ -337,7 +428,99 @@ export function computeGameStats(
                     const vp = e.delta.vp ?? 0;
                     if (vp !== 0 && !FINAL_REASONS.has(e.reason)) {
                         const acc = accBySeat.get(e.seat);
-                        if (acc !== undefined) addVpByReason(acc, e.reason, vp);
+                        if (acc !== undefined) {
+                            if (e.reason === "cityTile") {
+                                acc.vpCity += vp;
+                                const tile = stepCityTile ?? (m.t === "decide" && m.choice.kind === "cityTile" ? m.choice.tile : null);
+                                if (tile !== null) acc.vpByCity[tile] = (acc.vpByCity[tile] ?? 0) + vp;
+                            } else if (e.reason === "competencyBonus") {
+                                acc.vpCompetency += vp;
+                                const tile = stepCompTile ?? (m.t === "decide" && m.choice.kind === "competency" ? m.choice.tile : null);
+                                if (tile !== null) acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
+                            } else if (e.reason === "competencyAction") {
+                                acc.vpCompetency += vp;
+                                const tile: CompetencyId = stepHasScholarSent ? "scholarVp" : "borderWorkshopVp";
+                                noteSeen(seenCompetencies, tile);
+                                acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
+                            } else if (e.reason === "competencyCity") {
+                                acc.vpCompetency += vp;
+                                noteSeen(seenCompetencies, "cityVpBook");
+                                acc.vpByCompetency.cityVpBook = (acc.vpByCompetency.cityVpBook ?? 0) + vp;
+                            } else if (e.reason === "competencyPass") {
+                                acc.vpCompetency += vp;
+                                const owned = liveCompetencies.get(e.seat);
+                                const isPostPassScience = m.t === "decide" && (m.choice.kind === "scienceLevels" || m.choice.kind === "scienceKey");
+                                if (isPostPassScience || !owned?.has("passCityVp")) {
+                                    noteSeen(seenCompetencies, "passLowestScience");
+                                    acc.vpByCompetency.passLowestScience = (acc.vpByCompetency.passLowestScience ?? 0) + vp;
+                                } else if (!owned?.has("passLowestScience")) {
+                                    noteSeen(seenCompetencies, "passCityVp");
+                                    acc.vpByCompetency.passCityVp = (acc.vpByCompetency.passCityVp ?? 0) + vp;
+                                } else {
+                                    // 同时拥有「城市得分」与「最低学科」：先按当前城市板块数 × 2 拆分
+                                    const cityPart = Math.min(vp, 2 * (liveCityCount.get(e.seat) ?? 0));
+                                    const sciPart = vp - cityPart;
+                                    if (cityPart > 0) {
+                                        noteSeen(seenCompetencies, "passCityVp");
+                                        acc.vpByCompetency.passCityVp = (acc.vpByCompetency.passCityVp ?? 0) + cityPart;
+                                    }
+                                    if (sciPart > 0) {
+                                        noteSeen(seenCompetencies, "passLowestScience");
+                                        acc.vpByCompetency.passLowestScience = (acc.vpByCompetency.passLowestScience ?? 0) + sciPart;
+                                    }
+                                }
+                            } else if (e.reason === "innovationBonus") {
+                                acc.vpInnovation += vp;
+                                const tile = stepInnovTile ?? (m.t === "developInnovation" ? m.tile : null);
+                                if (tile !== null) acc.vpByInnovation[tile] = (acc.vpByInnovation[tile] ?? 0) + vp;
+                            } else if (e.reason === "innovationPass") {
+                                acc.vpInnovation += vp;
+                                noteSeen(seenInnovations, "tradingRoutes");
+                                acc.vpByInnovation.tradingRoutes = (acc.vpByInnovation.tradingRoutes ?? 0) + vp;
+                            } else if (e.reason === "innovationCity") {
+                                acc.vpInnovation += vp;
+                                noteSeen(seenInnovations, "ponteVecchio");
+                                acc.vpByInnovation.ponteVecchio = (acc.vpByInnovation.ponteVecchio ?? 0) + vp;
+                            } else if (e.reason === "specialAction" && m.t === "specialAction") {
+                                if (m.source.startsWith("competency:")) {
+                                    const tile = m.source.slice("competency:".length) as CompetencyId;
+                                    acc.vpCompetency += vp;
+                                    noteSeen(seenCompetencies, tile);
+                                    acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
+                                } else if (m.source.startsWith("innovation:")) {
+                                    const tile = m.source.slice("innovation:".length) as InnovationId;
+                                    acc.vpInnovation += vp;
+                                    noteSeen(seenInnovations, tile);
+                                    acc.vpByInnovation[tile] = (acc.vpByInnovation[tile] ?? 0) + vp;
+                                } else if (m.source.startsWith("palace:")) {
+                                    acc.vpPalace += vp;
+                                } else if (m.source.startsWith("bonus:")) {
+                                    acc.vpBonusTile += vp;
+                                } else {
+                                    acc.vpBookSpecial += vp;
+                                }
+                            } else if (e.reason === "income") {
+                                // 收入分拆分：能力板块「分和金币」（+3 分）、创新板块「大学」（+1/+2 分）归入各自板块，其余留给学科 9 级/派系收入
+                                let rem = vp;
+                                const comps = liveCompetencies.get(e.seat);
+                                if (comps?.has("incomeVpCoins") && rem > 0) {
+                                    const part = Math.min(rem, 3);
+                                    acc.vpCompetency += part;
+                                    acc.vpByCompetency.incomeVpCoins = (acc.vpByCompetency.incomeVpCoins ?? 0) + part;
+                                    rem -= part;
+                                }
+                                const innovs = liveInnovations.get(e.seat);
+                                if (innovs?.has("university") && universityIncomeVp > 0 && rem > 0) {
+                                    const part = Math.min(rem, universityIncomeVp);
+                                    acc.vpInnovation += part;
+                                    acc.vpByInnovation.university = (acc.vpByInnovation.university ?? 0) + part;
+                                    rem -= part;
+                                }
+                                if (rem !== 0) acc.vpIncome += rem;
+                            } else {
+                                addVpByReason(acc, e.reason, vp);
+                            }
+                        }
                         liveVp.set(e.seat, (liveVp.get(e.seat) ?? 0) + vp);
                     }
                     break;
@@ -462,7 +645,7 @@ export function computeGameStats(
     const fmtVp = (n: number, signed = false) => (n === 0 ? "0" : signed && n > 0 ? `+${n}` : String(n));
     const numRow = (
         id: string, label: string, fn: (seat: Seat) => number,
-        opts: { hint?: string; highlight?: "max" | "min"; emphasis?: boolean; negative?: boolean; signed?: boolean; keepZero?: boolean; sub?: (seat: Seat) => string | undefined } = {},
+        opts: { hint?: string; highlight?: "max" | "min"; emphasis?: boolean; negative?: boolean; indent?: boolean; signed?: boolean; keepZero?: boolean; sub?: (seat: Seat) => string | undefined } = {},
     ): StatRow | null => {
         const vals = seats.map(fn);
         if (!opts.keepZero && vals.every((v) => v === 0)) return null;
@@ -473,6 +656,7 @@ export function computeGameStats(
             highlight: opts.highlight,
             emphasis: opts.emphasis,
             negative: opts.negative,
+            indent: opts.indent,
             cells: seats.map((seat, i) => ({
                 text: fmtVp(vals[i], opts.signed),
                 num: vals[i],
@@ -491,11 +675,32 @@ export function computeGameStats(
         push(numRow("vp-round", "回合计分板块", (s) => accBySeat.get(s)!.vpRoundScore, { highlight: "max", signed: true, keepZero: true, hint: "第 1~6 轮回合计分板块与第 6 轮终局回合计分板块得分" }));
         push(numRow("vp-bonus", "回合奖励板块", (s) => accBySeat.get(s)!.vpBonusTile, { highlight: "max", signed: true, hint: "回合奖励板块的行动得分与 pass 得分" }));
         push(numRow("vp-city", "城市板块", (s) => accBySeat.get(s)!.vpCity, { highlight: "max", signed: true, keepZero: true }));
-        push(numRow("vp-comp", "能力板块", (s) => accBySeat.get(s)!.vpCompetency, { highlight: "max", signed: true, hint: "能力板块的即时、行动、组城与 pass 得分" }));
+        for (const tile of seenCities) {
+            push(numRow(`vp-city-${tile}`, `· 城市：${CITY_TILE_LABEL[tile] ?? tile}`, (s) => accBySeat.get(s)!.vpByCity[tile] ?? 0, {
+                indent: true, signed: true,
+                sub: (s) => {
+                    const c = accBySeat.get(s)!.countByCity[tile] ?? 0;
+                    return c > 1 ? `×${c}` : undefined;
+                },
+            }));
+        }
+        push(numRow("vp-comp", "能力板块", (s) => accBySeat.get(s)!.vpCompetency, { highlight: "max", signed: true, hint: "能力板块的即时、收入、行动、组城与 pass 得分" }));
+        for (const tile of seenCompetencies) {
+            const info = competencyLabel(tile, state.options);
+            push(numRow(`vp-comp-${tile}`, `· 能力：${info.short}`, (s) => accBySeat.get(s)!.vpByCompetency[tile] ?? 0, {
+                indent: true, signed: true, hint: info.text,
+            }));
+        }
         push(numRow("vp-palace", "宫殿板块", (s) => accBySeat.get(s)!.vpPalace, { highlight: "max", signed: true, hint: "宫殿板块的即时、行动、飞行、学科推进与 pass 得分" }));
-        push(numRow("vp-innov", "创新板块", (s) => accBySeat.get(s)!.vpInnovation, { highlight: "max", signed: true, hint: "创新板块的即时、组城与 pass 得分" }));
+        push(numRow("vp-innov", "创新板块", (s) => accBySeat.get(s)!.vpInnovation, { highlight: "max", signed: true, hint: "创新板块的即时、收入、特殊行动、组城与 pass 得分" }));
+        for (const tile of seenInnovations) {
+            const info = innovationLabel(tile, state.options);
+            push(numRow(`vp-innov-${tile}`, `· 创新：${info.name}`, (s) => accBySeat.get(s)!.vpByInnovation[tile] ?? 0, {
+                indent: true, signed: true, hint: info.text,
+            }));
+        }
         push(numRow("vp-track", "航行 / 改造轨", (s) => accBySeat.get(s)!.vpTrack, { highlight: "max", signed: true }));
-        push(numRow("vp-income", "收入与学科 9 级", (s) => accBySeat.get(s)!.vpIncome, { highlight: "max", signed: true, hint: "医学 9+ 级、能力板块/创新板块收入分等" }));
+        push(numRow("vp-income", "收入与学科 9 级", (s) => accBySeat.get(s)!.vpIncome, { highlight: "max", signed: true, hint: "医学 9+ 级、派系收入等（能力板块「分和金币」与创新板块「大学」已归入各自板块）" }));
         push(numRow("vp-book", "书本 / 特殊行动", (s) => accBySeat.get(s)!.vpBookSpecial, { highlight: "max", signed: true }));
         push(numRow("vp-faction", "派系能力", (s) => accBySeat.get(s)!.vpFaction, { highlight: "max", signed: true }));
         push(numRow("vp-leech", "吸能扣分", (s) => accBySeat.get(s)!.vpLeech, { negative: true, keepZero: true, hint: "接受付费吸能所支付的总分" }));
@@ -533,6 +738,11 @@ export function computeGameStats(
         });
         powerRows.push(numRow("pow-sac", "牺牲能量（爆能）", (s) => accBySeat.get(s)!.sacrifices, { keepZero: true, hint: "手动牺牲能量的总次数（不含第 6 轮 pass 自动爆能）" })!);
         powerRows.push(numRow("pow-act", "能量行动次数", (s) => accBySeat.get(s)!.powerActions, { highlight: "max", keepZero: true })!);
+        for (const pa of POWER_ACTIONS_ORDER) {
+            powerRows.push(numRow(`pow-act-${pa.id}`, `· ${pa.label}`, (s) => accBySeat.get(s)!.powerActionsById[pa.id] ?? 0, {
+                indent: true, highlight: "max", keepZero: true,
+            })!);
+        }
     }
 
     // 3. 建造与扩张
@@ -589,10 +799,33 @@ export function computeGameStats(
     if (hasLog) {
         sciRows.push(numRow("sci-scholars", "派学者次数", (s) => accBySeat.get(s)!.scholarsSent, { highlight: "max", keepZero: true })!);
     }
-    sciRows.push(numRow("sci-comp", "能力板块数", (s) => state.players[s].competencies.length, { highlight: "max", keepZero: true })!);
-    sciRows.push(numRow("sci-innov", "创新板块数", (s) => state.players[s].innovations.length, { highlight: "max", keepZero: true })!);
+    sciRows.push(numRow("sci-comp", "能力板块数", (s) => state.players[s].competencies.length, {
+        highlight: "max", keepZero: true,
+        sub: (s) => {
+            const list = state.players[s].competencies;
+            return list.length > 0 ? list.map((c) => competencyLabel(c, state.options).short).join("、") : undefined;
+        },
+    })!);
+    sciRows.push(numRow("sci-innov", "创新板块数", (s) => state.players[s].innovations.length, {
+        highlight: "max", keepZero: true,
+        sub: (s) => {
+            const list = state.players[s].innovations;
+            return list.length > 0 ? list.map((t) => innovationLabel(t, state.options).name).join("、") : undefined;
+        },
+    })!);
     if (hasLog) {
         sciRows.push(numRow("sci-books", "书本行动次数", (s) => accBySeat.get(s)!.bookActions, { highlight: "max", keepZero: true })!);
+        const bookActionsList = [...state.board.bookActions];
+        for (const seat of seats) {
+            for (const id of Object.keys(accBySeat.get(seat)!.bookActionsById) as BookActionId[]) {
+                if (!bookActionsList.includes(id)) bookActionsList.push(id);
+            }
+        }
+        for (const id of bookActionsList) {
+            sciRows.push(numRow(`sci-book-${id}`, `· ${bookActionShort(id, state.options)}`, (s) => accBySeat.get(s)!.bookActionsById[id] ?? 0, {
+                indent: true, highlight: "max", keepZero: true, hint: bookActionLabel(id, state.options),
+            })!);
+        }
     }
 
     // 5. 行动节奏

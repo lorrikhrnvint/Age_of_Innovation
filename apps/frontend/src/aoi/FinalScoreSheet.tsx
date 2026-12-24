@@ -260,8 +260,12 @@ function StatSectionRows({ sec, colSpan }: { sec: GameStats["sections"][number];
             </tr>
             {sec.rows.map((row) => {
                 const best = bestIndexSet(row);
+                const rowCls = [
+                    row.emphasis ? "fs-stats-em" : "",
+                    row.indent ? "fs-stats-sub" : "",
+                ].filter(Boolean).join(" ") || undefined;
                 return (
-                    <tr key={row.id} className={row.emphasis ? "fs-stats-em" : undefined}>
+                    <tr key={row.id} className={rowCls}>
                         <th scope="row" className="fs-stats-metric" title={row.hint}>
                             {row.label}
                         </th>

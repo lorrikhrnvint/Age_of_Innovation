@@ -980,7 +980,10 @@ td.finalsheet-total { font: 800 28px/1 var(--sans); color: #FFFFFF; }
 }
 .fs-stats-val { text-align: right; white-space: nowrap; }
 .fs-stats-val b { display: block; font-size: 14px; font-weight: 600; color: var(--text); }
-.fs-stats-val small { display: block; font-size: 11px; color: var(--text-3); margin-top: 1px; }
+.fs-stats-val small { display: block; max-width: 16em; margin-left: auto; white-space: normal; font-size: 11px; line-height: 1.35; color: var(--text-3); margin-top: 1px; }
+.fs-stats-sub th, .fs-stats-sub td { padding-top: 6px; padding-bottom: 6px; background: rgba(255,255,255,.018); }
+.fs-stats-sub .fs-stats-metric { padding-left: 24px; font-size: 12px; color: var(--text-3); background: #141b27; }
+.fs-stats-sub .fs-stats-val b { font-size: 12.5px; font-weight: 500; }
 .fs-stats-zero b { color: var(--text-3); font-weight: 400; }
 .fs-stats-neg b { color: #FF9B8A; }
 .fs-stats-best b { color: var(--pick); font-weight: 700; }
