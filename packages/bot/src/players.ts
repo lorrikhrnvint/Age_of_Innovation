@@ -1,10 +1,13 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
 import { pickRandomMove } from "@aoi/engine/aoi";
-import { PURE_AOI_VALUE_BLEND, createAoiValuePlayer } from "./aoiValue/index.js";
+import {
+    DEFAULT_AOI_VALUE_BLEND, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, createAoiValuePlayer,
+    evaluateAoiValueRelative, getDefaultAoiValueModels, type AoiValueBlendParams,
+} from "./aoiValue/index.js";
 import type { Weights } from "./evaluate/weights.js";
 import {
     createNeuralSetupPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
-    scoreTurnHybrid, type CompiledNeuralBundle,
+    scoreTurnHybrid, type CompiledNeuralBundle, type ExternalValueHead,
 } from "./model/index.js";
 import { randomPlayer, type Player } from "./player.js";
 import { onePlyPlayer } from "./search/onePly.js";
@@ -47,6 +50,7 @@ export function turnAheadProPlayer(
     getBundle: () => CompiledNeuralBundle | null = getDefaultNeuralBundle,
     bpTable: BpTable | null = null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    extValue: ExternalValueHead | null = null,
 ): Player {
     const setup = createNeuralSetupPicker(getBundle, bpTable);
     return {
@@ -61,15 +65,52 @@ export function turnAheadProPlayer(
             const bundle = getBundle();
             const turnNet = bundle?.turnNet ?? null;
             const policyNet = bundle?.policyNet ?? null;
-            const scored = scoreTurnHybrid(state, seat, moves, turnNet, weights, setup, policyNet);
+            const tdValue = bundle?.tdValue ?? null;
+            // 权重包标记 valueHead = "aoiValue" 时自动挂载 AoI-Value 392d 价值头
+            const ext = extValue ?? (bundle?.meta.valueHead === "aoiValue" ? defaultAoiHead() : null);
+            const scored = scoreTurnHybrid(state, seat, moves, turnNet, weights, setup, policyNet, tdValue, ext);
             if (scored.length === 0) return moves[Math.floor(random() * moves.length)];
             const picked = pickBestTurn(scored, random);
             if (picked.action.t === "pass") {
-                return lastRoundCleanupHybrid(state, seat, moves, turnNet, weights) ?? picked.move;
+                return lastRoundCleanupHybrid(state, seat, moves, turnNet, weights, tdValue, ext) ?? picked.move;
             }
             return picked.move;
         },
     };
+}
+
+/**
+ * AoI-Value 392d 价值头（供 AI Pro 融合方案阶段 0 使用）：
+ *   λ 按 NN 同款分轮次参数在决策起点计算；仅 4 人 aoi-base 局生效，其它配置 λ = 0 自动退回 AI+ / 权重包自带价值头
+ */
+export function aoiValueHead(
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+    policyOnMainActions = true,
+): ExternalValueHead {
+    return {
+        weight: (state) => aoiValueBlendWeight(state, blend),
+        relative: (state, seat) => evaluateAoiValueRelative(state, seat, getDefaultAoiValueModels(), blend.oppWeight),
+        policyOnMainActions,
+    };
+}
+
+let cachedAoiHead: ExternalValueHead | null = null;
+/** 权重包标记 valueHead = "aoiValue" 时使用的默认 AoI-Value 价值头（NN 同款融合参数） */
+function defaultAoiHead(): ExternalValueHead {
+    if (cachedAoiHead === null) cachedAoiHead = aoiValueHead();
+    return cachedAoiHead;
+}
+
+/** AI Pro × AoI-Value：AoI-Value 392d 价值头 + 权重包内 PolicyNet / DraftNet / PlacementNet */
+export function turnAheadProAoiPlayer(
+    name: string,
+    description: string,
+    getBundle: () => CompiledNeuralBundle | null = getDefaultNeuralBundle,
+    bpTable: BpTable | null = null,
+    blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
+    policyOnMainActions = true,
+): Player {
+    return turnAheadProPlayer(name, description, getBundle, bpTable, OFFICIAL_ENHANCED_TUNED, aoiValueHead(blend, policyOnMainActions));
 }
 
 /** AI Pro（基于 BGA 日志训练的神经网络残差估值 + 自主开局轮抽与初始落位） */

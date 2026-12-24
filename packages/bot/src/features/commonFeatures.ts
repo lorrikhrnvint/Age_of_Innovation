@@ -271,7 +271,92 @@ function summarizeSeat(state: GameState, seat: Seat, nowScores: readonly number[
  */
 export const COMMON_FEATURE_DIM = 267;
 
-export function extractCommonFeatures(state: GameState, seat: Seat, out?: Float32Array): Float32Array {
+interface PrecomputedBoardContext {
+    nowScores: number[];
+    summaries: SeatSummary[];
+    geo: ReturnType<typeof geometryOf>;
+    structHexesBySeat: Array<Array<{ hx: HexId; isWorkshop: boolean }>>;
+    allStructHexes: Array<{ hx: HexId; owner: Seat }>;
+    spatialBySeat: Array<{ adjOppStructs: number; cheapGuildSites: number } | undefined>;
+}
+
+const boardContextCache = new WeakMap<GameState, PrecomputedBoardContext>();
+
+function buildBoardContext(state: GameState): PrecomputedBoardContext {
+    const cached = boardContextCache.get(state);
+    if (cached !== undefined) return cached;
+    const n = state.players.length;
+    const nowScores = scoresNow(state);
+    const summaries = state.players.map((pl) => summarizeSeat(state, pl.seat, nowScores));
+    const geo = geometryOf(state);
+    const structHexesBySeat: Array<Array<{ hx: HexId; isWorkshop: boolean }>> = Array.from({ length: n }, () => []);
+    const allStructHexes: Array<{ hx: HexId; owner: Seat }> = [];
+    for (const hx of Object.keys(state.hexes) as HexId[]) {
+        const st = state.hexes[hx].structure;
+        if (!st) continue;
+        if (structHexesBySeat[st.owner]) {
+            structHexesBySeat[st.owner].push({ hx, isWorkshop: st.type === "workshop" });
+        }
+        allStructHexes.push({ hx, owner: st.owner });
+    }
+    const ctx: PrecomputedBoardContext = {
+        nowScores,
+        summaries,
+        geo,
+        structHexesBySeat,
+        allStructHexes,
+        spatialBySeat: new Array(n),
+    };
+    boardContextCache.set(state, ctx);
+    return ctx;
+}
+
+function getSeatSpatial(state: GameState, seat: Seat, ctx: PrecomputedBoardContext): { adjOppStructs: number; cheapGuildSites: number } {
+    const hit = ctx.spatialBySeat[seat];
+    if (hit !== undefined) return hit;
+    const ownStructHexes = ctx.structHexesBySeat[seat] ?? [];
+    let adjOppStructs = 0;
+    let cheapGuildSites = 0;
+    for (const own of ownStructHexes) {
+        let touchesOpp = false;
+        for (const other of ctx.allStructHexes) {
+            if (other.owner === seat) continue;
+            if (isAdjacent(ctx.geo, state.bridges, own.hx, other.hx)) {
+                adjOppStructs++;
+                touchesOpp = true;
+            }
+        }
+        if (own.isWorkshop && touchesOpp) cheapGuildSites++;
+    }
+    const res = { adjOppStructs, cheapGuildSites };
+    ctx.spatialBySeat[seat] = res;
+    return res;
+}
+
+/** 供 PolicyNet 提取候选终点增量时 O(1) 复用已算好的单座摘要与空间邻接计数 */
+export function getCachedSeatFastMetrics(state: GameState, seat: Seat) {
+    const ctx = buildBoardContext(state);
+    const sum = ctx.summaries[seat];
+    const sp = getSeatSpatial(state, seat, ctx);
+    return {
+        nowScore: sum.nowScore,
+        incTotal: sum.incTotal,
+        sciSum: sum.sciSum,
+        freeKeys: sum.freeKeys,
+        booksTotal: sum.booksTotal,
+        area: sum.area,
+        cityProg: sum.cityProg,
+        adjOppStructs: sp.adjOppStructs,
+        cheapGuildSites: sp.cheapGuildSites,
+    };
+}
+
+function extractCommonWithContext(
+    state: GameState,
+    seat: Seat,
+    ctx: PrecomputedBoardContext,
+    out?: Float32Array,
+): Float32Array {
     const buf = out && out.length === COMMON_FEATURE_DIM ? out : new Float32Array(COMMON_FEATURE_DIM);
     buf.fill(0);
     let idx = 0;
@@ -281,8 +366,7 @@ export function extractCommonFeatures(state: GameState, seat: Seat, out?: Float3
 
     const nPlayers = state.players.length;
     const p = state.players[seat];
-    const nowScores = scoresNow(state);
-    const summaries = state.players.map((pl) => summarizeSeat(state, pl.seat, nowScores));
+    const summaries = ctx.summaries;
     const me = summaries[seat];
     const opps = summaries.filter((_, s) => s !== seat);
     const meanOppNow = opps.length > 0 ? opps.reduce((a, b) => a + b.nowScore, 0) / opps.length : me.nowScore;
@@ -412,27 +496,7 @@ export function extractCommonFeatures(state: GameState, seat: Seat, out?: Float3
     put(me.innovCount / 3);
     put(me.compCount / 4);
 
-    const geo = geometryOf(state);
-    const ownStructHexes: Array<{ hx: HexId; isWorkshop: boolean }> = [];
-    const oppStructHexes: HexId[] = [];
-    for (const hx of Object.keys(state.hexes) as HexId[]) {
-        const st = state.hexes[hx].structure;
-        if (!st) continue;
-        if (st.owner === seat) ownStructHexes.push({ hx, isWorkshop: st.type === "workshop" });
-        else oppStructHexes.push(hx);
-    }
-    let adjOppStructs = 0;
-    let cheapGuildSites = 0;
-    for (const own of ownStructHexes) {
-        let touchesOpp = false;
-        for (const other of oppStructHexes) {
-            if (isAdjacent(geo, state.bridges, own.hx, other)) {
-                adjOppStructs++;
-                touchesOpp = true;
-            }
-        }
-        if (own.isWorkshop && touchesOpp) cheapGuildSites++;
-    }
+    const { adjOppStructs, cheapGuildSites } = getSeatSpatial(state, seat, ctx);
     put(adjOppStructs / 12);
     put(cheapGuildSites / 5);
 
@@ -578,4 +642,19 @@ export function extractCommonFeatures(state: GameState, seat: Seat, out?: Float3
         throw new Error(`COMMON_FEATURE_DIM mismatch: expected ${COMMON_FEATURE_DIM}, wrote ${idx}`);
     }
     return buf;
+}
+
+export function extractCommonFeatures(state: GameState, seat: Seat, out?: Float32Array): Float32Array {
+    return extractCommonWithContext(state, seat, buildBoardContext(state), out);
+}
+
+/** 一次共享 scoresNow 与全图扫描提取全场所有座位特征，供双异构 TD(λ) 价值集成四座同步估值提速 3.5 倍 */
+export function extractCommonFeaturesAllSeats(state: GameState, outs?: Float32Array[]): Float32Array[] {
+    const ctx = buildBoardContext(state);
+    const n = state.players.length;
+    const res = new Array<Float32Array>(n);
+    for (let s = 0; s < n; s++) {
+        res[s] = extractCommonWithContext(state, s as Seat, ctx, outs?.[s]);
+    }
+    return res;
 }

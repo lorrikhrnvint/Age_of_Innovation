@@ -16,7 +16,10 @@
     "legal-snapshot": "tsx scripts/legalSnapshot.ts",
     "replay-test": "tsx scripts/testReplay.ts",
     "export-logs": "tsx scripts/exportLogs.ts",
-    "build-colab-grid": "tsx scripts/buildColabGrid.ts"
+    "build-colab-grid": "tsx scripts/buildColabGrid.ts",
+    "export-evolve": "tsx scripts/exportEvolveInit.ts",
+    "self-play": "tsx scripts/colabSelfPlay.ts",
+    "arena-local": "tsx scripts/colabArena.ts"
   },
   "dependencies": {
     "@aoi/engine": "*"

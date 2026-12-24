@@ -18,7 +18,7 @@ import { scoresNow } from "../evaluate/evaluate.js";
 import { expansionCost, thisRoundVp } from "../evaluate/expansion.js";
 import { cityProgress } from "../evaluate/potential.js";
 import {
-    isOfficialUnmodifiedBookAction, isOfficialUnmodifiedBonusTile,
+    getCachedSeatFastMetrics, isOfficialUnmodifiedBookAction, isOfficialUnmodifiedBonusTile,
     isOfficialUnmodifiedCompetency, isOfficialUnmodifiedFaction,
 } from "./commonFeatures.js";
 
@@ -330,19 +330,17 @@ export function extractPolicyFeatures(
     put(snap.round <= 2 ? 1 : 0);
     put(snap.round >= 5 ? 1 : 0);
 
-    // ---------------- Section 3: 候选终点净增量 Δ(endState - stateBefore) (26 维) ----------------
-    const endNows = scoresNow(endState);
-    const endNow = endNows[seat] ?? pEnd.vp;
-    const endBooks = DISCIPLINES.reduce((s, d) => s + pEnd.books[d], 0);
+    // ---------------- Section 3: 候选终点净增量 Δ(endState - stateBefore) (26 维，复用 WeakMap 缓存零重复扫图) ----------------
+    const endFast = getCachedSeatFastMetrics(endState, seat);
+    const endNow = endFast.nowScore;
+    const endBooks = endFast.booksTotal;
     const endUsablePow = pEnd.power[2] + Math.floor(pEnd.power[1] / 2);
-    const endInc = computeIncTotal(endState, seat);
-    const endSciVals = DISCIPLINES.map((d) => pEnd.science[d]);
-    const endSciSum = endSciVals.reduce((a, b) => a + b, 0);
-    const endFreeKeys = pEnd.keys - endSciVals.filter((v) => v > SCIENCE_KEY_THRESHOLD).length;
-    const endArea = largestArea(endState, seat);
-    const endCityProg = cityProgress(endState, seat);
+    const endInc = endFast.incTotal;
+    const endSciSum = endFast.sciSum;
+    const endFreeKeys = endFast.freeKeys;
+    const endArea = endFast.area;
+    const endCityProg = endFast.cityProg;
     const endExpCost = expansionCost(endState, seat);
-    const endSp = countSpatialAndStructs(endState, seat);
     const roundsLeft = Math.max(0, LAST_ROUND - snap.round);
 
     let endLv12Me = 0;
@@ -373,8 +371,8 @@ export function extractPolicyFeatures(
     put(endCityProg - snap.cityProg);
     put(pEnd.cityTiles.length - snap.citiesCount);
     put((snap.expCost - endExpCost) / 10); // 扩建成本下降为正收益
-    put((endSp.adjOppStructs - snap.adjOppStructs) / 4);
-    put((endSp.cheapGuildSites - snap.cheapGuildSites) / 2);
+    put((endFast.adjOppStructs - snap.adjOppStructs) / 4);
+    put((endFast.cheapGuildSites - snap.cheapGuildSites) / 2);
 
     // 是否触发当前回合计分板 / 终局回合计分板动作，是否抢下 12 级，pass 拿到的新奖励板金币与放弃的本轮计分潜力
     const rsId = stateBefore.board.roundScores[snap.round - 1];

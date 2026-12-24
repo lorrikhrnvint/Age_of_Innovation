@@ -13,7 +13,7 @@ import { longTermParts } from "../evaluate/longTerm.js";
 import { potentialParts } from "../evaluate/potential.js";
 import { phaseWeights, type Weights } from "../evaluate/weights.js";
 import {
-    COMMON_FEATURE_DIM, confidenceAlpha, extractCommonFeatures,
+    COMMON_FEATURE_DIM, confidenceAlpha, extractCommonFeatures, extractCommonFeaturesAllSeats,
 } from "../features/commonFeatures.js";
 import {
     POLICY_FEATURE_DIM, capturePolicyStartSnapshot, extractPolicyFeatures, isPolicySubDecisionMove,
@@ -23,13 +23,15 @@ import { FREE, MAX_TURN_STEPS, endsTurn, myMove, tryApply } from "../search/turn
 import { pickBestTurn, type TurnScored } from "../search/turnAhead.js";
 import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
 import {
-    compileNeuralBundle, type CompiledMlp, type CompiledNeuralBundle, type CompiledResidualMlp, type NeuralBundleSpec,
+    compileNeuralBundle, type CompiledMlp, type CompiledNeuralBundle, type CompiledResidualMlp,
+    type CompiledTdValueEnsemble, type NeuralBundleSpec, type TdValueBlendSpec,
 } from "./nnMath.js";
 
 export const RESIDUAL_CLAMP = 45;
 export const POLICY_CLAMP = 18;
 
 const scratchCommon = new Float32Array(COMMON_FEATURE_DIM);
+const scratchCommonSeats = Array.from({ length: 5 }, () => new Float32Array(COMMON_FEATURE_DIM));
 const scratchPolicy = new Float32Array(POLICY_FEATURE_DIM);
 
 const sumValues = (o: object): number => {
@@ -86,14 +88,70 @@ export function roundResidualScale(round: number): number {
     return 0.28;
 }
 
-/** 计算混合评估值 V_hybrid(s, seat)；以 AI+ 单座搜索效用为锚点叠加门控残差 */
+function clamp01(v: number): number {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+
+/** 计算双异构 TD(λ) 价值头在当前决策起点的融合权重 λ(state) ∈ [0, 1]（严格限定 4 人大地图局，覆盖第 1~6 轮） */
+export function tdValueBlendWeight(state: GameState, blend: TdValueBlendSpec): number {
+    if (state.players.length !== 4 || state.options.mapId !== "aoi-base") return 0;
+    const rawRound =
+        state.round <= 2 ? blend.baseLambda - blend.lateSlope :
+        state.round <= 4 ? blend.baseLambda :
+        blend.baseLambda + blend.lateSlope;
+    const byRound = clamp01(rawRound);
+    const isStandard4p = confidenceAlpha(state) >= 0.99;
+    return isStandard4p ? byRound : clamp01(byRound * blend.variantScale);
+}
+
+/** 计算双异构 TD(λ) 价值集成对 seat 的相对预测终局分：S_me - oppWeight * mean(S_opp) */
+export function evaluateTdEnsembleRelative(
+    state: GameState,
+    seat: Seat,
+    tdValue: CompiledTdValueEnsemble,
+): number {
+    const n = state.players.length;
+    const oppWeight = tdValue.blend.oppWeight;
+    if (state.phase === "ended") {
+        const scores = scoresNow(state);
+        const my = scores[seat] ?? 0;
+        if (n <= 1 || oppWeight === 0) return my;
+        let oppSum = 0;
+        for (let i = 0; i < n; i++) if (i !== seat) oppSum += scores[i];
+        return my - oppWeight * (oppSum / (n - 1));
+    }
+    if (n <= 1 || oppWeight === 0) {
+        const feats = extractCommonFeatures(state, seat, scratchCommon);
+        return tdValue.predictSeat(feats, state.players[seat].vp, state.round);
+    }
+    const allFeats = extractCommonFeaturesAllSeats(state, scratchCommonSeats);
+    let myPred = 0;
+    let oppSum = 0;
+    for (let i = 0; i < n; i++) {
+        const pred = tdValue.predictSeat(allFeats[i], state.players[i].vp, state.round);
+        if (i === seat) myPred = pred;
+        else oppSum += pred;
+    }
+    return myPred - oppWeight * (oppSum / (n - 1));
+}
+
+/** 计算混合评估值 V_hybrid(s, seat)；支持 v3 双异构 TD(λ) 集成与 v1/v2 TurnResidualNet 向后兼容 */
 export function evaluateHybrid(
     state: GameState,
     seat: Seat,
     turnNet: CompiledResidualMlp | null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    tdValue: CompiledTdValueEnsemble | null = null,
+    fixedLambda?: number,
 ): number {
     const base = evaluate(state, seat, weights).total;
+    if (tdValue !== null) {
+        const lam = fixedLambda !== undefined ? fixedLambda : tdValueBlendWeight(state, tdValue.blend);
+        if (lam <= 0) return base;
+        const tdRel = evaluateTdEnsembleRelative(state, seat, tdValue);
+        if (!Number.isFinite(tdRel)) return base;
+        return lam >= 1 ? tdRel : (1 - lam) * base + lam * tdRel;
+    }
     if (turnNet === null || state.phase === "ended") return base;
     const beta = roundResidualScale(state.round);
     if (beta <= 0) return base;
@@ -186,8 +244,21 @@ export function finishTurnHybrid(
     return s;
 }
 
+/**
+ * 外部价值头（如 AoI-Value 392d）注入接口：由上层 players.ts 构造并传入，避免 model ↔ aoiValue 循环依赖。
+ *  - weight(state)：在决策起点计算的融合权重 λ ∈ [0, 1]（0 表示不启用）
+ *  - relative(state, seat)：候选终点的相对预测终局分（无法编码时返回 null）
+ */
+export interface ExternalValueHead {
+    weight(state: GameState): number;
+    relative(state: GameState, seat: Seat): number | null;
+    /** false 时 PolicyNet 不再叠加到外部价值头接管的主行动上，仅保留付费吸能与能力板/城市板子决策 */
+    policyOnMainActions?: boolean;
+}
+
 const MAX_NEURAL_RERANK = 8;
-const MAX_POLICY_RERANK = 20;
+const MAX_TD_RERANK = 8;
+const MAX_POLICY_RERANK = 12;
 
 export function turnValueHybrid(
     state: GameState,
@@ -197,14 +268,26 @@ export function turnValueHybrid(
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
     setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
     policyNet: CompiledMlp | null = null,
+    tdValue: CompiledTdValueEnsemble | null = null,
 ): number | null {
     const next = tryApply(state, seat, move);
     if (next === null) return null;
     const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker, policyNet);
-    return evaluateHybrid(endState, seat, turnNet, weights);
+    const fixedLam = tdValue !== null ? tdValueBlendWeight(state, tdValue.blend) : undefined;
+    return evaluateHybrid(endState, seat, turnNet, weights, tdValue, fixedLam);
 }
 
-export function scoreTurnHybrid(
+export interface RolledHybridCandidate {
+    move: Move;
+    action: Move;
+    converts: boolean;
+    endState: GameState;
+    base: number;
+    anchor: number;
+}
+
+/** 展开当前回合全部候选并计算价值锚点分（供 scoreTurnHybrid 与自博弈训练采样 100% 共享同一逻辑） */
+export function rollAndAnchorTurnCandidates(
     state: GameState,
     seat: Seat,
     moves: readonly Move[],
@@ -212,18 +295,12 @@ export function scoreTurnHybrid(
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
     setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
     policyNet: CompiledMlp | null = null,
-): TurnScored[] {
-    interface RolledCandidate {
-        move: Move;
-        action: Move;
-        converts: boolean;
-        endState: GameState;
-        base: number;
-        anchor: number;
-    }
-    const rolled: RolledCandidate[] = [];
-    const candidates = moves.filter((m) => !FREE.includes(m.t));
-    for (const move of candidates.length > 0 ? candidates : moves) {
+    tdValue: CompiledTdValueEnsemble | null = null,
+    extValue: ExternalValueHead | null = null,
+): { candidates: RolledHybridCandidate[]; bestAnchor: number; hasPol: boolean } {
+    const rolled: RolledHybridCandidate[] = [];
+    const directMoves = moves.filter((m) => !FREE.includes(m.t));
+    for (const move of directMoves.length > 0 ? directMoves : moves) {
         const next = tryApply(state, seat, move);
         if (next === null) continue;
         const endState = finishTurnHybrid(next, seat, move, turnNet, weights, setupSubPicker, policyNet);
@@ -239,40 +316,52 @@ export function scoreTurnHybrid(
             rolled.push({ move: plan.steps[0], action: plan.action, converts: true, endState, base, anchor: base });
         }
     }
-    if (rolled.length === 0) return [];
+    if (rolled.length === 0) return { candidates: [], bestAnchor: -Infinity, hasPol: false };
 
-    const hasRes = turnNet !== null && roundResidualScale(state.round) > 0;
-    const hasPol = policyNet !== null;
+    const isOffTurnLeech = state.pending[0]?.kind === "leech";
+    // 外部价值头优先；λ 统一取决策起点 state，避免轮末 pass 后 endState 跨轮导致 λ 跳变的虚假 pass 加分
+    const lamExtNow = extValue !== null && !isOffTurnLeech ? extValue.weight(state) : 0;
+    const hasExt = extValue !== null && lamExtNow > 0;
+    const lamTdNow = !hasExt && tdValue !== null && !isOffTurnLeech ? tdValueBlendWeight(state, tdValue.blend) : 0;
+    const hasTd = tdValue !== null && lamTdNow > 0;
+    const hasRes = !hasExt && !hasTd && turnNet !== null && roundResidualScale(state.round) > 0;
+    const hasPol = policyNet !== null && !(hasExt && extValue!.policyOnMainActions === false);
 
-    if (!hasRes && !hasPol) {
-        return rolled.map((item) => ({
-            move: item.move,
-            action: item.action,
-            converts: item.converts,
-            value: item.base,
-        }));
+    if (!hasExt && !hasTd && !hasRes && !hasPol) {
+        let best = -Infinity;
+        for (const r of rolled) if (r.base > best) best = r.base;
+        return { candidates: rolled, bestAnchor: best, hasPol: false };
     }
 
-    // 二期开启 PolicyNet 时保留前 16 名候选 + 所有 pass；仅一期时保留前 8 名 + 所有 pass
-    const rerankCap = hasPol ? MAX_POLICY_RERANK : MAX_NEURAL_RERANK;
+    const rerankCap = hasExt || hasTd ? MAX_TD_RERANK : (hasPol ? MAX_POLICY_RERANK : MAX_NEURAL_RERANK);
     let toScore = rolled;
     if (rolled.length > rerankCap + 2) {
         const sorted = [...rolled].sort((a, b) => b.base - a.base);
-        const picked = new Set<RolledCandidate>();
+        const picked = new Set<RolledHybridCandidate>();
         for (let i = 0; i < sorted.length && picked.size < rerankCap; i++) {
             picked.add(sorted[i]);
         }
         for (const item of sorted) {
-            if (item.action.t === "pass") picked.add(item);
+            // AoI 价值头模式下，升航行/改造轨与 pass 一样始终进入精排（AI+ 粗排常低估长线升轨，BGA 高手升轨有相当比例落在前 8 名之外）
+            if (item.action.t === "pass" || (hasExt && item.action.t === "advanceTrack")) picked.add(item);
         }
         toScore = Array.from(picked);
     }
 
-    // 第一步：计算一期残差锚点分 (anchor = base + α * β(r) * TurnResidualNet)
     let bestAnchor = -Infinity;
     for (const item of toScore) {
         let anchor = item.base;
-        if (hasRes && item.endState.phase !== "ended") {
+        if (hasExt) {
+            const extRel = extValue!.relative(item.endState, seat);
+            if (extRel !== null && Number.isFinite(extRel)) {
+                anchor = lamExtNow >= 1 ? extRel : (1 - lamExtNow) * item.base + lamExtNow * extRel;
+            }
+        } else if (hasTd) {
+            const tdRel = evaluateTdEnsembleRelative(item.endState, seat, tdValue!);
+            if (Number.isFinite(tdRel)) {
+                anchor = lamTdNow >= 1 ? tdRel : (1 - lamTdNow) * item.base + lamTdNow * tdRel;
+            }
+        } else if (hasRes && item.endState.phase !== "ended") {
             const alphaEnd = confidenceAlpha(item.endState);
             const betaEnd = roundResidualScale(item.endState.round);
             if (alphaEnd > 0 && betaEnd > 0) {
@@ -286,6 +375,24 @@ export function scoreTurnHybrid(
         item.anchor = anchor;
         if (anchor > bestAnchor) bestAnchor = anchor;
     }
+    return { candidates: toScore, bestAnchor, hasPol };
+}
+
+export function scoreTurnHybrid(
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    turnNet: CompiledResidualMlp | null,
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    setupSubPicker?: ((s: GameState, seat: Seat, moves: readonly Move[], random: () => number) => Move | null) | null,
+    policyNet: CompiledMlp | null = null,
+    tdValue: CompiledTdValueEnsemble | null = null,
+    extValue: ExternalValueHead | null = null,
+): TurnScored[] {
+    const { candidates: toScore, bestAnchor, hasPol } = rollAndAnchorTurnCandidates(
+        state, seat, moves, turnNet, weights, setupSubPicker, policyNet, tdValue, extValue,
+    );
+    if (toScore.length === 0) return [];
 
     if (!hasPol) {
         return toScore.map((item) => ({
@@ -296,8 +403,8 @@ export function scoreTurnHybrid(
         }));
     }
 
-    // 第二步：叠加二期 PolicyNet State-Action 策略先验偏置 (覆盖第 1~6 轮主行动 + 付费吸能/能力板/城市板)
-    const alphaNow = confidenceAlpha(state);
+    const polScale = tdValue?.blend.policyScale ?? 1.0;
+    const alphaNow = confidenceAlpha(state) * polScale;
     if (alphaNow <= 0) {
         return toScore.map((item) => ({
             move: item.move,
@@ -329,15 +436,28 @@ export function lastRoundCleanupHybrid(
     moves: readonly Move[],
     turnNet: CompiledResidualMlp | null,
     weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    tdValue: CompiledTdValueEnsemble | null = null,
+    extValue: ExternalValueHead | null = null,
 ): Move | null {
     if (state.round !== LAST_ROUND) return null;
-    const now = evaluateHybrid(state, seat, turnNet, weights);
+    const fixedLam = tdValue !== null ? tdValueBlendWeight(state, tdValue.blend) : undefined;
+    const lamExt = extValue !== null ? extValue.weight(state) : 0;
+    const valueOf = (s: GameState): number => {
+        if (lamExt > 0) {
+            const base = evaluate(s, seat, weights).total;
+            const rel = extValue!.relative(s, seat);
+            if (rel !== null && Number.isFinite(rel)) return lamExt >= 1 ? rel : (1 - lamExt) * base + lamExt * rel;
+            return base;
+        }
+        return evaluateHybrid(s, seat, turnNet, weights, tdValue, fixedLam);
+    };
+    const now = valueOf(state);
     let best: { move: Move; value: number } | null = null;
     for (const m of moves) {
         if (m.t !== "convert" && m.t !== "sacrificePower") continue;
         const next = tryApply(state, seat, m);
         if (next === null) continue;
-        const value = evaluateHybrid(next, seat, turnNet, weights);
+        const value = valueOf(next);
         if (value > now + 1e-6 && (best === null || value > best.value)) best = { move: m, value };
     }
     return best?.move ?? null;

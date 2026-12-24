@@ -60,16 +60,48 @@ export interface ResidualNetSpec {
     headOut: LinearLayerSpec;
 }
 
+export interface TdValueBlendSpec {
+    /** 第 3~4 轮基础融合权重 λ_base ∈ [0, 1]（默认 0.55） */
+    baseLambda: number;
+    /** 前后期轮次斜率 δ_late：R1~2 取 baseLambda - lateSlope，R5~6 取 baseLambda + lateSlope（默认 0.10） */
+    lateSlope: number;
+    /** 多人局对手预期终局均分牵制系数 γ_opp（默认 0.28） */
+    oppWeight: number;
+    /** 非标准主配置（2/3/5 人、小地图、扩展、DIY、民间派系）相对于标准 4p 的融合缩放比例（默认 0.55） */
+    variantScale: number;
+    /** 叠加 PolicyNet 的缩放系数（默认 1.0） */
+    policyScale?: number;
+}
+
+export interface TdValueSubModelSpec {
+    id: string;
+    lambdaTd?: number;
+    /** 第 1~6 轮预期剩余得分基线 offset[0..5] */
+    offset: number[];
+    /** 网络输出缩放因子（默认 20，对齐 AoI-Value: vp + offset[r-1] + 20 * f(x)） */
+    scale?: number;
+    net: MlpNetSpec;
+}
+
+export interface TdValueEnsembleSpec {
+    models: TdValueSubModelSpec[];
+    blend?: Partial<TdValueBlendSpec>;
+}
+
 export interface NeuralBundleSpec {
     formatVersion: 1;
     trainedAt: string;
     contractVersion: number;
     gamesCount?: number;
+    generation?: number;
     notes?: string;
     draftNet?: MlpNetSpec;
     placementNet?: MlpNetSpec;
     turnNet?: ResidualNetSpec;
     policyNet?: MlpNetSpec;
+    tdValue?: TdValueEnsembleSpec;
+    /** "aoiValue" 时 AI Pro 主行动价值由 AoI-Value 392d 价值头提供（PolicyNet 按 AoI 锚点训练） */
+    valueHead?: "aoiValue";
 }
 
 /** IEEE-754 half-precision (FP16) 转 float32 */
@@ -387,12 +419,74 @@ export class CompiledResidualMlp {
     }
 }
 
+export const DEFAULT_TD_VALUE_BLEND: TdValueBlendSpec = {
+    baseLambda: 0.55,
+    lateSlope: 0.10,
+    oppWeight: 0.28,
+    variantScale: 0.55,
+    policyScale: 1.0,
+};
+
+export const TD_DELTA_CLAMP = 95;
+
+/**
+ * 编译后的双异构 TD(λ) 终局总分预测集成（借鉴 AoI-Value 训练与估值策略）：
+ *   S_hat(s, i) = vp_i + mean_m( offset_m[round - 1] + clamp(scale_m * net_m(x_i), -95, +95) )
+ */
+export class CompiledTdValueEnsemble {
+    readonly blend: TdValueBlendSpec;
+    readonly models: Array<{
+        id: string;
+        offset: Float32Array;
+        scale: number;
+        net: CompiledMlp;
+    }>;
+
+    constructor(spec: TdValueEnsembleSpec) {
+        if (!spec.models || spec.models.length === 0) {
+            throw new Error("TdValueEnsembleSpec requires at least 1 sub-model");
+        }
+        this.blend = {
+            baseLambda: spec.blend?.baseLambda ?? DEFAULT_TD_VALUE_BLEND.baseLambda,
+            lateSlope: spec.blend?.lateSlope ?? DEFAULT_TD_VALUE_BLEND.lateSlope,
+            oppWeight: spec.blend?.oppWeight ?? DEFAULT_TD_VALUE_BLEND.oppWeight,
+            variantScale: spec.blend?.variantScale ?? DEFAULT_TD_VALUE_BLEND.variantScale,
+            policyScale: spec.blend?.policyScale ?? DEFAULT_TD_VALUE_BLEND.policyScale,
+        };
+        this.models = spec.models.map((m) => {
+            if (m.offset.length < 6) {
+                throw new Error(`TdValueSubModel ${m.id} offset length must be >= 6`);
+            }
+            return {
+                id: m.id,
+                offset: Float32Array.from(m.offset.slice(0, 6)),
+                scale: m.scale ?? 20,
+                net: new CompiledMlp(m.net),
+            };
+        });
+    }
+
+    predictSeat(features: Float32Array, vp: number, round: number): number {
+        const rIdx = Math.max(0, Math.min(5, (round || 1) - 1));
+        let sum = 0;
+        for (let i = 0; i < this.models.length; i++) {
+            const m = this.models[i];
+            const raw = m.net.forward(features)[0];
+            const scaled = Number.isFinite(raw) ? raw * m.scale : 0;
+            const clamped = scaled < -TD_DELTA_CLAMP ? -TD_DELTA_CLAMP : scaled > TD_DELTA_CLAMP ? TD_DELTA_CLAMP : scaled;
+            sum += vp + m.offset[rIdx] + clamped;
+        }
+        return sum / this.models.length;
+    }
+}
+
 export interface CompiledNeuralBundle {
-    meta: Omit<NeuralBundleSpec, "draftNet" | "placementNet" | "turnNet" | "policyNet">;
+    meta: Omit<NeuralBundleSpec, "draftNet" | "placementNet" | "turnNet" | "policyNet" | "tdValue">;
     draftNet: CompiledMlp | null;
     placementNet: CompiledMlp | null;
     turnNet: CompiledResidualMlp | null;
     policyNet: CompiledMlp | null;
+    tdValue: CompiledTdValueEnsemble | null;
 }
 
 export function compileNeuralBundle(spec: NeuralBundleSpec): CompiledNeuralBundle {
@@ -402,11 +496,14 @@ export function compileNeuralBundle(spec: NeuralBundleSpec): CompiledNeuralBundl
             trainedAt: spec.trainedAt,
             contractVersion: spec.contractVersion,
             gamesCount: spec.gamesCount,
+            generation: spec.generation,
             notes: spec.notes,
+            valueHead: spec.valueHead,
         },
         draftNet: spec.draftNet ? new CompiledMlp(spec.draftNet) : null,
         placementNet: spec.placementNet ? new CompiledMlp(spec.placementNet) : null,
         turnNet: spec.turnNet ? new CompiledResidualMlp(spec.turnNet) : null,
         policyNet: spec.policyNet ? new CompiledMlp(spec.policyNet) : null,
+        tdValue: spec.tdValue && spec.tdValue.models.length > 0 ? new CompiledTdValueEnsemble(spec.tdValue) : null,
     };
 }

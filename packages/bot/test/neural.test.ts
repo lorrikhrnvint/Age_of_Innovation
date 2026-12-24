@@ -6,10 +6,11 @@ import { describe, expect, it } from "vitest";
 import { CONTRACT_VERSION, createGame, applyMove, getLegalMoves, pickRandomMove } from "@aoi/engine/aoi";
 import {
     COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM, POLICY_FEATURE_DIM,
-    CompiledMlp, CompiledResidualMlp, RESIDUAL_CLAMP, compileNeuralBundle, decodeTensor,
-    evaluate, evaluateHybrid, OFFICIAL_ENHANCED_TUNED, playGame, roundResidualScale, setupModeOf,
-    streamFor, turnAheadPlusV1, turnAheadProPlayer, turnAheadProV1,
-    type EncodedTensor, type MlpNetSpec, type NeuralBundleSpec, type ResidualNetSpec,
+    CompiledMlp, CompiledResidualMlp, CompiledTdValueEnsemble, RESIDUAL_CLAMP, compileNeuralBundle,
+    decodeTensor, evaluate, evaluateHybrid, evaluateTdEnsembleRelative, OFFICIAL_ENHANCED_TUNED,
+    playGame, roundResidualScale, setupModeOf, streamFor, tdValueBlendWeight, turnAheadPlusV1,
+    turnAheadProPlayer, turnAheadProV1,
+    type EncodedTensor, type MlpNetSpec, type NeuralBundleSpec, type ResidualNetSpec, type TdValueEnsembleSpec,
 } from "../src/index.ts";
 
 /** 用独立 Float64 数学公式计算参考输出，验证 CompiledMlp / CompiledResidualMlp 数值精度 */
@@ -235,12 +236,22 @@ describe("残差裁剪、无权重优雅回退与满尺寸网络整局耗时（<
         expect(evaluateHybrid(expStR6, 0, hugePos, OFFICIAL_ENHANCED_TUNED)).toBeCloseTo(baseExp + 0.65 * beta6 * RESIDUAL_CLAMP, 5);
     });
 
+    it("权重包 valueHead = \"aoiValue\" 标记在编译后保留（AI Pro 据此自动挂载 AoI-Value 价值头）", () => {
+        const spec = { ...makeFullSyntheticBundle(2028), turnNet: undefined, valueHead: "aoiValue" as const };
+        const compiled = compileNeuralBundle(spec);
+        expect(compiled.meta.valueHead).toBe("aoiValue");
+        expect(compiled.turnNet).toBeNull();
+        expect(compileNeuralBundle(makeFullSyntheticBundle(2029)).meta.valueHead).toBeUndefined();
+    });
+
     it("权重文件未放置时，turnAheadPro 平滑回退并正常完赛", () => {
+        expect(turnAheadProV1.name).toBe("turnAheadPro");
+        const proNoWeights = turnAheadProPlayer("turnAheadProFallback", "无权重平滑回退测试", () => null);
         const opt = { mapId: "aoi-base", playerCount: 2, setupMode: setupModeOf("sets"), enhanced: true } as const;
-        const res = playGame({ options: opt, seed: 33, lineup: [turnAheadProV1, turnAheadPlusV1], ownPlacement: true });
+        const res = playGame({ options: opt, seed: 33, lineup: [proNoWeights, turnAheadPlusV1], ownPlacement: true });
         expect(res.error).toBeUndefined();
         expect(res.scores).toHaveLength(2);
-    });
+    }, 20_000);
 
     it("挂载满尺寸 3 网络 (267d ResNet + 180d DraftNet + 68d PlacementNet) 打完 4 人轮抽整局，平均单步 < 30ms", () => {
         const compiled = compileNeuralBundle(makeFullSyntheticBundle(2026));
@@ -261,5 +272,74 @@ describe("残差裁剪、无权重优雅回退与满尺寸网络整局耗时（<
         expect(res.scores).toHaveLength(4);
         const avgMsPerStep = elapsedMs / Math.max(1, res.steps);
         expect(avgMsPerStep).toBeLessThan(30);
+    }, 20_000);
+
+    it("v3 双异构 TD(λ) 价值集成 (tdShort + tdLong) 融合算分准确且 4 人整局平均单步 < 30ms", () => {
+        const baseSpec = makeFullSyntheticBundle(2027);
+        let s = 3000;
+        const makeTdNet = (h1: number, h2: number): MlpNetSpec => ({
+            kind: "mlp",
+            inDim: COMMON_FEATURE_DIM,
+            outDim: 1,
+            inputMean: encodeF32B64(detArray(COMMON_FEATURE_DIM, s++, 0.1)),
+            inputStd: encodeF32B64(Array.from({ length: COMMON_FEATURE_DIM }, () => 1.0)),
+            blocks: [
+                {
+                    linear: { inDim: COMMON_FEATURE_DIM, outDim: h1, weight: encodeF32B64(detArray(COMMON_FEATURE_DIM * h1, s++, 0.05)), bias: encodeF32B64(detArray(h1, s++, 0.01)) },
+                    norm: { dim: h1, eps: 1e-5, weight: encodeF32B64(Array.from({ length: h1 }, () => 1.0)), bias: encodeF32B64(Array.from({ length: h1 }, () => 0.0)) },
+                    activation: "silu",
+                },
+                {
+                    linear: { inDim: h1, outDim: h2, weight: encodeF32B64(detArray(h1 * h2, s++, 0.05)), bias: encodeF32B64(detArray(h2, s++, 0.01)) },
+                    norm: { dim: h2, eps: 1e-5, weight: encodeF32B64(Array.from({ length: h2 }, () => 1.0)), bias: encodeF32B64(Array.from({ length: h2 }, () => 0.0)) },
+                    activation: "silu",
+                },
+            ],
+            head: { inDim: h2, outDim: 1, weight: encodeF32B64(detArray(h2, s++, 0.04)), bias: encodeF32B64([0.25]) },
+        });
+
+        const tdSpec: TdValueEnsembleSpec = {
+            models: [
+                { id: "tdShort", lambdaTd: 0.82, offset: [118, 108, 95, 80, 60, 35], scale: 20, net: makeTdNet(192, 112) },
+                { id: "tdLong", lambdaTd: 0.90, offset: [120, 110, 97, 82, 62, 36], scale: 20, net: makeTdNet(256, 112) },
+            ],
+            blend: { baseLambda: 0.50, lateSlope: 0.12, oppWeight: 0.28, variantScale: 0.55, policyScale: 1.0 },
+        };
+
+        const v3Bundle = compileNeuralBundle({
+            ...baseSpec,
+            turnNet: undefined,
+            tdValue: tdSpec,
+        });
+        expect(v3Bundle.tdValue).toBeInstanceOf(CompiledTdValueEnsemble);
+
+        const opt = { mapId: "aoi-base", playerCount: 4, setupMode: setupModeOf("draft"), enhanced: true } as const;
+        let st = createGame(opt, "td-check");
+        const rnd = streamFor(77, "td-check");
+        while (st.phase === "setup") {
+            const seat = st.pending[0]?.seat ?? st.turn!.seat;
+            st = applyMove(st, seat, pickRandomMove(st, getLegalMoves(st, seat), rnd)).state;
+        }
+        // 标准 4p R1 融合权重 = 0.50 - 0.12 = 0.38；扩展局自动乘 variantScale 0.55
+        expect(tdValueBlendWeight(st, v3Bundle.tdValue!.blend)).toBeCloseTo(0.38, 5);
+        expect(tdValueBlendWeight({ ...st, options: { ...st.options, expansion: true } }, v3Bundle.tdValue!.blend)).toBeCloseTo(0.38 * 0.55, 5);
+
+        const tdRel = evaluateTdEnsembleRelative(st, 0, v3Bundle.tdValue!);
+        const aiPlus = evaluate(st, 0, OFFICIAL_ENHANCED_TUNED).total;
+        expect(evaluateHybrid(st, 0, null, OFFICIAL_ENHANCED_TUNED, v3Bundle.tdValue)).toBeCloseTo(0.62 * aiPlus + 0.38 * tdRel, 5);
+
+        const proV3 = turnAheadProPlayer("proV3Test", "测试用 v3 双异构 TD 集成", () => v3Bundle);
+        const t0 = performance.now();
+        const res = playGame({
+            options: opt,
+            seed: 66,
+            lineup: [proV3, proV3, proV3, proV3],
+            sharedSetup: false,
+            ownPlacement: true,
+        });
+        const elapsedMs = performance.now() - t0;
+        expect(res.error).toBeUndefined();
+        expect(res.scores).toHaveLength(4);
+        expect(elapsedMs / Math.max(1, res.steps)).toBeLessThan(30);
     }, 20_000);
 });

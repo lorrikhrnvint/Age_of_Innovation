@@ -20,10 +20,16 @@ export interface Evaluation {
 
 const sum = (o: object) => Object.values(o).reduce((a: number, b: number) => a + b, 0);
 
-/** 现在结束的话每人几分。打完了用终局分 */
+const scoresNowCache = new WeakMap<GameState, number[]>();
+
+/** 现在结束的话每人几分。打完了用终局分（按不可变 GameState 引用缓存，避免同一回合终点在估值/特征/策略头中重复算 3 次 finalScores） */
 export function scoresNow(state: GameState): number[] {
+    const hit = scoresNowCache.get(state);
+    if (hit !== undefined) return hit;
     const scores = state.phase === "ended" && state.finalScores !== null ? state.finalScores : finalScores(state);
-    return state.players.map((p) => scores.find((s) => s.seat === p.seat)?.total ?? p.vp);
+    const out = state.players.map((p) => scores.find((s) => s.seat === p.seat)?.total ?? p.vp);
+    scoresNowCache.set(state, out);
+    return out;
 }
 
 export function evaluate(state: GameState, seat: Seat, weights: Weights): Evaluation {

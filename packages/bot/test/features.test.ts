@@ -11,9 +11,10 @@ import { describe, expect, it } from "vitest";
 import {
     COMMON_FEATURE_DIM, DRAFT_FEATURE_DIM, PLACE_FEATURE_DIM, POLICY_FEATURE_DIM,
     capturePolicyStartSnapshot, confidenceAlpha, evaluateRelativeAll, extractCommonFeatures,
-    extractDraftFeatures, extractPlaceFeatures, extractPlacementTarget, extractPolicyFeatures,
-    isOfficialUnmodifiedBookAction, isOfficialUnmodifiedBonusTile, isOfficialUnmodifiedCompetency,
-    isOfficialUnmodifiedFaction, isOfficialUnmodifiedInnovation, isOfficialUnmodifiedPalace,
+    extractCommonFeaturesAllSeats, extractDraftFeatures, extractPlaceFeatures, extractPlacementTarget,
+    extractPolicyFeatures, isOfficialUnmodifiedBookAction, isOfficialUnmodifiedBonusTile,
+    isOfficialUnmodifiedCompetency, isOfficialUnmodifiedFaction, isOfficialUnmodifiedInnovation,
+    isOfficialUnmodifiedPalace,
 } from "../src/features/index.ts";
 import { evaluateRelativeFast } from "../src/model/neuralEval.ts";
 import { OFFICIAL_ENHANCED_TUNED, setupModeOf, streamFor } from "../src/index.ts";
@@ -117,9 +118,12 @@ describe("多配置特征提取完整性（零 NaN、零越界、维度恒定）
         it(`${cfg.label} -> 267d/180d/68d 全部有限且 α=${cfg.alpha}`, () => {
             const st = advanceToActionsAndSample(cfg.options, 202);
             expect(confidenceAlpha(st)).toBeCloseTo(cfg.alpha, 5);
+            const allSeats = extractCommonFeaturesAllSeats(st);
+            expect(allSeats).toHaveLength(st.players.length);
             for (const p of st.players) {
                 const common = extractCommonFeatures(st, p.seat);
                 assertCleanVector(common, COMMON_FEATURE_DIM);
+                expect(Array.from(allSeats[p.seat])).toEqual(Array.from(common));
             }
             const activeSeat = st.turn!.seat;
             const snap = capturePolicyStartSnapshot(st, activeSeat);
