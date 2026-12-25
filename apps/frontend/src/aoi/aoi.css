@@ -819,7 +819,7 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .ftoken img { position: absolute; width: 230%; height: auto; max-width: none; left: -69.6%; top: -27.9%; }
 
 /* ---------- 开局：选组合 / 轮抽（放在抽屉里规划板的位置） ---------- */
-.setup { display: grid; gap: 10px; align-content: start; min-height: 0; overflow: auto; }
+.setup { display: grid; gap: 10px; align-content: start; min-height: 0; min-width: 0; overflow: auto; }
 /* 地形转换圈：开局时在左栏玩家卡片下面，中间写说明 */
 .terrain-wheel { position: relative; width: 100%; max-width: 220px; justify-self: center; aspect-ratio: 1; margin: 4px 0 0; display: grid; place-items: center; }
 .terrain-wheel .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 12px rgba(0,0,0,.45)); }
@@ -843,11 +843,44 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .setup-card .setup-bonus { width: 36px; }
 .setup-taken { opacity: .45; }
 .setup-stamp { position: absolute; top: 8px; right: 8px; padding: 0 6px; border-radius: 3px; background: var(--accent); color: #0B1018; font-size: 11px; }
-.draft { display: grid; grid-template-columns: 1.3fr 1.4fr .8fr 1fr; gap: 12px; }
-.draft-col { display: grid; gap: 6px; align-content: start; }
-.draft-col h3 { font-size: 12px; letter-spacing: .1em; color: var(--text-2); }
-.draft-col ul { display: flex; flex-wrap: wrap; gap: 6px; }
-.draft-item { padding: 3px; border: 1px solid var(--line-strong); border-radius: 6px; background: rgba(255,255,255,.04); cursor: pointer; }
+/* 轮抽：4 类按水平横排依次展开，每类最多 2 排，超出宽度的部分横向滑动查看 */
+.draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.draft-col {
+    display: grid; gap: 6px; align-content: start; min-width: 0;
+    padding: 8px 10px; border-radius: 8px;
+    background: rgba(255,255,255,.025); border: 1px solid var(--line);
+}
+.draft-col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.draft-col h3 { display: flex; align-items: baseline; gap: 6px; font-size: 12px; letter-spacing: .1em; color: var(--text-2); }
+.draft-col-count { font-size: 11px; font-weight: 500; letter-spacing: 0; color: var(--text-3); }
+.draft-scroll-ctrl { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.draft-scroll-hint { font-size: 11px; color: var(--text-3); margin-right: 2px; }
+.draft-scroll-btn {
+    width: 22px; height: 22px; display: inline-grid; place-items: center; padding: 0;
+    border: 1px solid var(--line-strong); border-radius: 5px;
+    background: rgba(255,255,255,.05); color: var(--text-2); font-size: 14px; line-height: 1;
+    cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+.draft-scroll-btn:not(:disabled):hover { color: var(--text); background: rgba(92,200,240,.14); border-color: rgba(92,200,240,.55); }
+.draft-scroll-btn:disabled { opacity: .32; cursor: default; }
+.draft-empty { font-size: 12px; color: var(--text-3); padding: 2px 0; }
+.draft-scroll {
+    min-width: 0; overflow-x: auto; overflow-y: hidden;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.24) transparent;
+    padding: 3px 3px 6px; margin: -3px -3px -2px;
+}
+.draft-scroll::-webkit-scrollbar { height: 6px; }
+.draft-scroll::-webkit-scrollbar-track { background: transparent; }
+.draft-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 999px; }
+.draft-scroll::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.36); }
+.draft-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--draft-cols, 1), max-content);
+    gap: 6px;
+    width: max-content;
+}
+.draft-item { display: block; padding: 3px; border: 1px solid var(--line-strong); border-radius: 6px; background: rgba(255,255,255,.04); cursor: pointer; }
 .draft-item:not(:disabled):hover { box-shadow: 0 0 0 2px var(--pick); }
 .draft-item:disabled { opacity: .5; cursor: default; }
 .draft .setup-planning { width: 150px; }
@@ -856,8 +889,8 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .draft .setup-bonus { width: 40px; }
 .draft .setup-palace { width: 110px; }
 /* 全摆轮抽：东西多，摆小一点 */
-.draft-all { grid-template-columns: 1.3fr 1.3fr 1fr 1.4fr; gap: 10px; }
-.draft-all .draft-col ul { gap: 6px; }
+.draft-all { gap: 8px; }
+.draft-all .draft-grid { gap: 6px; }
 .draft-all .setup-planning { width: 84px; }
 .draft-all .setup-faction { width: 104px; }
 .draft-all .setup-bonus { width: 44px; }
@@ -1280,14 +1313,25 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
     .table-mobile .pboard-supply { grid-column: 2; flex-direction: column; align-items: flex-start; }
 }
 /* 开局选组合、轮抽 */
-.m-setup .setup { overflow: visible; }
+.m-setup { min-width: 0; }
+.m-setup .setup { overflow: visible; min-width: 0; }
 .table-mobile .setup-sets { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .table-mobile .setup-card { padding: 6px 4px; gap: 4px; }
 .table-mobile .setup-card .setup-planning-card { width: 48px; }
 .table-mobile .setup-card .setup-faction { width: 50px; height: 50px; }
 .table-mobile .setup-card .setup-bonus { width: 28px; }
-.table-mobile .draft, .table-mobile .draft-all { grid-template-columns: 1fr 1fr; }
-.table-mobile .draft-picks { display: block; overflow-x: auto; }
+.table-mobile .draft, .table-mobile .draft-all { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.table-mobile .draft-col { padding: 7px 8px; }
+.table-mobile .draft-scroll-btn { width: 26px; height: 26px; font-size: 15px; }
+.table-mobile .draft .setup-planning-card { width: 72px; }
+.table-mobile .draft .setup-faction { width: 96px; }
+.table-mobile .draft .setup-bonus { width: 38px; }
+.table-mobile .draft .setup-palace { width: 92px; }
+.table-mobile .draft-all .setup-planning-card { width: 68px; }
+.table-mobile .draft-all .setup-faction { width: 88px; }
+.table-mobile .draft-all .setup-bonus { width: 38px; }
+.table-mobile .draft-all .setup-palace { width: 86px; }
+.table-mobile .draft-picks { display: block; overflow-x: auto; max-width: 100%; }
 .table-mobile .terrain-wheel { max-width: 180px; align-self: center; }
 
 /* 公共版图：学科板、创新 + 能力展示板、回合奖励 / 城市 / 宫殿，一块接一块 */
