@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 50; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件
+export const CONTRACT_VERSION = 51; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件；51：登记宫殿扩展（palaceExtension）、SetupOptions.communityPalaces、Structure.scholarAnnex、Move.palaceAction/coinSpades、Decision.palace、terraformed.spades
 
 // ---------- 基础 ----------
 
@@ -282,6 +282,8 @@ export interface Structure {
     neutral: boolean;
     /** 附楼：能量值 +1 */
     annex: boolean;
+    /** 由学者永久充当的附楼（DIY 宫殿扩展，如点豆宫殿）：计入 7 学者守恒，不退回供应区 */
+    scholarAnnex?: true;
     /** 所属城市编号；还没组成城市时为 null */
     city: number | null;
 }
@@ -582,6 +584,8 @@ export interface SetupOptions {
     excludedFactions?: OfficialFactionId[];
     /** 这局和官方派系一起洗进随机池的派系（都要先登记，extension.ts）。不写或空的就是只用官方派系 */
     communityFactions?: FactionId[];
+    /** 这局和官方宫殿一起洗进随机池的宫殿（都要先登记，palaceExtension.ts）。不写或空的就是只用官方/扩展宫殿 */
+    communityPalaces?: PalaceTileId[];
     /** 玩家自己做的派系的完整记录，开局时抄进来。引擎只存着，不读它 */
     customFactions?: Json[];
 }
@@ -716,6 +720,8 @@ export type Decision =
     | (DecisionBase & { kind: "split"; count: number; options: [ResourceBundle, ResourceBundle] })
     /** 登记进来的派系自己的决策（extension.ts）。key：是哪一种；data：这次决策带的数据。能选什么由派系列出来 */
     | (DecisionBase & { kind: "faction"; key: string; data?: Json })
+    /** 登记进来的宫殿自己的决策（palaceExtension.ts）。key：是哪一种；data：这次决策带的数据。能选什么由宫殿模块列出来 */
+    | (DecisionBase & { kind: "palace"; key: string; data?: Json })
 
 /** 宫殿板块 15 的三份奖励：一次带 2 把免费铲子的改造并建造、免费建 2 座桥、2 本任选颜色的书 */
 export type RewardPackage = "spades" | "bridges" | "books";
@@ -732,7 +738,7 @@ export type DecisionChoice =
     // flight：飞过去（宫殿板块 9）；tunnel：挖隧道（鼹鼠）。
     // use：这一格只用几把免费铲子（朝家园地形改几步，剩下的留给下一格）；toHome：不建工坊，缺的铲子付工具，直接改成家园地形。
     // 两个都不填：用"剩下的"和"还差几铲"里小的那个数（和以前一样）
-    | { kind: "spades"; hex: HexId; build: boolean; flight?: boolean; tunnel?: boolean; use?: number; toHome?: boolean }
+    | { kind: "spades"; hex: HexId; build: boolean; flight?: boolean; tunnel?: boolean; use?: number; toHome?: boolean; coinSpades?: number }
     | { kind: "spades"; skip: true }
     | { kind: "bridge"; a: HexId; b: HexId }
     | { kind: "bridge"; skip: true } // 放弃建桥
@@ -759,7 +765,8 @@ export type DecisionChoice =
     | { kind: "upgradeWorkshop"; skip: true }
     | { kind: "chrono"; hex: HexId }
     | { kind: "chrono"; skip: true } // 版图上没有能放的格子（或者没有学者、板块用完了）时才能跳过
-    | { kind: "faction"; value: Json }; // 登记进来的派系自己的决策：选了派系列出来的哪一项
+    | { kind: "faction"; value: Json } // 登记进来的派系自己的决策：选了派系列出来的哪一项
+    | { kind: "palace"; value: Json }; // 登记进来的宫殿自己的决策：选了宫殿模块列出来的哪一项
 
 // ---------- 指令（客户端发给服务器的 move） ----------
 
@@ -792,7 +799,7 @@ export type Move =
      * 改造和建筑。flight：飞过去（宫殿板块 9，付 1 学者、得 5 分）；tunnel：挖隧道越过一格（鼹鼠，付 1 工具、得分）。
      * 两个都不用可以不写，不能同时用
      */
-    | { t: "terraformAndBuild"; hex: HexId; spades: number; build: boolean; flight?: boolean; tunnel?: boolean }
+    | { t: "terraformAndBuild"; hex: HexId; spades: number; build: boolean; flight?: boolean; tunnel?: boolean; coinSpades?: number }
     | { t: "upgrade"; hex: HexId; to: "guild" | "school" | "palace" | "university" }    // 升级建筑
     | { t: "advanceTrack"; track: "sailing" | "terraforming" }  // 升级航行/改造轨
     | { t: "sendScholar"; discipline: Discipline; space: number | "return" }    // 学者爬轨
@@ -820,6 +827,8 @@ export type Move =
     | { t: "pass"; bonusTile: BonusTileId | null } // 过轮，第 6 轮传 null
     /** 登记进来的派系自己的行动（extension.ts）：action 是哪一个，args 是选的参数。是不是主行动由派系说了算 */
     | { t: "factionAction"; action: string; args?: Json }
+    /** 登记进来的宫殿自己的行动（palaceExtension.ts）：action 是哪一个，args 是选的参数。是不是主行动由宫殿模块说了算 */
+    | { t: "palaceAction"; action: string; args?: Json }
     // 回合控制与决策
     | { t: "endTurn" }
     | { t: "decide"; id: string; choice: DecisionChoice };
@@ -830,7 +839,7 @@ export type GameEvent =
     | { type: "phase"; round: number; phase: Phase }    // 阶段切换
     | { type: "turn"; seat: Seat }  // 轮到某人
     | { type: "resources"; seat: Seat; delta: ResourceBundle; reason: string }  // 资源变化
-    | { type: "terraformed"; seat: Seat; hex: HexId; from: Terrain; to: Terrain }   // 改造地形
+    | { type: "terraformed"; seat: Seat; hex: HexId; from: Terrain; to: Terrain; spades?: number }   // 改造地形（spades 仅在减铲等导致实际用铲数不等于地形距离时写入）
     | { type: "built"; seat: Seat; hex: HexId; structure: StructureType }   // 建造
     | { type: "upgraded"; seat: Seat; hex: HexId; from: BuildingType; to: BuildingType }    // 建筑升级
     | { type: "bridgeBuilt"; seat: Seat; a: HexId; b: HexId }   // 建桥
@@ -854,6 +863,7 @@ export type GameEvent =
     | { type: "chronoPlaced"; seat: Seat; hex: HexId }  // 放了时间旅行板块（从供应区拿 1 个学者放在上面）
     | { type: "chronoResolved"; seat: Seat; hex: HexId }  // 在自己的时间旅行板块上建了建筑：板块拿走，学者回到手上
     | { type: "faction"; seat: Seat; text: string }  // 登记进来的派系写进日志的一句话
+    | { type: "palace"; seat: Seat; text: string }  // 登记进来的宫殿写进日志的一句话
     | { type: "gameEnded"; scores: FinalScore[] };  // 游戏结束
 
 // ---------- 违规原因（服务器 ctx.reject 的 reason） ----------

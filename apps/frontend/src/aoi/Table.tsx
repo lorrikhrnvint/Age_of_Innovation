@@ -295,6 +295,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         seat: myTurn && !passing ? actor : null,
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
+        pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
         occupiedPower: myTurn && !passing && actor !== null ? powerPlans(state, actor).filter((p) => p.move.occupied === true) : [],
         // 机械人（DIY）：有人做过、现在付得起的书本行动（legal 里写了 occupied 的）
         occupiedBooks: myTurn && !passing ? [...new Set(legal.flatMap((m) => (m.t === "bookAction" && m.occupied === true ? [m.id] : [])))] : [],
@@ -339,9 +340,10 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                 return;
             }
         }
-        // 派系行动（民间派系）：这一格只对着一种选法就直接做；有几种的照下面，列出来再选
-        if (menu.kind === "faction" && menuHexes.includes(id) && send && actor !== null) {
-            const here = hexChoices(state, actor, id).filter((c) => c.move.t === "factionAction" && c.error === null);
+        // 派系行动（民间派系）与宫殿行动（DIY 宫殿）：这一格只对着一种选法就直接做；有几种的照下面，列出来再选
+        if ((menu.kind === "faction" || menu.kind === "palace") && menuHexes.includes(id) && send && actor !== null) {
+            const targetType = menu.kind === "faction" ? "factionAction" : "palaceAction";
+            const here = hexChoices(state, actor, id).filter((c) => c.move.t === targetType && c.error === null);
             if (here.length === 1) {
                 send(here[0].move);
                 return;

@@ -370,7 +370,7 @@ export function computeGameStats(
                 actorAcc.bookActionsById[m.id] = (actorAcc.bookActionsById[m.id] ?? 0) + 1;
             }
             if (currentRound >= 1 && MAIN_MOVE_TYPES.has(m.t)) actorAcc.mainActions += 1;
-            if (currentRound >= 1 && m.t === "factionAction") actorAcc.mainActions += 1;
+            if (currentRound >= 1 && (m.t === "factionAction" || m.t === "palaceAction")) actorAcc.mainActions += 1;
         }
 
         // 本步里拿到的城市/能力/创新板块，用于把同一步的得分归到具体板块上

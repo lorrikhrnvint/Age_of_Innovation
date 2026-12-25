@@ -5,7 +5,7 @@ import {
 import { bonusArt, palaceArt } from "./assets.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { palaceTitle } from "./describe.ts";
-import { CoinIcon } from "./icons.tsx";
+import { CoinIcon, PowerIcon } from "./icons.tsx";
 import { CITY_TILE_LABEL, CITY_TILES_IN_ORDER, bonusTileLabel, reasonText } from "./labels.ts";
 import type { Choice } from "./options.ts";
 import { Art, CubeIcon } from "./pieces.tsx";
@@ -61,10 +61,22 @@ export function BonusTiles({ state, name, passing, send }: BonusProps) {
                     }
                     const index = available.findIndex((t) => t.id === id);
                     const coins = available[index].coins;
+                    const lockers = state.players.filter((q) => {
+                        const raw = q.ext?.bonusLock as { tile?: unknown; untilRound?: unknown } | undefined;
+                        return raw?.tile === id && (typeof raw.untilRound !== "number" || state.round <= raw.untilRound);
+                    });
+                    const lockTip = lockers.length > 0
+                        ? `（${lockers.map((q) => name(q.seat)).join("、")} 在此放了魔力标记，本轮其奖励板宫殿特殊行动不可选）`
+                        : "";
                     const c = passing?.[index];
                     const inner = (
                         <>
-                            <Art kind={art} id={id} alt={label.text} />
+                            <Art kind={art} id={id} alt={label.text + lockTip} />
+                            {lockers.length > 0 && (
+                                <span className="bonus-power-lock" title={lockTip}>
+                                    {lockers.map((q) => <PowerIcon key={q.seat} size={22} />)}
+                                </span>
+                            )}
                             {coins > 0 && (
                                 <span className="bonus-coins" title={`上面有 ${coins} 金币`}>
                                     {Array.from({ length: coins }, (_, k) => <CoinIcon key={k} size={20} />)}

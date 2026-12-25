@@ -879,6 +879,57 @@ def make_diy_tiles(save: Callable[[str, str, Image.Image], None], missing: list[
             save(kind, asset_id, to_base_size(kind, art[key]))
 
 
+# ---------- DIY 宫殿（《DIY宫殿能力板等202612.pdf》第 1 页，21 块，编号 21~41） ----------
+# PDF 第 1 页是 2480 × 3508 的整页图（7 行 3 列，每块 695 × 329）。
+# 优先读 素材/DIY宫殿能力板等202612/第1页.jpg；没有则直接从 PDF 内嵌的 JPEG 流里取第 1 页（索引 7），存成 palace/21.webp ~ 41.webp。
+DIY_PALACE_PDF = ROOT / "素材" / "DIY宫殿能力板等202612.pdf"
+DIY_PALACE_PAGE_IMG = ROOT / "素材" / "DIY宫殿能力板等202612" / "第1页.jpg"
+DIY_PALACE_PAGE_SIZE = (2480, 3508)
+DIY_PALACE_COLS = [(59, 754), (893, 1588), (1725, 2420)]
+DIY_PALACE_ROWS = [(59, 388), (505, 834), (950, 1279), (1400, 1729), (1873, 2202), (2352, 2681), (2897, 3226)]
+
+
+def read_diy_palace_page() -> Image.Image | None:
+    if DIY_PALACE_PAGE_IMG.is_file():
+        with Image.open(DIY_PALACE_PAGE_IMG) as img:
+            return img.convert("RGBA")
+    if not DIY_PALACE_PDF.is_file():
+        return None
+    data = DIY_PALACE_PDF.read_bytes()
+    pos, jpegs = 0, []
+    while True:
+        s = data.find(b"\xff\xd8\xff", pos)
+        if s == -1:
+            break
+        es = data.find(b"endstream", s)
+        if es == -1:
+            break
+        try:
+            im = Image.open(io.BytesIO(data[s:es]))
+            im.load()
+            jpegs.append(im)
+        except Exception:
+            pass
+        pos = es + 9
+    if len(jpegs) < 8:
+        return None
+    return jpegs[7].convert("RGBA")
+
+
+def make_diy_palaces(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    sheet = read_diy_palace_page()
+    if sheet is None:
+        missing.append(f"{DIY_PALACE_PDF.relative_to(ROOT)}：DIY 宫殿（21~41）")
+        return
+    sx, sy = sheet.width / DIY_PALACE_PAGE_SIZE[0], sheet.height / DIY_PALACE_PAGE_SIZE[1]
+    tile_id = 21
+    for y0, y1 in DIY_PALACE_ROWS:
+        for x0, x1 in DIY_PALACE_COLS:
+            part = sheet.crop((round(x0 * sx), round(y0 * sy), round(x1 * sx), round(y1 * sy)))
+            save("palace", str(tile_id), to_base_size("palace", part))
+            tile_id += 1
+
+
 def main() -> int:
     if not SRC.is_dir():
         print(f"找不到 {SRC}，请把扫描图放在 素材/Images 文件夹里")
@@ -921,6 +972,7 @@ def main() -> int:
     make_planning_cards(save, missing)
     make_expansion(save, missing)
     make_diy_tiles(save, missing)
+    make_diy_palaces(save, missing)
 
     print(f"生成了 {made} 张图，放在 {OUT.relative_to(ROOT)}")
     for m in missing:

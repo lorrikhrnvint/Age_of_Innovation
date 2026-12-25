@@ -173,8 +173,10 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                                         {/* 中立建筑是浅色木头，下面垫一圈主人的颜色 */}
                                         {s.neutral && <ellipse cx={x} cy={y + 12} rx={17} ry={5.5} fill={color(s.owner)} stroke="rgba(0,0,0,.5)" />}
                                         <Piece type={s.type} color={s.neutral ? undefined : color(s.owner)} x={x} y={y} scale={pieces.length === 1 ? 1.45 : 1.12} />
-                                        {/* 附楼：紫色楔形块，贴在建筑右下角 */}
-                                        {s.annex && <Annex x={x + 17} y={y + 17} scale={1.3} />}
+                                        {/* 附楼：学者当附楼（点豆宫殿）画玩家颜色的小学者，普通附楼画紫色楔形块 */}
+                                        {s.annex && (s.scholarAnnex
+                                            ? <Scholar color={color(s.owner)} x={x + 17} y={y + 15} h={20} />
+                                            : <Annex x={x + 17} y={y + 17} scale={1.3} />)}
                                     </g>
                                 );
                             })}

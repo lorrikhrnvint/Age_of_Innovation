@@ -11,7 +11,7 @@ import {
 } from "../net.ts";
 import { BOT_ACTIONS_PER_ROUND } from "@aoi/engine/aoi";
 import { GameSetupForm, SETUP_MODES, SetupHelp } from "../ui/GameSetupForm.tsx";
-import { communityPicks, excludedPicks, factionShortage } from "../aoi/FactionRulesField.tsx";
+import { communityPalacePicks, communityPicks, excludedPicks, factionShortage } from "../aoi/FactionRulesField.tsx";
 import { isDefaultSetup, resetSetupPrefs, setSetupPrefs, useSetupPrefs } from "../ui/setupPrefs.ts";
 
 /** 一个房间最多几个座位（和服务器 GameRoom.ts 的 MAX_PLAYERS 一样；旁观的人另算） */
@@ -382,7 +382,7 @@ function WaitingRoom() {
                         <button
                             type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
                             disabled={seats.length < 2 || shortage !== null || nnStartProblem !== null}
-                            onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules), allowSpectate)}
+                            onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules), allowSpectate, communityPalacePicks(rules))}
                         >
                             {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
                                 : nnStartProblem !== null ? nnStartProblem

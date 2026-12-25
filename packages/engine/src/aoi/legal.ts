@@ -17,6 +17,7 @@ import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { decisionGroup, focusDecision } from "./decide.js";
 import { factionActions, factionChoices } from "./extension.js";
+import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, setupPieceChoices } from "./setup.js";
 import { innovationCost } from "./innovation.js";
 import { validateMove } from "./move.js";
@@ -89,14 +90,23 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
         }
         case "leech":
             return [decide({ kind: "leech", accept: true }), decide({ kind: "leech", accept: false })];
-        case "spades":
-            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
+        case "spades": {
+            const p = state.players[d.seat];
+            const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
+            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具/金币改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
             return [
                 ...landHexes(state).flatMap((hex) => {
-                    const hows = [
+                    const distance = terrainDistance(state.hexes[hex].terrain, p.homeTerrain);
+                    const paidBuild = Math.max(0, distance - d.spades);
+                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number }[] = [
                         { build: false }, { build: true }, { build: false, toHome: true },
                         ...Array.from({ length: Math.max(0, d.spades - 1) }, (_, i) => ({ build: false, use: i + 1 })),
                     ];
+                    if (canCoinSpade && paidBuild > 0) {
+                        for (let cs = 1; cs <= paidBuild; cs++) {
+                            hows.push({ build: true, coinSpades: cs }, { build: false, toHome: true, coinSpades: cs });
+                        }
+                    }
                     return hows.flatMap((how) => [
                         decide({ kind: "spades", hex, ...how }),
                         decide({ kind: "spades", hex, ...how, flight: true }),
@@ -105,6 +115,7 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 }),
                 decide({ kind: "spades", skip: true }),
             ];
+        }
         case "bridge":
             return [
                 ...bridgeOptions(state, d.seat).map(({ a, b }) => decide({ kind: "bridge", a, b })),
@@ -166,6 +177,8 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
             ];
         case "faction":
             return factionChoices(state, d).map((c) => decide({ kind: "faction", value: c.value }));
+        case "palace":
+            return palaceChoices(state, d).map((c) => decide({ kind: "palace", value: c.value }));
         default: {
             const unhandled: never = d;
             throw new Error(`没处理的决定：${JSON.stringify(unhandled)}`);
@@ -180,22 +193,24 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
 
     // 改造并建造：每个空的陆地格，改 1 铲、2 铲……一直到改成家园地形；改好了可以顺带建工坊。
     // 每一种都再列一条飞过去的（宫殿板块 9）、一条挖隧道过去的（鼹鼠）
+    const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
     for (const hex of landHexes(state)) {
         const h = state.hexes[hex];
         if (occupiedError(state, seat, hex) !== null) continue;
         const distance = terrainDistance(h.terrain, p.homeTerrain);
-        for (let spades = 0; spades <= distance; spades++) {
-            if (spades > 0) {
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false, flight: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false, tunnel: true });
+        const buildDiscount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
+        const buildSpades = Math.max(0, distance - buildDiscount);
+        const pushWays = (spades: number, build: boolean) => {
+            const maxCs = canCoinSpade ? spades : 0;
+            for (let cs = 0; cs <= maxCs; cs++) {
+                const extra = cs > 0 ? { coinSpades: cs } : {};
+                moves.push({ t: "terraformAndBuild", hex, spades, build, ...extra });
+                moves.push({ t: "terraformAndBuild", hex, spades, build, flight: true, ...extra });
+                moves.push({ t: "terraformAndBuild", hex, spades, build, tunnel: true, ...extra });
             }
-            if (spades === distance) {
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true, flight: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true, tunnel: true });
-            }
-        }
+        };
+        for (let spades = 1; spades <= distance; spades++) pushWays(spades, false);
+        pushWays(buildSpades, true);
     }
     // 升级：自己的每座建筑，升成每一种。拆过的格子（改造家）永久不能升级，不列
     for (const hex of landHexes(state)) {
@@ -255,7 +270,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     // 宫殿板块的特殊行动；3、4 对自己的每座建筑各列一条（4 还可以不填 hex，放弃升级）
     const palace = activePalace(p);
     const special = palace === null ? undefined : palaceTileDef(palace, state.options).special;
-    if (special !== undefined) {
+    if (palace !== null && palaceModule(palace)?.special !== undefined) {
+        moves.push({ t: "specialAction", source: `palace:${palace}` });
+    } else if (special !== undefined) {
         const source = `palace:${palace}`;
         if (special.orSailing !== undefined) {
             // 二选一（宫殿板块 2 的 DIY 版）：两种选法各一条
@@ -298,10 +315,14 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         for (const id of state.board.bookActionsUsed) moves.push({ t: "unlock", space: { kind: "book", id } });
         for (const source of p.specialsUsed) moves.push({ t: "unlock", space: { kind: "special", source } });
     }
-    // 登记的派系（M7-1）的专属行动：模块列出来的每一种选法
+    // 登记的派系（M7-1）和登记的宫殿的专属行动：模块列出来的每一种选法
     for (const a of factionActions(state, seat)) {
         if (a.options === undefined) moves.push({ t: "factionAction", action: a.action });
         else for (const o of a.options) moves.push({ t: "factionAction", action: a.action, args: o.args });
+    }
+    for (const a of palaceActions(state, seat)) {
+        if (a.options === undefined) moves.push({ t: "palaceAction", action: a.action });
+        else for (const o of a.options) moves.push({ t: "palaceAction", action: a.action, args: o.args });
     }
     return moves;
 }

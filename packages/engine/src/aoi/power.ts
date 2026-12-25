@@ -43,13 +43,14 @@ export function leechOffer(
     offered: number,
     bowls: PowerBowls,
     vp: number,
+    discount = 0,
 ): { power: number; vpCost: number } | null {
     let power = Math.min(offered, powerCapacity(bowls)); // 例外 a
     if (power <= 0) return null;
-    let vpCost = power - 1;
+    let vpCost = Math.max(0, power - 1 - discount);
     if (vpCost > vp) {                                    // 例外 b
         vpCost = vp;
-        power = vp + 1;
+        power = Math.min(power, vp + 1 + discount);
     }
     return { power, vpCost };
 }

@@ -4,6 +4,7 @@ import { COMPETENCIES } from "./content/competencies.js";
 import { factionDef } from "./content/factions.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef, palaceTileIncome } from "./content/palaceTiles.js";
+import { activePalaceModule, palaceAfterIncomeHooks } from "./palaceExtension.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
@@ -42,6 +43,8 @@ export function incomeOf(
     // 轮抽开局时宫殿板块一开始就在手上，但宫殿建好了才有收入
     if (p.palaceTile !== null && p.buildingsLeft.palace === 0) {
         total = addBundles(total, palaceTileIncome(p.palaceTile, options));
+        const extra = activePalaceModule(p)?.extraIncome?.(p, options, bridges, hexes);
+        if (extra !== undefined) total = addBundles(total, extra);
     }
     if (p.bonusTile !== null) total = addBundles(total, bonusTileDef(p.bonusTile, options).income);
     for (const d of DISCIPLINES) {
@@ -130,5 +133,6 @@ export function collectIncome(state: GameState): GameState {
         }
         players[seat] = player;
     }
-    return { ...state, players, pending };
+    const after: GameState = { ...state, players, pending };
+    return palaceAfterIncomeHooks(state, after).state;
 }

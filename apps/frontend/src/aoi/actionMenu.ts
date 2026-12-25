@@ -2,7 +2,7 @@
 // 点了一种以后，再列出这种行动的具体选项（哪一格、哪一个），地图上同时描亮框。
 // "能做"由引擎的 getLegalMoves 说了算：这里只是把它给的指令按种类分组。
 import type { BookActionId, GameState, HexId, InnovationId, Move, Seat } from "@aoi/engine/aoi";
-import { factionActions, terrainDistance } from "@aoi/engine/aoi";
+import { factionActions, palaceActions, terrainDistance } from "@aoi/engine/aoi";
 
 /** 行动的种类：行动列表上的一个按钮 */
 export type MenuKind =
@@ -18,6 +18,7 @@ export type MenuKind =
     | "special"      // 特殊行动
     | "toolBridge"   // 付 1 工具建桥（鼹鼠）
     | "faction"      // 派系行动：民间派系的专属行动（主行动、自由行动都在这里）
+    | "palace"       // 宫殿行动：DIY 宫殿的专属行动（如点豆宫殿用学者当附楼）
     | "pass"         // pass
     | "riverCity"    // 隔河组城（自由行动，宫殿板块 14）
     | "unlock"       // 用解锁拿掉一个行动格上的叉（自由行动，过去与未来扩展；主行动之前）
@@ -26,7 +27,7 @@ export type MenuKind =
 
 /** 行动列表上按钮的顺序 */
 export const MENU_ORDER: MenuKind[] = [
-    "build", "upgrade", "annex", "scholar", "sailing", "terraforming", "power", "book", "innovation", "special", "toolBridge", "faction", "pass", "riverCity", "unlock",
+    "build", "upgrade", "annex", "scholar", "sailing", "terraforming", "power", "book", "innovation", "special", "toolBridge", "faction", "palace", "pass", "riverCity", "unlock",
 ];
 
 export const MENU_LABEL: Record<MenuKind, string> = {
@@ -42,6 +43,7 @@ export const MENU_LABEL: Record<MenuKind, string> = {
     special: "特殊行动",
     toolBridge: "付工具建桥",
     faction: "派系行动",
+    palace: "宫殿行动",
     pass: "pass",
     riverCity: "隔河组城",
     unlock: "用解锁…",
@@ -52,7 +54,7 @@ export const MENU_LABEL: Record<MenuKind, string> = {
 export const FREE_KINDS: MenuKind[] = ["riverCity", "unlock"];
 
 /** 这几种要先在地图上选一格（隔河组城选的是河流格） */
-export const HEX_KINDS: MenuKind[] = ["build", "upgrade", "annex", "special", "toolBridge", "riverCity", "faction"];
+export const HEX_KINDS: MenuKind[] = ["build", "upgrade", "annex", "special", "toolBridge", "riverCity", "faction", "palace"];
 
 /** 行动列表现在停在哪：还没选（kind 为 null）→ 选了一种 → 选了一格 / 一个书本行动 / 一块创新板块 */
 export interface MenuState {
@@ -81,6 +83,7 @@ export function menuKind(m: Move): MenuKind | null {
         case "riverCity": return "riverCity";
         case "unlock": return "unlock";
         case "factionAction": return "faction";
+        case "palaceAction": return "palace";
         default: return null;
     }
 }
@@ -112,6 +115,7 @@ export function movesOf(legal: Move[], kind: MenuKind): Move[] {
 /** 这种行动可以选哪几格（不重复）。改造并建造按"要改几铲"从少到多排，同样多的按地图顺序 */
 export function menuTargets(state: GameState, seat: Seat, legal: Move[], kind: MenuKind): HexId[] {
     if (kind === "faction") return factionActionHexes(state, seat, legal);
+    if (kind === "palace") return palaceActionHexes(state, seat, legal);
     const hexes = [...new Set(movesOf(legal, kind).flatMap(moveHexes))];
     if (kind !== "build") return hexes;
     const home = state.players[seat].homeTerrain;
@@ -127,6 +131,14 @@ function factionActionHexes(state: GameState, seat: Seat, legal: Move[]): HexId[
     const listed = (action: string, args: unknown) =>
         legal.some((m) => m.t === "factionAction" && m.action === action && JSON.stringify(m.args) === JSON.stringify(args));
     const hexes = factionActions(state, seat).flatMap((a) =>
+        (a.options ?? []).flatMap((o) => (o.hex !== undefined && listed(a.action, o.args) ? [o.hex] : [])));
+    return [...new Set(hexes)];
+}
+
+function palaceActionHexes(state: GameState, seat: Seat, legal: Move[]): HexId[] {
+    const listed = (action: string, args: unknown) =>
+        legal.some((m) => m.t === "palaceAction" && m.action === action && JSON.stringify(m.args) === JSON.stringify(args));
+    const hexes = palaceActions(state, seat).flatMap((a) =>
         (a.options ?? []).flatMap((o) => (o.hex !== undefined && listed(a.action, o.args) ? [o.hex] : [])));
     return [...new Set(hexes)];
 }

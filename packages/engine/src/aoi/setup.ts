@@ -16,6 +16,7 @@ import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, layInnovations } from "./cont
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { factionModule, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
+import { palaceModule } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
 import { initialHexes, parseMap } from "./map.js";
@@ -80,7 +81,13 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 两种开局方式摆的东西不一样
     // 开了过去与未来扩展：扩展的板块也混进随机池（没开时和以前一模一样）
     const expansion = options.expansion === true;
-    const otherPalaces = [...PALACE_TILE_IDS, ...(expansion ? EXPANSION_PALACE_TILE_IDS : [])].filter((id) => id !== PALACE_TILE_ALWAYS);
+    const communityPalaces = [...new Set(options.communityPalaces ?? [])];
+    for (const id of communityPalaces) if (palaceModule(id) === undefined) throw new Error(`这局要用的宫殿没有登记：${id}`);
+    const otherPalaces = [
+        ...PALACE_TILE_IDS,
+        ...(expansion ? EXPANSION_PALACE_TILE_IDS : []),
+        ...communityPalaces,
+    ].filter((id) => id !== PALACE_TILE_ALWAYS);
     // 登记的派系（M7-1）：这局勾了的接在官方派系后面一起洗；一个都没勾时和以前一模一样
     for (const id of new Set(options.communityFactions ?? [])) if (factionModule(id) === undefined) throw new Error(`这局要用的派系没有登记：${id}`);
     const factionPool = factionPoolOf(options);

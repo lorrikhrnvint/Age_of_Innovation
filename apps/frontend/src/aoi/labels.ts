@@ -5,7 +5,7 @@ import type {
     FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SetupOptions,
     StructureType, Terrain,
 } from "@aoi/engine/aoi";
-import { factionModule } from "@aoi/engine/aoi";
+import { factionModule, palaceModule } from "@aoi/engine/aoi";
 
 export const TERRAIN_NAME: Record<Terrain, string> = {
     desert: "沙漠", plains: "平原", swamp: "沼泽", lake: "湖泊",
@@ -234,8 +234,15 @@ export const PALACE_TILE_EFFECT_DIY: Partial<Record<PalaceTileId, string>> = {
     15: PALACE_TILE_EFFECT[15].replace("2 把免费铲子", "3 把免费铲子"),
 };
 
-/** 宫殿板块的效果：开了"DIY 平衡"用 DIY 版，没开用官方的 */
+/** 宫殿板块的名字：登记的 DIY 宫殿用它自己的中文名，其余写"宫殿板块 #N" */
+export function palaceName(id: PalaceTileId): string {
+    return palaceModule(id)?.text.name ?? `宫殿板块 #${id}`;
+}
+
+/** 宫殿板块的效果：登记的 DIY 宫殿用它自己的说明；开了"DIY 平衡"用 DIY 版，没开用官方的 */
 export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
+    const custom = palaceModule(id)?.text.effect;
+    if (custom !== undefined) return custom;
     return (options.diyTiles === true ? PALACE_TILE_EFFECT_DIY[id] : undefined) ?? PALACE_TILE_EFFECT[id];
 }
 

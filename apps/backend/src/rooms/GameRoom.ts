@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 // 服务器说了算：客户端只发"我想做什么"，服务器用引擎检查、执行，再把新局面发给所有人。
 import { randomUUID } from "node:crypto";
 import {
-    ALL_FACTION_IDS, COMMUNITY_FACTION_ID, applyMove, createGame, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, getLegalMoves, isSetupPlacement, pickRandomMove,
+    ALL_FACTION_IDS, COMMUNITY_FACTION_ID, applyMove, createGame, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, getLegalMoves, isSetupPlacement, palaceModule, pickRandomMove,
     toPublicState, validateMove, validateUndo,
     type BotOption, type BotStrength, type FactionId, type GameEvent, type GameState, type Json, type Move, type OfficialFactionId, type RuleError, type Seat,
     type SetupMode,
@@ -169,6 +169,8 @@ const StartMessage = z.object({
     botSpeed: z.enum(["slow", "normal", "fast"]).optional(),
     /** 民间派系：这局和官方派系一起洗进随机池的派系编号（都要是服务器上登记过的）。不写或空的就是不用 */
     communityFactions: z.array(z.string().regex(COMMUNITY_FACTION_ID)).max(100).optional(),
+    /** DIY 宫殿：这局和官方宫殿一起洗进随机池的宫殿编号（都要是服务器上登记过的）。不写或空的就是不用 */
+    communityPalaces: z.array(z.number().int().min(21).max(999)).max(100).optional(),
     /** 自选官方派系：这局不进随机池的官方派系。不写或空的就是都进 */
     excludedFactions: z.array(z.enum(ALL_FACTION_IDS)).max(ALL_FACTION_IDS.length).optional(),
     /** 允许旁观（M8-4）。不写就照房间里现在的（默认允许） */
@@ -352,6 +354,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 custom.push(saved.record as Json);
             }
             if (community.some((id) => factionModule(id) === undefined)) return ctx.reject("unknown-faction");
+            const communityPalaces = [...new Set(msg.communityPalaces ?? [])];
+            if (communityPalaces.some((id) => palaceModule(id) === undefined)) return ctx.reject("unknown-palace");
             const base = SETUP_MODES[msg.setupMode];
             const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
             // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
@@ -391,6 +395,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
                 // 民间派系：一个都没勾就不写，这样的局和以前的一模一样
                 ...(community.length > 0 ? { communityFactions: community } : {}),
+                // DIY 宫殿：一个都没勾就不写，这样的局和以前的一模一样
+                ...(communityPalaces.length > 0 ? { communityPalaces } : {}),
                 // 这局用到的自制派系的记录（快照）：一个都没有就不写
                 ...(custom.length > 0 ? { customFactions: custom } : {}),
             };

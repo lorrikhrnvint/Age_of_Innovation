@@ -95,6 +95,7 @@ export function confidenceAlpha(state: GameState): number {
     if (opt.expansion === true) return 0.65;
     if (opt.diyBalance === true || opt.diyTiles === true) return 0.65;
     if (opt.diyFactions !== undefined && Object.keys(opt.diyFactions).length > 0) return 0.65;
+    if ((opt.communityPalaces?.length ?? 0) > 0) return 0.65;
     for (const p of state.players) {
         if (!BASE_FACTION_SET.has(p.faction)) return 0.65;
         if (p.free?.resources === true || p.free?.tracks === true) return 0.65;

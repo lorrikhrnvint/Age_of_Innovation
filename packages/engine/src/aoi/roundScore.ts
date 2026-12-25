@@ -5,6 +5,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { activePalace } from "./palace.js";
+import { activePalaceModule } from "./palaceExtension.js";
 import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./content/roundScores.js";
 import { LAST_ROUND } from "./constants.js";
 import { neighbors } from "./map.js";
@@ -45,7 +46,7 @@ export function scoreActions(geo: MapGeometry, e: GameEvent): Partial<Record<Sco
         case "downgraded": // 学校变回行会（宫殿板块 3）也算建了一座行会
             return buildingAction(e.to);
         case "terraformed":
-            return { spade: terrainDistance(e.from, e.to) }; // 改造了几步就是用了几把铲子
+            return { spade: e.spades ?? terrainDistance(e.from, e.to) }; // 改造了几步就是用了几把铲子（减铲时以实际用铲数为准）
         case "science":
             return { level: e.to - e.from };
         case "scholarSent":
@@ -104,6 +105,11 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
         if (fromPalace > 0) {
             players = addVp(players, e.seat, fromPalace);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalace }, reason: "palaceAction" });
+        }
+        const fromPalaceExtra = activePalaceModule(players[e.seat])?.extraActionVp?.(state, e.seat, done) ?? 0;
+        if (fromPalaceExtra > 0) {
+            players = addVp(players, e.seat, fromPalaceExtra);
+            scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalaceExtra }, reason: "palaceAction" });
         }
         for (const c of players[e.seat].competencies) {
             const action = COMPETENCIES[c].action;

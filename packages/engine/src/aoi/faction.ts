@@ -69,10 +69,12 @@ export function factionTriggers(state: GameState, events: GameEvent[], beforePha
         const def = factionOf(next, e.seat);
         const id = `faction-${state.version}-${out.length}`;
         if (e.type === "terraformed" && def.perSpade !== undefined) {
-            gain(e.seat, scaleBundle(def.perSpade, terrainDistance(e.from, e.to)), id);
+            const used = e.spades ?? terrainDistance(e.from, e.to);
+            if (used > 0) gain(e.seat, scaleBundle(def.perSpade, used), id);
         }
         if (e.type === "terraformed" && def.perSpadeLevels !== undefined) {
-            levelChoices(e.seat, def.perSpadeLevels * terrainDistance(e.from, e.to), index, "spade");
+            const used = e.spades ?? terrainDistance(e.from, e.to);
+            if (used > 0) levelChoices(e.seat, def.perSpadeLevels * used, index, "spade");
         }
         if (e.type === "built" && e.structure === "workshop" && def.riverWorkshop !== undefined
             && beforePhase !== "setup" && isRiverside(geometryOf(next), e.hex)) {

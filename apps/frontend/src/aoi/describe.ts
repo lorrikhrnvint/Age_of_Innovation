@@ -2,13 +2,13 @@
 // labels.ts 放"一个 id 对应一个名字"的表，这里放"拼句子"的函数。
 import {
     DISCIPLINES, FUTURIST_INCOME_ROUNDS, INNOVATION_COINS_WITHOUT_PALACE, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX,
-    factionDef, factionModule, factionVersion, nextSetupPiece, palaceTileIncome, scienceCap, setupPieceChoices,
+    activePalace, factionDef, factionModule, factionVersion, nextSetupPiece, palaceModule, palaceTileIncome, scienceCap, setupPieceChoices,
     type ActionSpace, type FactionId, type FactionReward, type FactionRules, type FactionVersion, type GameState, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40, type LibellasTileId, type SetupOptions,
     type BonusTileId, type BookColor, type CompetencyId, type Decision, type DraftItem, type GameEvent, type HexId,
     type InnovationId, type Move, type PalaceTileId, type ResourceBundle, type Seat, type StructureType,
 } from "@aoi/engine/aoi";
 import {
-    BONUS_TILE_LABEL, BOOK_NAME, bonusTileLabel, bookActionLabel, competencyLabel, palaceEffect, CITY_TILE_LABEL, COMPETENCY_LABEL, CONVERSION_LABEL, DISCIPLINE_NAME,
+    BONUS_TILE_LABEL, BOOK_NAME, bonusTileLabel, bookActionLabel, competencyLabel, palaceEffect, palaceName, CITY_TILE_LABEL, COMPETENCY_LABEL, CONVERSION_LABEL, DISCIPLINE_NAME,
     DRAFT_CATEGORY_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, INNOVATION_LABEL, LIBELLAS_TILE_LABEL, PHASE_NAME, POWER_ACTION_LABEL,
     STRUCTURE_NAME, TERRAIN_NAME, factionName, innovationLabel,
 } from "./labels.ts";
@@ -114,7 +114,7 @@ function specialSourceName(source: string, diy: boolean, tiles = false): string 
     const [kind, id] = source.split(":");
     if (kind === "bonus" && id in BONUS_TILE_LABEL) return `回合奖励板块「${bonusTileLabel(id as BonusTileId, { diyTiles: tiles }).short}」`;
     if (kind === "competency" && id in COMPETENCY_LABEL) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles }).short}」`;
-    if (kind === "palace") return `宫殿板块 #${id}`;
+    if (kind === "palace") return palaceName(Number(id));
     if (kind === "innovation" && id in INNOVATION_LABEL) return `创新板块「${innovationLabel(id as InnovationId, { diyBalance: diy }).name}」`;
     if (kind === "faction") return "派系板";
     return source;
@@ -148,7 +148,7 @@ export function innovationTitle(id: InnovationId, options: Pick<SetupOptions, "d
 /** 宫殿板块的说明：效果和收入，鼠标悬停时显示 */
 export function palaceTitle(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
     const income = describeBundle(palaceTileIncome(id, options));
-    return `宫殿板块 #${id}：${palaceEffect(id, options)}；收入 ${income === "" ? "无" : income}（宫殿建好以后才生效）`;
+    return `${palaceName(id)}：${palaceEffect(id, options)}；收入 ${income === "" ? "无" : income}（宫殿建好以后才生效）`;
 }
 
 function draftItemName(item: DraftItem): string {
@@ -156,7 +156,7 @@ function draftItemName(item: DraftItem): string {
         case "planning": return `${TERRAIN_NAME[item.id]}规划板`;
         case "faction": return factionName(item.id);
         case "bonusTile": return `回合奖励板块「${BONUS_TILE_LABEL[item.id].short}」`;
-        case "palaceTile": return `宫殿板块 #${item.id}`;
+        case "palaceTile": return palaceName(item.id);
     }
 }
 
@@ -218,6 +218,12 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
             const title = faction === undefined ? undefined : factionModule(faction)?.text.decisions?.[d.key];
             return title ?? "派系能力：选一项";
         }
+        case "palace": {
+            const p = state?.players[d.seat];
+            const tile = p === undefined ? null : activePalace(p);
+            const title = tile === null ? undefined : palaceModule(tile)?.text.decisions?.[d.key];
+            return title ?? "宫殿能力：选一项";
+        }
         default: {
             // 穷尽检查：接口里新增了一种决策而这里没处理时，这一行会报类型错误
             const unhandled: never = d;
@@ -261,6 +267,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "pass": return m.bonusTile ? `pass，拿回合奖励板块「${BONUS_TILE_LABEL[m.bonusTile].short}」` : "pass（最后一轮，碗 II 的能量自动牺牲）";
         case "endTurn": return "结束回合";
         case "factionAction": return "做派系行动"; // 民间派系的专属行动：做了什么，看下面模块自己写的那一行
+        case "palaceAction": return "做宫殿行动"; // DIY 宫殿的专属行动：做了什么，看下面模块自己写的那一行
         case "decide": {
             const c = m.choice;
             switch (c.kind) {
@@ -284,7 +291,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "scienceKey": return c.useKey ? "使用钥匙继续前进" : "不用钥匙，不前进";
                 case "bookColor": return `选书：${describeBundle({ books: c.books })}`;
                 case "competency": return `拿能力板块「${competencyLabel(c.tile, { diyTiles: n.tiles }).short}」`;
-                case "palaceTile": return `拿宫殿板块 #${c.tile}`;
+                case "palaceTile": return `拿${palaceName(c.tile)}`;
                 case "cityTile": return `拿城市板块「${CITY_TILE_LABEL[c.tile] ?? c.tile}」`;
                 case "neutralBuilding": return "skip" in c ? "不放中立建筑" : `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}在 ${n.hex(c.hex)} 放中立建筑`;
                 case "placeBuilding": return "skip" in c ? "不放建筑" : `在 ${n.hex(c.hex)} 放下建筑`;
@@ -296,6 +303,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "upgradeWorkshop": return "skip" in c ? "不升行会" : n.tiles === true ? `把 ${n.hex(c.hex)} 的建筑变成行会` : `把 ${n.hex(c.hex)} 的工坊免费升成行会`;
                 case "chrono": return "skip" in c ? "没有能放的格子，不放时间旅行板块" : `在 ${n.hex(c.hex)} 放时间旅行板块`;
                 case "faction": return "回应派系能力"; // 民间派系的专属决策
+                case "palace": return "回应宫殿能力"; // DIY 宫殿的专属决策
             }
         }
     }
@@ -363,6 +371,7 @@ export function describeEvent(e: GameEvent, n: Namer): string {
         case "chronoPlaced": return `${n.name(e.seat)}在 ${n.hex(e.hex)} 放了时间旅行板块（供应区的 1 个学者放在上面）`;
         case "chronoResolved": return `${n.name(e.seat)}在自己的时间旅行板块 ${n.hex(e.hex)} 上建了建筑：板块拿走，学者回到手上`;
         case "faction": return `${n.name(e.seat)}：${e.text}`; // 登记的派系（M7-1）自己写的一句话
+        case "palace": return `${n.name(e.seat)}：${e.text}`; // 登记的宫殿自己写的一句话
         case "turn": return `轮到${n.name(e.seat)}`;
         case "resources": return `${n.name(e.seat)} ${describeDelta(e.delta)}（${REASON[e.reason] ?? e.reason}）`;
         case "terraformed": return `${n.hex(e.hex)}：${TERRAIN_NAME[e.from]} → ${TERRAIN_NAME[e.to]}`;

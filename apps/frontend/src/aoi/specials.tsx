@@ -3,7 +3,7 @@
 // 每轮开始清空。下面是每张图上八边形的中心和大小（占图的宽度、高度的比例），在图上量的：
 // 用过了在这里盖叉；轮到自己、现在能做时，八边形上亮一圈亮边，直接点就做（SpecialHot）。
 import { createContext, useContext } from "react";
-import { PALACE_TILES, type BookActionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat } from "@aoi/engine/aoi";
+import { PALACE_TILES, palaceModule, type BookActionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat } from "@aoi/engine/aoi";
 import { assetUrl, type AssetKind } from "./assets.ts";
 import type { PowerPlan } from "./options.ts";
 
@@ -106,6 +106,8 @@ export interface PlayCtx {
     send?: (move: Move) => void;
     /** 要选一座建筑的特殊行动（宫殿板块 3、4）：打开行动列表的"特殊行动"，地图上描亮框 */
     pickSpecialHex: () => void;
+    /** 宫殿专属行动（如点豆宫殿学者当附楼）：打开行动列表的"宫殿行动"，地图上描亮框 */
+    pickPalaceAction?: () => void;
     /** 魔术师、机械人（DIY）的派系特殊行动现在能做的几种做法（包括先牺牲能量才够的） */
     occupiedPower: PowerPlan[];
     /** 机械人（DIY）的派系特殊行动现在能做的书本行动（这轮已经有人做过的） */
@@ -126,11 +128,16 @@ export interface PlayCtx {
 export type BookMove = Extract<Move, { t: "bookAction" }>;
 export const PlayContext = createContext<PlayCtx>({ seat: null, legal: [], pickSpecialHex: () => {}, occupiedPower: [], bookPick: null, setBookPick: () => {} });
 
+/** 查这张图上的八边形位置：先查静态表，宫殿再查登记的 DIY 宫殿模块 */
+function spotOf(kind: AssetKind, id: string | number): Spot | undefined {
+    return SPOTS[kind]?.[String(id)] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
+}
+
 /** 这张图上的特殊行动现在能不能点：能的话返回点了以后做什么、鼠标停上去的说明 */
 function useSpecialAction(p: PlayerState | undefined, kind: AssetKind, id: string | number): { run: () => void; title: string } | null {
     const ctx = useContext(PlayContext);
     const send = ctx.send;
-    if (p === undefined || send === undefined || ctx.seat !== p.seat || SPOTS[kind]?.[String(id)] === undefined) return null;
+    if (p === undefined || send === undefined || ctx.seat !== p.seat || spotOf(kind, id) === undefined) return null;
     const source = sourceOf(kind, id);
     // 用过了（盖着叉）、手上有解锁、还没做主行动（过去与未来扩展）：点一下用 1 个解锁拿掉叉
     const unlock = ctx.legal.find((m) => m.t === "unlock" && m.space.kind === "special" && m.space.source === source);
@@ -172,7 +179,9 @@ function useSpecialAction(p: PlayerState | undefined, kind: AssetKind, id: strin
             title: "特殊行动：现在没有可以升级的工坊；点了会用掉一次主行动，什么都不升",
         };
     }
-    return { run: () => send(direct), title: "特殊行动：点一下就做" };
+    const mod = kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id)) : undefined;
+    const title = mod ? `特殊行动（${mod.text.name}）：点一下就做` : "特殊行动：点一下就做";
+    return { run: () => send(direct), title };
 }
 
 /** 这张图上的特殊行动要不要选一座建筑（宫殿板块 3：学校变回行会；4：工坊升行会） */
@@ -184,12 +193,12 @@ function needsBuilding(kind: AssetKind, id: string | number): boolean {
 /** 这位玩家这一轮用过 kind/id 这张图上的特殊行动了吗 */
 export function specialUsed(p: PlayerState | undefined, kind: AssetKind, id: string | number): boolean {
     if (p === undefined) return false;
-    return p.specialsUsed.includes(sourceOf(kind, id)) && SPOTS[kind]?.[String(id)] !== undefined;
+    return p.specialsUsed.includes(sourceOf(kind, id)) && spotOf(kind, id) !== undefined;
 }
 
 /** 叉在图里的位置（占图宽、图高的比例）；这张图上没有特殊行动返回 null */
 function spotBox(kind: AssetKind, id: string | number, scale = 0.78) {
-    const s = SPOTS[kind]?.[String(id)];
+    const s = spotOf(kind, id);
     if (!s) return null;
     const aspect = ASPECT[kind] ?? 1;
     const size = s.d * scale; // 叉（marker/x 那张"已用"的八边形片）比八边形略小一点；能点的亮框和八边形一样大
@@ -262,5 +271,32 @@ export function SpecialHotSvg({ p, kind, id, box }: {
         >
             <title>{act.title}</title>
         </polygon>
+    );
+}
+
+/** 宫殿板块上非八边形的主行动按钮（如点豆宫殿右半边的“学者当附楼”）：现在能做时亮一圈框，点一下打开选建筑模式 */
+export function PalaceActionHotSvg({ p, kind, id, box }: {
+    p: PlayerState | undefined; kind: AssetKind; id: number; box: { x: number; y: number; w: number; h: number };
+}) {
+    const ctx = useContext(PlayContext);
+    if (p === undefined || ctx.seat !== p.seat || ctx.pickPalaceAction === undefined) return null;
+    const mod = palaceModule(id);
+    const area = mod?.text.actionSpot;
+    if (area === undefined) return null;
+    if (!ctx.legal.some((m) => m.t === "palaceAction")) return null;
+    const aspect = ASPECT[kind] ?? 1;
+    const w = Math.min(box.w, box.h * aspect), h = w / aspect;
+    const x0 = box.x + (box.w - w) / 2, y0 = box.y + (box.h - h) / 2;
+    const title = `${mod!.text.name}：点一下，在地图上选一座自己的建筑执行宫殿行动`;
+    return (
+        <rect
+            className="special-hot-svg"
+            x={x0 + area.x * w} y={y0 + area.y * h} width={area.w * w} height={area.h * h} rx={10} ry={10}
+            role="button" tabIndex={0} aria-label={title}
+            onClick={ctx.pickPalaceAction}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); ctx.pickPalaceAction!(); } }}
+        >
+            <title>{title}</title>
+        </rect>
     );
 }

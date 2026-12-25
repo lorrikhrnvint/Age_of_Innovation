@@ -1,10 +1,10 @@
 import {
     BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
-    type BuildingType, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
+    type BuildingType, type CompetencyId, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatedNumber, usePrevious } from "./anim.tsx";
-import { PlayContext, SpecialHot, SpecialHotSvg, UsedX, UsedXSvg, specialUsed } from "./specials.tsx";
+import { PalaceActionHotSvg, PlayContext, SpecialHot, SpecialHotSvg, UsedX, UsedXSvg, specialUsed } from "./specials.tsx";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { assetUrl, bonusArt, competencyArt, factionArt, innovationArt, palaceArt, reportMissing } from "./assets.ts";
 import { CUSTOM_BOARD } from "./customFactions.ts";
@@ -46,13 +46,23 @@ const TERRAFORMING_X = 521;
 const TERRAFORMING_Y = [226, 166, 106];
 
 /**
- * 轨道上 level 级的标记摆在哪一格（y）。格子从下往上数：最下面一格是这块规划板的起点。
- * 湖泊的航行轨从 1 级开始（最下面那格印的船是 1），所以 level 要减去起点再查表
+ * 轨道上 level 级的标记摆在哪（x, y）。普通等级在规划板轨道上；
+ * 超过规划板上限时（如航铲宫殿 4 级航行 / 3 级改造），放在宫殿板块右侧对应格子上
  */
-function trackY(p: PlayerState, track: "sailing" | "terraforming", level: number): number | undefined {
+function trackPos(p: PlayerState, track: "sailing" | "terraforming", level: number): { x: number; y: number } | undefined {
     const ys = track === "sailing" ? SAILING_Y : TERRAFORMING_Y;
     const start = track === "sailing" ? PLANNING_DISPLAYS[p.planning].startSailing : 0;
-    return ys[level - start];
+    const y = ys[level - start];
+    if (y !== undefined) return { x: track === "sailing" ? SAILING_X : TERRAFORMING_X, y };
+    if (p.palaceTile !== null && p.buildingsLeft.palace === 0) {
+        // 宫殿板块图（400 × 195）以 xMidYMid meet 居中摆在 PALACE_TILE 内
+        const aspect = 400 / 195;
+        const w = Math.min(PALACE_TILE.w, PALACE_TILE.h * aspect), h = w / aspect;
+        const x0 = PALACE_TILE.x + (PALACE_TILE.w - w) / 2, y0 = PALACE_TILE.y + (PALACE_TILE.h - h) / 2;
+        if (track === "sailing" && level === 4) return { x: x0 + w * 0.692, y: y0 + h * 0.195 };
+        if (track === "terraforming" && level === 3) return { x: x0 + w * 0.685, y: y0 + h * 0.61 };
+    }
+    return undefined;
 }
 /** 能量碗 I、II、III 的中心 */
 const BOWLS = [{ x: 858, y: 626 }, { x: 855, y: 440 }, { x: 1036, y: 530 }];
@@ -121,6 +131,7 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         {specialUsed(p, palaceArt(options, p.palaceTile), p.palaceTile)
                             && <UsedXSvg kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />}
                         <SpecialHotSvg p={p} kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />
+                        <PalaceActionHotSvg p={p} kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />
                     </g>
                 )}
 
@@ -149,15 +160,24 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                     <SpecialHotSvg p={p} kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />
                 </g>
 
-                {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上。能推进时，下一格亮亮圈，点一下就推进 */}
-                <g>
-                    <title>{`航行轨 ${p.sailing} 级`}</title>
-                    <Disc color={color} x={SAILING_X} y={trackY(p, "sailing", p.sailing) ?? SAILING_Y[SAILING_Y.length - 1]} r={19} />
-                </g>
-                <g>
-                    <title>{`改造轨 ${p.terraforming} 级：每铲 ${TOOLS_PER_SPADE[p.terraforming]} 个工具`}</title>
-                    <Disc color={color} x={TERRAFORMING_X} y={trackY(p, "terraforming", p.terraforming) ?? TERRAFORMING_Y[TERRAFORMING_Y.length - 1]} r={19} />
-                </g>
+                {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上；超过上限的（如航铲宫殿满级）放在宫殿板块上 */}
+                {(() => {
+                    const sp = trackPos(p, "sailing", p.sailing) ?? { x: SAILING_X, y: SAILING_Y[SAILING_Y.length - 1] };
+                    const tp = trackPos(p, "terraforming", p.terraforming) ?? { x: TERRAFORMING_X, y: TERRAFORMING_Y[TERRAFORMING_Y.length - 1] };
+                    const tps = TOOLS_PER_SPADE[Math.min(p.terraforming, TOOLS_PER_SPADE.length - 1)];
+                    return (
+                        <>
+                            <g>
+                                <title>{`航行轨 ${p.sailing} 级`}</title>
+                                <Disc color={color} x={sp.x} y={sp.y} r={19} />
+                            </g>
+                            <g>
+                                <title>{`改造轨 ${p.terraforming} 级：每铲 ${tps} 个工具${p.terraforming >= 3 ? "（1 工具换 1 铲额外 +2 金币）" : ""}`}</title>
+                                <Disc color={color} x={tp.x} y={tp.y} r={19} />
+                            </g>
+                        </>
+                    );
+                })()}
                 <TrackStep p={p} color={color} track="sailing" />
                 <TrackStep p={p} color={color} track="terraforming" />
 
@@ -321,13 +341,18 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
                     ))}
                 </div>
             </div>
-            {(p.competencies.length > 0 || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
+            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
                 <ul className="owned-tiles" aria-label="能力板块、城市板块和附楼">
                     {p.competencies.map((c) => (
                         <li key={c} className="special-host owned-comp">
                             <Art kind={competencyArt(options, c)} id={c} alt={`能力板块：${competencyLabel(c, options).text}`} />
                             {specialUsed(p, competencyArt(options, c), c) && <UsedX kind={competencyArt(options, c)} id={c} />}
                             <SpecialHot p={p} kind={competencyArt(options, c)} id={c} />
+                        </li>
+                    ))}
+                    {Array.isArray(p.ext?.coveredCompetencies) && (p.ext.coveredCompetencies as CompetencyId[]).map((c) => (
+                        <li key={`cov-${c}`} className="owned-comp" style={{ opacity: 0.42, filter: "grayscale(0.75)" }} title={`已被盖FAV宫殿覆盖（失去收入与持续效果，但仍不可再次拿取）：${competencyLabel(c, options).text}`}>
+                            <Art kind={competencyArt(options, c)} id={c} alt={`已覆盖的能力板块：${competencyLabel(c, options).text}`} />
                         </li>
                     ))}
                     {p.cityTiles.map((c, k) => (
@@ -364,14 +389,14 @@ function TrackStep({ p, color, track }: { p: PlayerState; color: string; track: 
     const send = ctx.send;
     const level = track === "sailing" ? p.sailing : p.terraforming;
     const move = ctx.legal.find((m) => m.t === "advanceTrack" && m.track === track);
-    const y = trackY(p, track, level + 1);
-    if (send === undefined || ctx.seat !== p.seat || move === undefined || y === undefined) return null;
+    const pos = trackPos(p, track, level + 1);
+    if (send === undefined || ctx.seat !== p.seat || move === undefined || pos === undefined) return null;
     const display = PLANNING_DISPLAYS[p.planning];
     const cost = describeBundle(track === "sailing" ? display.sailingCost : display.terraformingCost);
-    const x = track === "sailing" ? SAILING_X : TERRAFORMING_X;
+    const nextTps = TOOLS_PER_SPADE[Math.min(level + 1, TOOLS_PER_SPADE.length - 1)];
     const title = track === "sailing"
         ? `推进航行轨到 ${level + 1} 级：付 ${cost}`
-        : `推进改造轨到 ${level + 1} 级（每铲 ${TOOLS_PER_SPADE[level + 1]} 个工具）：付 ${cost}`;
+        : `推进改造轨到 ${level + 1} 级（每铲 ${nextTps} 个工具）：付 ${cost}`;
     const run = () => send(move);
     return (
         <g
@@ -379,8 +404,8 @@ function TrackStep({ p, color, track }: { p: PlayerState; color: string; track: 
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } }}
         >
             <title>{title}</title>
-            <g className="track-step-ghost"><Disc color={color} x={x} y={y} r={19} /></g>
-            <circle cx={x} cy={y} r={27} />
+            <g className="track-step-ghost"><Disc color={color} x={pos.x} y={pos.y} r={19} /></g>
+            <circle cx={pos.x} cy={pos.y} r={27} />
         </g>
     );
 }

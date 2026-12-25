@@ -1,5 +1,5 @@
 import {
-    BOT_ACTIONS_PER_ROUND, DISCIPLINES, LAST_ROUND, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, toolsPerSpade,
+    BOT_ACTIONS_PER_ROUND, DISCIPLINES, LAST_ROUND, activePalaceModule, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
 } from "@aoi/engine/aoi";
 import { AnimatedNumber } from "./anim.tsx";
@@ -127,7 +127,10 @@ function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, mi
     const incomeBooks = income.books ? Object.values(income.books).reduce((a, b) => a + (b ?? 0), 0) : 0;
     const profits = p.futurist === undefined ? [] : ([[30, p.futurist.profit30], [40, p.futurist.profit40]] as const)
         .flatMap(([vp, side]) => (side === null ? [] : [[vp, side] as const]));
-    const factionStatus = factionModule(p.faction)?.status?.(p) ?? [];
+    const factionStatus = [
+        ...(factionModule(p.faction)?.status?.(p) ?? []),
+        ...(activePalaceModule(p)?.status?.(p) ?? []),
+    ];
     const incomeTitle = lastRound
         ? "第 6 轮是最后一轮，没有下一轮收入"
         : bonus

@@ -267,6 +267,29 @@ describe("GameRoom", () => {
         expect(replay(store.load(code)!).state.players.map((p) => p.faction)).toEqual(state.players.map((p) => p.faction));
     }, 120_000);
 
+    it("DIY 宫殿：勾选名单进宫殿池，未知编号被拒；房间完整打完一局并可无损重放", async () => {
+        const bad = await roomWith("Alice", "Bob");
+        await expect(bad.clients[0].request("start", { setupMode: "draftAll", communityPalaces: [999] })).rejects.toMatchObject({ reason: "unknown-palace" });
+
+        const { room, clients } = await roomWith("Alice", "Bob", "Carol");
+        const code = room.roomId;
+        await clients[0].request("start", { setupMode: "draftAll", communityPalaces: [21, 30, 38, 40, 41] });
+        const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
+        const random = randomFrom(19);
+        let state = (await clients[0].request("sync")).state!;
+        expect(state.options.communityPalaces).toEqual([21, 30, 38, 40, 41]);
+        const takeDiyPalace = (m: Move) => m.t === "decide" && m.choice.kind === "draftPick" && m.choice.item.category === "palaceTile" && m.choice.item.id >= 21;
+        for (let i = 0; state.phase !== "ended"; i++) {
+            const seat = actingSeat(state);
+            const moves = getLegalMoves(state, seat);
+            await bySeat.get(seat)!.request("move", { move: moves.find(takeDiyPalace) ?? pick(state, moves, random), version: state.version });
+            state = (await clients[0].request("sync")).state!;
+            expect(i).toBeLessThan(5000);
+        }
+        expect(state.players.some((p) => p.palaceTile !== null && p.palaceTile >= 21)).toBe(true);
+        expect(replay(store.load(code)!).state.finalScores).toEqual(state.finalScores);
+    }, 120_000);
+
     // ---------- 自制派系（M7-2）：记录存在服务器的数据库里，编号 u-… ----------
 
     /** 往服务器的数据库里存一个自制派系（相当于在派系工坊里点了保存），返回它的编号和规整过的记录 */

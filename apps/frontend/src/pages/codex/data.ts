@@ -4,7 +4,7 @@
 // 上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS, INNOVATION_IDS,
-    PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS, ROUND_SCORE_IDS, diyFactionsOf, palaceTileIncome,
+    PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS, ROUND_SCORE_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
 import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt } from "../../aoi/assets.ts";
@@ -271,7 +271,10 @@ export const CATEGORIES: CodexCategory[] = [
     { id: "planning", name: "规划板", note: "规划板决定家园地形", cols: 3, shape: { kind: "contain", ratio: 1400 / 734 }, groups: one(planning) },
     {
         id: "palace", name: "宫殿板块", note: "#17 是固定组合开局时每局都在的那块", cols: 4, shape: { kind: "contain", ratio: 400 / 195 },
-        groups: withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
+        groups: [
+            ...withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
+            { title: "DIY 宫殿（202612）", items: [], editions: ["pyc"] },
+        ],
     },
     {
         id: "innovation", name: "创新板块", note: "每局摆出一部分，付书研发", cols: 4, shape: { kind: "contain", ratio: 663 / 404 },
@@ -322,8 +325,12 @@ export const CODEX_TOTAL = CATEGORIES.reduce((n, c) => n + c.groups.reduce((m, g
  */
 export function withCustomFactions(entries: readonly FactionEntry[]): CodexCategory[] {
     const adoptedEntries = entries.filter((f) => f.adopted);
-    if (adoptedEntries.length === 0) return CATEGORIES;
-    const item = (f: FactionEntry): CodexItem => {
+    const diyPalaceItems: CodexItem[] = registeredPalaces().map((id) => {
+        const mod = palaceModule(id)!;
+        const lines = palaceLines(id, false);
+        return { id: String(id), name: mod.text.name, note: lines[0], img: assetUrl("palace", id), lines };
+    });
+    const adopted = adoptedEntries.map((f): CodexItem => {
         const lines = factionAbilityLines(f.id as FactionId, { playerCount: 4 });
         return {
             id: f.id, name: f.record.name,
@@ -333,11 +340,21 @@ export function withCustomFactions(entries: readonly FactionEntry[]): CodexCateg
             note: lines.length > 0 ? lines.join("；") : "没有特别的能力", img: assetUrl("factionCommunity", f.id),
             ...(f.record.art !== null ? { focus: f.record.art.avatar } : {}),
         };
-    };
-    const adopted = adoptedEntries.map(item);
-    return CATEGORIES.map((c) => c.id !== "faction" ? c : {
-        ...c,
-        groups: c.groups.map((g) => (g.items !== communityFactions ? g : { ...g, items: [...g.items, ...adopted] })),
+    });
+    return CATEGORIES.map((c) => {
+        if (c.id === "faction") {
+            return {
+                ...c,
+                groups: c.groups.map((g) => (g.items !== communityFactions ? g : { ...g, items: [...g.items, ...adopted] })),
+            };
+        }
+        if (c.id === "palace") {
+            return {
+                ...c,
+                groups: c.groups.map((g) => (g.editions?.includes("pyc") ? { ...g, items: diyPalaceItems } : g)),
+            };
+        }
+        return c;
     });
 }
 

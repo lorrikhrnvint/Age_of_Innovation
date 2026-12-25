@@ -2,6 +2,7 @@
 // 航行等级越高，隔着河能够到的地方越远；改造等级越高，每把铲子要的工具越少。
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { modified } from "./extension.js";
+import { palaceModified } from "./palaceExtension.js";
 import { gainResources, negateBundle, payResources } from "./resources.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type { Decision, GameEvent, GameState, Move, PlayerState, ResourceBundle, RuleError, Seat } from "./types.js";
@@ -19,7 +20,8 @@ export function trackCost(p: PlayerState, track: Track): ResourceBundle {
 /** 每一格的奖励，下标 = 等级 */
 export function trackRewards(p: PlayerState, track: Track): ResourceBundle[] {
     const display = PLANNING_DISPLAYS[p.planning];
-    return track === "sailing" ? display.sailingRewards : display.terraformingRewards;
+    const base = track === "sailing" ? display.sailingRewards : display.terraformingRewards;
+    return palaceModified("trackRewards", p, base, { player: p, track });
 }
 
 export function validateAdvanceTrack(state: GameState, seat: Seat, track: Track): RuleError | null {

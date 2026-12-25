@@ -289,6 +289,31 @@ describe("MoveSchema：指令的格式检查", () => {
         for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
     });
 
+    it("DIY 宫殿：palaceAction、kind: \"palace\" 决策、coinSpades、DIY 宫殿板块 ID", () => {
+        const good: Move[] = [
+            { t: "palaceAction", action: "scholarAnnex", args: { hex: "E7", discipline: "law" } },
+            { t: "decide", id: "p-1", choice: { kind: "palace", value: { hex: "C6", coinSpades: 1 } } },
+            { t: "decide", id: "p-2", choice: { kind: "palace", value: null } },
+            { t: "decide", id: "p-3", choice: { kind: "palaceTile", tile: 21 } },
+            { t: "decide", id: "p-4", choice: { kind: "palaceTile", tile: 41 } },
+            { t: "specialAction", source: "palace:38" },
+            { t: "specialAction", source: "palace:41" },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: 1 },
+            { t: "decide", id: "sp", choice: { kind: "spades", hex: "E7", build: true, coinSpades: 2 } },
+        ];
+        for (const move of good) expect(MoveSchema.parse(move)).toEqual(move);
+        const bad: unknown[] = [
+            { t: "palaceAction" },
+            { t: "palaceAction", action: 7 },
+            { t: "palaceAction", action: "x".repeat(41) },
+            { t: "decide", id: "p-1", choice: { kind: "palace" } },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: -1 },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: 8 },
+            { t: "decide", id: "sp", choice: { kind: "spades", hex: "E7", build: true, coinSpades: -1 } },
+        ];
+        for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
+    });
+
     it("多出来的字段会被去掉", () => {
 
         expect(MoveSchema.parse({ t: "endTurn", cheat: 999 })).toEqual({ t: "endTurn" });

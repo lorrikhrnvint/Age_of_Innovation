@@ -5,6 +5,7 @@
 import { chronoDecision } from "./chrono.js";
 import { COMPETENCY_ROW_REWARD, DISCIPLINES } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
+import { palaceModified } from "./palaceExtension.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import type { Applied } from "./turn.js";
@@ -19,11 +20,13 @@ export function competencyPosition(state: GameState, tile: CompetencyId): { disc
     throw new Error(`展示区里没有这种能力板块：${tile}`);
 }
 
-/** 这位玩家现在能拿的能力板块：还有剩的、自己还没有的。按展示区一列一列的顺序排 */
+/** 这位玩家现在能拿的能力板块：还有剩的、自己还没有（含被覆盖过）的。按展示区一列一列的顺序排 */
 export function competencyOptions(state: GameState, seat: Seat): CompetencyId[] {
-    const owned = state.players[seat].competencies;
+    const p = state.players[seat];
+    const owned = p.competencies;
+    const blocked = palaceModified("blockedCompetencies", p, [], { player: p });
     return DISCIPLINES.flatMap((d) => state.board.competencyGrid[d])
-        .filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
+        .filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id) && !blocked.includes(id));
 }
 
 /**
@@ -37,8 +40,10 @@ export function refreshCompetencyDecisions(state: GameState): GameState {
     let changed = false;
     const pending = state.pending.flatMap((d): Decision[] => {
         if (d.kind !== "competency") return [d];
-        const owned = state.players[d.seat]?.competencies ?? [];
-        const options = d.options.filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
+        const p = state.players[d.seat];
+        const owned = p?.competencies ?? [];
+        const blocked = palaceModified("blockedCompetencies", p, [], { player: p });
+        const options = d.options.filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id) && !blocked.includes(id));
         if (options.length === d.options.length) return [d];
         changed = true;
         return options.length === 0 ? [] : [{ ...d, options }];

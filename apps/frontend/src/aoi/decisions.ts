@@ -58,6 +58,7 @@ function what(d: Decision): string {
         case "initialWorkshop": return "放初始工坊";
         case "futuristSetup": return "未来人开局";
         case "faction": return "派系能力"; // 登记的派系（M7-1）的专属决策
+        case "palace": return "宫殿能力"; // 登记的 DIY 宫殿的专属决策
     }
 }
 

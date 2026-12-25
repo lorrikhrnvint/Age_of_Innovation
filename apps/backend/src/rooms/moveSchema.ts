@@ -53,7 +53,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("leech"), accept: z.boolean() }),
     z.object({
         kind: z.literal("spades"), hex: HexId, build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(),
-        use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(),
+        use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(), coinSpades: z.number().int().min(0).max(7).optional(),
     }),
     z.object({ kind: z.literal("spades"), skip: z.literal(true) }),
     z.object({ kind: z.literal("bridge"), a: HexId, b: HexId }),
@@ -85,6 +85,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("chrono"), hex: HexId }),
     z.object({ kind: z.literal("chrono"), skip: z.literal(true) }),
     z.object({ kind: z.literal("faction"), value: SmallJson }),
+    z.object({ kind: z.literal("palace"), value: SmallJson }),
 ]);
 
 /** 解锁能拿掉叉的行动格（过去与未来扩展） */
@@ -100,7 +101,10 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({ t: z.literal("convert"), conversion: z.enum(CONVERSION_IDS), times: Times, color: Discipline.optional() }),
     z.object({ t: z.literal("sacrificePower"), times: Times }),
     z.object({ t: z.literal("riverCity"), river: HexId }),
-    z.object({ t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional() }),
+    z.object({
+        t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(),
+        flight: z.boolean().optional(), tunnel: z.boolean().optional(), coinSpades: z.number().int().min(0).max(7).optional(),
+    }),
     z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO) }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),
     z.object({ t: z.literal("sendScholar"), discipline: Discipline, space: z.union([z.number().int().min(0).max(3), z.literal("return")]) }),
@@ -118,6 +122,7 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({ t: z.literal("pass"), bonusTile: z.enum(ALL_BONUS_TILE_IDS).nullable() }),
     z.object({ t: z.literal("endTurn") }),
     z.object({ t: z.literal("factionAction"), action: z.string().max(40), args: SmallJson.optional() }),
+    z.object({ t: z.literal("palaceAction"), action: z.string().max(40), args: SmallJson.optional() }),
     z.object({ t: z.literal("decide"), id: z.string().max(80), choice: DecisionChoice }),
 ]);
 
