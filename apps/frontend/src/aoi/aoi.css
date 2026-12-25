@@ -843,7 +843,7 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .setup-card .setup-bonus { width: 36px; }
 .setup-taken { opacity: .45; }
 .setup-stamp { position: absolute; top: 8px; right: 8px; padding: 0 6px; border-radius: 3px; background: var(--accent); color: #0B1018; font-size: 11px; }
-/* 轮抽：4 类按水平横排依次展开，每类最多 2 排，超出宽度的部分横向滑动查看 */
+/* 轮抽：4 类按水平横排依次展开（规划板/回合奖励最多 2 排，派系/宫殿最多 3 排），超出宽度的部分横向滑动查看 */
 .draft { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .draft-col {
     display: grid; gap: 6px; align-content: start; min-width: 0;
