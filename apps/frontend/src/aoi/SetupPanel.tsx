@@ -140,12 +140,18 @@ function SetupChoices({ state, actor, name, send }: Props) {
     );
 }
 
-const DRAFT_MAX_ROWS = 2;
+const DRAFT_MAX_ROWS: Record<DraftItem["category"], number> = {
+    planning: 2,
+    faction: 3,
+    bonusTile: 2,
+    palaceTile: 3,
+};
 
 function DraftColumn({ category, count, children }: { category: DraftItem["category"]; count: number; children: ReactNode }) {
+    const maxRows = DRAFT_MAX_ROWS[category];
     const scrollRef = useRef<HTMLDivElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
-    const [cols, setCols] = useState(() => Math.max(1, Math.ceil(count / DRAFT_MAX_ROWS)));
+    const [cols, setCols] = useState(() => Math.max(1, Math.ceil(count / maxRows)));
     const [scrollState, setScrollState] = useState({ overflows: false, left: false, right: false });
 
     const syncScroll = useCallback(() => {
@@ -181,7 +187,7 @@ function DraftColumn({ category, count, children }: { category: DraftItem["categ
                 const w = (child as HTMLElement).getBoundingClientRect().width;
                 if (w > itemW) itemW = w;
             }
-            const minCols = Math.max(1, Math.ceil(count / DRAFT_MAX_ROWS));
+            const minCols = Math.max(1, Math.ceil(count / maxRows));
             const visibleCols = itemW > 0 && innerW > 0
                 ? Math.max(1, Math.floor((innerW + gap) / (itemW + gap)))
                 : minCols;
@@ -197,7 +203,7 @@ function DraftColumn({ category, count, children }: { category: DraftItem["categ
         const firstChild = listEl.firstElementChild;
         if (firstChild) ro.observe(firstChild);
         return () => ro.disconnect();
-    }, [count, syncScroll]);
+    }, [count, maxRows, syncScroll]);
 
     useLayoutEffect(() => {
         syncScroll();
