@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
     DRAFT_CATEGORIES,
     type BonusTileId, type DraftItem, type FactionId, type GameState, type Move, type PalaceTileId, type Seat,
@@ -95,22 +95,22 @@ function SetupChoices({ state, actor, name, send }: Props) {
                 {d?.kind === "draftPick" ? `${name(d.seat)}拿一样（每类只能拿一个）` : "轮抽"}
             </p>
             <div className={state.options.setupMode.kind === "draft" && state.options.setupMode.all ? "draft draft-all" : "draft"}>
-                <DraftColumn category="planning">
+                <DraftColumn category="planning" count={pool.planning.length}>
                     {pool.planning.map((id) => (
                         <ItemButton key={id} item={{ category: "planning", id }} can={can} pick={pick}><PlanningCard terrain={id} /></ItemButton>
                     ))}
                 </DraftColumn>
-                <DraftColumn category="faction">
+                <DraftColumn category="faction" count={pool.faction.length}>
                     {pool.faction.map((id) => (
                         <ItemButton key={id} item={{ category: "faction", id }} can={can} pick={pick}><FactionCard id={id} options={state.options} /></ItemButton>
                     ))}
                 </DraftColumn>
-                <DraftColumn category="bonusTile">
+                <DraftColumn category="bonusTile" count={pool.bonusTile.length}>
                     {pool.bonusTile.map((id) => (
                         <ItemButton key={id} item={{ category: "bonusTile", id }} can={can} pick={pick}><BonusChip id={id} options={state.options} bare /></ItemButton>
                     ))}
                 </DraftColumn>
-                <DraftColumn category="palaceTile">
+                <DraftColumn category="palaceTile" count={pool.palaceTile.length}>
                     {pool.palaceTile.map((id) => (
                         <ItemButton key={id} item={{ category: "palaceTile", id }} can={can} pick={pick}><PalaceChip id={id} options={state.options} /></ItemButton>
                     ))}
@@ -140,11 +140,124 @@ function SetupChoices({ state, actor, name, send }: Props) {
     );
 }
 
-function DraftColumn({ category, children }: { category: DraftItem["category"]; children: ReactNode }) {
+const DRAFT_MAX_ROWS = 2;
+
+function DraftColumn({ category, count, children }: { category: DraftItem["category"]; count: number; children: ReactNode }) {
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const listRef = useRef<HTMLUListElement>(null);
+    const [cols, setCols] = useState(() => Math.max(1, Math.ceil(count / DRAFT_MAX_ROWS)));
+    const [scrollState, setScrollState] = useState({ overflows: false, left: false, right: false });
+
+    const syncScroll = useCallback(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+        const overflows = maxScroll > 2;
+        const left = overflows && el.scrollLeft > 2;
+        const right = overflows && el.scrollLeft < maxScroll - 2;
+        setScrollState((prev) =>
+            prev.overflows === overflows && prev.left === left && prev.right === right
+                ? prev
+                : { overflows, left, right },
+        );
+    }, []);
+
+    useLayoutEffect(() => {
+        const scrollEl = scrollRef.current;
+        const listEl = listRef.current;
+        if (!scrollEl || !listEl || count === 0) {
+            setCols(1);
+            setScrollState({ overflows: false, left: false, right: false });
+            return;
+        }
+
+        const measure = () => {
+            const scrollStyle = getComputedStyle(scrollEl);
+            const padX = (parseFloat(scrollStyle.paddingLeft) || 0) + (parseFloat(scrollStyle.paddingRight) || 0);
+            const innerW = Math.max(0, scrollEl.clientWidth - padX);
+            const gap = parseFloat(getComputedStyle(listEl).columnGap) || 6;
+            let itemW = 0;
+            for (const child of Array.from(listEl.children)) {
+                const w = (child as HTMLElement).getBoundingClientRect().width;
+                if (w > itemW) itemW = w;
+            }
+            const minCols = Math.max(1, Math.ceil(count / DRAFT_MAX_ROWS));
+            const visibleCols = itemW > 0 && innerW > 0
+                ? Math.max(1, Math.floor((innerW + gap) / (itemW + gap)))
+                : minCols;
+            const nextCols = Math.min(count, Math.max(visibleCols, minCols));
+            setCols((prev) => (prev === nextCols ? prev : nextCols));
+            syncScroll();
+        };
+
+        measure();
+        if (typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(measure);
+        ro.observe(scrollEl);
+        const firstChild = listEl.firstElementChild;
+        if (firstChild) ro.observe(firstChild);
+        return () => ro.disconnect();
+    }, [count, syncScroll]);
+
+    useLayoutEffect(() => {
+        syncScroll();
+    }, [cols, count, syncScroll]);
+
+    const nudge = (dir: -1 | 1) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const delta = Math.max(140, Math.round(el.clientWidth * 0.75));
+        el.scrollBy({ left: dir * delta, behavior: "smooth" });
+    };
+
     return (
         <div className="draft-col">
-            <h3>{DRAFT_CATEGORY_NAME[category]}</h3>
-            <ul>{children}</ul>
+            <div className="draft-col-head">
+                <h3>
+                    {DRAFT_CATEGORY_NAME[category]}
+                    <span className="draft-col-count">{count}</span>
+                </h3>
+                {scrollState.overflows && (
+                    <span className="draft-scroll-ctrl">
+                        <span className="draft-scroll-hint">左右滑动</span>
+                        <button
+                            type="button"
+                            className="draft-scroll-btn"
+                            disabled={!scrollState.left}
+                            onClick={() => nudge(-1)}
+                            aria-label={`向左滑动${DRAFT_CATEGORY_NAME[category]}`}
+                        >
+                            ‹
+                        </button>
+                        <button
+                            type="button"
+                            className="draft-scroll-btn"
+                            disabled={!scrollState.right}
+                            onClick={() => nudge(1)}
+                            aria-label={`向右滑动${DRAFT_CATEGORY_NAME[category]}`}
+                        >
+                            ›
+                        </button>
+                    </span>
+                )}
+            </div>
+            {count === 0 ? (
+                <p className="draft-empty">已全部选完</p>
+            ) : (
+                <div
+                    ref={scrollRef}
+                    className={"draft-scroll" + (scrollState.overflows ? " is-scrollable" : "")}
+                    onScroll={syncScroll}
+                >
+                    <ul
+                        ref={listRef}
+                        className="draft-grid"
+                        style={{ ["--draft-cols" as string]: cols }}
+                    >
+                        {children}
+                    </ul>
+                </div>
+            )}
         </div>
     );
 }
