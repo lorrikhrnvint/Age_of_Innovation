@@ -1,71 +1,134 @@
-# Welcome to Colyseus!
+# 大创造时代（Age of Innovation）在线桌游平台
 
-This project was created with [⚔️ `create-colyseus-app`](https://github.com/colyseus/create-colyseus-app/).
+面向桌游《大创造时代（Age of Innovation）》的**非商用网页版在线对局与社区创作平台**，基于 TypeScript Monorepo 构建。支持 2～5 人实时联机对战、AI 玩家陪练、多套规则与 DIY 变体、民间派系工坊、对局回放及终局数据复盘，全面适配桌面端与手机端。
 
-[Documentation](https://docs.colyseus.io/)
+- **在线体验**：<https://aoi.ayuana.top>
+- **项目仓库**：<https://github.com/tangqiuyuan724/Age_of_Innovation>
+- **测试交流群**：QQ 群 `2169073891`（大创aoi测试群）
 
-## :crossed_swords: Usage
+---
 
+## 核心特性
+
+### 完整规则引擎与多套变体
+- **基础与扩展规则**：完整实现 2～5 人局规则（基础大地图 / 小地图）、固定组合 / 蛇形轮抽 / 逆序轮抽 / 全摆轮抽，支持官方派系强化包及《过去与未来》扩展。
+- **社区平衡与 DIY 变体**：支持 `DIY@洛瑞`、`DIY@pyc` 两套社区平衡变体（可同时开启并逐派系选择版本），以及可按需自由勾选的 21 块 DIY 宫殿板块。
+- **确定性纯函数引擎**：前后端共享同一套 `@aoi/engine` 规则引擎，每一步动作皆可确定性校验与重放，保障联机一致性与历史回放兼容性。
+
+### 联机对局与辅助体验
+- **实时联机与断线重连**：房间码快速加入、账户绑定座位（跨设备自动回到未完对局）、支持旁观与房主旁观开关。
+- **自动吸能与托管**：支持按点数配置联机「自动吸能」（含「全不吸」选项，第 6 轮 pass 后默认自动拒绝扣分吸能），离线也可由服务端自动响应；对局中随时切换「自动替我走」。
+- **局内协作与记录**：内置房间聊天室（支持旁观发言与未读提醒）与仅自己可见的私密笔记（跟随账户与房间自动保存）。
+- **对局存档与回放**：自动记录完整对局日志与每步时间戳，支持战绩统计与任意历史对局逐帧回放。
+
+### AI 玩家
+- **AI+**：支持 2～5 人局，基于启发式整回合搜索、BP 统计选秀、自博弈调参估值与 PlacementNet 初始工坊摆放。
+- **NN-Base**：支持 2～4 人局（大/小地图），核心盘面估值基于 `@一千` 的 AoI-Value 价值网络，自主完成轮抽与初始工坊摆放，棋力强于 AI+。
+
+### 终局复盘与数据可视化
+- **终局计分**：展示总分拆解（游戏中、最大区域、学科、剩余资源、扩展时间旅行）及各玩家开局配置（种族、地形颜色、宫殿板块与开局回合奖励板小图）。
+- **数值统计**：参考 BGA 风格的全量对局统计表，涵盖分数来源明细（含具体城市 / 能力 / 创新板块）、吸能与能量、建造扩张、学科、各类能量/书本行动次数及 pass 顺位。
+- **数值曲线**：交互式折线图与明细表，支持按页签切换每轮 pass 后的分数曲线以及全部/各类建筑数量变化曲线（历史回放同样支持）。
+
+### 派系工坊与社区工具
+- **派系工坊**：可视化编辑民间派系、保存草稿与发布共享，支持在浏览器内编写并试跑自定义能力脚本（附模板、写法说明、自动对局自检及投稿审核流程）。
+- **组件图鉴与规则速查**：多版本组件图鉴（官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 民间）与内置规则书阅读。
+- **BP 模拟器**：内嵌来自 `@月海` 的选秀 BP 模拟器。
+- **全站反馈系统**：任意页面与弹窗之上均可拖动悬浮反馈按钮（`F`）提交文字与截图反馈，登录玩家可在「我的反馈」中追踪处理状态与更新提醒。
+
+### 移动端适配
+- 针对手机竖屏与横屏专项适配：桌面流式排布、轮抽水平多排横向滑动、终局计分卡片视图、数值统计双向冻结表头、移动端自适应曲线图与内嵌节点明细、回放底部悬浮控制栏及底部抽屉式反馈表单。
+
+---
+
+## 项目结构
+
+```text
+Age_of_Innovation/
+├── apps/
+│   ├── frontend/          # React 19 + Vite 8 + Zustand 前端应用
+│   └── backend/           # Colyseus 0.18 + Express 5 + SQLite 后端服务
+├── packages/
+│   ├── engine/            # @aoi/engine：纯函数规则引擎与全部游戏规则数据
+│   ├── bot/               # @aoi/bot：AI+、PlacementNet 与 AoI-Value(NN-Base) 推理
+│   └── community/         # @aoi/community：社区收录的民间派系与能力代码
+├── tools/                 # 素材处理、字体子集、地图与部署配置脚本
+└── .github/workflows/     # CI 测试/类型检查/构建、自动部署与投稿 PR 同步
 ```
-npm start
-```
 
-Then open http://localhost:2567 for the playground, or /monitor for the monitor.
+---
 
-## Structure
+## 本地开发
 
-- `apps/backend/src/index.ts`: entry point — leave it alone if you plan to deploy to Colyseus Cloud
-- `apps/backend/src/app.config.ts`: server configuration — rooms, HTTP routes, express middleware
-- `apps/backend/src/rooms/MyRoom.ts`: your room handler
-- `apps/backend/src/rooms/schema/MyRoomState.ts`: the state synchronized to every client in the room
-- `apps/backend/test/MyRoom.test.ts`: boots the real server and connects a real client
-- `apps/backend/loadtest/example.ts`: scriptable client for `npm run loadtest`
-- `apps/backend/ecosystem.config.cjs`: pm2 configuration, used when deploying to Colyseus Cloud
+### 环境要求
+- **Node.js** `>= 22.0.0`（后端持久化依赖 Node 内置 SQLite 模块）
+- **npm**（支持 npm workspaces）
 
-## Scripts
-
-- `npm start`: run the server in watch mode (`tsx watch src/index.ts`)
-- `npm test`: run the mocha test suite
-- `npm run build`: compile to `build/`
-- `npm run loadtest`: connect N simulated clients with [`@colyseus/loadtest`](https://github.com/colyseus/colyseus-loadtest/)
-
-## What's included
-
-### Monorepo
-
-Two packages that deploy independently: `apps/backend` (the Colyseus server) and
-`apps/frontend` (a Vite app). The frontend imports the backend's *types* — not
-its code — so `client.joinOrCreate("my_room")` is checked against the real room
-definitions while the two still ship separately.
+### 安装与启动
 
 ```bash
-npm start                      # backend, on :2567
-npm run dev -w apps/frontend   # frontend, on :3000 (second terminal)
+# 1. 安装依赖
+npm install
+
+# 2. 启动后端服务（默认端口 http://localhost:2567）
+npm run dev:server
+
+# 3. 另开终端启动前端开发服务器（默认端口 http://localhost:3000）
+npm run dev:client
 ```
 
-`workspaces` is declared with plain `*` ranges, so npm, pnpm and yarn all
-install it; `pnpm-workspace.yaml` is there for pnpm's own resolver.
+前端开发服务器会自动将 `/colyseus`、`/api`、`/factions`、`/faction-art` 代理至本机 `http://localhost:2567`。
 
-Pick this over the single Vite project when the two halves have different deploy
-targets or release cadences. If they don't, the Vite layout is less to run.
+> **关于游戏素材贴图**：出于版权考虑，桌游原版扫描图片、规则书 PDF 等素材文件不纳入 Git 仓库版本控制。在缺少贴图的情况下，前端仍可正常安装依赖、通过测试与构建运行，缺失图片会自动降级为文字与占位样式展示。
 
-### Turn-based
+---
 
-`MyRoom` owns the turn order: `state.currentTurn` names whose turn it is, and a
-`play` message from anyone else is ignored. The room locks once it is full, and
-each turn carries a deadline — a `clock.setTimeout` skips a player who runs out
-the clock, so one idle client cannot stall the match.
+## 常用脚本
 
-`state.turnDeadline` is stamped from `this.clock.currentTime`, the room's own
-clock, so a reconnecting client can render the remaining time without the server
-sending a countdown.
+在仓库根目录执行：
 
-- https://docs.colyseus.io/room/timing-events
+```bash
+npm test                         # 运行全部工作区测试（Vitest）
+npm run typecheck                # 运行全部工作区 TypeScript 类型检查
+npm run build                    # 构建全部包含 build 脚本的工作区
+npm run build -w apps/frontend   # 仅构建前端生产包
+```
 
-### Reconnection
+按单个工作区运行示例：
 
-`MyRoom.onDrop()` holds a dropped client's seat for 30 seconds via
-`allowReconnection()`. The SDK retries automatically with exponential backoff;
-`onReconnect()` fires if it gets back in time, `onLeave()` if it does not.
+```bash
+npm test -w packages/engine      # 规则引擎单元测试
+npm test -w packages/bot         # AI 玩家测试
+npm test -w packages/community   # 民间派系与能力测试
+npm test -w apps/backend         # 后端房间、账户与接口集成测试
+```
 
-- https://docs.colyseus.io/room/reconnection
+---
+
+## 主要页面路由
+
+前端采用 Hash 路由（刷新或分享链接无需服务端额外配置）：
+
+| 路由 | 说明 |
+| --- | --- |
+| `#/` | 首页（创建/加入房间、回到房间、正在进行的对局、更新日志） |
+| `#/room/:code` | 等候室与联机对局桌面（已开局房间可旁观） |
+| `#/local` | 本地试玩 |
+| `#/codex` | 组件图鉴（支持多版本切换与大图查看） |
+| `#/rules` | 规则速查 |
+| `#/workshop` | 派系工坊（自制派系编辑与能力代码试跑） |
+| `#/bp` | BP 模拟器 |
+| `#/games` / `#/games/:code` | 我的对局、战绩统计与历史对局回放 |
+| `#/account` / `#/feedback` | 账户设置与我的反馈 |
+
+---
+
+## 鸣谢与声明
+
+- **社区鸣谢**：
+  - 感谢 `@洛瑞`、`@pyc` 以及测试群内所有参与规则校对、DIY 平衡设计、民间派系创作与 bug 反馈的玩家。
+  - 感谢 `@月海` 提供的 **BP 模拟器** 与开局统计数据。
+  - 感谢 `@一千` 开源的 **AoI-Value** 价值网络，为本项目 `NN-Base` AI 玩家提供核心盘面估值能力。
+- **版权与非商用声明**：
+  - 《大创造时代（Age of Innovation）》的桌游规则、游戏设计与官方美术版权归原作者及对应出版商所有。
+  - 本项目仅供桌游爱好者交流、学习与非商用线上测试使用，请支持正版桌游产品。
