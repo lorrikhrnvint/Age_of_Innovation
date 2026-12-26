@@ -113,7 +113,8 @@ export const SHIP_SKILLS: Record<ShipSkillId, ShipSkillDef> = {
         id: "10", name: "学科降 4 级换 2 船",
         cost: {}, dropLevels: 4, ships: 2, sailing: 1,
         oneTime: { books: 1 },
-        text: "特殊行动：某一门学科降 4 级（不足 4 级不能降；降完不到 7 级就把用掉的钥匙还回来）→ 2 艘帆船；建好船厂：航行 +1、1 本书；每用 1 艘船多拿 1 本书",
+        income: { books: 1 },
+        text: "特殊行动：某一门学科降 4 级（不足 4 级不能降；降完不到 7 级就把用掉的钥匙还回来）→ 2 艘帆船；建好船厂：航行 +1、1 本书；每轮收入拿 1 本书；每用 1 艘船多拿 1 本书",
     },
 };
 

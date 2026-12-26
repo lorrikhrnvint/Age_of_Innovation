@@ -3,7 +3,7 @@
 //  - 每局翻开 5 块，选完轮抽 / 开局组合以后按行动顺序每人挑 1 块，挂在自己的船厂面板上
 //  - 只有造了船厂才允许做牌上的特殊行动（占主行动，每个大轮一次）；船厂建好的那一瞬间拿一次牌上"1x"的奖励
 //  - 另外几块有一直生效的效果：02 用船抵工坊花费多 2 箱、03 每次贸易多 1 箱、04 船厂能和 2 座建筑组城且算 4 点、
-//    05 收入多 2 船、09 收入多 1 本书、10 每用 1 艘船多 1 本书（付 4 本同色的书）
+//    05 收入多 2 船、09 收入多 1 本书、10 收入多 1 本书 + 每用 1 艘船多 1 本书
 import { describe, it, expect } from "vitest";
 import {
     SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, drawShipSkills, shipSkillDef,
@@ -228,6 +228,8 @@ describe("一直生效的效果", () => {
         const seat = seatOf(game, "plains");
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "05" })?.income).toEqual({ ships: 2 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "09" })?.income).toEqual({ books: 1 });
+        // 10 号牌面也印着"收入阶段拿 1 本任意颜色的书"，和 09 一样
+        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.income).toEqual({ books: 1 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "01" })?.income).toBeUndefined();
     });
     it("03：每次贸易多拿 1 箱（取的就是这个值）", () => {
