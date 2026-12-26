@@ -7,6 +7,7 @@ import { chronoDecision } from "./chrono.js";
 import { COMPETENCY_ROW_REWARD, DISCIPLINES, EXTRA_COMPETENCY_REWARD } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { dockHexes, dockOptions } from "./docks.js";
+import { palaceModified } from "./palaceExtension.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions } from "./shipSkills.js";
@@ -27,13 +28,15 @@ export function competencyPosition(state: GameState, tile: CompetencyId): { disc
     throw new Error(`展示区里没有这种能力板块：${tile}`);
 }
 
-/** 还有得拿、自己还没有的能力板块。按展示区一列一列的顺序排，船扩额外底版上的接在后面 */
+/** 这位玩家现在能拿的能力板块：还有剩的、自己还没有（含被覆盖过）的。按展示区一列一列的顺序排，船扩额外底版上的接在后面 */
 export function competencyOptions(state: GameState, seat: Seat): CompetencyId[] {
-    const owned = state.players[seat].competencies;
+    const p = state.players[seat];
+    const owned = p.competencies;
+    const blocked = palaceModified("blockedCompetencies", p, [], { player: p });
     return [
         ...DISCIPLINES.flatMap((d) => state.board.competencyGrid[d]),
         ...(state.board.extraCompetencySlots ?? []).map((s) => s.tile),
-    ].filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
+    ].filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id) && !blocked.includes(id));
 }
 
 /**
@@ -47,8 +50,10 @@ export function refreshCompetencyDecisions(state: GameState): GameState {
     let changed = false;
     const pending = state.pending.flatMap((d): Decision[] => {
         if (d.kind !== "competency") return [d];
-        const owned = state.players[d.seat]?.competencies ?? [];
-        const options = d.options.filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
+        const p = state.players[d.seat];
+        const owned = p?.competencies ?? [];
+        const blocked = palaceModified("blockedCompetencies", p, [], { player: p });
+        const options = d.options.filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id) && !blocked.includes(id));
         if (options.length === d.options.length) return [d];
         changed = true;
         return options.length === 0 ? [] : [{ ...d, options }];
@@ -107,7 +112,7 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
  * 回合奖励板块"能力板块得书"（船扩）：拿到能力板块时（展示区的、额外底版上的都算，
  * 蜻蜓人那种专属能力板块也算）额外 1 本任选颜色的书，排一个选颜色的决策放在队列最前面
  */
-function bonusTileBook(state: GameState, seat: Seat, id: string): Applied {
+export function bonusTileBook(state: GameState, seat: Seat, id: string): Applied {
     const tile = state.players[seat].bonusTile;
     const count = tile === null ? 0 : bonusTileDef(tile, state.options).competencyBook ?? 0;
     if (count <= 0) return { state, events: [] };

@@ -15,6 +15,7 @@ import { innovationDef, type InnovationDef } from "./content/innovations.js";
 import { palaceTileDef, type PalaceSpecial } from "./content/palaceTiles.js";
 import { factionOf } from "./faction.js";
 import { activePalace } from "./palace.js";
+import { palaceModule, type PalaceModuleSpecial } from "./palaceExtension.js";
 import { LAST_ROUND } from "./constants.js";
 import { scienceBonusOf } from "./round.js";
 import { gainResources, scaleBundle } from "./resources.js";
@@ -42,6 +43,12 @@ function competencyOf(state: GameState, seat: Seat, source: string): CompetencyI
 function palaceSpecialOf(state: GameState, seat: Seat, source: string): PalaceSpecial | undefined {
     const tile = activePalace(state.players[seat]);
     return tile !== null && source === `palace:${tile}` ? palaceTileDef(tile, state.options).special : undefined;
+}
+
+/** source 是 "palace:板块编号"，且该宫殿登记了自定义特殊行动：返回它 */
+function palaceModuleSpecialOf(state: GameState, seat: Seat, source: string): PalaceModuleSpecial | undefined {
+    const tile = activePalace(state.players[seat]);
+    return tile !== null && source === `palace:${tile}` ? palaceModule(tile)?.special : undefined;
 }
 
 /** source 是 "innovation:板块编号"，而且这位玩家有这块：返回这块板块的特殊行动，否则返回 undefined */
@@ -75,6 +82,7 @@ function hasSpecial(state: GameState, seat: Seat, source: string): boolean {
     const competency = competencyOf(state, seat, source);
     if (competency !== null) return competencyHasSpecial(competency);
     if (palaceSpecialOf(state, seat, source) !== undefined) return true;
+    if (palaceModuleSpecialOf(state, seat, source) !== undefined) return true;
     return innovationSpecialOf(state, seat, source) !== undefined;
 }
 
@@ -140,6 +148,12 @@ export function validateSpecialAction(
     // 但"放不下"不算做不了：没有码头（或临河船厂）、码头旁边的河格被占满、供应堆里没船、船位满了，
     // 都允许点下去——只是这一次走完一艘船也拿不到，特殊行动照样算用掉（用户的口径）
     const palace = palaceSpecialOf(state, seat, source);
+    const modSpecial = palaceModuleSpecialOf(state, seat, source);
+    if (modSpecial !== undefined) {
+        if (hex !== undefined || pick !== undefined || round !== undefined) return "bad-move";
+        if (modSpecial.canUse !== undefined && !modSpecial.canUse(state, seat)) return "invalid-choice";
+        return null;
+    }
     return validateHex(state, seat, palace, hex) ?? validatePick(state, seat, palace, pick) ?? validateRound(state, seat, source, round);
 }
 
@@ -147,6 +161,7 @@ export function validateSpecialAction(
 export function specialIsFree(state: GameState, seat: Seat, source: string): boolean {
     if (factionSpecialOf(state, seat, source)?.freeAction === true) return true;
     if (palaceSpecialOf(state, seat, source)?.freeAction === true) return true;
+    if (palaceModuleSpecialOf(state, seat, source)?.freeAction === true) return true;
     const competency = competencyOf(state, seat, source);
     return competency !== null && competencyDef(competency, state.options).specialFree === true;
 }
@@ -182,6 +197,7 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
     const tile = bonusTileOf(state, seat, source);
     const competency = competencyOf(state, seat, source);
     const palace = palaceSpecialOf(state, seat, source);
+    const modSpecial = palaceModuleSpecialOf(state, seat, source);
     const innovation = innovationSpecialOf(state, seat, source);
     const faction = factionSpecialOf(state, seat, source);
     const scienceBonus = scienceBonusActionOf(state, seat, source);
@@ -227,6 +243,13 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
                 .filter((s) => s.owner === seat && s.type === "guild").length;
             if (guilds > 0) gain(scaleBundle(def.specialPerGuild, guilds));
         }
+    } else if (modSpecial !== undefined) {
+        const marked: GameState = {
+            ...state,
+            players: state.players.map((p) => (p.seat === seat ? player : p)),
+            turn: { ...state.turn!, mainActionDone: !specialIsFree(state, seat, source), builtHexes },
+        };
+        return modSpecial.apply(marked, seat, id);
     } else if (palace !== undefined) {
         if (palace.gain !== undefined) gain(palace.gain);
         // 二选一的（宫殿板块 2 的 DIY 版）选了航行就不排铲子

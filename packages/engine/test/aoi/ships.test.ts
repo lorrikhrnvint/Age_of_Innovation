@@ -80,18 +80,21 @@ describe("船只移动：什么时候能开", () => {
         expect(shipReach(state, seat, 0).finished).toBe(true);
         expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: "D10", power: true })).toBe("action-taken");
     });
-    it("4 箱拿掉叉以后，主行动用掉了也能再做一次船只移动（81 版起先挑拿哪一处）", () => {
+    it("4 箱只能在主行动前拿掉叉：当前回合做完主行动不能换，同一大轮下一回合主行动前清叉后能再开船", () => {
         const opened = move(start({ boxes: 12 }), { t: "shipMoveStart" });
         expect(validateMove(opened, seat, { t: "shipMoveStart" })).toBe("action-taken");
-        const exchanged = move(opened, { t: "shipExchange", option: 3 });
+        // 本回合主行动已做完，不能在主行动后再做箱子兑换
+        expect(validateMove(opened, seat, { t: "shipExchange", option: 3 })).toBe("main-action-done");
+        // 轮到自己的下一个回合（同一大轮，叉还在，但主行动尚未执行）：4 箱清掉叉即可再开船
+        const nextTurn = turnOf({ ...opened, turn: { ...opened.turn!, shipMoveActive: false } }, seat);
+        expect(validateMove(nextTurn, seat, { t: "shipMoveStart" })).toBe("action-taken");
+        const exchanged = move(nextTurn, { t: "shipExchange", option: 3 });
         expect(exchanged.players[seat].boxes).toBe(8);
-        // 81 版起 4 箱不再给帆船：不排 shipPlace 决策，改成问"拿掉哪一处船只移动上的叉"
         const question = exchanged.pending[0];
         expect(question.kind).toBe("clearShipMoveX");
         expect(question.kind === "clearShipMoveX" && question.options).toEqual(["shipyard"]);
         const cleared = move(exchanged, { t: "decide", id: question.id, choice: { kind: "clearShipMoveX", source: "shipyard" } });
         expect(cleared.players[seat].specialsUsed).not.toContain("shipyard");
-        expect(cleared.turn!.shipMoveReopened).toBe(true);
         expect(validateMove(cleared, seat, { t: "shipMoveStart" })).toBeNull();
     });
     it("没建船厂的人也列得出这个行动（八边形玩法：先列一条「开始」）", () => {

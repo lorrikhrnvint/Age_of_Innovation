@@ -78,6 +78,7 @@ export default function ability(kit) {
                 school: "学校",
                 university: "大学",
                 palace: "宫殿",
+                shipyard: "船厂",
                 tower: "塔",
                 monument: "纪念碑",
             };
@@ -87,6 +88,7 @@ export default function ability(kit) {
                 guild: { give: GC > 0 ? { coins: GC } : null, text: GC > 0 ? `${GC} 金币` : "无奖励" },
                 school: { give: SS > 0 ? { scholars: SS } : null, text: SS > 0 ? `${SS} 学者` : "无奖励" },
                 palace: { spades: PS > 0 ? PS : 0, text: PS > 0 ? `${PS} 把铲子` : "无奖励" },
+                shipyard: { spades: PS > 0 ? PS : 0, text: PS > 0 ? `${PS} 把铲子` : "无奖励" },
                 university: {
                     give: US > 0 ? { scholars: US } : null,
                     science: UL > 0 ? UL : 0,

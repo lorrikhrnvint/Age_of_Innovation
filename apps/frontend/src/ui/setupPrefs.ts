@@ -59,6 +59,8 @@ function load(): SetupPrefs {
             officialPick: rules.officialPick === true,
             officialOff: Array.isArray(rules.officialOff) ? rules.officialOff.filter((id): id is string => typeof id === "string") : [],
             customOn: Array.isArray(rules.customOn) ? rules.customOn.filter((id): id is string => typeof id === "string") : [],
+            diyPalaces: rules.diyPalaces === true,
+            diyPalacesOff: Array.isArray(rules.diyPalacesOff) ? rules.diyPalacesOff.filter((id): id is number => typeof id === "number" && Number.isInteger(id)) : [],
         },
         botSpeed: oneOf(raw.botSpeed, ["slow", "normal", "fast"] as const, d.botSpeed),
         allowSpectate: raw.allowSpectate !== false,

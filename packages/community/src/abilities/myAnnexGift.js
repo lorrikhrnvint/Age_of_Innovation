@@ -14,6 +14,7 @@ export default function ability(kit) {
                 school: "学校",
                 university: "大学",
                 palace: "宫殿",
+                shipyard: "船厂",
                 tower: "塔",
                 monument: "纪念碑",
             };
@@ -22,6 +23,7 @@ export default function ability(kit) {
                 guild: { give: { coins: 3 }, text: "3 金币" },
                 school: { give: { scholars: 1 }, text: "1 学者" },
                 palace: { spades: 2, text: "2 把铲子" },
+                shipyard: { spades: 2, text: "2 把铲子" },
                 university: { give: { scholars: 1 }, science: 2, text: "1 学者，并选一门学科前进 2 级" },
                 tower: { give: { coins: 4, power: 4 }, text: "4 金币和 4 能量" },
                 monument: { give: { vp: 14 }, text: "14 分" },

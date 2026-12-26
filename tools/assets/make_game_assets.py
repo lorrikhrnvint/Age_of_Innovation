@@ -327,8 +327,9 @@ CITY_SHEET_CENTERS = {
 }
 CITY_SHEET_R = 51
 
-# 船扩的两块城市板块：外面给的成品图（六边形已经切好、透明底），文件名 城片08.png / 城片09.png
-CITY_SHIP_EXPANSION = {"ships": "城片08.png", "sailing": "城片09.png"}
+# 船扩的两块城市板块：外面给的成品图（六边形已经切好、透明底），城片09 = 5 分 航行 +1，城片10 = 3 分 2 艘帆船
+SHIPS_DIR = ROOT / "素材" / "船扩内容"
+CITY_SHIP_EXPANSION = {"sailing": "城片09.png", "ships": "城片10.png"}
 
 
 def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) -> None:
@@ -347,11 +348,13 @@ def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) ->
 
 
 def make_city_tiles(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
-    # 船扩的两块城市板块是成品图（已经切好的六边形、透明底）：城片08 = 3 分 2 艘帆船、城片09 = 5 分 航行 +1
+    # 船扩的两块城市板块是成品图（已经切好的六边形、透明底）：城片09 = 5 分 航行 +1、城片10 = 3 分 2 艘帆船
     for tile_id, name in CITY_SHIP_EXPANSION.items():
-        src = find(name)
+        direct = SHIPS_DIR / name
+        src = direct if direct.is_file() else find(name)
         if src is None:
-            missing.append(f"cityTile/{tile_id}（文件名以 {name} 结尾）")
+            if SHIPS_DIR.is_dir():
+                missing.append(f"cityTile/{tile_id}（文件名以 {name} 结尾）")
             continue
         with Image.open(src) as img:
             save("cityTile", tile_id, img.convert("RGBA"))
@@ -890,6 +893,126 @@ def make_diy_tiles(save: Callable[[str, str, Image.Image], None], missing: list[
             save(kind, asset_id, to_base_size(kind, art[key]))
 
 
+# ---------- DIY 宫殿（《DIY宫殿能力板等202612.pdf》第 1 页，21 块，编号 21~41） ----------
+# PDF 第 1 页是 2480 × 3508 的整页图（7 行 3 列，每块 695 × 329）。
+# 优先读 素材/DIY宫殿能力板等202612/第1页.jpg；没有则直接从 PDF 内嵌的 JPEG 流里取第 1 页（索引 7），存成 palace/21.webp ~ 41.webp。
+DIY_PALACE_PDF = ROOT / "素材" / "DIY宫殿能力板等202612.pdf"
+DIY_PALACE_PAGE_IMG = ROOT / "素材" / "DIY宫殿能力板等202612" / "第1页.jpg"
+DIY_PALACE_PAGE_SIZE = (2480, 3508)
+DIY_PALACE_COLS = [(59, 754), (893, 1588), (1725, 2420)]
+DIY_PALACE_ROWS = [(59, 388), (505, 834), (950, 1279), (1400, 1729), (1873, 2202), (2352, 2681), (2897, 3226)]
+
+
+def read_diy_palace_page() -> Image.Image | None:
+    if DIY_PALACE_PAGE_IMG.is_file():
+        with Image.open(DIY_PALACE_PAGE_IMG) as img:
+            return img.convert("RGBA")
+    if not DIY_PALACE_PDF.is_file():
+        return None
+    data = DIY_PALACE_PDF.read_bytes()
+    pos, jpegs = 0, []
+    while True:
+        s = data.find(b"\xff\xd8\xff", pos)
+        if s == -1:
+            break
+        es = data.find(b"endstream", s)
+        if es == -1:
+            break
+        try:
+            im = Image.open(io.BytesIO(data[s:es]))
+            im.load()
+            jpegs.append(im)
+        except Exception:
+            pass
+        pos = es + 9
+    if len(jpegs) < 8:
+        return None
+    return jpegs[7].convert("RGBA")
+
+
+def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    """从 素材/船扩内容/ 生成船扩的全部面板、船厂技能、创新、能力、奖励、计分与公共行动图（目录不存在时跳过）"""
+    if not SHIPS_DIR.is_dir():
+        return
+    made_png = OUT / "board"
+    made_png.mkdir(parents=True, exist_ok=True)
+    panel_src = SHIPS_DIR / "船扩面板.png"
+    if panel_src.is_file():
+        with Image.open(panel_src) as img:
+            img.convert("RGBA").save(made_png / "shipsPanel.png", "PNG", optimize=True)
+    else:
+        missing.append("board/shipsPanel.png（素材/船扩内容/船扩面板.png）")
+
+    webp_items: list[tuple[str, str, str]] = [
+        ("board", "extraCompetency", "创新板块能力版块面板下方额外版块槽.png"),
+        ("powerAction", "extraPublic", "新的额外公共按钮.png"),
+        ("bookAction", "shipMove2", "新的书本行动/1Beachshipmoving2.png"),
+        ("bookAction", "tradeMarkVp", "新的书本行动/2Beachtrademark1vp.png"),
+        ("bookAction", "shipPlusAnnex", "新的书本行动/3Bship+sidebuilding.png"),
+        ("innovation", "dockyard", "新的创新板块/船坞.png"),
+        ("innovation", "landmark", "新的创新板块/地标.png"),
+        ("innovation", "tradeLeague", "新的创新板块/贸易联盟.png"),
+        ("innovation", "tradeFleet", "新的创新板块/贸易船队.png"),
+        ("innovation", "smallExemption", "新的创新板块/小额豁免.png"),
+        ("competency", "shipColonise", "新的能力板块/colonise3vp.png"),
+        ("competency", "shipPassBig", "新的能力板块/PASS_eachbigbuilding2vp.png"),
+        ("competency", "shipSpecial", "新的能力板块/specialmove_ship.png"),
+        ("competency", "shipGoodsPort", "新的能力板块/ship+3Goods+Port.png"),
+        ("competency", "shipPublicCoins", "新的能力板块/Publicmove_2c.png"),
+        ("competency", "shipTradeScore", "新的能力板块/trade2vp.png"),
+        ("competency", "shipPassTrade", "新的能力板块/PASS_trademarkvp.png"),
+        ("bonus", "tradeMarkScholar", "新的跳过板块/PASS3贸1信.png"),
+        ("bonus", "competencyBook", "新的跳过板块/每FAV1书.png"),
+        ("bonus", "guildTools", "新的跳过板块/每TP1工人+3pw.png"),
+        ("bonus", "tradeMarkScore", "新的跳过板块/每贸1vp.png"),
+        ("bonus", "coloniseScore", "新的跳过板块/每殖3vp.png"),
+        ("bonus", "cityShip", "新的跳过板块/图层 2.png"),
+        ("bonus", "shipMoveBonus", "新的跳过板块/走船1船.png"),
+        ("bonus", "bigBuildingsPass", "要替换的板块/PASS每个大建4vp(替换原有的每个大建4vp).png"),
+        ("roundScore", "coloniseMedicine", "新的大轮次计分板块/4医学1船：每次殖民3分(新增轮次计分板块).png"),
+        ("roundScore", "cityLaw", "新的大轮次计分板块/4法律学1船：每次起城5分(新增轮次计分板块).png"),
+        ("roundScore", "tradeMarkEngineering", "新的大轮次计分板块/6工程学1航行等级：每次贸易2分(新增轮次计分板块).png"),
+        ("roundScore", "tradeMarkBanking", "新的大轮次计分板块/6经济学1航行等级：每次贸易2分(新增轮次计分板块).png"),
+        ("roundScore", "bigMedicine", "要替换的板块/2医学1工具：替换原大建计分板块.png"),
+        ("roundScore", "bigBanking", "要替换的板块/2经济学1工具：替换原大建计分板块.png"),
+        ("finalRound", "bigBuilding", "新的大轮次计分板块/每次大建5分(新增最终轮次计分板块).png"),
+        ("finalRound", "tradeMark", "新的大轮次计分板块/每次贸易2分(新增最终轮次计分板块).png"),
+    ]
+    for i in range(1, 11):
+        code = f"{i:02d}"
+        webp_items.append(("shipSkill", code, f"船厂技能板块/{code}sy.png"))
+
+    for kind, asset_id, rel in webp_items:
+        p = SHIPS_DIR / rel
+        if not p.is_file():
+            missing.append(f"{kind}/{asset_id}（素材/船扩内容/{rel}）")
+            continue
+        with Image.open(p) as img:
+            save(kind, asset_id, img.convert("RGBA"))
+
+    extra_bar = SHIPS_DIR / "新的额外公共按钮.png"
+    if extra_bar.is_file():
+        with Image.open(extra_bar) as img:
+            bar = img.convert("RGBA")
+            sx = bar.width / 2302.0
+            for action_id, (x0, x1) in [("bridge4", (76, 675)), ("ship4", (818, 1382)), ("shipMove4", (1525, 2232))]:
+                save("powerAction", action_id, crop_trim(bar, (round(x0 * sx), 0, round(x1 * sx), bar.height)))
+
+
+def make_diy_palaces(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    sheet = read_diy_palace_page()
+    if sheet is None:
+        missing.append(f"{DIY_PALACE_PDF.relative_to(ROOT)}：DIY 宫殿（21~41）")
+        return
+    sx, sy = sheet.width / DIY_PALACE_PAGE_SIZE[0], sheet.height / DIY_PALACE_PAGE_SIZE[1]
+    tile_id = 21
+    for y0, y1 in DIY_PALACE_ROWS:
+        for x0, x1 in DIY_PALACE_COLS:
+            part = sheet.crop((round(x0 * sx), round(y0 * sy), round(x1 * sx), round(y1 * sy)))
+            save("palace", str(tile_id), to_base_size("palace", part))
+            tile_id += 1
+
+
 def main() -> int:
     if not SRC.is_dir():
         print(f"找不到 {SRC}，请把扫描图放在 素材/Images 文件夹里")
@@ -932,6 +1055,8 @@ def main() -> int:
     make_planning_cards(save, missing)
     make_expansion(save, missing)
     make_diy_tiles(save, missing)
+    make_diy_palaces(save, missing)
+    make_ships_expansion(save, missing)
 
     print(f"生成了 {made} 张图，放在 {OUT.relative_to(ROOT)}")
     for m in missing:

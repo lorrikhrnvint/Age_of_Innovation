@@ -58,7 +58,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("shipPayBox"), accept: z.boolean() }),
     z.object({
         kind: z.literal("spades"), hex: HexId, build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(),
-        use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(),
+        use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(), coinSpades: z.number().int().min(0).max(7).optional(),
     }),
     z.object({ kind: z.literal("spades"), skip: z.literal(true) }),
     z.object({ kind: z.literal("bridge"), a: HexId, b: HexId }),
@@ -105,8 +105,9 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("faction"), value: SmallJson }),
     z.object({ kind: z.literal("dock"), hex: HexId }),
     z.object({ kind: z.literal("shipPlace"), hex: HexId }),
-    // 船扩 81 版起：4 箱拿掉一处"船只移动"上的叉（哪一处行不行由引擎核）
+    // 船扩 82 版起：4 箱拿掉一处"船只移动"上的叉（哪一处行不行由引擎核）
     z.object({ kind: z.literal("clearShipMoveX"), source: z.string().max(40) }),
+    z.object({ kind: z.literal("palace"), value: SmallJson }),
 ]);
 
 /** 解锁能拿掉叉的行动格（过去与未来扩展） */
@@ -129,11 +130,15 @@ export const MoveSchema = z.discriminatedUnion("t", [
     }),
     // 开始船只移动（八边形玩法：先占主行动、盖叉，再一艘一艘挪）
     z.object({ t: z.literal("shipMoveStart") }),
-    // 船厂特殊行动"船只移动"：挪哪一艘（0 起）、落到哪一格、要不要给这一艘多付 1 点能量多走 1 格
-    z.object({ t: z.literal("shipMove"), ship: z.number().int().min(0).max(2), to: HexId, power: z.boolean().optional() }),
+    // 船厂特殊行动"船只移动"：挪哪一艘（0 起，25 号贸易船队加到 5 艘即 0~4）、落到哪一格、要不要付能量多走
+    z.object({ t: z.literal("shipMove"), ship: z.number().int().min(0).max(9), to: HexId, power: z.boolean().optional() }),
     z.object({ t: z.literal("shipMoveEnd") }),
     z.object({ t: z.literal("riverCity"), river: HexId }),
-    z.object({ t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(), shipPay: z.boolean().optional() }),
+    z.object({
+        t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(),
+        flight: z.boolean().optional(), tunnel: z.boolean().optional(), shipPay: z.boolean().optional(),
+        coinSpades: z.number().int().min(0).max(7).optional(),
+    }),
     z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO) }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),
     z.object({ t: z.literal("sendScholar"), discipline: Discipline, space: z.union([z.number().int().min(0).max(3), z.literal("return")]) }),
@@ -151,6 +156,7 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({ t: z.literal("pass"), bonusTile: z.enum(ALL_BONUS_TILE_IDS).nullable() }),
     z.object({ t: z.literal("endTurn") }),
     z.object({ t: z.literal("factionAction"), action: z.string().max(40), args: SmallJson.optional() }),
+    z.object({ t: z.literal("palaceAction"), action: z.string().max(40), args: SmallJson.optional() }),
     z.object({ t: z.literal("decide"), id: z.string().max(80), choice: DecisionChoice }),
 ]);
 

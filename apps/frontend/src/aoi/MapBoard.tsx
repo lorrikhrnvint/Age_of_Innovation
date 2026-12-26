@@ -1,4 +1,4 @@
-import type { GameState, HexId, MapGeometry, Seat } from "@aoi/engine/aoi";
+import { dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
 import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME } from "./labels.ts";
@@ -56,6 +56,12 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
             const list = shipsHere.get(hex) ?? [];
             list.push({ seat: p.seat, ship: Number(k) });
             shipsHere.set(hex, list);
+        }
+    }
+    const dockOwner = new Map<HexId, PlayerState>();
+    if (shipsEnabledOf(state)) {
+        for (const p of state.players) {
+            for (const hex of dockHexes(state, p)) dockOwner.set(hex, p);
         }
     }
     // 这一步里变了的格子：闪一下；新建筑落下来、新地形淡入
@@ -150,7 +156,7 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 它把 E7/E8 上方那条河（D10）和下面那条河（F10）连起来，船在两头之间走 1 格就到。
                 它不算谁的桥，也不挡 E7 与 E8 相邻 */}
             <g aria-hidden className="canal">
-                {(geo.canals ?? []).map(([a, b], i) => {
+                {(shipsEnabledOf(state) ? (geo.canals ?? []) : []).map(([a, b], i) => {
                     const ca = hexCenter(geo.byId[a].row, geo.byId[a].col);
                     const cb = hexCenter(geo.byId[b].row, geo.byId[b].col);
                     const mx = (ca.x + cb.x) / 2, my = (ca.y + cb.y) / 2;
@@ -220,8 +226,10 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                                         {/* 中立建筑是浅色木头，下面垫一圈主人的颜色 */}
                                         {s.neutral && <ellipse cx={x} cy={y + 12} rx={17} ry={5.5} fill={color(s.owner)} stroke="rgba(0,0,0,.5)" />}
                                         <Piece type={s.type} color={s.neutral ? undefined : color(s.owner)} x={x} y={y} scale={pieces.length === 1 ? 1.45 : 1.12} />
-                                        {/* 附楼：紫色楔形块，贴在建筑右下角 */}
-                                        {s.annex && <Annex x={x + 17} y={y + 17} scale={1.3} />}
+                                        {/* 附楼：学者当附楼（点豆宫殿）画玩家颜色的小学者，普通附楼画紫色楔形块 */}
+                                        {s.annex && (s.scholarAnnex
+                                            ? <Scholar color={color(s.owner)} x={x + 17} y={y + 15} h={20} />
+                                            : <Annex x={x + 17} y={y + 17} scale={1.3} />)}
                                     </g>
                                 );
                             })}
@@ -292,9 +300,9 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                         </g>
                     );
                 })}
-                {/* 码头标记（锚）：每人一个，压在自己那座临河建筑下面。垫一层玩家色小圆好认是谁的 */}
+                {/* 码头标记（锚）：压在自己所有带码头的临河建筑（含临河船坞、多码头）下面。垫一层玩家色小圆好认是谁的 */}
                 {land.map((h) => {
-                    const owner = state.players.find((p) => p.dock === h.id);
+                    const owner = dockOwner.get(h.id);
                     if (owner === undefined) return null;
                     const c = hexCenter(h.row, h.col);
                     const r = HEX_R * 0.24;

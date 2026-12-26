@@ -25,7 +25,9 @@ export default function ability(kit) {
                 afterMove: (state, seat, step) => {
                     let crossed = 0;
                     for (const e of step.events) {
-                        if (e.type === "science" && e.seat === seat && e.to < e.from) crossed += kit.science.crossedDown(e.from, e.to).length;
+                        if ((e.type === "science" || e.type === "scienceDropped") && e.seat === seat && e.to < e.from) {
+                            crossed += kit.science.crossedDown(e.from, e.to).length;
+                        }
                     }
                     if (crossed === 0) return { state, events: [] };
                     const gain = { power: crossed * n };

@@ -6,7 +6,7 @@
 //    05 收入多 2 船、09 收入多 1 本书、10 每用 1 艘船多 1 本书（付 4 本同色的书）
 import { describe, it, expect } from "vitest";
 import {
-    SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, drawShipSkills, shipSkillDef,
+    SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, drawShipSkills, scienceCap, shipSkillDef,
     applyMove, createGame, getLegalMoves, validateMove, applyShipSkillPick, validateShipSkillPick,
     type GameState, type Move, type ShipSkillId,
 } from "../../src/aoi/index.ts";
@@ -151,10 +151,12 @@ describe("牌上的特殊行动", () => {
         const thin = withPlayer(s, seat, { books: { banking: 1, law: 0, engineering: 0, medicine: 0 } });
         expect(validateMove(thin, seat, move)).toBe("insufficient-resources");
     });
-    it("10：某一门学科降 4 级换 2 艘船；不足 4 级的那门不能挑；降到 7 级以下把用掉的钥匙还回来", () => {
+    it("10：某一门学科降 4 级换 2 艘船；不足 4 级的那门不能挑；降到 7 级以下释放钥匙额度但不凭空增加钥匙总数", () => {
         let s = skill(turnOf(game, seat), seat, "10");
         s = shipyardBuilt(s, seat);
-        s = withPlayer(s, seat, { science: { banking: 3, law: 8, engineering: 0, medicine: 0 }, keys: 0, ships: 3 });
+        // 拥有 1 把城市钥匙，已被 8 级法律占住（此时银行上限卡在 7 级）
+        s = withPlayer(s, seat, { science: { banking: 3, law: 8, engineering: 0, medicine: 0 }, keys: 1, ships: 3 });
+        expect(scienceCap(s, seat, "banking")).toBe(7);
         const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
         expect(validateMove(s, seat, move)).toBeNull();
         const after = applyMove(s, seat, move).state;
@@ -165,7 +167,8 @@ describe("牌上的特殊行动", () => {
         expect(validateMove(after, seat, { t: "decide", id: d.id, choice: { kind: "scienceDrop", discipline: "banking" } })).toBe("invalid-choice");
         const dropped = applyMove(after, seat, { t: "decide", id: d.id, choice: { kind: "scienceDrop", discipline: "law" } }).state;
         expect(dropped.players[seat].science.law).toBe(4);
-        expect(dropped.players[seat].keys).toBe(1);   // 8 → 4：当初越过 7 级用掉的钥匙还回来
+        expect(dropped.players[seat].keys).toBe(1);   // 钥匙总数仍是 1（不复制成 2），但额度已腾给别的学科
+        expect(scienceCap(dropped, seat, "banking")).toBe(12);
         expect(dropped.pending.filter((x) => x.kind === "shipPlace")).toHaveLength(2);
         // 一门都不够 4 级：做不了
         const low = withPlayer(s, seat, { science: { banking: 3, law: 3, engineering: 0, medicine: 0 } });
@@ -202,6 +205,27 @@ describe("船厂建好那一下：1x 的一次性奖励", () => {
         const base = readyGame();
         const seat = seatOf(base, "plains");
         expect(shipSkillDef({ ...base.players[seat], shipSkill: "06" })?.sailing).toBe(2);
+    });
+    it("10：建好船厂一次性航行 +1 并排一个任选学科前进 1 级的决策；用船贸易也排任选学科前进 1 级", () => {
+        const base = readyGame();
+        const seat = seatOf(base, "plains");
+        const other = seatOf(base, "swamp");
+        let s = skill(turnOf(base, seat), seat, "10");
+        s = withStructure(s, "C7", seat, "guild");
+        const p0 = s.players[seat];
+        s = withPlayer(s, seat, { tools: p0.tools + 4, coins: p0.coins + 6, sailing: 1 });
+        const { state } = applyMove(s, seat, { t: "upgrade", hex: "C7", to: "shipyard" });
+        expect(state.players[seat].sailing).toBe(2);
+        expect(state.pending.some((d) => d.kind === "scienceLevels" && d.seat === seat && d.levels === 1)).toBe(true);
+
+        // 用船贸易时也排任选学科前进 1 级（而不是给书）
+        let t = skill(turnOf(base, seat), seat, "10");
+        t = withStructure(t, "E9", other, "workshop");
+        t = withPlayer(t, seat, { sailing: 1, shipPos: { 0: "D9" }, ships: 2, marks: 10 });
+        t = applyMove(t, seat, { t: "shipMove", ship: 0, to: "E9" }).state;
+        t = applyMove(t, seat, { t: "shipMoveEnd" }).state;
+        expect(t.pending.some((d) => d.kind === "scienceLevels" && d.seat === seat && d.levels === 1)).toBe(true);
+        expect(t.pending.some((d) => d.kind === "bookColor")).toBe(false);
     });
     it("没选板块：建成什么都不发", () => {
         const base = readyGame();

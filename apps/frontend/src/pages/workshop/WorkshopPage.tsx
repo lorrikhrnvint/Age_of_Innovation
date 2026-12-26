@@ -496,6 +496,7 @@ export function WorkshopPage() {
             kind: "new", seed: `工坊试玩-${Math.floor(Math.random() * 100000)}`,
             options: {
                 playerCount: 2, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: true },
+                ships: false,
                 ...(needsExpansion ? { expansion: true } : {}),
                 communityFactions: [preview.id], customFactions: [ready.record as unknown as Json],
             },
@@ -509,7 +510,7 @@ export function WorkshopPage() {
     const selfCheck = () => {
         if (ready === null || preview === null) return;
         startSelfCheck(preview.id, ready.record.name, {
-            record: ready.record, options: needsExpansion ? { expansion: true } : {},
+            record: ready.record, options: { ships: false, ...(needsExpansion ? { expansion: true } : {}) },
             // 后台线程有自己的一份清单：派系用到的试跑能力的代码一起发过去
             abilities: trialCodesFor(ready.record, account?.id ?? null),
         });

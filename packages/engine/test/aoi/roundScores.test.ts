@@ -30,14 +30,14 @@ describe("回合计分板块的数据", () => {
             id: "coloniseMedicine", action: "colonise", vp: 3,
             science: { discipline: "medicine", per: 4, reward: {}, ships: 1 },
         });
-        expect(ROUND_SCORE_TILES.tradeMarkEngineering.science).toEqual({ discipline: "engineering", per: 6, reward: { unlocks: 1 } });
+        expect(ROUND_SCORE_TILES.tradeMarkEngineering.science).toEqual({ discipline: "engineering", per: 6, reward: {}, sailing: 1 });
         expect(ROUND_SCORE_TILES.cityLaw).toEqual({
             id: "cityLaw", action: "city", vp: 5,
             science: { discipline: "law", per: 4, reward: {}, ships: 1 },
         });
         expect(ROUND_SCORE_TILES.tradeMarkBanking).toEqual({
             id: "tradeMarkBanking", action: "tradeMark", vp: 2,
-            science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
+            science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
         });
     });
     it("核对几块：建学校 4 分、银行每 1 级 1 金币；拿城市板块 5 分、工程每 4 级 1 铲", () => {

@@ -13,7 +13,8 @@ import { dropFreeCosts } from "./resources.js";
 import { convert } from "./convert.js";
 import { applyDecide, focusDecision, startBatch, startPack, validateDecide } from "./decide.js";
 import { applyEndTurn, validateEndTurn } from "./endturn.js";
-import { afterMoveHooks, applyFactionAction, validateFactionAction } from "./extension.js";
+import { afterMoveHooks, applyFactionAction, factionActions, validateFactionAction } from "./extension.js";
+import { applyPalaceAction, palaceActions, palaceAfterMoveHooks, validatePalaceAction } from "./palaceExtension.js";
 import { factionTriggers } from "./faction.js";
 import { futuristProfits } from "./futurist.js";
 import { milestones } from "./milestone.js";
@@ -26,7 +27,7 @@ import { autoAdvance } from "./round.js";
 import { actionPoints } from "./roundScore.js";
 import { refreshScienceKeyDecisions } from "./science.js";
 import { applySendScholar, validateSendScholar } from "./scholar.js";
-import { applySpecialAction, validateSpecialAction } from "./specialActions.js";
+import { applySpecialAction, specialIsFree, validateSpecialAction } from "./specialActions.js";
 import { applyShipExchange, validateShipExchange } from "./shipyard.js";
 import {
     applyShipMove, applyShipMoveEnd, applyShipMoveStart, validateShipMove, validateShipMoveEnd, validateShipMoveStart,
@@ -50,23 +51,27 @@ function upgradeLegacyMove(state: GameState, seat: Seat, move: Move): Move {
 }
 
 /**
- * 主行动的种类（除了"改造并建造"）。船扩的船厂兑换选了"5 箱换 1 铲 + 1 书"以后，
- * 这一回合的主行动只能是"改造并建造"，别的都在这里挡掉
+ * 主行动的种类（除了"改造并建造"）。兼容老局面 turn.mustTerraform 为真时，只允许"改造并建造"或自由行动
  */
 const OTHER_MAIN_ACTIONS: Move["t"][] = [
-    "upgrade", "advanceTrack", "sendScholar", "developInnovation", "powerAction", "bookAction", "specialAction", "placeAnnex", "toolBridge", "shipMove",
+    "upgrade", "advanceTrack", "sendScholar", "developInnovation", "powerAction", "bookAction",
+    "placeAnnex", "toolBridge", "shipMoveStart", "shipMove", "pass",
 ];
 
-/** 这一回合只能"改造并建造"时（turn.mustTerraform），别的主行动都做不了 */
-function validateMainActionAllowed(state: GameState, move: Move): RuleError | null {
+/** 这一回合只能"改造并建造"时（turn.mustTerraform），别的主行动都做不了（不占主行动的免费特殊/派系/宫殿行动放行） */
+function validateMainActionAllowed(state: GameState, seat: Seat, move: Move): RuleError | null {
     if (state.turn?.mustTerraform !== true) return null;
-    return OTHER_MAIN_ACTIONS.includes(move.t) ? "must-terraform" : null;
+    if (OTHER_MAIN_ACTIONS.includes(move.t)) return "must-terraform";
+    if (move.t === "specialAction" && !specialIsFree(state, seat, move.source)) return "must-terraform";
+    if (move.t === "factionAction" && factionActions(state, seat).find((a) => a.action === move.action)?.main === true) return "must-terraform";
+    if (move.t === "palaceAction" && palaceActions(state, seat).find((a) => a.action === move.action)?.main === true) return "must-terraform";
+    return null;
 }
 
 /** 这条指令现在能不能执行？能返回 null，不能返回原因 */
 export function validateMove(state: GameState, seat: Seat, original: Move): RuleError | null {
     const move = upgradeLegacyMove(state, seat, original);
-    const mainAction = validateMainActionAllowed(state, move);
+    const mainAction = validateMainActionAllowed(state, seat, move);
     if (mainAction !== null) return mainAction;
     switch (move.t) {
         case "convert": return validateConvert(state, seat, move);
@@ -77,7 +82,7 @@ export function validateMove(state: GameState, seat: Seat, original: Move): Rule
         case "shipMoveEnd": return validateShipMoveEnd(state, seat);
         case "riverCity": return validateRiverCity(state, seat, move.river);
         case "unlock": return validateUnlock(state, seat, move.space);
-        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay);
+        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades);
         case "upgrade": return validateUpgrade(state, seat, move.hex, move.to);
         case "endTurn": return validateEndTurn(state, seat);
         case "decide": return validateDecide(state, seat, move.id, move.choice);
@@ -91,6 +96,7 @@ export function validateMove(state: GameState, seat: Seat, original: Move): Rule
         case "pass": return validatePass(state, seat, move.bonusTile);
         case "developInnovation": return validateDevelopInnovation(state, seat, move.tile, move.books);
         case "factionAction": return validateFactionAction(state, seat, move.action, move.args);
+        case "palaceAction": return validatePalaceAction(state, seat, move.action, move.args);
         default: {
             const unhandled: never = move;
             return unhandled;
@@ -124,10 +130,12 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     // 船扩：这一步建出了自己的第一座临河建筑（含临河船厂）→ 自动把码头标记补上去
     const docks = syncDocks(cities.state);
     const faction = factionTriggers(docks.state, [...result.events, ...cities.events, ...docks.events], state.phase);
-    // 登记进来的派系（extension.ts）：看这一步的指令和事件，给奖励、排决策。没登记时什么都不做
-    const hooks = afterMoveHooks(faction.state, seat, move, [...result.events, ...cities.events, ...docks.events, ...faction.events]);
+    // 登记进来的派系（extension.ts）、登记进来的宫殿（palaceExtension.ts）：看这一步的指令和事件，给奖励、排决策。没登记时什么都不做
+    const stepEvents = [...result.events, ...cities.events, ...docks.events, ...faction.events];
+    const hooks = afterMoveHooks(faction.state, seat, move, stepEvents);
+    const palaceHooks = palaceAfterMoveHooks(before, hooks.state, seat, move, [...stepEvents, ...hooks.events]);
     // 等着的"选能力板块"、"学科钥匙"决策：这一步拿走的板块或用掉的钥匙，别的决策里不再有效。在自动推进之前清理
-    const refreshed = refreshScienceKeyDecisions(refreshCompetencyDecisions(hooks.state));
+    const refreshed = refreshScienceKeyDecisions(refreshCompetencyDecisions(palaceHooks.state));
     const points = actionPoints(refreshed, [...result.events, ...cities.events]);
     // 未来人的利润板块：这一步里分数到了 30 / 40 分。先于自动推进检查（排出来的决策要在一轮结束、游戏结束之前做）；
     // 自动推进里也可能得分（收入给的分），推进完再查一次
@@ -140,7 +148,7 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const supply = limitUnlocks(state, next.state);
     // 这一份（宫殿板块 15）、这一批（几次学科前进）还没做完：剩下的标成已经开始，做完之前别的决策不能动
     const packed = terraformOnly(startBatch(startPack(supply.state, decided?.pack), state.phase === "setup" ? undefined : decided));
-    const events = [...result.events, ...cities.events, ...docks.events, ...faction.events, ...hooks.events, ...points.events, ...next.events, ...supply.events];
+    const events = [...result.events, ...cities.events, ...docks.events, ...faction.events, ...hooks.events, ...palaceHooks.events, ...points.events, ...next.events, ...supply.events];
     return {
         state: { ...recordBuilds(packed), version: state.version + 1 },
         // 开了"无视资源"的电脑没真的付的费用，不写进事件（日志里不出现"-2 金币"）
@@ -199,7 +207,7 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
         case "shipMoveEnd": return applyShipMoveEnd(state, seat);
         case "riverCity": return applyRiverCity(state, seat, move.river);
         case "unlock": return applyUnlock(state, seat, move.space);
-        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay);
+        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades);
         case "upgrade": return applyUpgrade(state, seat, move.hex, move.to);
         case "endTurn": return applyEndTurn(state, seat);
         case "decide": return applyDecide(state, seat, move.choice);
@@ -213,6 +221,7 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
         case "pass": return applyPass(state, seat, move.bonusTile);
         case "developInnovation": return applyDevelopInnovation(state, seat, move.tile, move.books);
         case "factionAction": return applyFactionAction(state, seat, move.action, move.args);
+        case "palaceAction": return applyPalaceAction(state, seat, move.action, move.args);
         default: {
             const unhandled: never = move;
             throw new Error(`不认识的指令：${JSON.stringify(unhandled)}`);

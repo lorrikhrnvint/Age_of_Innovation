@@ -1,0 +1,1407 @@
+/* ==========================================================================
+   冬日主题：初雪书卷 · 昼雪晴空（方案 C，html[data-theme="winter"]）
+   - 仅在 <html data-theme="winter"> 时生效；切回 "classic" 时完整恢复原版深海蓝样式。
+   - 遵循对局可读性红线：中央地图、学科板、展示板、玩家板、板块与 7 种地形棋子保持 100% 原色无滤镜；
+     动态飘雪仅在外围页面（Shell）渲染，对局桌面（Table）始终保持局内静雪。
+   ========================================================================== */
+
+/* ---------- 1. 顶栏主题开关与外围飘雪画布（冬日 / 经典两种模式下都可用） ---------- */
+.winter-snow {
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+}
+
+.winter-icon {
+    flex: none;
+    display: block;
+}
+
+.winter-switch {
+    display: inline-flex;
+    align-items: stretch;
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid var(--line-strong);
+    background: rgba(255, 255, 255, .05);
+    overflow: hidden;
+    flex: none;
+}
+.winter-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 0 11px;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: 600 12px/1 var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+}
+.winter-switch button:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, .08);
+}
+.winter-switch-snow {
+    padding-left: 9px !important;
+    padding-right: 10px !important;
+    border-left: 1px solid var(--line) !important;
+    font-size: 11.5px !important;
+}
+
+.aoi-root .winter-table-btn {
+    gap: 5px;
+}
+
+/* 默认（经典模式下）隐藏冬日专属徽章与角花 */
+.site-winter-pill,
+.home-winter-sub,
+.home-frost-corner,
+.home-console-flake {
+    display: none;
+}
+
+@media (max-width: 720px) {
+    .winter-switch-snow {
+        display: none !important;
+    }
+    .winter-switch button {
+        padding: 0 9px;
+    }
+}
+
+/* ==========================================================================
+   2. 网站外壳与通用组件（site.css 覆盖）
+   ========================================================================== */
+html[data-theme="winter"],
+html[data-theme="winter"] body,
+html[data-theme="winter"] body:has(.site),
+html[data-theme="winter"] body:has(.aoi-root) {
+    background: #EAF1F8;
+}
+
+html[data-theme="winter"] .site {
+    --bg: #EAF1F8;
+    --panel: rgba(255, 255, 255, .85);
+    --panel-2: rgba(24, 68, 114, .048);
+    --line: rgba(92, 134, 178, .20);
+    --line-strong: rgba(76, 120, 168, .34);
+    --text: #13253A;
+    --text-2: #4A637E;
+    --text-3: #728BA5;
+    --accent: #1B6EC2;
+    --pick: #C97E10;
+    --danger: #D64535;
+}
+
+html[data-theme="winter"] .site code {
+    background: rgba(27, 75, 128, .08);
+    color: #15395E;
+}
+
+/* 外壳冰雾背景 */
+html[data-theme="winter"] .site-bg::before {
+    filter: blur(38px) brightness(1.32) saturate(.74);
+    opacity: .16;
+}
+html[data-theme="winter"] .site-bg::after {
+    background:
+        radial-gradient(ellipse at 24% 14%, rgba(147, 197, 253, .36), transparent 56%),
+        radial-gradient(ellipse at 86% 92%, rgba(186, 230, 253, .40), transparent 52%);
+}
+
+/* 顶部导航栏 */
+html[data-theme="winter"] .site-nav {
+    background: rgba(244, 248, 253, .88);
+    border-bottom-color: rgba(92, 134, 178, .22);
+    box-shadow: 0 4px 20px rgba(24, 56, 94, .06);
+}
+html[data-theme="winter"] .site-brand-mark {
+    border-color: #9A7248;
+    box-shadow: 0 2px 10px rgba(24, 56, 94, .16), 0 0 0 2px rgba(27, 110, 194, .12);
+}
+html[data-theme="winter"] .site-winter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font: 700 11px/1.4 var(--sans);
+    letter-spacing: .04em;
+    color: #1B6EC2;
+    background: rgba(27, 110, 194, .10);
+    border: 1px solid rgba(27, 110, 194, .30);
+}
+@media (max-width: 860px) {
+    html[data-theme="winter"] .site-winter-pill {
+        display: none;
+    }
+}
+
+html[data-theme="winter"] .site-link:hover {
+    color: #0F2238;
+    background: rgba(27, 110, 194, .07);
+}
+html[data-theme="winter"] .site-link-on,
+html[data-theme="winter"] .site-link-on:hover {
+    color: #0F2238;
+    background: transparent;
+    box-shadow: inset 0 -2.5px 0 #1B6EC2;
+}
+
+/* 顶栏冬日主题开关（初雪态） */
+html[data-theme="winter"] .winter-switch {
+    background: rgba(255, 255, 255, .86);
+    border-color: rgba(76, 120, 168, .34);
+    box-shadow: 0 2px 8px rgba(24, 56, 94, .06);
+}
+html[data-theme="winter"] .winter-switch-main {
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .winter-switch button:hover {
+    color: #0F2238;
+    background: rgba(27, 110, 194, .09);
+}
+html[data-theme="winter"] .winter-switch-snow.is-on {
+    color: #1B6EC2;
+    background: rgba(27, 110, 194, .10);
+}
+
+/* 右上角房间胶囊与账户菜单 */
+html[data-theme="winter"] .site-room-chip {
+    border-color: rgba(27, 110, 194, .35);
+    background: rgba(27, 110, 194, .09);
+    color: #13253A;
+}
+html[data-theme="winter"] .site-room-chip span {
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .site-dot {
+    background: #059669;
+    box-shadow: 0 0 8px rgba(5, 150, 105, .48);
+}
+html[data-theme="winter"] .site-name {
+    background: rgba(255, 255, 255, .86);
+    border-color: rgba(76, 120, 168, .34);
+}
+html[data-theme="winter"] .site-name:hover {
+    border-color: rgba(27, 110, 194, .58);
+}
+html[data-theme="winter"] .site-name i {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #257CD3, #164E8A);
+}
+html[data-theme="winter"] .site-account-menu {
+    background: rgba(252, 254, 255, .98);
+    box-shadow: 0 18px 44px rgba(18, 44, 76, .16);
+}
+html[data-theme="winter"] .site-account-menu button:hover {
+    background: rgba(27, 110, 194, .08);
+}
+
+/* 通用面板、按钮、输入框、分段器、弹窗 */
+html[data-theme="winter"] .ui-panel {
+    box-shadow: 0 16px 40px rgba(24, 56, 92, .09), inset 0 1.5px 0 rgba(255, 255, 255, .95);
+}
+html[data-theme="winter"] .ui-btn {
+    background: rgba(255, 255, 255, .84);
+    border-color: rgba(76, 120, 168, .34);
+    color: #13253A;
+}
+html[data-theme="winter"] .ui-btn:hover:not(:disabled) {
+    background: rgba(27, 110, 194, .10);
+    border-color: rgba(27, 110, 194, .52);
+}
+html[data-theme="winter"] .ui-btn-primary {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #257CD3 0%, #185A9E 100%);
+    border-color: #1B6EC2;
+    box-shadow: 0 4px 18px rgba(27, 110, 194, .26);
+}
+html[data-theme="winter"] .ui-btn-primary:hover:not(:disabled) {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #2E86DF 0%, #1C66B0 100%);
+    border-color: #1C66B0;
+}
+html[data-theme="winter"] .ui-btn-quiet {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-2);
+}
+html[data-theme="winter"] .ui-btn-quiet:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(27, 110, 194, .07);
+    border-color: transparent;
+}
+html[data-theme="winter"] .ui-tag {
+    background: rgba(27, 75, 128, .08);
+    color: var(--text-2);
+}
+html[data-theme="winter"] .ui-tag-gold {
+    color: #5C3604;
+    background: rgba(245, 184, 65, .28);
+}
+html[data-theme="winter"] .ui-tag-accent {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .ui-notice {
+    background: rgba(255, 255, 255, .86);
+}
+html[data-theme="winter"] .ui-notice-error,
+html[data-theme="winter"] .picks-short {
+    color: #8E1F17;
+    border-color: rgba(214, 69, 53, .45);
+    background: rgba(254, 232, 230, .94);
+}
+html[data-theme="winter"] .field-input {
+    background: rgba(235, 243, 251, .88);
+    border-color: rgba(76, 120, 168, .34);
+    color: #13253A;
+}
+html[data-theme="winter"] .field-input:focus {
+    border-color: #1B6EC2;
+    box-shadow: 0 0 0 3px rgba(27, 110, 194, .16);
+}
+html[data-theme="winter"] .ui-seg {
+    background: rgba(220, 233, 246, .75);
+    border-color: rgba(92, 134, 178, .22);
+}
+html[data-theme="winter"] .ui-seg .on {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .site-dialog {
+    background: rgba(250, 253, 255, .98);
+    box-shadow: 0 28px 72px rgba(18, 44, 76, .20);
+}
+html[data-theme="winter"] .site-dialog::backdrop {
+    background: rgba(15, 34, 56, .36);
+}
+html[data-theme="winter"] .loading-root {
+    background: #EAF1F8;
+    color: #4A637E;
+}
+html[data-theme="winter"] .loading i,
+html[data-theme="winter"] .loading-dot {
+    background: #1B6EC2;
+}
+
+/* 等候室与开局设置 */
+html[data-theme="winter"] .room-code {
+    color: #0F2238;
+}
+html[data-theme="winter"] .seat {
+    background: rgba(27, 75, 128, .045);
+}
+html[data-theme="winter"] .seat > i {
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .seat-empty {
+    background: transparent;
+}
+html[data-theme="winter"] .seat-empty > i {
+    color: var(--text-3);
+    background: rgba(27, 75, 128, .08);
+}
+html[data-theme="winter"] .bot-switch-track,
+html[data-theme="winter"] .setup-form .switch-track {
+    background: rgba(82, 126, 172, .22);
+    border-color: rgba(76, 120, 168, .36);
+}
+html[data-theme="winter"] .bot-switch-track::after,
+html[data-theme="winter"] .setup-form .switch-track::after {
+    background: #FFFFFF;
+    box-shadow: 0 1px 3px rgba(15, 34, 56, .25);
+}
+html[data-theme="winter"] .bot-switch input:checked + .bot-switch-track,
+html[data-theme="winter"] .setup-form .switch input:checked + .switch-track {
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .setup-form .switch {
+    background: rgba(255, 255, 255, .65);
+}
+html[data-theme="winter"] .community-picks {
+    background: rgba(240, 246, 252, .75);
+}
+html[data-theme="winter"] .community-pick:hover {
+    background: rgba(27, 110, 194, .06);
+}
+html[data-theme="winter"] .community-pick input {
+    accent-color: #1B6EC2;
+}
+html[data-theme="winter"] .ai-declare-btn {
+    border-color: rgba(196, 125, 14, .45);
+    color: #8F550C;
+    background: rgba(245, 188, 66, .12);
+}
+html[data-theme="winter"] .ai-declare-btn:hover:not(:disabled) {
+    background: rgba(245, 188, 66, .22);
+    border-color: #C97E10;
+}
+html[data-theme="winter"] .ai-author-yellow {
+    color: #A8640D;
+}
+html[data-theme="winter"] .account-note {
+    background: rgba(245, 188, 66, .14);
+    border-color: rgba(196, 125, 14, .40);
+    color: #5E3907;
+}
+html[data-theme="winter"] .account-good {
+    color: #047857;
+}
+html[data-theme="winter"] .account-bad,
+html[data-theme="winter"] .account-error {
+    color: #C83228;
+}
+
+/* ==========================================================================
+   3. 首页（home.css 覆盖：晨雾雪原横幅、雕版深墨大标题、白玉凝霜控制台）
+   ========================================================================== */
+html[data-theme="winter"] .home {
+    --copper: #945B27;
+    --paper: #0F2238;
+}
+html[data-theme="winter"] .home-hero::before {
+    filter: saturate(.84) brightness(1.12) contrast(.95);
+}
+html[data-theme="winter"] .home-hero::after {
+    background:
+        radial-gradient(ellipse 65% 45% at 75% 15%, rgba(186, 224, 255, .42), transparent 70%),
+        linear-gradient(90deg, rgba(238, 244, 251, .97) 0%, rgba(236, 243, 250, .87) 42%, rgba(234, 242, 250, .32) 72%, rgba(234, 242, 250, .58) 100%),
+        linear-gradient(180deg, rgba(240, 246, 252, .35) 0%, transparent 58%, var(--bg) 100%);
+}
+@media (max-width: 960px) {
+    html[data-theme="winter"] .home-hero::after {
+        background: linear-gradient(180deg, rgba(236, 243, 250, .58), rgba(236, 243, 250, .93) 45%, var(--bg));
+    }
+}
+
+html[data-theme="winter"] .home-wordmark-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+html[data-theme="winter"] .home-winter-sub {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font: 700 12px/1 "Cinzel", Georgia, serif;
+    letter-spacing: .12em;
+    color: #1B6EC2;
+    opacity: .88;
+}
+html[data-theme="winter"] .home-title {
+    color: #0F2238;
+    text-shadow: 0 2px 0 rgba(255, 255, 255, .92), 0 10px 28px rgba(20, 52, 90, .10);
+}
+html[data-theme="winter"] .home-sub {
+    color: #354E68;
+}
+
+/* 首页「开一个房间」凝霜玻璃卡片与冰晶角花 */
+html[data-theme="winter"] .home-console {
+    position: relative;
+    border-color: rgba(110, 154, 198, .48);
+    background: rgba(255, 255, 255, .90);
+    backdrop-filter: blur(16px) saturate(1.2);
+    box-shadow: 0 22px 52px rgba(24, 56, 92, .12), inset 0 1.5px 0 rgba(255, 255, 255, .96);
+}
+html[data-theme="winter"] .home-console-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+html[data-theme="winter"] .home-console-flake {
+    display: inline-flex;
+    color: #5B9BD5;
+    opacity: .75;
+}
+html[data-theme="winter"] .home-frost-corner {
+    display: block;
+    position: absolute;
+    width: 30px;
+    height: 30px;
+    pointer-events: none;
+    color: #5B9BD5;
+    opacity: .38;
+}
+html[data-theme="winter"] .home-frost-tl {
+    top: 8px;
+    left: 8px;
+}
+html[data-theme="winter"] .home-frost-tr {
+    top: 8px;
+    right: 8px;
+    transform: scaleX(-1);
+}
+
+/* 五格六边形冰雕房间码输入框 */
+html[data-theme="winter"] .hexcode-cell {
+    color: #1A3656;
+    background: linear-gradient(145deg, rgba(212, 229, 246, .88), rgba(234, 243, 252, .95));
+}
+html[data-theme="winter"] .hexcode-cell.filled {
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .hexcode-cell.cursor:not(.filled) {
+    background: rgba(27, 110, 194, .14);
+}
+html[data-theme="winter"] .hexcode-cell.cursor::after {
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .hexcode:focus-within .hexcode-cell.cursor:not(.filled)::before {
+    background: #1B6EC2;
+}
+
+html[data-theme="winter"] .home-other {
+    background: rgba(235, 243, 251, .65);
+    border-color: rgba(82, 126, 172, .30);
+}
+html[data-theme="winter"] .home-other:hover:not(:disabled) {
+    background: rgba(27, 110, 194, .09);
+    border-color: rgba(27, 110, 194, .48);
+}
+
+html[data-theme="winter"] .home-qq {
+    border-top-color: rgba(110, 154, 198, .36);
+}
+html[data-theme="winter"] .home-qq img {
+    border: 1px solid rgba(96, 136, 178, .22);
+    box-shadow: 0 6px 18px rgba(20, 52, 90, .10);
+}
+html[data-theme="winter"] .home-rows em {
+    color: #059669;
+    font-weight: 600;
+}
+html[data-theme="winter"] .home-rows .home-live-locked {
+    color: #B4690E;
+}
+
+/* ==========================================================================
+   4. 子页面：组件图鉴、规则速查、派系工坊、我的对局/统计、BP、账户、管理员
+   ========================================================================== */
+
+/* 组件图鉴（codex.css）与规则速查（rules.css） */
+html[data-theme="winter"] .codex,
+html[data-theme="winter"] .rules {
+    --card: rgba(255, 255, 255, .88);
+    --card-hover: #FFFFFF;
+    --card-line: rgba(96, 136, 178, .28);
+    --card-ink: #13253A;
+    --card-muted: #526B84;
+    --card-gold: #1B6EC2;
+    --card-blue: #16599F;
+}
+html[data-theme="winter"] .codex-search {
+    background: rgba(255, 255, 255, .86);
+    border-color: rgba(76, 120, 168, .34);
+}
+html[data-theme="winter"] .codex-search:focus-within {
+    border-color: #1B6EC2;
+    box-shadow: 0 0 0 3px rgba(27, 110, 194, .15);
+}
+html[data-theme="winter"] .codex-editions {
+    background: rgba(220, 233, 246, .78);
+    border-color: rgba(92, 134, 178, .28);
+}
+html[data-theme="winter"] .codex-editions button {
+    color: #4A637E;
+}
+html[data-theme="winter"] .codex-editions button:hover {
+    color: #0F2238;
+}
+html[data-theme="winter"] .codex-editions .on,
+html[data-theme="winter"] .codex-editions .on:hover {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .codex-tab,
+html[data-theme="winter"] .rules-tab {
+    background: rgba(255, 255, 255, .82);
+    border-color: rgba(96, 136, 178, .28);
+    color: #2A435E;
+}
+html[data-theme="winter"] .codex-tab:hover,
+html[data-theme="winter"] .rules-tab:hover {
+    background: #FFFFFF;
+    color: #0F2238;
+    border-color: rgba(27, 110, 194, .45);
+}
+html[data-theme="winter"] .codex-tab.on,
+html[data-theme="winter"] .rules-tab.on,
+html[data-theme="winter"] .rules-pages button.on {
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .codex-tab.on em,
+html[data-theme="winter"] .rules-tab.on em {
+    color: rgba(255, 255, 255, .82);
+}
+html[data-theme="winter"] .rules-pages button:hover:not(.on) {
+    background: rgba(27, 110, 194, .08);
+}
+html[data-theme="winter"] .rules-sheet img {
+    box-shadow: 0 10px 28px rgba(20, 52, 90, .14);
+}
+html[data-theme="winter"] .ccard {
+    box-shadow: 0 6px 18px rgba(24, 56, 92, .06);
+}
+html[data-theme="winter"] .ccard:hover {
+    box-shadow: 0 12px 26px rgba(24, 56, 92, .14);
+}
+html[data-theme="winter"] .ccard-contain {
+    background: #E8F0F8;
+}
+html[data-theme="winter"] .ccard-contain img {
+    filter: drop-shadow(0 3px 5px rgba(18, 44, 76, .22));
+}
+html[data-theme="winter"] .cdetail {
+    --card-ink: #13253A;
+    --card-muted: #526B84;
+    --card-gold: #1B6EC2;
+    background: #F7FAFE;
+    border-color: rgba(82, 126, 172, .42);
+    box-shadow: 0 28px 72px rgba(18, 44, 76, .22);
+}
+html[data-theme="winter"] .cdetail::backdrop {
+    background: rgba(15, 34, 56, .42);
+}
+html[data-theme="winter"] .cdetail h2 {
+    color: #0F2238;
+}
+html[data-theme="winter"] .cdetail-tag {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .cbtn {
+    color: #13253A;
+    background: #FFFFFF;
+    border-color: rgba(76, 120, 168, .38);
+}
+html[data-theme="winter"] .cbtn:hover {
+    background: rgba(27, 110, 194, .08);
+    color: #0F2238;
+}
+html[data-theme="winter"] .cdetail-art {
+    background: #E6EFF8;
+    border-color: rgba(96, 136, 178, .28);
+}
+html[data-theme="winter"] .cdetail-nav {
+    color: #0F2238;
+    background: rgba(255, 255, 255, .90);
+    border-color: rgba(76, 120, 168, .42);
+}
+
+/* 我的对局与数据统计（games.css、users.css、account.css、bp.css） */
+html[data-theme="winter"] .games-filters input[type="date"] {
+    color-scheme: light;
+}
+html[data-theme="winter"] .games-pager-on {
+    color: #FFFFFF !important;
+}
+html[data-theme="winter"] .games-table th,
+html[data-theme="winter"] .chart-table th,
+html[data-theme="winter"] .stats-table th {
+    background: #E5EEF7;
+}
+@media (max-width: 720px) {
+    html[data-theme="winter"] .stats-table td:first-child,
+    html[data-theme="winter"] .stats-table th:first-child {
+        background: #E5EEF7;
+    }
+}
+html[data-theme="winter"] .games-row:hover,
+html[data-theme="winter"] .games-row:focus-visible {
+    background: rgba(27, 110, 194, .06);
+}
+html[data-theme="winter"] .games-seats li {
+    background: rgba(27, 75, 128, .055);
+}
+html[data-theme="winter"] .games-seats .is-winner {
+    border-color: rgba(217, 138, 18, .55);
+    background: rgba(245, 188, 66, .16);
+}
+html[data-theme="winter"] .games-seats .is-winner em,
+html[data-theme="winter"] .games-status.is-ended,
+html[data-theme="winter"] .games-turn {
+    color: #B4690E;
+}
+html[data-theme="winter"] .games-status.is-broken,
+html[data-theme="winter"] .games-confirm,
+html[data-theme="winter"] .games-error {
+    color: #C83228;
+}
+html[data-theme="winter"] .games-danger,
+html[data-theme="winter"] .ws-danger {
+    color: #8E1F17;
+    border-color: rgba(214, 69, 53, .45);
+    background: rgba(254, 226, 224, .92);
+}
+html[data-theme="winter"] .chart-grid {
+    stroke: rgba(82, 126, 172, .16);
+}
+html[data-theme="winter"] .chart-axis {
+    stroke: rgba(82, 126, 172, .34);
+}
+html[data-theme="winter"] .chart-tip {
+    background: rgba(252, 254, 255, .98);
+    box-shadow: 0 10px 28px rgba(18, 44, 76, .16);
+}
+html[data-theme="winter"] .bar-track {
+    background: rgba(82, 126, 172, .14);
+}
+html[data-theme="winter"] .aoi-root.replay-dock {
+    background: rgba(246, 250, 254, .97);
+    box-shadow: 0 -8px 24px rgba(18, 44, 76, .12);
+}
+html[data-theme="winter"] .account-badge,
+html[data-theme="winter"] .bp-credit {
+    color: #9A5B0B;
+    background: rgba(245, 188, 66, .16);
+    border-color: rgba(201, 126, 16, .42);
+}
+html[data-theme="winter"] .bp-frame {
+    background: #F4F8FC;
+}
+html[data-theme="winter"] .users-tag {
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .users-tag-me {
+    background: rgba(27, 75, 128, .10);
+}
+html[data-theme="winter"] .users-note {
+    color: #047857;
+}
+html[data-theme="winter"] .users-password code {
+    background: rgba(235, 243, 251, .9);
+}
+
+/* 派系工坊（workshop.css） */
+html[data-theme="winter"] .ws-problems {
+    color: #8E1F17;
+    background: rgba(254, 232, 230, .92);
+}
+html[data-theme="winter"] .ws-warn,
+html[data-theme="winter"] .ac-bad {
+    color: #C83228;
+}
+html[data-theme="winter"] .ws-ability,
+html[data-theme="winter"] .ac-list > li {
+    background: rgba(240, 246, 252, .72);
+}
+html[data-theme="winter"] .ws-add-items button,
+html[data-theme="winter"] .ws-squares button {
+    background: rgba(255, 255, 255, .82);
+}
+html[data-theme="winter"] .ws-add-items button:hover,
+html[data-theme="winter"] .ws-squares button:hover {
+    border-color: #1B6EC2;
+    background: rgba(27, 110, 194, .07);
+}
+html[data-theme="winter"] .ws-squares button.is-on {
+    border-color: #1B6EC2;
+    background: #1B6EC2;
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .ws-log-dialog {
+    background: #F7FAFE;
+}
+html[data-theme="winter"] .ac-warning {
+    color: #7A4608;
+    border-color: rgba(201, 126, 16, .45);
+    background: rgba(254, 243, 214, .90);
+}
+html[data-theme="winter"] .ac-code {
+    background: #EDF3FA;
+    color: #13253A;
+}
+html[data-theme="winter"] .ac-status-received {
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .ac-status-rejected {
+    background: rgba(27, 75, 128, .10);
+}
+html[data-theme="winter"] .ac-reply,
+html[data-theme="winter"] .ac-texts-long {
+    color: #A8640D;
+}
+html[data-theme="winter"] .ac-howto code,
+html[data-theme="winter"] .ac-texts code,
+html[data-theme="winter"] .ac-guide code,
+html[data-theme="winter"] .ac-list code,
+html[data-theme="winter"] .ac-name code {
+    background: rgba(27, 75, 128, .08);
+    color: #15395E;
+}
+html[data-theme="winter"] .ac-help {
+    background: rgba(27, 110, 194, .06);
+}
+html[data-theme="winter"] .ws-check .ac-fix .ui-btn {
+    border-color: rgba(76, 120, 168, .42);
+    background: rgba(255, 255, 255, .85);
+}
+
+/* 全站悬浮反馈按钮与弹窗（feedback.css）以及搬家提示（moved.css） */
+html[data-theme="winter"] .fb-fab {
+    border-color: rgba(27, 110, 194, .52);
+    background: radial-gradient(circle at 35% 30%, #FFFFFF 0%, #DCE9F7 100%);
+    color: #153B66;
+    box-shadow: 0 8px 22px rgba(20, 52, 90, .20), 0 0 0 1px rgba(255, 255, 255, .8);
+}
+@media (hover: hover) {
+    html[data-theme="winter"] .fb-fab:hover {
+        border-color: #1B6EC2;
+        box-shadow: 0 10px 26px rgba(20, 52, 90, .26), 0 0 0 3px rgba(27, 110, 194, .18);
+    }
+}
+html[data-theme="winter"] .fb-fab-ring {
+    border-color: rgba(27, 110, 194, .75);
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .fb-fab-dot {
+    border-color: #FFFFFF;
+}
+html[data-theme="winter"] .fb-dialog {
+    color: #13253A;
+    background: #F7FAFE;
+    border-color: rgba(82, 126, 172, .42);
+    box-shadow: 0 24px 64px rgba(18, 44, 76, .22);
+}
+html[data-theme="winter"] .fb-dialog::backdrop {
+    background: rgba(15, 34, 56, .38);
+}
+html[data-theme="winter"] .fb-head {
+    background: #F7FAFE;
+}
+html[data-theme="winter"] .fb-head h2 {
+    color: #0F2238;
+}
+html[data-theme="winter"] .fb-mine-link {
+    border-color: rgba(27, 110, 194, .35);
+    background: rgba(27, 110, 194, .10);
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .fb-mine-link:hover {
+    background: rgba(27, 110, 194, .18);
+}
+html[data-theme="winter"] .fb-mine-link.has-news {
+    border-color: rgba(220, 38, 38, .45);
+    background: rgba(254, 226, 226, .95);
+    color: #B91C1C;
+}
+html[data-theme="winter"] .fb-close {
+    background: rgba(27, 75, 128, .07);
+    color: #4A637E;
+}
+html[data-theme="winter"] .fb-close:hover {
+    background: rgba(27, 75, 128, .14);
+    color: #0F2238;
+}
+html[data-theme="winter"] .fb-meta {
+    background: rgba(232, 241, 250, .75);
+    border-color: rgba(92, 134, 178, .20);
+}
+html[data-theme="winter"] .fb-field,
+html[data-theme="winter"] .fb-preview-meta,
+html[data-theme="winter"] .fb-done-sub {
+    color: #4A637E;
+}
+html[data-theme="winter"] .fb-label-row b {
+    color: #13253A;
+}
+html[data-theme="winter"] .fb-field input.field-input,
+html[data-theme="winter"] .fb-field textarea.field-input {
+    border-color: rgba(76, 120, 168, .34);
+    background: #FFFFFF;
+    color: #13253A;
+}
+html[data-theme="winter"] .fb-field input.fb-readonly {
+    background: rgba(225, 236, 247, .65);
+    color: #526B84;
+}
+html[data-theme="winter"] .fb-preview {
+    background: rgba(232, 241, 250, .65);
+    border-color: rgba(92, 134, 178, .24);
+}
+html[data-theme="winter"] .fb-dialog .ui-btn {
+    border-color: rgba(76, 120, 168, .34);
+    background: #FFFFFF;
+    color: #13253A;
+}
+html[data-theme="winter"] .fb-dialog .ui-btn-quiet {
+    background: transparent;
+    border-color: rgba(76, 120, 168, .24);
+    color: #4A637E;
+}
+html[data-theme="winter"] .fb-dialog .ui-btn-primary {
+    border-color: #1B6EC2;
+    background: #1B6EC2;
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .fb-dialog .ui-notice-error {
+    color: #8E1F17;
+    background: rgba(254, 232, 230, .95);
+    border-color: rgba(214, 69, 53, .45);
+}
+html[data-theme="winter"] .fb-done-title,
+html[data-theme="winter"] .fb-admin-saved {
+    color: #047857;
+}
+html[data-theme="winter"] .fb-admin-card {
+    background: rgba(255, 255, 255, .65);
+}
+html[data-theme="winter"] .fb-admin-content {
+    background: rgba(235, 243, 251, .75);
+}
+html[data-theme="winter"] .fb-status-received {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .fb-lightbox {
+    background: #F7FAFE;
+}
+html[data-theme="winter"] .moved-dialog {
+    color: #13253A;
+    background: rgba(250, 253, 255, .98);
+    border-color: rgba(76, 120, 168, .36);
+    box-shadow: 0 28px 72px rgba(18, 44, 76, .22);
+}
+html[data-theme="winter"] .moved-dialog a:not(.moved-btn) {
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .moved-dialog .moved-note,
+html[data-theme="winter"] .moved-btn-quiet {
+    color: #4A637E;
+}
+
+/* ==========================================================================
+   5. 联机与本地对局桌面（aoi.css 覆盖：外围白玉凝霜面板 + 版图原色无损）
+   ========================================================================== */
+html[data-theme="winter"] .aoi-root {
+    --bg: #E8F0F8;
+    --panel: rgba(255, 255, 255, .86);
+    --panel-2: rgba(24, 68, 114, .048);
+    --line: rgba(92, 134, 178, .20);
+    --line-strong: rgba(76, 120, 168, .34);
+    --text: #13253A;
+    --text-2: #4A637E;
+    --text-3: #728BA5;
+    --accent: #1B6EC2;
+    /* 保留棋盘/扫描版图上的象牙暖金高亮，使实体贴图上的可点击圈与原版一样醒目 */
+    --pick: #FFF1D0;
+    --pick-glow: rgba(255, 214, 102, .80);
+    /* 浅色白玉面板上的主强调色与金色文字 */
+    --ui-pick: #1B6EC2;
+    --ui-gold: #B4690E;
+    --power: #7C3AED;
+    --danger: #D64535;
+
+    background:
+        radial-gradient(ellipse at 26% 20%, rgba(147, 197, 253, .32), transparent 58%),
+        radial-gradient(ellipse at 85% 90%, rgba(186, 230, 253, .36), transparent 52%),
+        var(--bg);
+}
+
+html[data-theme="winter"] .aoi-root.table::before {
+    filter: blur(42px) brightness(1.34) saturate(.72);
+    opacity: .16;
+}
+
+/* 面板上的小棋子描边：兼顾深色沼泽棋子与浅色白桥/中立木块在白底面板上的立体轮廓 */
+html[data-theme="winter"] .aoi-root .piece-icon {
+    filter: drop-shadow(0 0 .7px rgba(255, 255, 255, .95)) drop-shadow(0 1px 1.6px rgba(15, 34, 56, .36));
+}
+html[data-theme="winter"] .aoi-root .icon-book-any {
+    filter: grayscale(1) brightness(1.05) contrast(1.08) drop-shadow(0 1px 1.5px rgba(15, 34, 56, .35));
+}
+
+/* 桌面面板与滚动条 */
+html[data-theme="winter"] .aoi-root .panel {
+    box-shadow: 0 14px 34px rgba(24, 56, 92, .09), inset 0 1.5px 0 rgba(255, 255, 255, .96);
+}
+html[data-theme="winter"] .aoi-root .panel-body::-webkit-scrollbar-thumb,
+html[data-theme="winter"] .aoi-root .room-chat-list::-webkit-scrollbar-thumb,
+html[data-theme="winter"] .aoi-root .draft-scroll::-webkit-scrollbar-thumb {
+    background: rgba(82, 126, 172, .28);
+}
+html[data-theme="winter"] .aoi-root .draft-scroll {
+    scrollbar-color: rgba(82, 126, 172, .30) transparent;
+}
+
+/* 桌面按钮与分段页签 */
+html[data-theme="winter"] .aoi-root .btn {
+    background: rgba(255, 255, 255, .86);
+    border-color: rgba(76, 120, 168, .34);
+    color: #13253A;
+}
+html[data-theme="winter"] .aoi-root .btn:hover:not(:disabled) {
+    background: rgba(27, 110, 194, .10);
+    border-color: rgba(27, 110, 194, .52);
+}
+html[data-theme="winter"] .aoi-root .btn-primary,
+html[data-theme="winter"] .aoi-root .pass-confirm .btn-primary {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #257CD3, #185A9E);
+    border-color: #1B6EC2;
+    box-shadow: 0 3px 14px rgba(27, 110, 194, .25);
+}
+html[data-theme="winter"] .aoi-root .btn-primary small {
+    color: rgba(255, 255, 255, .82);
+}
+html[data-theme="winter"] .aoi-root .btn-primary:hover:not(:disabled),
+html[data-theme="winter"] .aoi-root .pass-confirm .btn-primary:hover:not(:disabled) {
+    background: linear-gradient(135deg, #2E86DF, #1C66B0);
+    border-color: #1C66B0;
+}
+html[data-theme="winter"] .aoi-root .btn-quiet {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text-2);
+}
+html[data-theme="winter"] .aoi-root .btn-quiet:hover:not(:disabled) {
+    color: var(--text);
+    background: rgba(27, 110, 194, .07);
+    border-color: transparent;
+}
+html[data-theme="winter"] .aoi-root .winter-table-btn.is-winter {
+    color: #1B6EC2;
+    border-color: rgba(27, 110, 194, .38);
+    background: rgba(27, 110, 194, .08);
+}
+
+html[data-theme="winter"] .aoi-root .seg {
+    background: rgba(220, 233, 246, .75);
+    border-color: rgba(92, 134, 178, .22);
+}
+html[data-theme="winter"] .aoi-root .seg .seg-on {
+    color: #FFFFFF;
+    background: #1B6EC2;
+    box-shadow: 0 2px 10px rgba(27, 110, 194, .25);
+}
+html[data-theme="winter"] .aoi-root .seg-dot {
+    background: #D98A12;
+    box-shadow: 0 0 8px rgba(217, 138, 18, .55);
+}
+html[data-theme="winter"] .aoi-root .seg-count {
+    color: #FFFFFF;
+    background: #D98A12;
+}
+html[data-theme="winter"] .aoi-root .seg-on .seg-count {
+    color: #1B6EC2;
+    background: #FFFFFF;
+}
+
+/* 桌面顶栏 */
+html[data-theme="winter"] .aoi-root .topbar {
+    background: rgba(244, 248, 253, .92);
+    border-bottom-color: rgba(92, 134, 178, .24);
+}
+html[data-theme="winter"] .aoi-root .topbar:has(.status-mine) {
+    box-shadow: inset 0 -2px 0 #1B6EC2, 0 6px 20px rgba(27, 110, 194, .10);
+}
+html[data-theme="winter"] .aoi-root .brand-mark {
+    color: #FFFFFF;
+    background: linear-gradient(135deg, #257CD3, #164E8A);
+    box-shadow: 0 2px 10px rgba(27, 110, 194, .26);
+}
+html[data-theme="winter"] .aoi-root .brand-name {
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .round-chip b {
+    color: #1B6EC2;
+    background: rgba(27, 110, 194, .10);
+    border-color: rgba(27, 110, 194, .32);
+}
+html[data-theme="winter"] .aoi-root .status-text strong {
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .status-badge {
+    color: #FFFFFF;
+    background: #1B6EC2;
+    animation-name: winter-breathe;
+}
+@keyframes winter-breathe {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(27, 110, 194, .45); }
+    50% { box-shadow: 0 0 0 6px rgba(27, 110, 194, 0); }
+}
+
+html[data-theme="winter"] .aoi-root .toast-assets {
+    color: #5C3604;
+    background: rgba(254, 245, 222, .97);
+    border-color: #D98A12;
+}
+html[data-theme="winter"] .aoi-root .toast-assets code {
+    background: rgba(15, 34, 56, .08);
+}
+
+/* 左栏：玩家卡片、日志、聊天与私密笔记 */
+html[data-theme="winter"] .aoi-root .pcard {
+    background: linear-gradient(90deg, color-mix(in srgb, var(--seat) 18%, transparent), transparent 62%), rgba(255, 255, 255, .72);
+}
+html[data-theme="winter"] .aoi-root .pcard-viewed {
+    outline-color: rgba(27, 110, 194, .75);
+}
+html[data-theme="winter"] .aoi-root .pcard-active {
+    box-shadow: 0 0 0 1.5px #1B6EC2, 0 6px 18px rgba(27, 110, 194, .18);
+}
+html[data-theme="winter"] .aoi-root .pcard-order {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .48);
+}
+html[data-theme="winter"] .aoi-root .pcard-name,
+html[data-theme="winter"] .aoi-root .pcard-vp,
+html[data-theme="winter"] .aoi-root .pcard-area b,
+html[data-theme="winter"] .aoi-root .room-chat-head strong {
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .pcard-name em {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .pcard-status {
+    background: rgba(27, 75, 128, .08);
+}
+html[data-theme="winter"] .aoi-root .pcard-status-on,
+html[data-theme="winter"] .aoi-root .drawer-mine,
+html[data-theme="winter"] .aoi-root .pcard-bot > span {
+    color: #FFFFFF;
+    background: #D98A12;
+}
+html[data-theme="winter"] .aoi-root .pcard-power b {
+    color: #4C1D95;
+    background: rgba(124, 58, 237, .16);
+}
+html[data-theme="winter"] .aoi-root .pcard-power .pcard-power-ready {
+    color: #FFFFFF;
+    background: var(--power);
+}
+
+html[data-theme="winter"] .aoi-root .log > li,
+html[data-theme="winter"] .aoi-root .room-chat-list > li {
+    background: rgba(24, 68, 114, .045);
+}
+html[data-theme="winter"] .aoi-root .room-chat-tag {
+    background: rgba(27, 75, 128, .09);
+}
+html[data-theme="winter"] .aoi-root .room-chat-input,
+html[data-theme="winter"] .aoi-root .room-note-area,
+html[data-theme="winter"] .aoi-root select,
+html[data-theme="winter"] .aoi-root input:not([type=checkbox]):not([type=radio]) {
+    background: rgba(235, 243, 251, .90);
+    border-color: rgba(76, 120, 168, .34);
+    color: #13253A;
+}
+
+/* 中央地图舞台与气泡弹窗 */
+html[data-theme="winter"] .aoi-root .mapboard,
+html[data-theme="winter"] .aoi-root .science,
+html[data-theme="winter"] .aoi-root .display,
+html[data-theme="winter"] .aoi-root .display-stack,
+html[data-theme="winter"] .aoi-root .pboard-svg {
+    filter: drop-shadow(0 12px 26px rgba(18, 44, 76, .24));
+}
+
+html[data-theme="winter"] .aoi-root .popover,
+html[data-theme="winter"] .aoi-root .hexpanel,
+html[data-theme="winter"] .aoi-root .online-watchers-list,
+html[data-theme="winter"] .aoi-root .pass-confirm {
+    background: rgba(250, 253, 255, .98);
+    border-color: rgba(76, 120, 168, .38);
+    box-shadow: 0 18px 44px rgba(18, 44, 76, .20);
+}
+html[data-theme="winter"] .aoi-root .pass-confirm::backdrop {
+    background: rgba(15, 34, 56, .36);
+}
+html[data-theme="winter"] .aoi-root .stepper,
+html[data-theme="winter"] .aoi-root .stepper button,
+html[data-theme="winter"] .aoi-root .choices button,
+html[data-theme="winter"] .aoi-root .pass-confirm .btn {
+    background: rgba(235, 243, 251, .80);
+}
+html[data-theme="winter"] .aoi-root .choices button:hover:not(:disabled),
+html[data-theme="winter"] .aoi-root .pass-confirm .btn:hover:not(:disabled) {
+    background: rgba(27, 110, 194, .12);
+    border-color: rgba(27, 110, 194, .52);
+}
+html[data-theme="winter"] .aoi-root .choice-why {
+    color: #C83228;
+}
+
+/* 供应区、抽屉、资源转换与行动面板 */
+html[data-theme="winter"] .aoi-root .supply-hint,
+html[data-theme="winter"] .aoi-root .bookform-pick-text {
+    color: #B4690E;
+}
+html[data-theme="winter"] .aoi-root .bonus-taken {
+    background: rgba(27, 75, 128, .06);
+}
+html[data-theme="winter"] .aoi-root .pboard-supply {
+    background: rgba(24, 68, 114, .025);
+}
+html[data-theme="winter"] .aoi-root .owned-power b {
+    color: #4C1D95;
+    background: rgba(124, 58, 237, .16);
+}
+html[data-theme="winter"] .aoi-root .owned-power .owned-power-ready {
+    color: #FFFFFF;
+    background: var(--power);
+}
+html[data-theme="winter"] .aoi-root .conv {
+    border-color: rgba(76, 120, 168, .38);
+    background: rgba(255, 255, 255, .86);
+    color: #13253A;
+}
+html[data-theme="winter"] .aoi-root .conv em {
+    color: #6D28D9;
+}
+html[data-theme="winter"] .aoi-root .conv:hover:not(:disabled) {
+    background: rgba(27, 110, 194, .12);
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .conv-hover,
+html[data-theme="winter"] .aoi-root .conv-pop {
+    background: #FFFFFF;
+    box-shadow: 0 4px 14px rgba(18, 44, 76, .18);
+}
+html[data-theme="winter"] .aoi-root .conv-hover:hover:not(:disabled) {
+    background: #EDF4FC;
+}
+html[data-theme="winter"] .aoi-root .conv-pop button:hover {
+    border-color: #1B6EC2;
+}
+
+html[data-theme="winter"] .aoi-root .actions-mine {
+    border-color: rgba(27, 110, 194, .48);
+    box-shadow: inset 0 0 0 1px rgba(27, 110, 194, .14), 0 4px 20px rgba(27, 110, 194, .10);
+}
+html[data-theme="winter"] .aoi-root .actions-mine .actions-title {
+    color: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .prompt-text strong,
+html[data-theme="winter"] .aoi-root .online-autoplay-opt-head b,
+html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption strong {
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .decision-tab {
+    background: #FFFFFF;
+}
+html[data-theme="winter"] .aoi-root .decision-tab:hover:not(:disabled) {
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .decision-tab.on {
+    color: #FFFFFF;
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .action-group-pass .btn {
+    border-color: rgba(201, 126, 16, .48);
+    color: #9A5B0B;
+    background: rgba(245, 188, 66, .14);
+}
+html[data-theme="winter"] .aoi-root .action-group-pass .btn:hover:not(:disabled) {
+    border-color: #C97E10;
+    background: rgba(245, 188, 66, .24);
+}
+html[data-theme="winter"] .aoi-root .autoplay-running {
+    color: #1B6EC2;
+    border-color: #1B6EC2;
+    box-shadow: 0 0 0 2px rgba(27, 110, 194, .22);
+}
+html[data-theme="winter"] .aoi-root .online-autoplay-opt {
+    background: rgba(235, 243, 251, .70);
+}
+html[data-theme="winter"] .aoi-root .online-autoplay-opt:hover:not(:disabled),
+html[data-theme="winter"] .aoi-root .online-autoplay-opt.on {
+    border-color: #1B6EC2;
+    background: rgba(27, 110, 194, .10);
+}
+html[data-theme="winter"] .aoi-root .online-autoplay-opt-head em,
+html[data-theme="winter"] .aoi-root .online-auto,
+html[data-theme="winter"] .aoi-root .setup-stamp,
+html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption em {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+
+/* 开局轮抽与联机顶栏标签 */
+html[data-theme="winter"] .aoi-root .setup-card,
+html[data-theme="winter"] .aoi-root .draft-item {
+    background: rgba(255, 255, 255, .82);
+}
+html[data-theme="winter"] .aoi-root .setup-card:not(:disabled):hover,
+html[data-theme="winter"] .aoi-root .draft-item:not(:disabled):hover {
+    box-shadow: 0 0 0 2px #1B6EC2, 0 6px 14px rgba(18, 44, 76, .14);
+}
+html[data-theme="winter"] .aoi-root .draft-col {
+    background: rgba(235, 243, 251, .65);
+}
+html[data-theme="winter"] .aoi-root .draft-scroll-btn {
+    background: #FFFFFF;
+}
+html[data-theme="winter"] .aoi-root .online-code {
+    background: rgba(27, 75, 128, .08);
+}
+html[data-theme="winter"] .aoi-root .online-watchers-btn:hover,
+html[data-theme="winter"] .aoi-root .online-watchers-btn[aria-expanded="true"] {
+    background: rgba(27, 110, 194, .10);
+}
+html[data-theme="winter"] .aoi-root .autoleech-explain {
+    background: rgba(27, 110, 194, .09);
+}
+html[data-theme="winter"] .aoi-root .autoleech-error {
+    color: #C83228;
+}
+html[data-theme="winter"] .aoi-root .log-auto {
+    border-color: rgba(27, 110, 194, .42);
+}
+html[data-theme="winter"] .aoi-root .anum-delta {
+    text-shadow: 0 1px 2px rgba(255, 255, 255, .9);
+}
+html[data-theme="winter"] .aoi-root .anum-up {
+    color: #047857;
+}
+html[data-theme="winter"] .aoi-root .anum-down {
+    color: #C83228;
+}
+
+/* 手机端吸顶行动条 */
+html[data-theme="winter"] .aoi-root.table > .m-actions {
+    background: rgba(244, 248, 253, .97);
+    box-shadow: 0 8px 18px rgba(18, 44, 76, .12);
+}
+
+/* 终局计分弹窗（FinalScoreSheet：计分表 / 数值统计 / 数值曲线） */
+html[data-theme="winter"] .aoi-root .finalsheet {
+    background: rgba(250, 253, 255, .98);
+    border-color: rgba(76, 120, 168, .38);
+    box-shadow: 0 28px 72px rgba(18, 44, 76, .24);
+}
+html[data-theme="winter"] .aoi-root .finalsheet::backdrop {
+    background: rgba(15, 34, 56, .40);
+}
+html[data-theme="winter"] .aoi-root .finalsheet-winner,
+html[data-theme="winter"] .aoi-root .fs-score-card.finalsheet-top .fs-score-card-rank,
+html[data-theme="winter"] .aoi-root .fs-stats-sec th,
+html[data-theme="winter"] .aoi-root .fs-stats-best b,
+html[data-theme="winter"] .aoi-root .fs-stats-metric-btn.is-open > span,
+html[data-theme="winter"] .aoi-root .fs-curve-heading,
+html[data-theme="winter"] .aoi-root .fs-curve-chip span,
+html[data-theme="winter"] .aoi-root .fs-curve-td-final b {
+    color: #B4690E;
+}
+html[data-theme="winter"] .aoi-root .finalsheet-tabs {
+    background: rgba(220, 233, 246, .75);
+}
+html[data-theme="winter"] .aoi-root .finalsheet-tab:hover,
+html[data-theme="winter"] .aoi-root .fs-curve-nav-item:hover {
+    background: rgba(27, 110, 194, .07);
+}
+html[data-theme="winter"] .aoi-root .finalsheet-tab.is-on,
+html[data-theme="winter"] .aoi-root .fs-curve-nav-item.is-on {
+    background: #1B6EC2;
+    color: #FFFFFF;
+    box-shadow: none;
+}
+html[data-theme="winter"] .aoi-root .finalsheet-top {
+    background: linear-gradient(90deg, rgba(245, 188, 66, .20), rgba(245, 188, 66, 0) 75%);
+}
+html[data-theme="winter"] .aoi-root td.finalsheet-total,
+html[data-theme="winter"] .aoi-root .fs-score-card-total b,
+html[data-theme="winter"] .aoi-root .fs-stats-em .fs-stats-val b {
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .fs-score-card {
+    background: #FFFFFF;
+}
+html[data-theme="winter"] .aoi-root .fs-score-card-head {
+    border-bottom-color: var(--line);
+}
+html[data-theme="winter"] .aoi-root .fs-score-card-grid {
+    background: var(--line);
+}
+html[data-theme="winter"] .aoi-root .fs-score-card-item {
+    background: #F8FBFF;
+}
+html[data-theme="winter"] .aoi-root .fs-score-card-meta {
+    background: #EEF4FA;
+}
+html[data-theme="winter"] .aoi-root .fs-terrain-dot {
+    border-color: rgba(15, 34, 56, .25);
+}
+
+/* 终局数值统计表：冻结行列不透底 */
+html[data-theme="winter"] .aoi-root .fs-stats-table th,
+html[data-theme="winter"] .aoi-root .fs-stats-table td,
+html[data-theme="winter"] .aoi-root .fs-curve-table th,
+html[data-theme="winter"] .aoi-root .fs-curve-table td {
+    border-bottom-color: rgba(92, 134, 178, .16);
+}
+html[data-theme="winter"] .aoi-root .fs-stats-table thead th,
+html[data-theme="winter"] .aoi-root .fs-stats-metric {
+    background: #F7FAFE;
+}
+html[data-theme="winter"] .aoi-root .fs-stats-metric-btn > span {
+    border-bottom-color: rgba(76, 120, 168, .42);
+}
+html[data-theme="winter"] .aoi-root .fs-stats-sec th {
+    background: rgba(245, 188, 66, .14);
+}
+html[data-theme="winter"] .aoi-root .fs-stats-sub th,
+html[data-theme="winter"] .aoi-root .fs-stats-sub td {
+    background: rgba(232, 241, 250, .55);
+}
+html[data-theme="winter"] .aoi-root .fs-stats-sub .fs-stats-metric {
+    background: #EEF4FA;
+}
+html[data-theme="winter"] .aoi-root .fs-stats-em td,
+html[data-theme="winter"] .aoi-root .fs-stats-em th {
+    background: rgba(27, 110, 194, .08);
+}
+html[data-theme="winter"] .aoi-root .fs-stats-em .fs-stats-metric {
+    background: #E4EEF8;
+}
+html[data-theme="winter"] .aoi-root .fs-stats-neg b {
+    color: #C83228;
+}
+@media (max-width: 720px) {
+    html[data-theme="winter"] .aoi-root .table-mobile .fs-stats-metric {
+        box-shadow: 2px 0 8px rgba(18, 44, 76, .10);
+    }
+}
+
+/* 终局数值曲线：保留深冰蓝内嵌画布，使山脉浅灰与沙漠亮黄等 7 种地形曲线拥有 100% 对比度 */
+html[data-theme="winter"] .aoi-root .fs-curve-chip {
+    background: #FFFFFF;
+}
+html[data-theme="winter"] .aoi-root .fs-curve-chip.is-focus {
+    border-color: #1B6EC2;
+    background: rgba(27, 110, 194, .09);
+}
+html[data-theme="winter"] .aoi-root .fs-curve-stage {
+    padding: 8px 8px 4px;
+    border-radius: 10px;
+    background: #132030;
+    border: 1px solid rgba(76, 120, 168, .35);
+}
+html[data-theme="winter"] .aoi-root .fs-curve-stage .fs-curve-tick {
+    fill: #B8CCE0;
+}
+html[data-theme="winter"] .aoi-root .fs-curve-stage .fs-curve-tick-on {
+    fill: #FFE082;
+}
+html[data-theme="winter"] .aoi-root .fs-curve-table tbody tr:hover {
+    background: rgba(27, 110, 194, .05);
+}
+html[data-theme="winter"] .aoi-root .fs-curve-table tbody tr.is-focus {
+    background: rgba(27, 110, 194, .10);
+}

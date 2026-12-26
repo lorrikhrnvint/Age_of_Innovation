@@ -431,7 +431,8 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .ship-move-x { position: absolute; z-index: 6; pointer-events: none; opacity: .92; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); }
 /* 4 箱那一格拆成左右两半（左：拿 1 艘帆船；右：拿掉船只移动上的叉） */
 .ship-hot-half { border-radius: 7px; }
-.map-wrap { position: relative; width: min(100cqw, calc((100cqh - 11.4cqh) * 1.538)); }
+.map-wrap { position: relative; width: min(100cqw, calc(100cqh * 1.538)); }
+.stage:has(.extrarow) .map-wrap { width: min(100cqw, calc((100cqh - 11.4cqh) * 1.538)); }
 .mapboard { display: block; width: 100%; height: auto; border-radius: 10px; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); }
 .hex-cell { cursor: pointer; }
 .hex-cell:hover image { filter: brightness(1.15) saturate(1.1); }
@@ -532,12 +533,14 @@ body:has(.aoi-root.table) { overflow: hidden; }
     animation: hot-pulse 1.6s ease-in-out infinite;
 }
 .special-hot:hover, .special-hot:focus-visible { background: rgba(255, 241, 208, .2); outline: none; animation: none; box-shadow: 0 0 0 3px var(--pick), 0 0 16px 4px rgba(255, 241, 208, .8); }
+.special-hot:active { background: rgba(255, 241, 208, .36); transform: scale(.97); }
 @keyframes hot-pulse { 50% { box-shadow: 0 0 0 2px rgba(255, 241, 208, .55), 0 0 4px 0 rgba(255, 241, 208, .3); } }
 .special-hot-svg {
     fill: rgba(255, 241, 208, .001); stroke: var(--pick); stroke-width: 8; cursor: pointer;
     filter: drop-shadow(0 0 8px rgba(255, 241, 208, .8)); animation: hot-pulse-svg 1.6s ease-in-out infinite;
 }
 .special-hot-svg:hover, .special-hot-svg:focus-visible { fill: rgba(255, 241, 208, .22); stroke-width: 11; animation: none; outline: none; }
+.special-hot-svg:active { fill: rgba(255, 241, 208, .38); stroke-width: 12; }
 @keyframes hot-pulse-svg { 50% { stroke-opacity: .45; } }
 /* 规划板上轨道的下一格：亮圈 + 半透明的标记，点一下推进 */
 .track-step { cursor: pointer; }
@@ -699,6 +702,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
 }
 .bonus-coins { position: absolute; left: 50%; bottom: 4%; transform: translateX(-50%); display: flex; flex-direction: column-reverse; align-items: center; }
 .bonus-coins .icon + .icon { margin-bottom: -15px; }
+.bonus-power-lock { position: absolute; left: 50%; top: 6%; transform: translateX(-50%); display: flex; justify-content: center; gap: 2px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); }
 /* 城市板块：两排，上 4 下 3（8 列，每块占 2 列；第二排从第 2 列开始，正好错开半块） */
 .city-row { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px 6px; padding: 4px 2px 0; }
 .city { grid-column: span 2; position: relative; filter: drop-shadow(0 4px 4px rgba(0,0,0,.45)); transition: transform .15s, filter .2s; }
@@ -978,6 +982,9 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 }
 .online-autoplay-opt small { font-size: 11.5px; line-height: 1.4; color: var(--text-2); }
 .aoi-root .online-autoplay-stop { width: 100%; justify-content: center; }
+.local-autoplay-speed { justify-content: space-between; padding: 6px 2px 2px; border-top: 1px solid var(--line); }
+.local-autoplay-goals { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+.aoi-root .local-autoplay-goals .btn { width: 100%; justify-content: center; }
 
 /* 派系头像：圆片里放派系板中间的人物 */
 .ftoken {

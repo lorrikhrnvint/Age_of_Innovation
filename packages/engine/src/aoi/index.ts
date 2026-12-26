@@ -52,5 +52,6 @@ export * from "./bot.js";export * from "./chrono.js";
 export * from "./futurist.js";
 export * from "./milestone.js";
 export * from "./extension.js";
+export * from "./palaceExtension.js";
 export * from "./invariants.js";
 export * from "./stack.js";

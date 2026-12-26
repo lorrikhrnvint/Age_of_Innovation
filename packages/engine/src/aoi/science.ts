@@ -22,6 +22,7 @@ export function scienceCap(state: GameState, seat: Seat, discipline: Discipline)
     }
     const owner = state.board.level12[discipline];
     if (owner !== null && owner !== seat) return SCIENCE_MAX - 1;
+    if (state.board.neutral?.science[discipline] === SCIENCE_MAX) return SCIENCE_MAX - 1;
     return SCIENCE_MAX;
 }
 

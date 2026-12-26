@@ -2,16 +2,17 @@
 // labels.ts 放"一个 id 对应一个名字"的表，这里放"拼句子"的函数。
 import {
     DISCIPLINES, FUTURIST_INCOME_ROUNDS, INNOVATION_COINS_WITHOUT_PALACE, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX, SHIP_EXCHANGES, SHIP_SKILLS,
-    factionDef, factionModule, factionVersion, nextSetupPiece, palaceTileIncome, scienceCap, setupPieceChoices,
+    activePalace, factionDef, factionModule, factionVersion, nextSetupPiece, palaceModule, palaceTileIncome, scienceCap, setupPieceChoices,
     type ActionSpace, type FactionId, type FactionReward, type FactionRules, type FactionVersion, type GameState, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40, type LibellasTileId, type SetupOptions,
     type BonusTileId, type BookColor, type CompetencyId, type Decision, type DraftItem, type GameEvent, type HexId,
     type InnovationId, type Move, type PalaceTileId, type ResourceBundle, type Seat, type StructureType,
 } from "@aoi/engine/aoi";
 import {
-    BONUS_TILE_LABEL, BOOK_NAME, bonusTileLabel, bookActionLabel, competencyLabel, palaceEffect, CITY_TILE_LABEL, COMPETENCY_LABEL, CONVERSION_LABEL, DISCIPLINE_NAME,
+    BONUS_TILE_LABEL, BOOK_NAME, bonusTileLabel, bookActionLabel, competencyLabel, palaceEffect, palaceName, CITY_TILE_LABEL, COMPETENCY_LABEL, CONVERSION_LABEL, DISCIPLINE_NAME,
     DRAFT_CATEGORY_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, INNOVATION_LABEL, LIBELLAS_TILE_LABEL, PHASE_NAME, POWER_ACTION_LABEL,
     STRUCTURE_NAME, TERRAIN_NAME, factionName, innovationLabel, shipMoveXLabel,
 } from "./labels.ts";
+import { boardLabels, mapGeometry } from "./mapView.ts";
 
 /** 把座位号换成名字、把引擎格子编号换成版图上印的编号 */
 export interface Namer {
@@ -56,6 +57,9 @@ export function describeDelta(b: ResourceBundle): string {
 const REASON: Record<string, string> = {
     build: "建造",
     shipExchange: "船厂兑换",
+    shipSkill: "船厂技能板块",
+    shipMove: "船只移动",
+    innovation: "创新板块",
     terraform: "改造",
     upgrade: "升级",
     science: "学科升级拿能量",
@@ -116,9 +120,11 @@ function specialSourceName(source: string, diy: boolean, tiles = false): string 
     const [kind, id] = source.split(":");
     if (kind === "bonus" && id in BONUS_TILE_LABEL) return `回合奖励板块「${bonusTileLabel(id as BonusTileId, { diyTiles: tiles }).short}」`;
     if (kind === "competency" && id in COMPETENCY_LABEL) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles }).short}」`;
-    if (kind === "palace") return `宫殿板块 #${id}`;
+    if (kind === "palace") return palaceName(Number(id));
     if (kind === "innovation" && id in INNOVATION_LABEL) return `创新板块「${innovationLabel(id as InnovationId, { diyBalance: diy }).name}」`;
     if (kind === "faction") return "派系板";
+    if (source === "shipyard") return "船厂面板下方的船只移动";
+    if (source === "shipSkill") return "船厂技能板块";
     return source;
 }
 
@@ -150,7 +156,7 @@ export function innovationTitle(id: InnovationId, options: Pick<SetupOptions, "d
 /** 宫殿板块的说明：效果和收入，鼠标悬停时显示 */
 export function palaceTitle(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
     const income = describeBundle(palaceTileIncome(id, options));
-    return `宫殿板块 #${id}：${palaceEffect(id, options)}；收入 ${income === "" ? "无" : income}（宫殿建好以后才生效）`;
+    return `${palaceName(id)}：${palaceEffect(id, options)}；收入 ${income === "" ? "无" : income}（宫殿建好以后才生效）`;
 }
 
 function draftItemName(item: DraftItem): string {
@@ -158,7 +164,7 @@ function draftItemName(item: DraftItem): string {
         case "planning": return `${TERRAIN_NAME[item.id]}规划板`;
         case "faction": return factionName(item.id);
         case "bonusTile": return `回合奖励板块「${BONUS_TILE_LABEL[item.id].short}」`;
-        case "palaceTile": return `宫殿板块 #${item.id}`;
+        case "palaceTile": return palaceName(item.id);
         // 船扩：牌上不印名字，日志里也只写编号（外面已经有"船厂技能板块"几个字）
         case "shipSkill": return `${item.id} 号`;
     }
@@ -198,7 +204,7 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         // 船扩：09 号牌付书时自己挑颜色（只列手上有的颜色，本数凑够 d.count）
         case "bookPay": return `付 ${d.count} 本书：自己挑颜色（手上有的都可以用）`;
         // 船扩：10 号牌某一门学科降 4 级
-        case "scienceDrop": return `挑一门学科降 ${d.levels} 级（不到 ${d.levels} 级的那门不能降；降到 7 级以下把用掉的钥匙还回来）`;
+        case "scienceDrop": return `挑一门学科降 ${d.levels} 级（不到 ${d.levels} 级的那门不能降；降到 7 级以下腾出占用的钥匙额度）`;
         // 船扩创新板块 28 科学交流：两门不到 12 级的学科对调
         case "scienceSwap": return "挑两门不到 12 级的学科，把它们的等级对调（可以不对调）";
         // 船扩创新板块 30 迁都：自己的要塞和工坊换位置
@@ -233,16 +239,25 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
             // 船扩：自己的建筑被别人的船贸易了，可以 -1 分换 1 箱
             const type = state?.hexes[d.hex]?.structure?.type;
             const what = type === undefined ? "你的建筑" : `你的${STRUCTURE_NAME[type]}`;
-            return `船扩：${what}被贸易了（${d.hex}），可以 -${d.vp} 分换 ${d.boxes} 个箱子`;
+            const label = state === undefined ? d.hex : (boardLabels(mapGeometry(state.options.mapId))[d.hex] ?? d.hex);
+            return `船扩：${what}被贸易了（${label}），可以 -${d.vp} 分换 ${d.boxes} 个箱子`;
         }
-        case "shipPayBox":
+        case "shipPayBox": {
             // 船扩：刚用一艘帆船抵掉工坊的建造花费，可以 -1 分换 1 交易点（1 箱）
-            return `船扩：用一艘帆船抵掉了 ${d.hex} 这座工坊的建造花费，可以 -1 分换 1 个箱子（交易点），也可以不要`;
+            const label = state === undefined ? d.hex : (boardLabels(mapGeometry(state.options.mapId))[d.hex] ?? d.hex);
+            return `船扩：用一艘帆船抵掉了 ${label} 这座工坊的建造花费，可以 -1 分换 1 个箱子（交易点），也可以不要`;
+        }
         case "faction": {
             // 民间派系的专属决策：标题是模块自己写的（text.decisions 里按决策的 key 找）
             const faction = state?.players[d.seat]?.faction;
             const title = faction === undefined ? undefined : factionModule(faction)?.text.decisions?.[d.key];
             return title ?? "派系能力：选一项";
+        }
+        case "palace": {
+            const p = state?.players[d.seat];
+            const tile = p === undefined ? null : activePalace(p);
+            const title = tile === null ? undefined : palaceModule(tile)?.text.decisions?.[d.key];
+            return title ?? "宫殿能力：选一项";
         }
         default: {
             // 穷尽检查：接口里新增了一种决策而这里没处理时，这一行会报类型错误
@@ -295,6 +310,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "pass": return m.bonusTile ? `pass，拿回合奖励板块「${BONUS_TILE_LABEL[m.bonusTile].short}」` : "pass（最后一轮，碗 II 的能量自动牺牲）";
         case "endTurn": return "结束回合";
         case "factionAction": return "做派系行动"; // 民间派系的专属行动：做了什么，看下面模块自己写的那一行
+        case "palaceAction": return "做宫殿行动"; // DIY 宫殿的专属行动：做了什么，看下面模块自己写的那一行
         case "decide": {
             const c = m.choice;
             switch (c.kind) {
@@ -325,7 +341,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "scienceSwap": return "skip" in c ? "学科不对调" : `把${DISCIPLINE_NAME[c.a]}和${DISCIPLINE_NAME[c.b]}对调`;
                 case "swapBuilding": return "skip" in c ? "不换位置" : `把 ${n.hex(c.a)} 的要塞和 ${n.hex(c.b)} 的工坊对调`;
                 case "competency": return `拿能力板块「${competencyLabel(c.tile, { diyTiles: n.tiles }).short}」`;
-                case "palaceTile": return `拿宫殿板块 #${c.tile}`;
+                case "palaceTile": return `拿${palaceName(c.tile)}`;
                 case "cityTile": return `拿城市板块「${CITY_TILE_LABEL[c.tile] ?? c.tile}」`;
                 case "neutralBuilding": return "skip" in c ? "不放中立建筑" : `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}在 ${n.hex(c.hex)} 放中立建筑`;
                 case "placeBuilding": return "skip" in c ? "不放建筑" : `在 ${n.hex(c.hex)} 放下建筑`;
@@ -341,6 +357,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "clearShipMoveX": return `拿掉${shipMoveXLabel(c.source, { diyBalance: n.diy, diyTiles: n.tiles })}上的叉`;
                 case "shipSkill": return `挑船厂技能板块 ${c.tile}`;
                 case "faction": return "回应派系能力"; // 民间派系的专属决策
+                case "palace": return "回应宫殿能力"; // DIY 宫殿的专属决策
             }
         }
     }
@@ -408,6 +425,7 @@ export function describeEvent(e: GameEvent, n: Namer): string {
         case "chronoPlaced": return `${n.name(e.seat)}在 ${n.hex(e.hex)} 放了时间旅行板块（供应区的 1 个学者放在上面）`;
         case "chronoResolved": return `${n.name(e.seat)}在自己的时间旅行板块 ${n.hex(e.hex)} 上建了建筑：板块拿走，学者回到手上`;
         case "faction": return `${n.name(e.seat)}：${e.text}`; // 登记的派系（M7-1）自己写的一句话
+        case "palace": return `${n.name(e.seat)}：${e.text}`; // 登记的宫殿自己写的一句话
         case "turn": return `轮到${n.name(e.seat)}`;
         case "resources": return `${n.name(e.seat)} ${describeDelta(e.delta)}（${REASON[e.reason] ?? e.reason}）`;
         case "terraformed": return `${n.hex(e.hex)}：${TERRAIN_NAME[e.from]} → ${TERRAIN_NAME[e.to]}`;
@@ -421,7 +439,7 @@ export function describeEvent(e: GameEvent, n: Namer): string {
         case "science": return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}：${e.from} → ${e.to} 级`;
         case "scienceKeySkipped": return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}停在 7 级（不用钥匙，不前进）`;
         case "scienceDropped":
-            return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}：${e.from} → ${e.to} 级${e.keyBack ? "（返还 1 把钥匙）" : ""}`;
+            return `${n.name(e.seat)}的${DISCIPLINE_NAME[e.discipline]}：${e.from} → ${e.to} 级${e.keyBack ? "（腾出 1 把钥匙额度）" : ""}`;
         case "scienceSwapped":
             return `${n.name(e.seat)}交换了${DISCIPLINE_NAME[e.a]}和${DISCIPLINE_NAME[e.b]}：${DISCIPLINE_NAME[e.a]} ${e.aLevel} 级、${DISCIPLINE_NAME[e.b]} ${e.bLevel} 级`;
         case "buildingSwapped":

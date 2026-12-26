@@ -14,7 +14,7 @@ import {
     type Move, type PlayerState, type RuleError, type ShipOption,
 } from "@aoi/engine/aoi";
 import { PlayContext } from "./specials.tsx";
-import { assetUrl } from "./assets.ts";
+import { assetUrl, reportMissing } from "./assets.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { pieceSprite } from "./pieces.tsx";
 import { reasonText } from "./labels.ts";
@@ -128,17 +128,16 @@ function box(h: Hot) {
  * 因为地图上 156 看着偏小，按 120% 放大过，见 assets 里的 recanvas），
  * 所以图要比棋子大一圈：340 ÷ (187/256) ≈ 465，再按船坞在画布上的中心（50%, 44%）对准面板上的位置。
  */
-const DOCK_CENTER = { x: 592, y: 1390 };
-/** 船坞在船厂面板上的实际大小（和原来一样，不受地图上放大 120% 的影响），换算成整张图要多大 */
-const DOCK_SIZE = Math.round(340 / (187 / 256));
+const DOCK_CENTER = { x: 292, y: 1430 };
+/** 船坞未建时摆在左边深蓝区（x 185~405）的白色船坞剪影上；建到地图上以后移走，露出底下剪影 */
+const DOCK_SIZE = Math.round(215 / (187 / 256));
 /** 船坞在 256 画布上的中心（量各色船坞图的内容包围盒：x 恒为 50%，底边 198、高约 170 → y 约 44%） */
 const DOCK_ANCHOR = { x: 0.5, y: 0.44 };
 
-function dockBox(withTile = false) {
-    // 木纹区里挂着船厂技能板块的时候，船坞挪到牌的最下面（那块空木纹）并缩小一圈，别压住牌的图
-    const size = withTile ? Math.round(DOCK_SIZE * 0.45) : DOCK_SIZE;
+function dockBox() {
+    const size = DOCK_SIZE;
     const cx = DOCK_CENTER.x;
-    const cy = withTile ? TILE_AREA.y1 - 70 : DOCK_CENTER.y;
+    const cy = DOCK_CENTER.y;
     return box({
         left: (cx - size * DOCK_ANCHOR.x) / PANEL_W,
         top: (cy - size * DOCK_ANCHOR.y) / PANEL_H,
@@ -186,13 +185,27 @@ function badgeBox(): Hot {
     };
 }
 
+function skillXBox() {
+    const b = badgeBox();
+    const side = b.width * PANEL_W * 0.58;
+    return {
+        left: `${(b.left + b.width / 2) * 100}%`,
+        top: `${(b.top + b.height / 2) * 100}%`,
+        width: `${(side / PANEL_W) * 100}%`,
+        height: `${(side / PANEL_H) * 100}%`,
+        transform: "translate(-50%, -50%)",
+    };
+}
+
 export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: boolean }) {
     const ctx = useContext(PlayContext);
     const mine = p !== undefined && ctx.seat === p.seat && ctx.send !== undefined && ctx.check !== undefined;
-    // 80 版及更早的存档：第 3 项还列得出 pick（拿船 / 拿船厂那个叉），那一格要按老的左右两半画
+    // 81 版及更早的存档：第 3 项还列得出 pick（拿船 / 拿船厂那个叉），那一格要按老的左右两半画
     const legacy = mine && ctx.legal.some((m) => m.t === "shipExchange" && m.option === 3 && m.pick !== undefined);
     const boxes = p?.boxes ?? 0;
     const def = shipSkillDef(p);
+    const skillUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
+    const moveUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_MOVE_SOURCE);
     return (
         <div className={compact ? "ships-panel ships-panel-compact" : "ships-panel"} aria-label="船厂面板（帆船与贸易）">
             <img
@@ -201,6 +214,7 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
                 alt="船厂面板：左边 0 到 15 的箱子轨、上半部分 6 项箱子兑换、中间船厂技能板块放置区、下面船只移动特殊行动"
                 draggable={false}
                 onError={(event) => {
+                    reportMissing(PANEL_URL);
                     // 图没放进去时不要把桌面撑坏：整块收起来，留一句话
                     event.currentTarget.parentElement?.classList.add("ships-panel-missing");
                 }}
@@ -209,6 +223,13 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
             {p?.shipSkill !== undefined && def !== undefined && (
                 <>
                     <ShipSkillArt id={p.shipSkill} className="ships-skill-tile" style={box(tileBox())} />
+                    {skillUsed && (
+                        <img
+                            className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
+                            title="船厂技能板块上的特殊行动这一轮已经做过了" draggable={false}
+                            style={skillXBox()}
+                        />
+                    )}
                     {mine && <ShipSkillHot p={p} />}
                 </>
             )}
@@ -225,17 +246,17 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
                     <i>箱子</i><b>{boxes}</b>
                 </span>
             )}
-            {/* 船坞：行会升级得来（4 工具 6 金币），一个人只有 1 座，摆在面板中间那块空着的木纹区 */}
-            {p !== undefined && p.buildingsLeft.shipyard === 0 && (
+            {/* 船坞棋子：未建时摆在左边深蓝区的白色船坞剪影上（4 工具 6 金币上方）；升到地图上以后从面板移走 */}
+            {p !== undefined && p.buildingsLeft.shipyard > 0 && (
                 <img
-                    className="ships-dock" style={dockBox(p.shipSkill !== undefined)} src={pieceSprite("shipyard", TERRAIN_COLOR[p.homeTerrain])}
-                    alt="船厂" title="船厂：行会升级得来（算 3 点能量），建成后拿它下面的船厂能力"
+                    className="ships-dock" style={dockBox()} src={pieceSprite("shipyard", TERRAIN_COLOR[p.homeTerrain])}
+                    alt="未建的船厂" title="船厂（还剩 1 座）：把沿河行会升级成船厂（4 工具 6 金币，算 3 点能量），建成后触发右边技能板块 1x 奖励并解锁特殊行动"
                 />
             )}
             {mine && SHIP_ORDER.filter((option) => !(legacy && option === 3)).map((option) => (
                 <ShipHot key={option} option={option} p={p!} check={ctx.check!} send={ctx.send!} />
             ))}
-            {/* 80 版及更早的存档：第 3 项还是二选一，左半边拿帆船、右半边拿掉船厂那个叉 */}
+            {/* 81 版及更早的存档：第 3 项还是二选一，左半边拿帆船、右半边拿掉船厂那个叉 */}
             {mine && legacy && (
                 <>
                     <ShipPickHot side="ship" check={ctx.check!} send={ctx.send!} />
@@ -243,6 +264,13 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
                 </>
             )}
             {mine && <ShipMoveHot p={p!} />}
+            {moveUsed && (
+                <img
+                    className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
+                    title="船只移动这一轮已经做过了（可以在下一回合主行动前用 4 箱兑换拿掉这个叉）" draggable={false}
+                    style={X_BOX}
+                />
+            )}
         </div>
     );
 }
@@ -316,28 +344,19 @@ function ShipMoveHot({ p }: { p: PlayerState }) {
                 ? "船只移动：这一轮已经做过了（4 箱可以拿掉这个叉）"
                 : "船只移动：这个回合的主行动已经用掉了，等下一个回合";
     return (
-        <>
-            <button
-                type="button" className={can ? "ship-move-hot" : "ship-move-hot ship-move-hot-off"} style={box(MOVE_SPOT)}
-                title={title} aria-label={title} disabled={!can}
-                onClick={(e) => {
-                    e.stopPropagation();
-                    if (active) {
-                        ctx.send?.({ t: "shipMoveEnd" });
-                    } else {
-                        // 点一下先发 shipMoveStart（占掉这个回合的主行动、盖船厂这块的叉），再打开行动列表一艘一艘挪
-                        ctx.pickShipMove?.();
-                    }
-                }}
-            />
-            {used && (
-                <img
-                    className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
-                    title="船只移动这一轮已经做过了（可以用 4 箱兑换拿掉这个叉）" draggable={false}
-                    style={X_BOX}
-                />
-            )}
-        </>
+        <button
+            type="button" className={can ? "ship-move-hot" : "ship-move-hot ship-move-hot-off"} style={box(MOVE_SPOT)}
+            title={title} aria-label={title} disabled={!can}
+            onClick={(e) => {
+                e.stopPropagation();
+                if (active) {
+                    ctx.send?.({ t: "shipMoveEnd" });
+                } else {
+                    // 点一下先发 shipMoveStart（占掉这个回合的主行动、盖船厂这块的叉），再打开行动列表一艘一艘挪
+                    ctx.pickShipMove?.();
+                }
+            }}
+        />
     );
 }
 
@@ -392,8 +411,10 @@ function ShipPickHot({ side, check, send }: {
     const title = `船厂兑换：${def.boxes} 箱 → ${def.text}`;
     const tip = error === null
         ? option === 3
-            ? `${title}（船厂面板下方那块 / 回合奖励「船只+移动」/ 25 号创新板块，哪一处戴着叉就能拿哪一处；额外公共行动那格 4 能量的拿不掉。不占用主行动，每回合一次）`
-            : `${title}（不占用主行动，每回合一次）`
+            ? `${title}（船厂面板下方那块 / 回合奖励「船只+移动」/ 25 号创新板块，哪一处戴着叉就能拿哪一处；额外公共行动那格 4 能量的拿不掉。主行动前使用，每回合一次）`
+            : option === 4
+                ? `${title}（主行动前使用，每回合一次；使用这把铲子直接消耗本回合主行动）`
+                : `${title}（主行动前使用，不占用主行动，每回合一次）`
         : `${title}：${reasonText(error)}（现在 ${p.boxes ?? 0} 箱）`;
     return (
         <button

@@ -66,8 +66,9 @@ function what(d: Decision): string {
         case "futuristSetup": return "未来人开局";
         case "faction": return "派系能力"; // 登记的派系（M7-1）的专属决策
         case "dock": return "放码头标记"; // 船扩：开局把码头放到一座临河建筑下面
-        case "shipPlace": return "帆船下水"; // 船扩：4 箱换来的船放到码头旁边的哪一格河
-        case "clearShipMoveX": return "拿掉哪一处船只移动上的叉"; // 船扩 81 版起：4 箱改成只拿叉
+        case "shipPlace": return "帆船下水"; // 船扩：新船放到码头旁边的哪一格河
+        case "clearShipMoveX": return "拿掉哪一处船只移动上的叉"; // 船扩 82 版起：4 箱改成只拿叉
+        case "palace": return "宫殿能力"; // 登记的 DIY 宫殿的专属决策
     }
 }
 

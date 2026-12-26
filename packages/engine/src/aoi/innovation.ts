@@ -278,7 +278,8 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
         if (options.length > 0) {
             next.push({ id: `${id}-dock`, seat, kind: "dock", options, thenShips: 2 });
         } else {
-            // 临河建筑都已压了码头：那就直接在现有码头旁边的河格下水
+            // 还没有空余临河建筑能压码头：先把这 1 个码头标记记在 pendingDocks 里等以后建出临河建筑自动补；若已有码头则船照常从现有码头下水
+            player = { ...player, pendingDocks: (player.pendingDocks ?? 0) + 1 };
             const rivers = dockRiverHexes(state, seat);
             const count = Math.min(2, player.ships ?? 0);
             if (rivers.length > 0) {

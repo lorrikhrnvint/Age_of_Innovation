@@ -1,9 +1,8 @@
-// 本地试玩：不连服务器，在浏览器里直接调用你写的引擎。几个人坐在一台电脑前轮流操作。
-// 流程和服务端处理一条指令完全一样：validateMove 通过了才 applyMove，只是少了网络这一段。
-// M2 接上服务器以后，界面不用改，只要把下面的 sendLocal 换成"发给服务器"。
+// 本地试玩：一台电脑上轮流操作，每一步由引擎 validateMove / applyMove 检查并执行。
+// 「自动替我走」支持由玩家选择 AI+ 或 NN-Base，通过服务端 /api/local/auto-move 计算每一步。
 import { registerSnapshot } from "./customFactions.ts";
 import {
-    applyMove, createGame, getLegalMoves, pickRandomMove, validateMove,
+    applyMove, createGame, getLegalMoves, toPublicState, validateMove,
     type GameEvent, type GameState, type Move, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { create } from "zustand";
@@ -30,27 +29,37 @@ export interface Step {
     at?: string;
 }
 
-/** 随机走到哪里停：走一步 / 走到下一轮 / 走到游戏结束 */
+/** 本地试玩「自动替我走」可选的 AI 玩家（与联机保持一致） */
+export type LocalAiKind = "plus" | "nnBase";
+
+export const LOCAL_AI_OPTIONS: { id: LocalAiKind; name: string; short: string }[] = [
+    { id: "plus", name: "AI+", short: "AI+" },
+    { id: "nnBase", name: "NN-Base", short: "NN-Base" },
+];
+
+/** 自动替我走到哪里停：走一步 / 走到下一轮 / 走到游戏结束 */
 export type AutoGoal = "step" | "round" | "end";
 
-/** 正在随机走：目标、从第几轮开始的、已经走了几步 */
+/** 正在自动替我走：目标、使用的 AI、从第几轮开始的、已经走了几步 */
 export interface AutoRun {
     goal: AutoGoal;
+    kind: LocalAiKind;
     fromRound: number;
     done: number;
 }
 
-/** 随机走的速度：慢（看得清每一步）、中、快（原来的速度，用来快速跳到后面的局面） */
+/** 自动走的速度：慢（看得清每一步）、中、快（用来快速跳到后面的局面） */
 export type AutoSpeed = "slow" | "normal" | "fast";
 
-/** 每种速度：一批走几步、两批之间停多久（毫秒） */
-const AUTO_SPEEDS: Record<AutoSpeed, { batch: number; delay: number }> = {
-    slow: { batch: 1, delay: 900 },
-    normal: { batch: 1, delay: 400 },
-    fast: { batch: 3, delay: 30 },
+/** 每种速度的目标每步间隔（毫秒） */
+const AUTO_DELAY_MS: Record<AutoSpeed, number> = {
+    slow: 900,
+    normal: 400,
+    fast: 30,
 };
 
 const SPEED_KEY = "aoi-auto-speed";
+const AI_KEY = "aoi-local-auto-ai";
 
 function savedSpeed(): AutoSpeed {
     try {
@@ -61,21 +70,39 @@ function savedSpeed(): AutoSpeed {
     }
 }
 
+function savedAi(): LocalAiKind {
+    try {
+        const v = localStorage.getItem(AI_KEY);
+        return v === "plus" || v === "nnBase" ? v : "plus";
+    } catch {
+        return "plus";
+    }
+}
+
 interface LocalGame {
     start: LocalStart | null;
     names: string[];
     state: GameState | null;
     steps: Step[];
-    /** 最近一次的提示（比如引擎拒绝了一条指令），没有为 null */
+    /** 最近一次的提示（比如引擎拒绝了一条指令或 AI 请求失败），没有为 null */
     notice: string | null;
-    /** 正在随机走时不是 null */
+    /** 正在自动替我走时不是 null */
     auto: AutoRun | null;
-    /** 随机走的速度，记在浏览器里；走的时候也能改，下一批就按新速度 */
+    /** 自动走的速度，记在浏览器里；走的时候也能改，下一步就按新速度 */
     autoSpeed: AutoSpeed;
+    /** 自动替我走默认选中的 AI 玩家，记在浏览器里 */
+    autoAi: LocalAiKind;
 }
 
 export const useLocalGame = create<LocalGame>(() => ({
-    start: null, names: [], state: null, steps: [], notice: null, auto: null, autoSpeed: savedSpeed(),
+    start: null,
+    names: [],
+    state: null,
+    steps: [],
+    notice: null,
+    auto: null,
+    autoSpeed: savedSpeed(),
+    autoAi: savedAi(),
 }));
 
 export function setAutoSpeed(speed: AutoSpeed) {
@@ -84,6 +111,37 @@ export function setAutoSpeed(speed: AutoSpeed) {
         localStorage.setItem(SPEED_KEY, speed);
     } catch {
         // 存不了就算了
+    }
+}
+
+export function setAutoAi(kind: LocalAiKind) {
+    const { auto } = useLocalGame.getState();
+    useLocalGame.setState({
+        autoAi: kind,
+        ...(auto !== null ? { auto: { ...auto, kind } } : {}),
+    });
+    try {
+        localStorage.setItem(AI_KEY, kind);
+    } catch {
+        // 存不了就算了
+    }
+}
+
+// ---------- 自动走循环控制（防竞态、支持随时取消进行中的请求） ----------
+
+let autoRunId = 0;
+let autoTimer: ReturnType<typeof setTimeout> | null = null;
+let autoAbort: AbortController | null = null;
+
+function cancelAutoLoop() {
+    autoRunId += 1;
+    if (autoTimer !== null) {
+        clearTimeout(autoTimer);
+        autoTimer = null;
+    }
+    if (autoAbort !== null) {
+        autoAbort.abort();
+        autoAbort = null;
     }
 }
 
@@ -97,6 +155,7 @@ function initialState(start: LocalStart, contractVersion?: number): GameState {
 }
 
 export function startLocalGame(start: LocalStart, names: string[]) {
+    cancelAutoLoop();
     try {
         useLocalGame.setState({ start, names, state: initialState(start), steps: [], notice: null, auto: null });
         save();
@@ -112,6 +171,7 @@ export function startFromMock() {
 }
 
 export function quitLocalGame() {
+    cancelAutoLoop();
     useLocalGame.setState({ start: null, state: null, steps: [], notice: null, auto: null });
 }
 
@@ -122,7 +182,7 @@ export function quitLocalGame() {
  * 先问引擎能不能做：不能做就把原因显示出来，局面不变；能做就执行，并记下这一步。
  */
 export function sendLocal(move: Move) {
-    if (useLocalGame.getState().auto !== null) return; // 随机走的时候不接受手动操作
+    if (useLocalGame.getState().auto !== null) return; // 自动走的时候不接受手动操作
     const problem = execute(move);
     useLocalGame.setState({ notice: problem });
     if (problem === null) save();
@@ -146,20 +206,32 @@ function execute(move: Move): string | null {
     }
 }
 
-// ---------- 随机走：电脑替该操作的人从 getLegalMoves 里挑一条，一直走到目标 ----------
+// ---------- 自动替我走：按所选 AI（AI+ / NN-Base）替当前该操作的人走棋，一直走到目标 ----------
 
-// 每一批走几步、两批之间停多久按速度来（AUTO_SPEEDS）。走完一批让浏览器画一下，地图上能看到棋子一个个落下，也能随时点"停下"
 /** 保险：万一一直走不到目标（比如引擎出了 bug 原地打转），走这么多步就停 */
 const AUTO_LIMIT = 3000;
 
-export function startAuto(goal: AutoGoal) {
-    const { state, auto } = useLocalGame.getState();
+export function startAuto(goal: AutoGoal, kind?: LocalAiKind) {
+    const { state, auto, autoAi } = useLocalGame.getState();
     if (state === null || auto !== null || state.phase === "ended") return;
-    useLocalGame.setState({ auto: { goal, fromRound: state.round, done: 0 }, notice: null });
-    setTimeout(autoBatch, 0);
+    const effectiveKind: LocalAiKind = kind ?? autoAi;
+    cancelAutoLoop();
+    const runId = autoRunId;
+    useLocalGame.setState({
+        autoAi: effectiveKind,
+        auto: { goal, kind: effectiveKind, fromRound: state.round, done: 0 },
+        notice: null,
+    });
+    try {
+        localStorage.setItem(AI_KEY, effectiveKind);
+    } catch {
+        // 存不了就算了
+    }
+    void autoStep(runId);
 }
 
 export function stopAuto() {
+    cancelAutoLoop();
     if (useLocalGame.getState().auto === null) return;
     useLocalGame.setState({ auto: null });
     save();
@@ -173,34 +245,93 @@ function reached(state: GameState, auto: AutoRun): boolean {
     return false;
 }
 
-/** 走一批。没到目标就排下一批；到了、出错了、被停下了就结束 */
-function autoBatch() {
-    const speed = AUTO_SPEEDS[useLocalGame.getState().autoSpeed];
-    for (let i = 0; i < speed.batch; i++) {
-        const { state, auto } = useLocalGame.getState();
-        if (state === null || auto === null) return; // 被停下了、或者试玩结束了
-        if (reached(state, auto)) return stopAuto();
-        if (auto.done >= AUTO_LIMIT) {
-            useLocalGame.setState({ notice: `随机走了 ${AUTO_LIMIT} 步还没到目标，先停下了` });
-            return stopAuto();
-        }
-        const seat = actingSeat(state);
-        const moves = seat === null ? [] : getLegalMoves(state, seat);
-        if (moves.length === 0) {
-            // 游戏没结束，却没有人能做任何事：一般是引擎的 bug，停下来让人看
-            const who = seat === null ? "没有人需要操作" : `座位 ${seat} 一条能走的指令都没有（getLegalMoves 是空的）`;
-            useLocalGame.setState({ notice: `随机走停下了：${who}` });
-            return stopAuto();
-        }
-        const problem = execute(pickRandomMove(state, moves));
-        if (problem !== null) {
-            // getLegalMoves 列出来的指令 validateMove 却不认、或者 applyMove 出错：也是引擎的 bug
-            useLocalGame.setState({ notice: `随机走停下了：${problem}` });
-            return stopAuto();
-        }
-        useLocalGame.setState({ auto: { ...auto, done: auto.done + 1 } });
+/** 请求服务端按选定 AI 为本地试玩当前局面计算一步合法指令 */
+async function requestAiMove(state: GameState, seat: Seat, kind: LocalAiKind, signal: AbortSignal): Promise<Move> {
+    const res = await fetch("/api/local/auto-move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ state: toPublicState(state), seat, kind }),
+        signal,
+    });
+    let data: { move?: Move; error?: string } | null = null;
+    try {
+        data = await res.json();
+    } catch {
+        data = null;
     }
-    setTimeout(autoBatch, AUTO_SPEEDS[useLocalGame.getState().autoSpeed].delay);
+    if (!res.ok || !data?.move) {
+        throw new Error(data?.error || `AI 算步失败（HTTP ${res.status}）`);
+    }
+    return data.move;
+}
+
+/** 串行执行一步自动走；没到目标就按当前速度排下一步；到了、出错了、被停下了就结束 */
+async function autoStep(runId: number) {
+    if (runId !== autoRunId) return;
+    const { state, auto } = useLocalGame.getState();
+    if (state === null || auto === null) return;
+    if (reached(state, auto)) return stopAuto();
+    if (auto.done >= AUTO_LIMIT) {
+        useLocalGame.setState({ notice: `自动走了 ${AUTO_LIMIT} 步还没到目标，先停下了` });
+        return stopAuto();
+    }
+
+    const seat = actingSeat(state);
+    const moves = seat === null ? [] : getLegalMoves(state, seat);
+    if (seat === null || moves.length === 0) {
+        const who = seat === null ? "没有人需要操作" : `座位 ${seat} 一条能走的指令都没有（getLegalMoves 是空的）`;
+        useLocalGame.setState({ notice: `自动替我走停下了：${who}` });
+        return stopAuto();
+    }
+
+    const startedAt = Date.now();
+    const reqVersion = state.version;
+    let move: Move;
+
+    // 只有唯一合法操作时直接走，省去一次网络请求
+    if (moves.length === 1) {
+        move = moves[0];
+    } else {
+        const controller = new AbortController();
+        autoAbort = controller;
+        try {
+            move = await requestAiMove(state, seat, auto.kind, controller.signal);
+        } catch (e) {
+            if (autoAbort === controller) autoAbort = null;
+            if (runId !== autoRunId || (e instanceof DOMException && e.name === "AbortError")) return;
+            const msg = e instanceof Error && e.message && e.message !== "Failed to fetch"
+                ? e.message
+                : "无法连接服务器计算 AI 走法，请检查网络或后端服务";
+            useLocalGame.setState({ notice: `自动替我走停下了：${msg}` });
+            return stopAuto();
+        }
+        if (autoAbort === controller) autoAbort = null;
+    }
+
+    // 异步返回后再次确认未被停下、切换局面或重开
+    const cur = useLocalGame.getState();
+    if (runId !== autoRunId || cur.auto === null || cur.state === null || cur.state.version !== reqVersion) return;
+
+    const problem = execute(move);
+    if (problem !== null) {
+        useLocalGame.setState({ notice: `自动替我走停下了：${problem}` });
+        return stopAuto();
+    }
+
+    const nextAuto: AutoRun = { ...cur.auto, done: cur.auto.done + 1 };
+    useLocalGame.setState({ auto: nextAuto });
+
+    const after = useLocalGame.getState();
+    if (after.state === null || reached(after.state, nextAuto)) {
+        return stopAuto();
+    }
+
+    const elapsed = Date.now() - startedAt;
+    const wait = Math.max(0, AUTO_DELAY_MS[after.autoSpeed] - elapsed);
+    autoTimer = setTimeout(() => {
+        autoTimer = null;
+        void autoStep(runId);
+    }, wait);
 }
 
 /** 撤销上一步：退回到上一步执行之前的局面 */
@@ -261,6 +392,7 @@ export function hasSavedGame(): boolean {
  * 某一步引擎不认了（比如你改了规则），就停在那一步之前，并且说明停在哪里
  */
 export function resumeSavedGame() {
+    cancelAutoLoop();
     let saved: Saved | null;
     try {
         saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");

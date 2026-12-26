@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, scaleBundle, scienceCap, swapTowerOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, swapTowerOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -10,6 +10,7 @@ import type { MenuState } from "./actionMenu.ts";
 import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
+import { PowerIcon } from "./icons.tsx";
 import { DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
@@ -211,7 +212,7 @@ function DecisionControls({ state, d, hexName, send }: {
                 <span className="prompt-buttons">
                     {d.options.map(([a, b]) => option(
                         `${a}-${b}`, { kind: "swapBuilding", a, b },
-                        `要塞 ${a} ↔ 工坊 ${b}`,
+                        `要塞 ${hexName(a)} ↔ 工坊 ${hexName(b)}`,
                         true,
                     ))}
                     {option("skip", { kind: "swapBuilding", skip: true }, "不换")}
@@ -401,7 +402,27 @@ function DecisionControls({ state, d, hexName, send }: {
         }
         case "shipSkill": {
             // 船扩：开局挑船厂技能板块（这个只在开局阶段出现，底栏的 SetupPanel 里点牌挑，这里只写一句提示）
-            return <span className="prompt-buttons">{hint("在下面的 5 块船厂技能板块里点一块")}</span>;
+            const count = state.board.shipSkills?.length ?? d.options.length;
+            return <span className="prompt-buttons">{hint(`在下面的 ${count} 块船厂技能板块里点一块`)}</span>;
+        }
+        case "palace": {
+            // 贴板宫殿（#41）特殊行动：改用和选书一样的加减器，分别选从碗 I、碗 II 移至碗 III 的数量
+            if (d.key === "movePowerToBowl3") {
+                const [b1, b2] = state.players[d.seat].power;
+                return (
+                    <PowerMovePicker
+                        key={d.id} max1={b1} max2={b2}
+                        onDone={(from1, from2) => send({ t: "decide", id: d.id, choice: { kind: "palace", value: { from1, from2 } } })}
+                    />
+                );
+            }
+            const choices = palaceChoices(state, d);
+            return (
+                <span className="prompt-buttons prompt-buttons-wrap">
+                    {choices.some((c) => c.hex !== undefined) && hint("也可以点地图上亮框的格子")}
+                    {choices.map((c, i) => option(String(i), { kind: "palace", value: c.value }, c.hex === undefined ? c.label : c.label === "" ? hexName(c.hex) : `${hexName(c.hex)}：${c.label}`))}
+                </span>
+            );
         }
         default: {
             const unhandled: never = d;
@@ -477,6 +498,39 @@ function DecisionTabs({ run, open, current, onFocus }: { run: Decision[]; open: 
                 </button>
             ))}
         </div>
+    );
+}
+
+/** 贴板宫殿特殊行动：从碗 I 与碗 II 分别用加减器选移至碗 III 的数量（合计至多 5 个） */
+function PowerMovePicker({ max1, max2, onDone }: { max1: number; max2: number; onDone: (from1: number, from2: number) => void }) {
+    const maxTotal = Math.min(5, max1 + max2);
+    const [from1, setFrom1] = useState(0);
+    const [from2, setFrom2] = useState(0);
+    const total = from1 + from2;
+    const cap1 = Math.min(max1, from1 + maxTotal - total);
+    const cap2 = Math.min(max2, from2 + maxTotal - total);
+    return (
+        <span className="prompt-buttons">
+            <p className="bookstepper">
+                <span className="stepper" title={`从碗 I 移至碗 III（当前碗 I 有 ${max1} 个）`}>
+                    <PowerIcon size={16} />
+                    <span>碗 I</span>
+                    <button type="button" disabled={from1 === 0} onClick={() => setFrom1(from1 - 1)} aria-label="少移一个碗 I 能量">−</button>
+                    <span className="num">{from1}</span>
+                    <button type="button" disabled={from1 >= cap1} onClick={() => setFrom1(from1 + 1)} aria-label="多移一个碗 I 能量">+</button>
+                </span>
+                <span className="stepper" title={`从碗 II 移至碗 III（当前碗 II 有 ${max2} 个）`}>
+                    <PowerIcon size={16} />
+                    <span>碗 II</span>
+                    <button type="button" disabled={from2 === 0} onClick={() => setFrom2(from2 - 1)} aria-label="少移一个碗 II 能量">−</button>
+                    <span className="num">{from2}</span>
+                    <button type="button" disabled={from2 >= cap2} onClick={() => setFrom2(from2 + 1)} aria-label="多移一个碗 II 能量">+</button>
+                </span>
+            </p>
+            <button type="button" className="btn btn-primary" disabled={maxTotal > 0 && total === 0} onClick={() => onDone(from1, from2)}>
+                {maxTotal === 0 ? "确定（无可移动指示物）" : `确定（${total} / 最多 ${maxTotal}）`}
+            </button>
+        </span>
     );
 }
 

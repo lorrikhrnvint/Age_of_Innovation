@@ -6,7 +6,7 @@ import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
     ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
-    SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceTileIncome,
+    SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
 import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt } from "../../aoi/assets.ts";
@@ -264,10 +264,10 @@ const powerActions: CodexItem[] = POWER_ACTION_IDS.map((id) => ({
 }));
 
 const bookActionLines = (id: BookActionId, diyTiles: boolean) =>
-    [`付 ${BOOK_ACTION_COST[id]} 本同色的书：${bookActionLabel(id, { diyTiles })}`, "每局摆出 3 个，每轮每个只能用一次"];
+    [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles })}`, "每局摆出 3 个，每轮每个只能用一次"];
 
 const bookActions: CodexItem[] = BOOK_ACTION_IDS.map((id) => ({
-    id, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本同色的书`, img: assetUrl("bookAction", id),
+    id, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`, img: assetUrl("bookAction", id),
     lines: bookActionLines(id, false),
     versions: bookActionArt(DIY_TILES, id) === "bookActionDiy"
         ? bothDiy({ name: bookActionLabel(id, DIY_TILES), img: assetUrl("bookActionDiy", id), lines: bookActionLines(id, true) })
@@ -300,8 +300,8 @@ const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
 }));
 
 const shipBookActions: CodexItem[] = SHIP_BOOK_ACTION_IDS.map((id) => ({
-    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本同色的书`,
-    lines: [`付 ${BOOK_ACTION_COST[id]} 本同色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
+    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
+    lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
     img: assetUrl("bookAction", id), ratio: 377 / 191,
 }));
 
@@ -354,7 +354,10 @@ export const CATEGORIES: CodexCategory[] = [
     { id: "planning", name: "规划板", note: "规划板决定家园地形", cols: 3, shape: { kind: "contain", ratio: 1400 / 734 }, groups: one(planning) },
     {
         id: "palace", name: "宫殿板块", note: "#17 是固定组合开局时每局都在的那块", cols: 4, shape: { kind: "contain", ratio: 400 / 195 },
-        groups: withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
+        groups: [
+            ...withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
+            { title: "DIY 宫殿（202612）", items: [], editions: ["pyc"] },
+        ],
     },
     {
         id: "innovation", name: "创新板块", note: "每局摆出一部分，付书研发", cols: 4, shape: { kind: "contain", ratio: 663 / 404 },
@@ -366,22 +369,18 @@ export const CATEGORIES: CodexCategory[] = [
     },
     {
         id: "bonus", name: "回合奖励", note: "每轮 pass 时换一块", cols: 10, shape: { kind: "contain", ratio: 239 / 640 },
-        groups: [...withExpansion("基础回合奖励", bonuses, EXPANSION_BONUSES), { title: "船扩", items: shipBonuses }],
+        groups: withExpansion("基础回合奖励", bonuses, EXPANSION_BONUSES),
     },
     {
         id: "round", name: "回合计分", note: "每局随机摆 6 块，加一块终局回合计分", cols: 4, shape: { kind: "contain", ratio: 360 / 194 },
         groups: [
             { title: "回合计分板块", items: minusShip(roundScores, ROUND_SCORE_IDS_SHIP) },
             { title: "终局回合计分板块", items: minusShip(finalRounds, FINAL_ROUND_SCORE_IDS_SHIP) },
-            { title: "船扩", items: [...shipRoundScores, ...shipFinalRounds] },
         ],
     },
     {
         id: "city", name: "城市板块", note: "组成城市时拿", cols: 7, shape: { kind: "contain", ratio: 173 / 200 },
-        groups: [
-            ...withExpansion("基础城市板块", minusShip(cities, SHIP_CITY_TILE_IDS), EXPANSION_CITIES),
-            { title: "船扩", items: shipCities },
-        ],
+        groups: withExpansion("基础城市板块", minusShip(cities, SHIP_CITY_TILE_IDS), EXPANSION_CITIES),
     },
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
@@ -389,7 +388,6 @@ export const CATEGORIES: CodexCategory[] = [
             { title: "能量行动", items: minusShip(powerActions, SHIP_POWER_ACTIONS) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
-            { title: "船扩", items: [...shipPowerActions, ...shipBookActions] },
         ],
     },
     {
@@ -404,6 +402,7 @@ export const CATEGORIES: CodexCategory[] = [
     {
         // 船扩单独一类：船扩的所有组件都在这里，按类型分组；开局设置里「船扩」那个开关一开，这些就一起进这一局
         id: "ships", name: "船扩", note: "船扩（Sails & Trade）的全部组件：开局设置里开了「船扩」才进这一局", cols: 6,
+        editions: ["ships"],
         shape: { kind: "contain", ratio: 663 / 404 },
         groups: [
             { title: "船厂技能板块（10 块）", items: shipSkillItems },
@@ -429,8 +428,12 @@ export const CODEX_TOTAL = CATEGORIES.reduce((n, c) => n + c.groups.reduce((m, g
  */
 export function withCustomFactions(entries: readonly FactionEntry[]): CodexCategory[] {
     const adoptedEntries = entries.filter((f) => f.adopted);
-    if (adoptedEntries.length === 0) return CATEGORIES;
-    const item = (f: FactionEntry): CodexItem => {
+    const diyPalaceItems: CodexItem[] = registeredPalaces().map((id) => {
+        const mod = palaceModule(id)!;
+        const lines = palaceLines(id, false);
+        return { id: String(id), name: mod.text.name, note: lines[0], img: assetUrl("palace", id), lines };
+    });
+    const adopted = adoptedEntries.map((f): CodexItem => {
         const lines = factionAbilityLines(f.id as FactionId, { playerCount: 4 });
         return {
             id: f.id, name: f.record.name,
@@ -440,11 +443,21 @@ export function withCustomFactions(entries: readonly FactionEntry[]): CodexCateg
             note: lines.length > 0 ? lines.join("；") : "没有特别的能力", img: assetUrl("factionCommunity", f.id),
             ...(f.record.art !== null ? { focus: f.record.art.avatar } : {}),
         };
-    };
-    const adopted = adoptedEntries.map(item);
-    return CATEGORIES.map((c) => c.id !== "faction" ? c : {
-        ...c,
-        groups: c.groups.map((g) => (g.items !== communityFactions ? g : { ...g, items: [...g.items, ...adopted] })),
+    });
+    return CATEGORIES.map((c) => {
+        if (c.id === "faction") {
+            return {
+                ...c,
+                groups: c.groups.map((g) => (g.items !== communityFactions ? g : { ...g, items: [...g.items, ...adopted] })),
+            };
+        }
+        if (c.id === "palace") {
+            return {
+                ...c,
+                groups: c.groups.map((g) => (g.editions?.includes("pyc") ? { ...g, items: diyPalaceItems } : g)),
+            };
+        }
+        return c;
     });
 }
 

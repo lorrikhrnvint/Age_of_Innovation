@@ -8,6 +8,7 @@ import { logout, openAccountDialog, useAccount, type AccountView } from "./accou
 import { AccountDialog } from "./AccountDialog.tsx";
 import { useFeedbackNews } from "./feedbackNews.ts";
 import { useProposalNews } from "./proposalNews.ts";
+import { ShellThemeSwitch, WinterSnow } from "./WinterTheme.tsx";
 
 /**
  * 除了游戏桌面以外的页面都套在这个外壳里：上面一条导航栏（品牌、几页、右边是名字），下面是页面内容。
@@ -25,10 +26,12 @@ export function Shell({ children, wide = false, bleed = false }: { children: Rea
     return (
         <div className="site">
             <div className="site-bg" aria-hidden />
+            <WinterSnow />
             <header className="site-nav">
                 <a className="site-brand" href={href({ name: "home" })}>
                     <span className="site-brand-mark" aria-hidden />
                     大创造时代
+                    <span className="site-winter-pill" aria-hidden>❅ 初雪晴空</span>
                 </a>
                 <nav className="site-links" aria-label="页面">
                     {NAV_ITEMS.map((item) => {
@@ -43,6 +46,7 @@ export function Shell({ children, wide = false, bleed = false }: { children: Rea
                     })}
                 </nav>
                 <div className="site-nav-right">
+                    <ShellThemeSwitch />
                     {/* 人在房间里、却在看别的页面（比如开局前去翻图鉴）：一键回去 */}
                     {room && !(route.name === "room" && route.code === room.roomId) && (
                         <a className="site-room-chip" href={href({ name: "room", code: room.roomId })}>

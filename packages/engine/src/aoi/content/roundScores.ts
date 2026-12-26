@@ -88,20 +88,20 @@ export const ROUND_SCORE_TILES: Record<RoundScoreId, RoundScoreDef> = {
         id: "coloniseMedicine", action: "colonise", vp: 3,
         science: { discipline: "medicine", per: 4, reward: {}, ships: 1 },
     },
-    // 左：每次放置贸易标记得 2 分；右：工程每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
+    // 左：每次放置贸易标记得 2 分；右：工程每 6 级免费提升 1 级航行（照常拿新格子的奖励）
     tradeMarkEngineering: {
         id: "tradeMarkEngineering", action: "tradeMark", vp: 2,
-        science: { discipline: "engineering", per: 6, reward: { unlocks: 1 } },
+        science: { discipline: "engineering", per: 6, reward: {}, sailing: 1 },
     },
     // 左：每拿 1 个城市奖励片 +5 分；右：法律每 4 级 1 艘帆船
     cityLaw: {
         id: "cityLaw", action: "city", vp: 5,
         science: { discipline: "law", per: 4, reward: {}, ships: 1 },
     },
-    // 左：每次放置贸易标记得 2 分；右：银行每 6 级免费提升 1 级航海（照常拿新格子的奖励）
+    // 左：每次放置贸易标记得 2 分；右：银行每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
     tradeMarkBanking: {
         id: "tradeMarkBanking", action: "tradeMark", vp: 2,
-        science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
+        science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
     },
 };
 

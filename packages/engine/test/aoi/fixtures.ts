@@ -35,7 +35,7 @@ const START: Partial<Record<Terrain, HexId[]>> = {
  * （不钉的话，池子一涨、洗牌一变，测试里的分数就跟着漂）
  */
 function legacyBoard(base: GameState, playerCount: number): Pick<GameState["board"], "roundScores" | "finalRoundScore"> {
-    const old = createGame({ playerCount, mapId: "aoi-base", setupMode: { kind: "sets" } }, "m14", 73);
+    const old = createGame({ playerCount, mapId: "aoi-base", setupMode: { kind: "sets" } }, "m14", 74);
     return { roundScores: old.board.roundScores, finalRoundScore: old.board.finalRoundScore };
 }
 

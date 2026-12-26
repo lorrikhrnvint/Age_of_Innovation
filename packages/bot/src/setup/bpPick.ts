@@ -37,7 +37,7 @@ export function pickDraft(table: BpTable, state: GameState, options: readonly De
     const itemOf = (m: Decide) => (m.choice as { item: DraftItem }).item;
     const rate = (m: Decide) => rateOf(table, itemOf(m), banned);
     // 下次轮到我之前，别人大概还要拿几样：每人一样
-    const othersBefore = state.players.length - 1;
+    const othersBefore = Math.max(0, (state.turnOrder.length || state.players.length) - 1);
     const byCategory = new Map<string, Decide[]>();
     for (const m of options) {
         const c = itemOf(m).category;

@@ -1,17 +1,17 @@
 // 开局设置里的开关：过去与未来扩展；派系强化包、DIY@洛瑞、DIY@pyc；自选官方派系；民间派系（都默认关）。本地试玩和联机房间的开局设置都用这一块
 import { useEffect } from "react";
 import {
-    diyBothFactionIds, diyFactionIds, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, registeredFactions,
-    type DiySet, type FactionId, type OfficialFactionId, type SetupMode, type SetupOptions,
+    diyBothFactionIds, diyFactionIds, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, palaceModule, registeredFactions, registeredPalaces,
+    type DiySet, type FactionId, type OfficialFactionId, type PalaceTileId, type SetupMode, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { href } from "../app/router.ts";
 import { customRecords, loadCustomFactions, useCustomFactions } from "./customFactions.ts";
 import { openAccountDialog, useAccount } from "../app/account.ts";
-import { DIY_SET_NAME, factionAbilityLines } from "./describe.ts";
-import { factionName } from "./labels.ts";
+import { DIY_SET_NAME, describeBundle, factionAbilityLines, palaceTitle } from "./describe.ts";
+import { factionName, palaceName } from "./labels.ts";
 
 /** 能开能关的那几项 */
-type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "officialPick" | "community";
+type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "officialPick" | "community" | "diyPalaces";
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
 export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {
@@ -29,11 +29,16 @@ export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance"
     officialPick: boolean;
     /** 官方派系的勾选名单里去掉了哪几个（扩展的派系也记在这里；没开扩展时它们本来就不在池里） */
     officialOff: string[];
+    /** DIY 宫殿：开了，下面勾选的 DIY 宫殿一起加入宫殿随机池 */
+    diyPalaces: boolean;
+    /** DIY 宫殿勾选名单里去掉了哪几个（记去掉的：默认全部勾选） */
+    diyPalacesOff: number[];
 };
 
 export const OFFICIAL_RULES: FactionRules = {
     enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false,
     community: false, communityOff: [], customOn: [], officialPick: false, officialOff: [],
+    diyPalaces: false, diyPalacesOff: [],
 };
 
 /**
@@ -117,10 +122,17 @@ export function communityPicks(rules: Pick<FactionRules, "community" | "communit
  * 民间派系一个都没勾就不写 communityFactions、官方派系一个都没去掉就不写 excludedFactions，这样的局和以前的一模一样。
  * 勾了自制派系（u-…）：它们的记录抄进 customFactions（快照），本地试玩的存档靠它读档；联机时服务器自己从数据库抄，不用网页给的
  */
+/** 这局进随机池的 DIY 宫殿：开关开着时，名单里没被去掉的那几个；关着就是空的 */
+export function communityPalacePicks(rules: Pick<FactionRules, "diyPalaces" | "diyPalacesOff">): PalaceTileId[] {
+    if (!rules.diyPalaces) return [];
+    return registeredPalaces().filter((id) => !rules.diyPalacesOff.includes(id));
+}
+
 export function rulesToOptions(
     rules: FactionRules,
-): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "communityFactions" | "excludedFactions" | "customFactions"> {
+): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "communityFactions" | "communityPalaces" | "excludedFactions" | "customFactions"> {
     const community = communityPicks(rules);
+    const palaces = communityPalacePicks(rules);
     const excluded = excludedPicks(rules);
     const custom = customRecords(community.filter((id) => id.startsWith("u-")));
     const diy = rules.diyBalance || rules.diyPyc;
@@ -132,6 +144,7 @@ export function rulesToOptions(
         ...(diyFactions !== undefined ? { diyFactions } : {}),
         ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
         ...(community.length > 0 ? { communityFactions: community } : {}),
+        ...(palaces.length > 0 ? { communityPalaces: palaces } : {}),
         ...(custom.length > 0 ? { customFactions: custom } : {}),
     };
 }
@@ -158,6 +171,12 @@ const COMMUNITY: Switch = {
     key: "community",
     name: "民间派系",
     text: "玩家自己设计的派系。开了以后，下面勾着的派系和官方派系一起洗进随机池，能不能抽到看运气。规则以每个派系自己的说明为准。分两栏：“民间”是内置的和在派系工坊里收录了的，默认都勾着；“未收录”是派系工坊里存着、还没收录的，默认不勾，想试哪个自己勾",
+};
+
+const DIY_PALACES: Switch = {
+    key: "diyPalaces",
+    name: "DIY 宫殿",
+    text: "出自《DIY宫殿能力板等202612》第 1 页的 21 块民间 DIY 宫殿板块。开了以后，可以自行勾选要把哪些 DIY 宫殿加入本局宫殿随机池（和官方/扩展宫殿一起随机；全摆轮抽时全部摆出）。一个都不勾，这局就和不开这个开关一样。可在组件图鉴「民间 → 宫殿板块」查看所有 DIY 宫殿的卡图和完整说明",
 };
 
 const OFFICIAL_PICK: Switch = {
@@ -236,6 +255,7 @@ export function rulesHelp(): HelpSection[] {
         const own = factionModule(id)?.text.lines ?? [];
         return (own.length > 0 ? own : factionAbilityLines(id, { playerCount: 4 })).join("；") || "没有特别的能力";
     };
+    const palaces = registeredPalaces();
     return [
         { title: "扩展", items: [SHIPS, EXPANSION] },
         { title: "派系规则", note: "三个都不开，就是官方规则书和基础版创新板块", items: [...SWITCHES, ...DIY_NOTES] },
@@ -244,6 +264,15 @@ export function rulesHelp(): HelpSection[] {
             title: "民间派系",
             note: `${COMMUNITY.text}。一个都不勾，这局就和不开这个开关一样`,
             items: community.map((id) => ({ name: factionName(id) + (unadopted.includes(id) ? "（未收录）" : ""), text: describe(id) })),
+        }]),
+        ...(palaces.length === 0 ? [] : [{
+            title: "DIY 宫殿",
+            note: DIY_PALACES.text,
+            items: palaces.map((id) => {
+                const mod = palaceModule(id)!;
+                const inc = describeBundle(mod.income);
+                return { name: mod.text.name, text: `${mod.text.effect}${inc ? `；收入：${inc}` : ""}` };
+            }),
         }]),
     ];
 }
@@ -301,6 +330,11 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
     const officialIn = official.filter((id) => !value.officialOff.includes(id));
     const setOfficialOff = (off: string[]) => onChange({ ...value, officialOff: off });
     const toggleOfficial = (id: string, on: boolean) => setOfficialOff(on ? value.officialOff.filter((x) => x !== id) : [...value.officialOff, id]);
+    // DIY 宫殿的勾选名单（显示中文名称）
+    const allPalaces = registeredPalaces();
+    const pickedPalaces = allPalaces.filter((id) => !value.diyPalacesOff.includes(id));
+    const setPalacesOff = (off: number[]) => onChange({ ...value, diyPalacesOff: off });
+    const togglePalace = (id: PalaceTileId, on: boolean) => setPalacesOff(on ? value.diyPalacesOff.filter((x) => x !== id) : [...value.diyPalacesOff, id]);
     return (
         <fieldset className="rules">
             <legend>扩展和派系规则</legend>
@@ -310,6 +344,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                 {SWITCHES.map(one)}
                 {one(OFFICIAL_PICK)}
                 {community.length + unadopted.length > 0 && one(COMMUNITY)}
+                {allPalaces.length > 0 && one(DIY_PALACES)}
             </div>
             {needLogin && (
                 <p className="muted community-login">
@@ -417,6 +452,25 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                             </details>
                         );
                     })}
+                </div>
+            )}
+            {allPalaces.length > 0 && value.diyPalaces && (
+                <div className="community-picks">
+                    <p className="community-picks-head">
+                        <span>进宫殿池的 DIY 宫殿：{pickedPalaces.length} / {allPalaces.length}</span>
+                        <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={pickedPalaces.length === allPalaces.length} onClick={() => setPalacesOff([])}>全选</button>
+                        <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={pickedPalaces.length === 0} onClick={() => setPalacesOff([...allPalaces])}>全不选</button>
+                    </p>
+                    <ul>
+                        {allPalaces.map((id) => (
+                            <li key={id}>
+                                <label className="community-pick" title={palaceTitle(id)}>
+                                    <input type="checkbox" checked={!value.diyPalacesOff.includes(id)} onChange={(e) => togglePalace(id, e.target.checked)} />
+                                    <b>{palaceName(id)}</b>
+                                </label>
+                            </li>
+                        ))}
+                    </ul>
                 </div>
             )}
         </fieldset>

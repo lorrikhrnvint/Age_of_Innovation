@@ -9,6 +9,7 @@ import { occupiedError } from "./chrono.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { isInReach } from "./reach.js";
 import { addBundles, negateBundle, payResources } from "./resources.js";
+import { isCoastal, shipReachSet } from "./ships.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { terrainDistance } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -30,6 +31,8 @@ export function validateNeutralBuilding(state: GameState, seat: Seat, hex: HexId
     if (d.seat !== seat) return "not-your-decision";
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move"; // 不存在的格子，或者是河流
+    // 船扩创新板块 22 船坞：中立船坞只能建造在沿河地形格
+    if (d.structure === "shipyard" && !isCoastal(state, hex)) return "invalid-choice";
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块
     if (occupied !== null) return occupied;
     if (flight && tunnel) return "bad-move";
@@ -37,7 +40,7 @@ export function validateNeutralBuilding(state: GameState, seat: Seat, hex: HexId
         if (state.phase !== "actions") return "invalid-choice"; // 开局拿到的中立建筑不能飞、不能挖
         const error = tunnel ? validateTunnel(state, seat, hex) : validateFlight(state, seat, hex);
         if (error !== null) return error;
-    } else if (!isInReach(state, seat, hex)) {
+    } else if (!isInReach(state, seat, hex) && !shipReachSet(state, seat).has(hex)) {
         return "not-in-reach";
     }
     const cost = addBundles(neutralBuildingCost(state, seat, hex), tunnel ? { tools: tunnelTools(state, seat) } : {});

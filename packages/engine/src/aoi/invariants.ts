@@ -42,10 +42,13 @@ export function invariantErrors(state: GameState): string[] {
                 .filter((s) => s.owner === p.seat && s.type === b && !s.neutral).length;
             check(p.buildingsLeft[b] + onMap === BUILDINGS_TOTAL[b], `${who} 的${b}数不对`);
         }
-        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 = 7
+        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 + 永久附楼上 = 7
         const onBoard = DISCIPLINES.reduce((n, d) => n + state.board.scholarSpaces[d].filter((s) => s === p.seat).length, 0);
         const onChrono = Object.values(state.hexes).filter((h) => h.chrono === p.seat).length;
-        check(p.scholars + p.scholarsInSupply + onBoard + onChrono === SCHOLARS_TOTAL, `${who} 的学者数不对`);
+        const onScholarAnnex = Object.values(state.hexes)
+            .flatMap((h) => structuresOn(h))
+            .filter((s) => s.owner === p.seat && s.scholarAnnex === true).length;
+        check(p.scholars + p.scholarsInSupply + onBoard + onChrono + onScholarAnnex === SCHOLARS_TOTAL, `${who} 的学者数不对`);
         // 桥：手上 + 地图上的木桥 = 3（白桥不占名额）
         const bridges = state.bridges.filter((b) => b.owner === p.seat && b.neutral !== true).length;
         check(p.bridges + bridges === BRIDGES_TOTAL, `${who} 的桥数不对`);

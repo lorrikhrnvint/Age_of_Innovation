@@ -17,6 +17,7 @@ import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { decisionGroup, focusDecision } from "./decide.js";
 import { factionActions, factionChoices } from "./extension.js";
+import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, setupPieceChoices } from "./setup.js";
 import { innovationCost } from "./innovation.js";
 import { validateMove } from "./move.js";
@@ -99,14 +100,23 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
             return [decide({ kind: "tradeBox", accept: true }), decide({ kind: "tradeBox", accept: false })];
         case "shipPayBox":
             return [decide({ kind: "shipPayBox", accept: true }), decide({ kind: "shipPayBox", accept: false })];
-        case "spades":
-            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
+        case "spades": {
+            const p = state.players[d.seat];
+            const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
+            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具/金币改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
             return [
                 ...landHexes(state).flatMap((hex) => {
-                    const hows = [
+                    const distance = terrainDistance(state.hexes[hex].terrain, p.homeTerrain);
+                    const paidBuild = Math.max(0, distance - d.spades);
+                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number }[] = [
                         { build: false }, { build: true }, { build: false, toHome: true },
                         ...Array.from({ length: Math.max(0, d.spades - 1) }, (_, i) => ({ build: false, use: i + 1 })),
                     ];
+                    if (canCoinSpade && paidBuild > 0) {
+                        for (let cs = 1; cs <= paidBuild; cs++) {
+                            hows.push({ build: true, coinSpades: cs }, { build: false, toHome: true, coinSpades: cs });
+                        }
+                    }
                     return hows.flatMap((how) => [
                         decide({ kind: "spades", hex, ...how }),
                         decide({ kind: "spades", hex, ...how, flight: true }),
@@ -115,6 +125,7 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 }),
                 decide({ kind: "spades", skip: true }),
             ];
+        }
         case "bridge":
             return [
                 ...bridgeOptions(state, d.seat, d.overLand === true).map(({ a, b }) => decide({ kind: "bridge", a, b })),
@@ -181,7 +192,7 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
         case "shipPlace":
             return d.options.map((hex) => decide({ kind: "shipPlace", hex }));
         case "clearShipMoveX":
-            // 船扩 81 版起：4 箱拿掉一处"船只移动"上的叉，戴着叉的那几处各一个
+            // 船扩 82 版起：4 箱拿掉一处"船只移动"上的叉，戴着叉的那几处各一个
             return d.options.map((source) => decide({ kind: "clearShipMoveX", source }));
         case "bookPay":
             // 船扩：09 号牌付书（颜色自己挑）——把够付的各种分法都列出来
@@ -200,6 +211,8 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 ...d.options.map(([a, b]) => decide({ kind: "swapBuilding", a, b })),
                 decide({ kind: "swapBuilding", skip: true }),
             ];
+        case "palace":
+            return palaceChoices(state, d).map((c) => decide({ kind: "palace", value: c.value }));
         default: {
             const unhandled: never = d;
             throw new Error(`没处理的决定：${JSON.stringify(unhandled)}`);
@@ -214,24 +227,31 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
 
     // 改造并建造：每个空的陆地格，改 1 铲、2 铲……一直到改成家园地形；改好了可以顺带建工坊。
     // 每一种都再列一条飞过去的（宫殿板块 9）、一条挖隧道过去的（鼹鼠）
+    const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
     for (const hex of landHexes(state)) {
         const h = state.hexes[hex];
         if (occupiedError(state, seat, hex) !== null) continue;
         const distance = terrainDistance(h.terrain, p.homeTerrain);
-        for (let spades = 0; spades <= distance; spades++) {
-            if (spades > 0) {
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false, flight: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: false, tunnel: true });
+        const buildDiscount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
+        const buildSpades = Math.max(0, distance - buildDiscount);
+        const hasShip = shipNextTo(state, seat, hex) !== null;
+        const pushWays = (spades: number, build: boolean) => {
+            const maxCs = canCoinSpade ? spades : 0;
+            for (let cs = 0; cs <= maxCs; cs++) {
+                const extra = cs > 0 ? { coinSpades: cs } : {};
+                moves.push({ t: "terraformAndBuild", hex, spades, build, ...extra });
+                moves.push({ t: "terraformAndBuild", hex, spades, build, flight: true, ...extra });
+                moves.push({ t: "terraformAndBuild", hex, spades, build, tunnel: true, ...extra });
+                // 船扩：这一格旁边有自己的帆船时，还可以退掉一艘船，把工坊的花费（1 工具、2 金币）免掉（连飞/挖隧道也支持）
+                if (build && hasShip) {
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, shipPay: true, ...extra });
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, flight: true, shipPay: true, ...extra });
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, tunnel: true, shipPay: true, ...extra });
+                }
             }
-            if (spades === distance) {
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true, flight: true });
-                moves.push({ t: "terraformAndBuild", hex, spades, build: true, tunnel: true });
-                // 船扩：这一格旁边有自己的帆船时，还可以退掉一艘船，把工坊的花费（1 工具、2 金币）免掉
-                if (shipNextTo(state, seat, hex) !== null) moves.push({ t: "terraformAndBuild", hex, spades, build: true, shipPay: true });
-            }
-        }
+        };
+        for (let spades = 1; spades <= distance; spades++) pushWays(spades, false);
+        pushWays(buildSpades, true);
     }
     // 升级：自己的每座建筑，升成每一种。拆过的格子（改造家）永久不能升级，不列
     for (const hex of landHexes(state)) {
@@ -291,7 +311,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     // 宫殿板块的特殊行动；3、4 对自己的每座建筑各列一条（4 还可以不填 hex，放弃升级）
     const palace = activePalace(p);
     const special = palace === null ? undefined : palaceTileDef(palace, state.options).special;
-    if (special !== undefined) {
+    if (palace !== null && palaceModule(palace)?.special !== undefined) {
+        moves.push({ t: "specialAction", source: `palace:${palace}` });
+    } else if (special !== undefined) {
         const source = `palace:${palace}`;
         if (special.orSailing !== undefined) {
             // 二选一（宫殿板块 2 的 DIY 版）：两种选法各一条
@@ -328,14 +350,11 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     }
     moves.push({ t: "sacrificePower", times: 1 });
     // 船厂兑换（船扩）：回合开始时、做主行动之前，6 项里能做的都列出来（每回合最多 1 次）。
-    // 第 3 项（4 箱）：81 版起只拿掉一处"船只移动"上的叉（能拿的至少有一处才列出这一项，
-    // 拿到以后另排 clearShipMoveX 决策挑哪一处）；80 版及更早还是二选一：拿船 / 拿掉船厂面板那个叉。
-    // "拿掉叉"本来就是给这一轮已经做过船只移动的人用的：主行动用掉了也列
-    if (state.turn!.shipExchangeUsed !== true) {
-        const afterMain = state.turn!.mainActionDone;
+    // 第 3 项（4 箱）：82 版起只拿掉一处"船只移动"上的叉；81 版及更早还是二选一：拿船 / 拿掉船厂面板那个叉
+    if (state.turn!.shipExchangeUsed !== true && !state.turn!.mainActionDone) {
         for (const option of SHIP_OPTION_IDS) {
             if (option !== 3) {
-                if (!afterMain) moves.push({ t: "shipExchange", option });
+                moves.push({ t: "shipExchange", option });
                 continue;
             }
             if (clearXOnly(state)) {
@@ -343,7 +362,6 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
                 continue;
             }
             for (const pick of shipExchangePicks(state, seat)) {
-                if (afterMain && pick !== "clearX") continue;
                 moves.push({ t: "shipExchange", option: 3, pick });
             }
         }
@@ -376,10 +394,14 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         for (const id of state.board.bookActionsUsed) moves.push({ t: "unlock", space: { kind: "book", id } });
         for (const source of p.specialsUsed) moves.push({ t: "unlock", space: { kind: "special", source } });
     }
-    // 登记的派系（M7-1）的专属行动：模块列出来的每一种选法
+    // 登记的派系（M7-1）和登记的宫殿的专属行动：模块列出来的每一种选法
     for (const a of factionActions(state, seat)) {
         if (a.options === undefined) moves.push({ t: "factionAction", action: a.action });
         else for (const o of a.options) moves.push({ t: "factionAction", action: a.action, args: o.args });
+    }
+    for (const a of palaceActions(state, seat)) {
+        if (a.options === undefined) moves.push({ t: "palaceAction", action: a.action });
+        else for (const o of a.options) moves.push({ t: "palaceAction", action: a.action, args: o.args });
     }
     return moves;
 }

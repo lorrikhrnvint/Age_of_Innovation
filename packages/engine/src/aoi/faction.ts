@@ -4,7 +4,7 @@
 //  - 奥马尔（DIY）建大学时的"塔和行会对调"：决策 swapTower
 // 别的派系能力写在用到它的地方：圣者在 round.ts（科学奖励），魔术师在 powerActions.ts，
 // 哲学家、通灵者的特殊行动在 specialActions.ts。
-import { competencyOptions, competencyPosition } from "./competency.js";
+import { bonusTileBook, competencyOptions, competencyPosition } from "./competency.js";
 import { BUILDINGS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { innovationDef } from "./content/innovations.js";
@@ -69,10 +69,12 @@ export function factionTriggers(state: GameState, events: GameEvent[], beforePha
         const def = factionOf(next, e.seat);
         const id = `faction-${state.version}-${out.length}`;
         if (e.type === "terraformed" && def.perSpade !== undefined) {
-            gain(e.seat, scaleBundle(def.perSpade, terrainDistance(e.from, e.to)), id);
+            const used = e.spades ?? terrainDistance(e.from, e.to);
+            if (used > 0) gain(e.seat, scaleBundle(def.perSpade, used), id);
         }
         if (e.type === "terraformed" && def.perSpadeLevels !== undefined) {
-            levelChoices(e.seat, def.perSpadeLevels * terrainDistance(e.from, e.to), index, "spade");
+            const used = e.spades ?? terrainDistance(e.from, e.to);
+            if (used > 0) levelChoices(e.seat, def.perSpadeLevels * used, index, "spade");
         }
         if (e.type === "built" && e.structure === "workshop" && def.riverWorkshop !== undefined
             && beforePhase !== "setup" && isRiverside(geometryOf(next), e.hex)) {
@@ -277,8 +279,10 @@ export function applyLibellasTile(state: GameState, seat: Seat, tile: LibellasTi
     const advanced = advanceScience(taken, seat, d.discipline, 1);
     const gain = addBundles({ books: { [d.discipline]: 1 } }, def.gain);
     const { player } = gainResources(advanced.state.players[seat], gain);
+    const withPlayer: GameState = { ...advanced.state, players: advanced.state.players.map((p) => (p.seat === seat ? player : p)) };
+    const extraBook = bonusTileBook(withPlayer, seat, `${tile}-${state.version}-bonusBook`);
     return {
-        state: { ...advanced.state, players: advanced.state.players.map((p) => (p.seat === seat ? player : p)) },
+        state: extraBook.state,
         events: [
             { type: "tileTaken", seat, tile, kind: "libellas" },
             ...advanced.events,

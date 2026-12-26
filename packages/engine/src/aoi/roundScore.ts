@@ -5,6 +5,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { activePalace } from "./palace.js";
+import { activePalaceModule } from "./palaceExtension.js";
 import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./content/roundScores.js";
 import { LAST_ROUND } from "./constants.js";
 import { neighbors } from "./map.js";
@@ -47,7 +48,7 @@ export function scoreActions(geo: MapGeometry, e: GameEvent): Partial<Record<Sco
         case "downgraded": // 学校变回行会（宫殿板块 3）也算建了一座行会
             return buildingAction(e.to);
         case "terraformed":
-            return { spade: terrainDistance(e.from, e.to) }; // 改造了几步就是用了几把铲子
+            return { spade: e.spades ?? terrainDistance(e.from, e.to) }; // 改造了几步就是用了几把铲子（减铲时以实际用铲数为准）
         case "science":
             return { level: e.to - e.from };
         case "scholarSent":
@@ -87,8 +88,8 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
     const final = state.round === LAST_ROUND ? FINAL_ROUND_SCORES[state.board.finalRoundScore] : null;
     let players = state.players;
     const scored: GameEvent[] = [];
-    /** 船扩"城市得船"：拿着这块回合奖励板块组出城市时，要下水几艘帆船（排决策） */
-    const shipsWanted: { seat: Seat; count: number }[] = [];
+    /** 船扩"城市得船"：拿着这块回合奖励板块组出城市时，要下水几艘帆船（按座位汇总，避免同一步组 2 座城生成重复决策编号） */
+    const shipsWanted = new Map<Seat, number>();
     for (const e of events) {
         if (!("seat" in e)) continue;
         // 回合奖励板块"城市得船"（船扩）：每组成一座城市 2 分 + 1 艘帆船（不算进 ScoreAction）
@@ -100,7 +101,7 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
                     players = addVp(players, e.seat, cityFound.vp);
                     scored.push({ type: "resources", seat: e.seat, delta: { vp: cityFound.vp }, reason: "bonusTileAction" });
                 }
-                if (cityFound.ships > 0) shipsWanted.push({ seat: e.seat, count: cityFound.ships });
+                if (cityFound.ships > 0) shipsWanted.set(e.seat, (shipsWanted.get(e.seat) ?? 0) + cityFound.ships);
             }
         }
         const done = scoreActions(geo, e);
@@ -128,6 +129,11 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             players = addVp(players, e.seat, fromPalace);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalace }, reason: "palaceAction" });
         }
+        const fromPalaceExtra = activePalaceModule(players[e.seat])?.extraActionVp?.(state, e.seat, done) ?? 0;
+        if (fromPalaceExtra > 0) {
+            players = addVp(players, e.seat, fromPalaceExtra);
+            scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalaceExtra }, reason: "palaceAction" });
+        }
         for (const c of players[e.seat].competencies) {
             const action = COMPETENCIES[c].action;
             const fromCompetency = action === undefined ? 0 : (done[action.action] ?? 0) * action.vp;
@@ -137,11 +143,11 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             }
         }
     }
-    if (scored.length === 0 && shipsWanted.length === 0) return { state, events: [] };
+    if (scored.length === 0 && shipsWanted.size === 0) return { state, events: [] };
     const after: GameState = { ...state, players };
     // 船扩"城市得船"：船照通常规则摆到码头旁边的河流格，一艘一个决策；放不下（没码头、河格占满、供应堆没船）
     // 就一艘也不下水，分数照样拿
-    const ships = shipsWanted.flatMap(({ seat, count }) => shipDecisions(
+    const ships = [...shipsWanted.entries()].flatMap(([seat, count]) => shipDecisions(
         { ...after, players }, seat, count, `cityShip-${state.version}-${seat}`,
     ));
     return {

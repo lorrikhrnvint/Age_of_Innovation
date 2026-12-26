@@ -9,11 +9,15 @@
 // 重放这些老对局时必须照旧（不然同一个存档读出来会凭空少掉一堆板块），所以老版本一律算开着。
 import { CONTRACT_VERSION, type GameState, type SetupOptions } from "./types.js";
 
-/** 船扩开关从这一版开始生效（79 版以前的存档没有这一项，照旧算开着） */
-export const SHIPS_CONTRACT = 79;
+/** 船扩最早进入本分支的版本（51 及以前是主干的老存档，当时完全没有船扩） */
+export const SHIPS_FIRST_CONTRACT = 52;
 
-/** 这一局开不开船扩：79 版起看 options.ships（写了 false 才是关），更早的版本一律开着 */
+/** 船扩开关从这一版开始生效（52~79 版没有 ships 这一项，那时候船扩在分支上恒开） */
+export const SHIPS_CONTRACT = 80;
+
+/** 这一局开不开船扩：51 及更早的老存档一律关；52~79 版恒开；80 版起看 options.ships（写了 false 才是关） */
 export function shipsEnabled(options: Pick<SetupOptions, "ships">, contractVersion = CONTRACT_VERSION): boolean {
+    if (contractVersion < SHIPS_FIRST_CONTRACT) return false;
     return contractVersion >= SHIPS_CONTRACT ? options.ships !== false : true;
 }
 

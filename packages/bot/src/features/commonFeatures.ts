@@ -9,8 +9,8 @@ import {
     DIY_BOOK_ACTIONS, DIY_BONUS_TILES, DIY_COMPETENCIES, DIY_FACTIONS, DIY_PALACE_TILES,
     DIY_PALACE_TILE_INCOME, FACTION_IDS, FINAL_ROUND_SCORE_IDS_BASE, INNOVATIONS_BASE, INNOVATION_IDS,
     LAST_ROUND, PALACE_TILE_IDS, PLANNING_IDS, ROUND_SCORE_TILES, SCIENCE_KEY_THRESHOLD,
-    activePalace, bonusTileDef, geometryOf, incomeOf, isAdjacent, largestArea, reachRange,
-    resourceValue, scienceBonusOf, toolsPerSpade,
+    activePalace, bonusTileDef, expansionOf, geometryOf, incomeOf, isAdjacent, largestArea, reachRange,
+    resourceValue, scienceBonusOf, shipsOf, toolsPerSpade,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type FactionId, type GameState,
     type HexId, type InnovationId, type OfficialFactionId, type PalaceTileId, type PowerActionId,
     type Seat, type SetupOptions,
@@ -98,9 +98,10 @@ export function confidenceAlpha(state: GameState): number {
     const opt = state.options;
     if (opt.playerCount !== 4) return 0.65;
     if (opt.mapId !== "aoi-base") return 0.65;
-    if (opt.expansion === true) return 0.65;
+    if (opt.expansion === true || opt.ships === true) return 0.65;
     if (opt.diyBalance === true || opt.diyTiles === true) return 0.65;
     if (opt.diyFactions !== undefined && Object.keys(opt.diyFactions).length > 0) return 0.65;
+    if ((opt.communityPalaces?.length ?? 0) > 0) return 0.65;
     for (const p of state.players) {
         if (!BASE_FACTION_SET.has(p.faction)) return 0.65;
         if (p.free?.resources === true || p.free?.tracks === true) return 0.65;

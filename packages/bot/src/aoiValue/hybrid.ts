@@ -75,16 +75,16 @@ function clamp01(v: number): number {
 
 /**
  * 计算 AoI-Value 在当前局面下的融合权重 λ(state) ∈ [0, 1]：
- *  - 5 人局或非 aoi-base 大地图：返回 0（完全由 AI+ 评估）
+ *  - 支持 2~5 人局以及 aoi-base / aoi-small 地图；不支持的地图或非法座位数返回 0（退回 AI+）
  *  - 标准 4 人基础/强化包局（confidenceAlpha === 1.0）：按 baseLambda ± lateSlope 分轮次取值
- *  - 2~3 人局或开启扩展 / DIY / 民间派系（confidenceAlpha < 1.0）：乘 variantScale 降权（pureRaw 模式下恒为 1）
+ *  - 2~3 人 / 5 人局或开启扩展 / DIY / 民间派系（confidenceAlpha < 1.0）：乘 variantScale 降权（pureRaw 模式下恒为 1）
  */
 export function aoiValueBlendWeight(
     state: GameState,
     params: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
 ): number {
     const supportedMap = state.options.mapId === "aoi-base" || state.options.mapId === "aoi-small";
-    if (state.players.length < 2 || state.players.length > 4 || !supportedMap) return 0;
+    if (state.players.length < 2 || state.players.length > 5 || !supportedMap) return 0;
     if (params.pureRaw === true) return 1;
     const rawRound =
         state.round <= 2 ? params.baseLambda - params.lateSlope :
@@ -98,7 +98,7 @@ export function aoiValueBlendWeight(
 function relativeFinalScore(state: GameState, seat: Seat, oppWeight: number): number | null {
     const scores = scoresNow(state);
     const n = scores.length;
-    if (n < 2 || n > 4) return null;
+    if (n < 2 || n > 5) return null;
     const my = scores[seat] ?? 0;
     if (oppWeight === 0) return my;
     let oppSum = 0;
@@ -133,7 +133,7 @@ export function evaluateAoiValueRelative(
     }
     const n = cur.players.length;
     const supportedMap = cur.options.mapId === "aoi-base" || cur.options.mapId === "aoi-small";
-    if (n < 2 || n > 4 || !supportedMap || cur.phase !== "actions") {
+    if (n < 2 || n > 5 || !supportedMap || cur.phase !== "actions") {
         return null;
     }
     // 开启对手牵制权重（oppWeight > 0）时，先模拟结算挂在 pending 里的对手付费吸能，避免对送能代价失明
@@ -240,8 +240,17 @@ export function finishTurnForAoiValue(
     const isPureRaw = blend.pureRaw === true;
     let s = state;
     let move = last;
+    // 同一回合船只移动推演中记住每艘船已经踩过的格子，防止在两格河之间来回震荡烧光碗 III 能量
+    const visitedShipHex = new Set<string>();
+    const recordShips = (st: GameState) => {
+        if (st.turn?.shipMoveActive !== true) return;
+        for (const [k, hex] of Object.entries(st.players[seat]?.shipPos ?? {})) visitedShipHex.add(`${k}:${hex}`);
+    };
+    recordShips(s);
     for (let step = 0; step < MAX_TURN_STEPS && !endsTurn(move) && myMove(s, seat); step++) {
-        const nonFree = getLegalMoves(s, seat).filter((m) => !FREE.includes(m.t));
+        recordShips(s);
+        const rawNonFree = getLegalMoves(s, seat).filter((m) => !FREE.includes(m.t));
+        const nonFree = rawNonFree.filter((m) => !(m.t === "shipMove" && visitedShipHex.has(`${m.ship}:${m.to}`)));
         if (nonFree.length === 0) break;
         if (nonFree.length === 1) {
             const only = tryApply(s, seat, nonFree[0]);
@@ -273,6 +282,7 @@ export function finishTurnForAoiValue(
         if (best === null) break;
         s = best.state;
         move = best.move;
+        if (move.t === "shipMove") visitedShipHex.add(`${move.ship}:${move.to}`);
     }
     return s;
 }
@@ -308,7 +318,7 @@ export function scoreTurnAoiValue(
     const raw = moves.filter((m) => !FREE.includes(m.t));
     // 船扩补丁第一层：地图上一艘自己的船都没有时点「船只移动」只是白扔主行动，直接不进候选
     const filtered = blend.shipPatch === true
-        ? raw.filter((m) => !isWastedShipMove(state, seat, m.t))
+        ? raw.filter((m) => !isWastedShipMove(state, seat, m))
         : raw;
     const candidates = filtered.length > 0 ? filtered : raw;
     for (const move of candidates.length > 0 ? candidates : moves) {

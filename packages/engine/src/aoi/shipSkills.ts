@@ -8,12 +8,14 @@
 import { BOX_MAX, DISCIPLINES, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX, SHIPS_TOTAL } from "./constants.js";
 import { chronoDecision } from "./chrono.js";
 import { canGetShip, dockRiverHexes } from "./docks.js";
+import { neighbors } from "./map.js";
+import { geometryOf } from "./reach.js";
 import { advanceTrackFree } from "./tracks.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { negateBundle, payResources } from "./resources.js";
 import { seedFromString, shuffle } from "./rng.js";
 import type {
-    Decision, Discipline, GameEvent, GameState, PlayerState, ResourceBundle, RuleError, Seat, ShipSkillId,
+    Decision, Discipline, GameEvent, GameState, HexId, PlayerState, ResourceBundle, RuleError, Seat, ShipSkillId,
 } from "./types.js";
 
 // 船厂技能板块的编号（01 ~ 10）定义在 types.ts 里（PlayerState 要用），这里照旧导出，别处从哪都能拿
@@ -44,7 +46,7 @@ export interface ShipSkillDef {
     /** 一次性：航行轨免费前进几级 */
     sailing: number;
     /** 一次性另外给的东西 */
-    oneTime?: { ships?: number; books?: number; chrono?: true };
+    oneTime?: { ships?: number; books?: number; levels?: number; chrono?: true };
     /** 每轮收入阶段另外给的东西 */
     income?: { ships?: number; books?: number };
     /** 一句话说清这块牌（鼠标停上去、日志里用） */
@@ -112,8 +114,8 @@ export const SHIP_SKILLS: Record<ShipSkillId, ShipSkillDef> = {
     "10": {
         id: "10", name: "学科降 4 级换 2 船",
         cost: {}, dropLevels: 4, ships: 2, sailing: 1,
-        oneTime: { books: 1 },
-        text: "特殊行动：某一门学科降 4 级（不足 4 级不能降；降完不到 7 级就把用掉的钥匙还回来）→ 2 艘帆船；建好船厂：航行 +1、1 本书；每用 1 艘船多拿 1 本书",
+        oneTime: { levels: 1 },
+        text: "特殊行动：某一门学科降 4 级（不足 4 级不能降）→ 2 艘帆船；建好船厂：航行 +1、任选学科前进 1 级；每用 1 艘船任选学科前进 1 级",
     },
 };
 
@@ -202,16 +204,20 @@ export function validateShipSkillAction(state: GameState, seat: Seat): RuleError
  * 这些帆船下水的决策：一艘一个（和 4 箱换 1 船一样，放到码头旁边的河里）。
  * 供应堆里不够、没有码头、码头旁边没有河格时一艘都拿不到（牌照做，船拿不到）
  */
-export function shipDecisions(state: GameState, seat: Seat, count: number, idBase: string): Decision[] {
+export function shipDecisions(
+    state: GameState, seat: Seat, count: number, idBase: string, riversOverride?: HexId[],
+): Decision[] {
     if (count <= 0) return [];
     const p = state.players[seat];
-    if (!canGetShip(state, seat)) return [];
-    const rivers = dockRiverHexes(state, seat);
+    if (riversOverride === undefined && !canGetShip(state, seat)) return [];
+    const rivers = riversOverride ?? dockRiverHexes(state, seat);
     if (rivers.length === 0) return [];
-    // 能下水的船：供应堆里现有的，再加上"版图上还空着的船位"——船位满了（3 艘 / 25 号的 5 艘都在版图）就一艘也放不下
+    // 能下水的船：供应堆里现有的，再加上"版图上还空着的船位"（扣掉队列里已经排着等下水的 shipPlace）
+    const queued = state.pending.filter((d) => d.seat === seat && d.kind === "shipPlace").length;
     const slots = Math.max(SHIPS_TOTAL, p.shipSlots ?? SHIPS_TOTAL);
-    const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length);
-    const n = Math.min(count, p.ships ?? 0, free);
+    const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length - queued);
+    const supply = Math.max(0, (p.ships ?? 0) - queued);
+    const n = Math.min(count, supply, free);
     return Array.from({ length: n }, (_, i): Decision => ({ id: `${idBase}-${i}`, seat, kind: "shipPlace", options: rivers }));
 }
 
@@ -325,7 +331,7 @@ export function validateScienceDrop(state: GameState, seat: Seat, discipline: Di
 
 /**
  * 降级：一门学科掉 levels 级（最低 0 级）。
- * 降到 7 级及以下时，当初越过 7 级用掉的那把钥匙还回来（keys +1）；
+ * p.keys 存的是拥有的城市钥匙总数（scienceCap 动态统计 > 7 级的学科数），所以降到 7 级及以下后这把钥匙自动腾出来，不改 p.keys；
  * 从 12 级掉下来的，把 12 级那格让出来
  */
 export function applyScienceDrop(state: GameState, seat: Seat, discipline: Discipline): Applied {
@@ -341,7 +347,6 @@ export function applyScienceDrop(state: GameState, seat: Seat, discipline: Disci
     const next: PlayerState = {
         ...p,
         science: { ...p.science, [discipline]: to },
-        keys: keyBack ? p.keys + 1 : p.keys,
     };
     return {
         state: {
@@ -360,7 +365,7 @@ export function applyScienceDrop(state: GameState, seat: Seat, discipline: Disci
  * 船厂建好：把这块牌上印的"1x"奖励发一次（航行轨免费前进 + 额外的东西）。
  * 已经发过的（shipSkillDone）不再发。没选板块、老对局没有这一项时什么都不做
  */
-export function shipSkillOnShipyard(state: GameState, seat: Seat): Applied {
+export function shipSkillOnShipyard(state: GameState, seat: Seat, hex?: HexId): Applied {
     const p = state.players[seat];
     const def = shipSkillDef(p);
     if (def === undefined || p.shipSkillDone === true) return { state, events: [] };
@@ -376,9 +381,19 @@ export function shipSkillOnShipyard(state: GameState, seat: Seat): Applied {
     }
     const decisions: Decision[] = [];
     const ships = def.oneTime?.ships ?? 0;
-    if (ships > 0) decisions.push(...shipDecisions(next, seat, ships, `shipSkill-${def.id}-ship-${state.version}`));
+    if (ships > 0) {
+        const geo = hex === undefined ? undefined : geometryOf(next);
+        const rivers = geo === undefined || hex === undefined
+            ? undefined
+            : neighbors(geo, hex).filter((n) => geo.byId[n]?.river === true).sort();
+        decisions.push(...shipDecisions(next, seat, ships, `shipSkill-${def.id}-ship-${state.version}`, rivers));
+    }
     const books = def.oneTime?.books ?? 0;
     if (books > 0) decisions.push({ id: `shipSkill-${def.id}-books-${state.version}`, seat, kind: "bookColor", count: books });
+    const levels = def.oneTime?.levels ?? 0;
+    for (let i = 0; i < levels; i++) {
+        decisions.push({ id: `shipSkill-${def.id}-science-${state.version}-${i}`, seat, kind: "scienceLevels", levels: 1 });
+    }
     if (def.oneTime?.chrono === true) decisions.push(chronoDecision(`shipSkill-${def.id}-chrono-${state.version}`, seat));
     const pending = decisions.length === 0 ? next.pending : [...decisions, ...next.pending];
     return { state: { ...next, pending }, events };
@@ -396,8 +411,8 @@ export function tradeBoxes(p: PlayerState | undefined): number {
     return hasShipSkill(p, "03") ? 1 : 0;
 }
 
-/** 10：每用 1 艘船（贸易、抵工坊花费）多拿几本书 */
-export function shipUseBooks(p: PlayerState | undefined): number {
+/** 10：每用 1 艘船（贸易、抵工坊花费）任选学科前进几级 */
+export function shipUseScience(p: PlayerState | undefined): number {
     return hasShipSkill(p, "10") ? 1 : 0;
 }
 

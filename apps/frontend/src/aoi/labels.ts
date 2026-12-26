@@ -5,7 +5,7 @@ import type {
     FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SetupOptions,
     StructureType, Terrain,
 } from "@aoi/engine/aoi";
-import { factionModule } from "@aoi/engine/aoi";
+import { factionModule, palaceModule } from "@aoi/engine/aoi";
 
 export const TERRAIN_NAME: Record<Terrain, string> = {
     desert: "沙漠", plains: "平原", swamp: "沼泽", lake: "湖泊",
@@ -252,8 +252,13 @@ export const PALACE_TILE_EFFECT_DIY: Partial<Record<PalaceTileId, string>> = {
     15: PALACE_TILE_EFFECT[15].replace("2 把免费铲子", "3 把免费铲子"),
 };
 
+/** 宫殿板块的名字：登记的 DIY 宫殿用它自己的中文名，其余写"宫殿板块 #N" */
+export function palaceName(id: PalaceTileId): string {
+    return palaceModule(id)?.text.name ?? `宫殿板块 #${id}`;
+}
+
 /** 宫殿板块的简短中文名（带编号），用于终局卡片等紧凑空间展示 */
-const PALACE_TILE_SHORT: Record<PalaceTileId, string> = {
+const PALACE_TILE_SHORT: Partial<Record<PalaceTileId, string>> = {
     1: "2工具",
     2: "2铲建房",
     3: "学校变行会",
@@ -282,14 +287,18 @@ const PALACE_TILE_SHORT_DIY: Partial<Record<PalaceTileId, string>> = {
     15: "3铲2桥2书",
 };
 
-/** 宫殿板块短名：例如 "#9 飞行" */
+/** 宫殿板块短名：登记的 DIY 宫殿用中文名，其余例如 "#9 飞行" */
 export function palaceShortName(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
+    const custom = palaceModule(id)?.text.name;
+    if (custom !== undefined) return custom;
     const short = (options.diyTiles === true ? PALACE_TILE_SHORT_DIY[id] : undefined) ?? PALACE_TILE_SHORT[id];
     return short ? `#${id} ${short}` : `#${id}`;
 }
 
-/** 宫殿板块的效果：开了"DIY 平衡"用 DIY 版，没开用官方的 */
+/** 宫殿板块的效果：登记的 DIY 宫殿用它自己的说明；开了"DIY 平衡"用 DIY 版，没开用官方的 */
 export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
+    const custom = palaceModule(id)?.text.effect;
+    if (custom !== undefined) return custom;
     return (options.diyTiles === true ? PALACE_TILE_EFFECT_DIY[id] : undefined) ?? PALACE_TILE_EFFECT[id];
 }
 
@@ -458,9 +467,9 @@ export const ROUND_SCORE_LABEL: Record<string, { action: string; science: string
     innovationLaw: { action: "每拿 1 个创新板块 +5 分", science: "法律每 2 级：3 能量" },
     // 船扩加的 4 块
     coloniseMedicine: { action: "每殖民 1 次（退 1 艘紧邻的船抵掉工坊的 1 工具 2 金币）+3 分", science: "医学每 4 级：1 艘帆船（照通常规则下水）" },
-    tradeMarkEngineering: { action: "每放置 1 个贸易标记 +2 分", science: "工程每 6 级：1 个解锁标记" },
+    tradeMarkEngineering: { action: "每放置 1 个贸易标记 +2 分", science: "工程每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
     cityLaw: { action: "每拿 1 个城市板块 +5 分", science: "法律每 4 级：1 艘帆船（照通常规则下水）" },
-    tradeMarkBanking: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：免费 1 级航海（照常拿新格子的奖励）" },
+    tradeMarkBanking: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：1 个解锁标记" },
 };
 
 /** 终局回合计分板块：盖在第 6 轮板块的右半边，第 6 轮时和那一轮的回合计分板块一起算分 */

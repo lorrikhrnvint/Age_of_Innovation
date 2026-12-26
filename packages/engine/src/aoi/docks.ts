@@ -12,9 +12,11 @@
  * 补放在 applyMove 里统一做（syncDocks），不用每条建造路径各自记账。
  */
 import type { Decision, DecisionChoice, GameEvent, GameState, HexId, PlayerState, RuleError, Seat } from "./types.js";
+import { SHIPS_TOTAL } from "./constants.js";
 import { geometryOf } from "./reach.js";
-import { around, hasShipyard, isCoastal } from "./ships.js";
+import { around, isCoastal } from "./ships.js";
 import { shipsOf } from "./rules.js";
+import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 
 /** 这个人所有临河的陆地建筑格（含船厂；一格两座建筑时按格算一次）。没开船扩的局没有码头这回事，一律空 */
@@ -28,27 +30,34 @@ export function dockOptions(state: GameState, seat: Seat): HexId[] {
     return result;
 }
 
-/** 船厂建在哪一格（没有船厂返回 undefined） */
-export function shipyardHex(state: GameState, seat: Seat): HexId | undefined {
-    if (!hasShipyard(state.players[seat])) return undefined;
+/** 这个人所有的船厂所在格（含创新板块 22 给的白色中立船厂、拆过的格子） */
+export function shipyardHexes(state: GameState, seat: Seat): HexId[] {
+    const out: HexId[] = [];
     for (const [hex, h] of Object.entries(state.hexes)) {
-        if (h.structure?.type === "shipyard" && h.structure.owner === seat) return hex;
+        if (structuresOn(h).some((s) => s.type === "shipyard" && s.owner === seat)) out.push(hex);
     }
-    return undefined;
+    return out;
+}
+
+/** 船厂建在哪一格（优先临河船厂；没有船厂返回 undefined） */
+export function shipyardHex(state: GameState, seat: Seat): HexId | undefined {
+    const yards = shipyardHexes(state, seat);
+    return yards.find((hex) => isCoastal(state, hex)) ?? yards[0];
 }
 
 /**
- * 这个人的码头压在哪几格：docks（创新板块 25 起一个人可以有好几个）加上老写法 dock；
- * 都没记但有一座临河船厂时算船厂那一格（船厂临河自动获得码头）。一座都没有就是空数组
+ * 这个人的码头压在哪几格：docks（创新板块 25 起一个人可以有好几个）加上老写法 dock，
+ * 再加上所有临河船厂（含中立船厂，规则：所有临河建成的船厂自动获得码头）。一座都没有就是空数组
  */
 export function dockHexes(state: GameState, p: PlayerState): HexId[] {
-    const marked = [...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])];
+    const marked = [...new Set([...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])])];
     const kept = marked.filter((hex) => {
         const h = state.hexes[hex];
-        return h?.structure?.owner === p.seat; // 压的建筑已经不在了（改造家拆掉）就不算
+        return structuresOn(h).some((s) => s.owner === p.seat) && isCoastal(state, hex);
     });
-    const yard = shipyardHex(state, p.seat);
-    if (yard !== undefined && isCoastal(state, yard) && !kept.includes(yard)) kept.push(yard);
+    for (const yard of shipyardHexes(state, p.seat)) {
+        if (isCoastal(state, yard) && !kept.includes(yard)) kept.push(yard);
+    }
     return kept;
 }
 
@@ -93,7 +102,11 @@ export function applyDock(state: GameState, seat: Seat, hex: HexId): Applied {
     const geo = geometryOf(placed.state);
     const rivers = around(geo, hex).filter((n) => geo.byId[n]?.river === true);
     if (rivers.length === 0) return placed;
-    const ships = Math.min(d.thenShips, placed.state.players[seat].ships ?? 0);
+    const p = placed.state.players[seat];
+    const queued = placed.state.pending.filter((x) => x.seat === seat && x.kind === "shipPlace").length;
+    const slots = Math.max(SHIPS_TOTAL, p.shipSlots ?? SHIPS_TOTAL);
+    const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length - queued);
+    const ships = Math.min(d.thenShips, Math.max(0, (p.ships ?? 0) - queued), free);
     const decisions: Decision[] = Array.from({ length: ships }, (_, i): Decision => ({
         id: `${d.id}-ship-${i}`, seat, kind: "shipPlace", options: rivers,
     }));
@@ -106,7 +119,7 @@ function withDock(state: GameState, seat: Seat, hex: HexId): GameState {
         ...state,
         players: state.players.map((p) => {
             if (p.seat !== seat) return p;
-            const docks = [...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])];
+            const docks = [...new Set([...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])])];
             if (docks.includes(hex)) return p;
             return { ...p, dock: p.dock ?? hex, docks: [...docks, hex] };
         }),
@@ -134,22 +147,21 @@ export function syncDocks(state: GameState): Applied {
         let pending = next.players[original.seat].pendingDocks ?? 0;
         const p = next.players[original.seat];
         const liveDock = new Set(dockHexes(next, p));
-        const hasMark = [...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])].some((hex) => liveDock.has(hex));
-        // 还没有压着码头标记的人先补 1 个（规则默认），再把欠下的那几个补上
-        let want = (hasMark ? 0 : 1) + pending;
-        while (want > 0) {
+        const hasMark = [...new Set([...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])])].some((hex) => liveDock.has(hex));
+        // 还没有压着默认码头标记的人先补 1 个（不消耗 pendingDocks），之后再逐个补欠下的额外码头标记
+        let needBase = !hasMark;
+        while (needBase || pending > 0) {
             const player = next.players[original.seat];
-            // 已经压着码头标记的那几格不能再压一个；临河船厂自动算码头，但还能把标记记上去
             const live = new Set(dockHexes(next, player));
-            const marked = new Set([...(player.docks ?? []), ...(player.dock === undefined ? [] : [player.dock])].filter((hex) => live.has(hex)));
+            const marked = new Set([...new Set([...(player.docks ?? []), ...(player.dock === undefined ? [] : [player.dock])])].filter((hex) => live.has(hex)));
             const options = dockOptions(next, original.seat).filter((hex) => !marked.has(hex));
             if (options.length === 0) break;
             const yard = shipyardHex(next, original.seat);
             const pick = yard !== undefined && options.includes(yard) ? yard : pickAmong(next, options);
             next = withDock(next, original.seat, pick);
             events.push({ type: "dockPlaced", seat: original.seat, hex: pick });
-            want -= 1;
-            if (pending > 0) pending -= 1;
+            if (needBase) needBase = false;
+            else pending -= 1;
         }
         if ((next.players[original.seat].pendingDocks ?? 0) !== pending) {
             next = {

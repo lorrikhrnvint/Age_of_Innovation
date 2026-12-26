@@ -88,7 +88,7 @@ const HEX = "哪一格";
 export const EVENT_DOCS: EventDocs = {
     built: { what: "建了一座建筑（开局摆放的也算，见表下面的说明）", common: true, fields: { seat: WHO, hex: HEX, structure: "建筑的种类" } },
     upgraded: { what: "升级了一座建筑", common: true, fields: { seat: WHO, hex: HEX, from: "原来是什么", to: "升成了什么" } },
-    terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形" } },
+    terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形", spades: "实际消耗了多少把铲子（缺省按 1 计；如边D宫殿省铲为 0）" } },
     cityFounded: { what: "组成了一座城市", common: true, fields: { seat: WHO, cityId: "第几座城市", hexes: "城里的格子", river: "隔着哪格河组的（宫殿板块 14 才有）" } },
     science: { what: "一门学科的等级变了（前进、下降都是它，看 from 和 to 谁大）", common: true, fields: { seat: WHO, discipline: "哪门学科", from: "原来几级", to: "现在几级" } },
     scienceDropped: { what: "船扩：船厂技能板块 10 号，把一门学科降 4 级（降到 7 级以下返还 1 把钥匙）", fields: { seat: WHO, discipline: "哪门学科", from: "原来几级", to: "现在几级", keyBack: "钥匙有没有还回来" } },
@@ -117,6 +117,7 @@ export const EVENT_DOCS: EventDocs = {
     phase: { what: "换阶段了", fields: { round: "第几轮", phase: "哪个阶段：\"income\" 收入、\"actions\" 行动、\"scienceBonus\" 轮末学科奖励、\"ended\" 结束" } },
     turn: { what: "轮到某人了", fields: { seat: WHO } },
     faction: { what: "派系能力写进日志的一句话（你自己也可以发这种事）", fields: { seat: WHO, text: "那句话" } },
+    palace: { what: "宫殿能力写进日志的一句话", fields: { seat: WHO, text: "那句话" } },
     towerSwapped: { what: "奥马尔（DIY）把塔和行会对调了", fields: { seat: WHO, tower: "塔在哪一格", guild: "行会在哪一格" } },
     unlockUsed: { what: "用了一个解锁（过去与未来扩展）", fields: { seat: WHO, space: "解开了哪个行动格" } },
     chronoPlaced: { what: "放了时间旅行板块（过去与未来扩展）", fields: { seat: WHO, hex: HEX } },

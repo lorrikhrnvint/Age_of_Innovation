@@ -24,7 +24,7 @@ interface Props {
     state: GameState;
     name: (seat: Seat) => string;
     /** 等这个人选能力板块：底版上能选的那几张会亮，点一下就选 */
-    choosing: { id: string; options: CompetencyId[] } | null;
+    choosing: { id: string; options: CompetencyId[]; extra?: { levels: number; books: number }; plain?: boolean } | null;
     send?: (move: Move) => void;
 }
 
@@ -43,7 +43,10 @@ export function ExtraCompetencyBoard({ state, name, choosing, send }: Props) {
                     const x = x1 + TILE_X_OFF, y = PAPER_Y[0] + TILE_Y_OFF, w = TILE_W, h = TILE_H;
                     const left = state.board.competenciesLeft[slot.tile] ?? 0;
                     const reward = EXTRA_COMPETENCY_REWARD;
-                    const text = `${competencyLabel(slot.tile, state.options).text}。拿这一格：${DISCIPLINE_NAME[slot.discipline]} +${reward.levels} 级、+${reward.books} 本书。还剩 ${left} 张`;
+                    const lv = choosing?.plain === true ? 0 : reward.levels + (choosing?.extra?.levels ?? 0);
+                    const bk = choosing?.plain === true ? 0 : reward.books + (choosing?.extra?.books ?? 0);
+                    const rewardText = choosing?.plain === true ? "这一块不拿学科和书" : `${DISCIPLINE_NAME[slot.discipline]} +${lv} 级、+${bk} 本书`;
+                    const text = `${competencyLabel(slot.tile, state.options).text}。拿这一格：${rewardText}。还剩 ${left} 张`;
                     const owners = state.players.filter((p) => p.competencies.includes(slot.tile));
                     const can = choosing !== null && send !== undefined && choosing.options.includes(slot.tile) && left > 0;
                     const url = assetUrl(competencyArt(state.options, slot.tile), slot.tile);
