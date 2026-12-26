@@ -43,20 +43,32 @@ export function HomePage() {
             <div className="home">
                 <section className="home-hero" style={{ ["--map" as string]: `url(${assetUrl("board", "map")})` }}>
                     <div className="home-hero-copy">
-                        <p className="home-wordmark" lang="en">Age of Innovation</p>
+                        <div className="home-wordmark-row">
+                            <p className="home-wordmark" lang="en">Age of Innovation</p>
+                            <span className="home-winter-sub" lang="en" aria-hidden>❅ ALPINE PARCHMENT</span>
+                        </div>
                         <h1 className="home-title">大创造时代</h1>
                         <p className="home-sub">和朋友在线打一局大创造时代。2～5 人，没人陪也能和电脑打。</p>
                         <TestGroup />
                     </div>
 
                     <div className="home-console">
+                        <FrostCorners />
                         {(error || joining) && (
                             <p className={error ? "ui-notice ui-notice-error" : "ui-notice"} role={error ? "alert" : "status"}>
                                 {error ?? "正在进入房间…"}
                                 {error && <button type="button" onClick={clearError} aria-label="关闭提示">×</button>}
                             </p>
                         )}
-                        <h2>开一个房间</h2>
+                        <div className="home-console-head">
+                            <h2>开一个房间</h2>
+                            <span className="home-console-flake" aria-hidden>
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round">
+                                    <path d="M8 1.5v13M2.37 4.75l11.26 6.5M13.63 4.75l-11.26 6.5" />
+                                    <circle cx="8" cy="8" r="1.8" />
+                                </svg>
+                            </span>
+                        </div>
                         <p className="home-console-note">
                             开好以后把链接发给朋友，点开就能进来。
                             <br />
@@ -111,6 +123,21 @@ function Filing() {
         <footer className="home-filing">
             <a href="https://beian.miit.gov.cn/" target="_blank" rel="noreferrer">{ICP_FILING}</a>
         </footer>
+    );
+}
+
+function FrostCorners() {
+    const corner = (
+        <svg width="30" height="30" viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="1.25">
+            <path d="M2 22V6a4 4 0 0 1 4-4h16" strokeOpacity="0.75" />
+            <path d="M7 13l6-6M7 7h5v5" strokeOpacity="0.55" />
+        </svg>
+    );
+    return (
+        <>
+            <span className="home-frost-corner home-frost-tl" aria-hidden>{corner}</span>
+            <span className="home-frost-corner home-frost-tr" aria-hidden>{corner}</span>
+        </>
     );
 }
 
@@ -376,7 +403,7 @@ function TestGroup() {
             <section className="home-qq" aria-label="测试群">
                 <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
                 <div className="home-qq-info">
-                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」</p>
+                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」，获取邀请码</p>
                     <p className="home-qq-number">
                         QQ 群号 <span className="num">{QQ_GROUP.number}</span>
                         <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>

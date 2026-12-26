@@ -25,6 +25,7 @@ import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
+import { TableThemeButton } from "../app/WinterTheme.tsx";
 
 /** 右边公共版图的几页 */
 type PublicTab = "science" | "display" | "supply";
@@ -365,12 +366,11 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             <StatusLine state={state} actor={actor} name={name} send={send} last={log ? lastTurnText(log, state, namer) : null} />
             <div className="topbar-tools">
                 {tools}
-                {(more || lobbyLink) && (
-                    <span className="topbar-more">
-                        {more}
-                        {lobbyLink && <a className="btn btn-quiet" href="#/">回首页</a>}
-                    </span>
-                )}
+                <span className="topbar-more">
+                    <TableThemeButton />
+                    {more}
+                    {lobbyLink && <a className="btn btn-quiet" href="#/">回首页</a>}
+                </span>
             </div>
         </header>
     );
