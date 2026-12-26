@@ -376,7 +376,7 @@ function TestGroup() {
             <section className="home-qq" aria-label="测试群">
                 <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
                 <div className="home-qq-info">
-                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」</p>
+                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」，获取邀请码</p>
                     <p className="home-qq-number">
                         QQ 群号 <span className="num">{QQ_GROUP.number}</span>
                         <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
