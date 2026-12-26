@@ -204,6 +204,7 @@ MAX_SIZE: dict[str, tuple[int, int]] = {
     "brand": (840, 700),
     "planningCard": (300, 440),
     "token": (400, 400),
+    "shipSkill": (686, 1418),
 }
 
 
@@ -945,7 +946,6 @@ def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing:
 
     webp_items: list[tuple[str, str, str]] = [
         ("board", "extraCompetency", "创新板块能力版块面板下方额外版块槽.png"),
-        ("powerAction", "extraPublic", "新的额外公共按钮.png"),
         ("bookAction", "shipMove2", "新的书本行动/1Beachshipmoving2.png"),
         ("bookAction", "tradeMarkVp", "新的书本行动/2Beachtrademark1vp.png"),
         ("bookAction", "shipPlusAnnex", "新的书本行动/3Bship+sidebuilding.png"),
@@ -994,9 +994,17 @@ def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing:
     if extra_bar.is_file():
         with Image.open(extra_bar) as img:
             bar = img.convert("RGBA")
+            # 整条额外公共行动板件（原图 2302 × 427）不走 powerAction 单格 380px 缩略图上限，保持清晰度
+            pa_dir = OUT / "powerAction"
+            pa_dir.mkdir(parents=True, exist_ok=True)
+            bar_copy = bar.copy()
+            bar_copy.thumbnail((2302, 427), Image.Resampling.LANCZOS)
+            bar_copy.save(pa_dir / "extraPublic.webp", "WEBP", quality=86, method=6)
             sx = bar.width / 2302.0
             for action_id, (x0, x1) in [("bridge4", (76, 675)), ("ship4", (818, 1382)), ("shipMove4", (1525, 2232))]:
                 save("powerAction", action_id, crop_trim(bar, (round(x0 * sx), 0, round(x1 * sx), bar.height)))
+    else:
+        missing.append("powerAction/extraPublic（素材/船扩内容/新的额外公共按钮.png）")
 
 
 def make_diy_palaces(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
