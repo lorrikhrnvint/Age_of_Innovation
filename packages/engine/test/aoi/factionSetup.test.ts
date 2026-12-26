@@ -31,6 +31,11 @@ function placeAll(state: GameState): GameState {
     let s = state;
     while (s.phase === "setup") {
         const d = s.pending[0];
+        // 船扩：先各挑一块船厂技能板块（测试里一律挑第一个）
+        if (d.kind === "shipSkill") {
+            s = applyMove(s, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+            continue;
+        }
         // 奥马尔的工坊放完了，最后一次只能放塔
         const choice = d.kind === "initialWorkshop"
             ? { kind: "initialWorkshop" as const, hex: firstFreeHome(s, d.seat), ...(canPlaceSetupWorkshop(s, d.seat) ? {} : { tower: true }) }

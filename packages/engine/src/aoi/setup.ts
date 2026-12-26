@@ -1,43 +1,53 @@
 // 开局：摆版图、选规划板和派系（固定组合或轮抽两种方式）、放初始工坊。
 import {
-    AREA_SCORE_TILES, BRIDGES_TOTAL, BUILDINGS_TOTAL, COMPETENCY_COPIES, COMPETENCY_SLOTS, DISCIPLINES, DRAFT_EXTRA, DRAFT_PLANNING, SCHOLARS_TOTAL, SCIENCE_POWER, STARTING_POWER,
-    STARTING_VP,
+    AREA_SCORE_TILES, BRIDGES_TOTAL, BUILDINGS_TOTAL, COMPETENCY_COPIES, COMPETENCY_SLOTS, DISCIPLINES, DRAFT_EXTRA, DRAFT_PLANNING, MARKS_TOTAL, SCHOLARS_TOTAL, SCIENCE_POWER,
+    SHIPS_TOTAL, STARTING_POWER,
+    STARTING_VP, competencyCopies,
 } from "./constants.js";
-import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS } from "./content/bonusTiles.js";
+import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
 import { EXPANSION_FACTION_IDS, FACTION_IDS, LIBELLAS_TILE_IDS, diyFactionsError, factionDef, type FactionRules } from "./content/factions.js";
 import { MAPS } from "./content/maps.js";
 import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "./content/palaceTiles.js";
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
-import { BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS } from "./content/tiles.js";
-import { FINAL_ROUND_SCORE_IDS, ROUND_SCORE_IDS, pickFinalRoundScore, pickRoundScores } from "./content/roundScores.js";
-import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS } from "./content/cityTiles.js";
-import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, layCompetencies } from "./content/competencies.js";
-import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, layInnovations } from "./content/innovations.js";
+import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
+import {
+    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP,
+    pickFinalRoundScore, pickRoundScores,
+} from "./content/roundScores.js";
+import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
+import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
+import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, layInnovations } from "./content/innovations.js";
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
+import { setupDockDecisions } from "./docks.js";
 import { factionModule, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
 import { initialHexes, parseMap } from "./map.js";
 import { addBundles, gainResources } from "./resources.js";
 import { randomInt, seedFromString, shuffle } from "./rng.js";
+import { expansionEnabled, shipsEnabled, shipsOf } from "./rules.js";
 import { neutralFaction, startingScholarSpaces } from "./twoPlayer.js";
+import { drawShipSkills, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_IDS } from "./shipSkills.js";
 import {
     CONTRACT_VERSION,
     type BonusTileId, type BuildingType, type CityTileId, type CompetencyId, type Decision, type DraftCategory, type DraftItem, type DraftPicks, type DraftPool,
     type Discipline, type FactionId,
     type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
-    type GameState, type HexId, type HexState, type PalaceTileId, type PlayerState, type RuleError,
-    type Seat, type SetupOptions, type SetupSet, type SetupSetId, type StructureType,
+    type GameState, type HexId, type HexState, type OfficialFactionId, type PalaceTileId, type PlayerState, type RuleError,
+    type Seat, type SetupOptions, type SetupSet, type SetupSetId, type StructureType, type BookActionId,
 } from "./types.js";
 
 /**
  * 这局的派系随机池：官方派系（开了扩展再加上扩展的）去掉 excludedFactions 里的，后面接上勾了的登记派系。
  * 顺序不能变：同一个种子开出来的局要和以前一样（一个都不去掉时，池子和以前一模一样）
  */
-export function factionPoolOf(options: Pick<SetupOptions, "expansion" | "excludedFactions" | "communityFactions">): FactionId[] {
+export function factionPoolOf(options: {
+    expansion?: boolean; ships?: boolean; excludedFactions?: OfficialFactionId[]; communityFactions?: FactionId[];
+}): FactionId[] {
     const excluded = options.excludedFactions ?? [];
-    const official = [...FACTION_IDS, ...(options.expansion === true ? EXPANSION_FACTION_IDS : [])];
+    // 开了船扩的局一定同时开扩展（rules.ts），所以船扩的开关也决定扩展派系进不进池子
+    const official = [...FACTION_IDS, ...(expansionEnabled(options) ? EXPANSION_FACTION_IDS : [])];
     return [...official.filter((id) => !excluded.includes(id)), ...new Set(options.communityFactions ?? [])];
 }
 
@@ -79,7 +89,9 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
 
     // 两种开局方式摆的东西不一样
     // 开了过去与未来扩展：扩展的板块也混进随机池（没开时和以前一模一样）
-    const expansion = options.expansion === true;
+    // 79 版起船扩有开关（options.ships）：开了船扩的局一定同时开扩展；写了 ships: false 的局一处船扩内容都没有
+    const ships = shipsEnabled(options, contractVersion);
+    const expansion = expansionEnabled(options, contractVersion);
     const otherPalaces = [...PALACE_TILE_IDS, ...(expansion ? EXPANSION_PALACE_TILE_IDS : [])].filter((id) => id !== PALACE_TILE_ALWAYS);
     // 登记的派系（M7-1）：这局勾了的接在官方派系后面一起洗；一个都没勾时和以前一模一样
     for (const id of new Set(options.communityFactions ?? [])) if (factionModule(id) === undefined) throw new Error(`这局要用的派系没有登记：${id}`);
@@ -88,7 +100,23 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     if (factionPool.length < factionsNeeded(options)) {
         throw new Error(`派系不够：这种开局方式要 ${factionsNeeded(options)} 个，随机池里只有 ${factionPool.length} 个`);
     }
-    const bonusPool = expansion ? [...BONUS_TILE_IDS, ...EXPANSION_BONUS_TILE_IDS] : BONUS_TILE_IDS;
+    // 77 版起船扩的 7 块也一起洗；76 版及更早的存档没有这 7 块（重放老存档时洗出来的板块不变）。
+    // 79 版起没开船扩的局也没有这 7 块
+    const shipBonus = contractVersion >= 77 && ships ? SHIP_BONUS_TILE_IDS : [];
+    const bonusPool = [
+        ...BONUS_TILE_IDS,
+        ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
+        ...shipBonus,
+    ];
+    // 船扩：船厂技能板块翻开几块——2~4 人 5 块、5 人 6 块（66 版起的规则）；全摆轮抽把 10 块全摆出来。
+    // 重放老存档时按当时的规则：65 版固定 5 块，64 版及更早这一局没有船厂技能板块。
+    // 79 版起没开船扩的局一块都不翻开
+    const allShipSkills = options.setupMode.kind === "draft" && options.setupMode.all === true;
+    const shipSkillCount = !ships ? 0 : contractVersion >= 66
+        ? allShipSkills ? SHIP_SKILL_IDS.length : n === 5 ? SHIP_SKILL_DRAW_FIVE : SHIP_SKILL_DRAW
+        : contractVersion >= 65 ? SHIP_SKILL_DRAW : 0;
+    // 用种子单独抽，不动主 rng
+    const shipSkillPool = drawShipSkills(seed, shipSkillCount);
     let setupSets: SetupSet[] = [];
     let draft: DraftPool | null = null;
     let bonusOnBoard: BonusTileId[] = [];
@@ -115,23 +143,74 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             faction: lay(factionPool, n + DRAFT_EXTRA.faction),
             bonusTile: lay(bonusPool, n + DRAFT_EXTRA.bonusTile),
             palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile),
+            // 船扩：这局翻开的船厂技能板块（2~4 人 5 块、5 人 6 块；全摆轮抽时 10 块全摆）也摆出来一起抽
+            shipSkill: [...shipSkillPool],
             picks: Array.from({ length: n }, (): DraftPicks => ({
-                planning: null, faction: null, bonusTile: null, palaceTile: null,
+                planning: null, faction: null, bonusTile: null, palaceTile: null, shipSkill: null,
             })),
         };
     }
 
     // 下面三样按原来的顺序洗（洗的顺序一变，同一个种子开出来的局就不一样了）
-    const bookActions = take(expansion ? [...BOOK_ACTION_IDS, ...EXPANSION_BOOK_ACTION_IDS] : BOOK_ACTION_IDS).slice(0, 3);
-    const roundScores = pickRoundScores(take(ROUND_SCORE_IDS));
-    // 终局回合计分板块不能和第 6 轮的回合计分板块是同一种建筑
-    const finalRoundScore = pickFinalRoundScore(take(FINAL_ROUND_SCORE_IDS), roundScores[5]);
-    // 能力板块：没开扩展时洗基础的 12 种（和以前一样）；开了扩展时连扩展的一起洗，取前 12 种，剩下的这局不用
-    const competencyOrder = take(expansion ? [...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS] : COMPETENCY_IDS);
+    // 书本行动先照旧抽一次（把主 rng 消耗掉，同一个种子里后面的回合计分、能力板块、创新板块和以前一模一样）；
+    // 69 版起真正摆上桌的那 3 个用种子单独抽（不占主 rng），池子里多了船扩的 3 个；重放老存档时照旧用这一次抽的
+    const legacyBookPool = take(expansion ? [...BOOK_ACTION_IDS, ...EXPANSION_BOOK_ACTION_IDS] : BOOK_ACTION_IDS);
+    const bookPool = contractVersion >= 69
+        ? shuffle([
+            ...BOOK_ACTION_IDS,
+            ...(expansion ? EXPANSION_BOOK_ACTION_IDS : []),
+            ...(ships ? SHIP_BOOK_ACTION_IDS : []),
+        ], seedFromString(`${seed}#book`))[0]
+        : legacyBookPool;
+    // 顺着洗好的顺序往桌上摆，遇到和已经摆下的互斥的（tradeMarkVp 与 guildVp / workshopVp）就跳过这一块
+    const bookActions: BookActionId[] = [];
+    for (const id of bookPool) {
+        if (bookActions.length === 3) break;
+        if (bookActions.includes(id)) continue;
+        if ((BOOK_ACTION_CONFLICTS[id] ?? []).some((other) => bookActions.includes(other))) continue;
+        bookActions.push(id);
+    }
+    // 回合计分板块照旧先抽一次（把主 rng 消耗掉，同一个种子里后面的终局板块、能力板块、创新板块都和以前一样）；
+    // 74 版起真正摆上桌的 6 块用种子单独抽（不占主 rng），池子里多了船扩的 4 块（16 块挑 6 块）；重放老存档时照旧用这一次抽的
+    const legacyRoundScores = pickRoundScores(take(ROUND_SCORE_IDS_BASE));
+    const roundScores = contractVersion >= 74
+        ? pickRoundScores(shuffle([...ROUND_SCORE_IDS_BASE, ...(ships ? ROUND_SCORE_IDS_SHIP : [])], seedFromString(`${seed}#roundScore`))[0])
+        : legacyRoundScores;
+    // 终局回合计分板块照旧先抽一次（主 rng 消耗掉，同一个种子里后面能力板块、创新板块都和以前一样）；
+    // 75 版起真正摆上桌的那 1 块用种子单独抽（不占主 rng），池子里多了船扩的 2 块（6 块挑 1 块）；重放老存档时照旧用这一次抽的。
+    // 它不能和第 6 轮那条的左半边撞同一种行动（放置贸易标记那块还排斥殖民）
+    const legacyFinalRoundScores = take(FINAL_ROUND_SCORE_IDS_BASE);
+    const finalRoundPool = contractVersion >= 75
+        ? shuffle([...FINAL_ROUND_SCORE_IDS_BASE, ...(ships ? FINAL_ROUND_SCORE_IDS_SHIP : [])], seedFromString(`${seed}#finalRound`))[0]
+        : legacyFinalRoundScores;
+    const finalRoundScore = pickFinalRoundScore(finalRoundPool, roundScores[5]);
+    // 能力板块：没开扩展时洗基础的 12 种（和以前一样）；开了扩展时连扩展的一起洗，取前 12 种，剩下的这局不用。
+    // 70 版起船扩的 7 种也一起洗（用种子单独抽，不动主 rng，同一个种子的其它随机不跟着变）；
+    // 重放 69 版及更早的存档时照旧用当时的池子
+    const legacyCompetencyPool = take(expansion ? [...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS] : COMPETENCY_IDS);
+    const competencyOrder = contractVersion >= 70
+        ? shuffle([
+            ...COMPETENCY_IDS,
+            ...(expansion ? EXPANSION_COMPETENCY_IDS : []),
+            ...(ships ? SHIP_COMPETENCY_IDS : []),
+        ], seedFromString(`${seed}#competency`))[0]
+        : legacyCompetencyPool;
     const competencyGrid = layCompetencies(competencyOrder);
-    const competenciesOut = competencyOrder.slice(COMPETENCY_SLOTS);
+    // 船扩：展示板下面那块额外底版（4 格，每格印着一门学科）。73 版起接着展示区没摆下的板块往后取 4 张摆上去，
+    // 所以这局用 16 种、剩下 8 种不用（重放 72 版及更早的存档时没有这一块，那 4 种照旧算"这局没有"）。
+    // 没开船扩的局没有这一块：展示区摆 12 种，剩下的（开着扩展时 5 种）算"这局没有"
+    const extraCompetencySlots = contractVersion >= 73 && ships ? layExtraCompetencies(competencyOrder) : [];
+    const competenciesOut = competencyOrder.slice(COMPETENCY_SLOTS + extraCompetencySlots.length);
+    // 每种张数随人数（70 版起）：2 人 2 张、3 人 3 张、4~5 人 4 张；老存档照旧 4 张
+    const copies = contractVersion >= 70 ? competencyCopies(n) : COMPETENCY_COPIES;
     // 创新板块最后洗：放在别的东西后面，同一个种子开出来的局别的地方都和以前一样
-    const innovationDisplay = layInnovations(take(expansion ? [...INNOVATION_IDS, ...EXPANSION_INNOVATION_IDS] : INNOVATION_IDS), n);
+    // 船扩的这几块从 67 版起一起洗：67~79 版是 22~30 那 9 块，80 版起换成 22~25 + 26 小额豁免（原来 26~30 那 5 块从船扩删掉）。
+    // 重放老存档时按当时的池子洗，摆出来的和当时一样
+    const shipInnovationPool = contractVersion >= 80 ? SHIP_INNOVATION_IDS : SHIP_INNOVATION_IDS_LEGACY;
+    const innovationPool = expansion ? [...INNOVATION_IDS, ...EXPANSION_INNOVATION_IDS] : [...INNOVATION_IDS];
+    const innovationDisplay = layInnovations(
+        take(contractVersion >= 67 && ships ? [...innovationPool, ...shipInnovationPool] : innovationPool), n,
+    );
     // 双人局再抽一块区域计分板块，摆好中立派系（twoPlayer.ts）。放在最后抽，3~5 人局开出来的和以前一样
     const neutral = n === 2 ? neutralFaction(take(AREA_SCORE_TILES)[0], roundScores) : null;
 
@@ -163,17 +242,23 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             bonusTiles: bonusOnBoard.map((id) => ({ id, coins: 1 })),
             innovationDisplay,
             competencyGrid,
-            // 只记这局洗进来的那几种（没开扩展时和以前一样是基础的 12 种）；拿掉的 5 种是 0
+            extraCompetencySlots,
+            // 只记这局洗进来的那几种；拿掉的那些（73 版起 8 种）是 0。底版上那 4 种的张数也记在这里，和展示区一样多
             competenciesLeft: Object.fromEntries(
-                competencyOrder.map((id) => [id, competenciesOut.includes(id) ? 0 : COMPETENCY_COPIES]),
+                competencyOrder.map((id) => [id, competenciesOut.includes(id) ? 0 : copies]),
             ) as Partial<Record<CompetencyId, number>>,
             competenciesOut,
             palaceTilesAvailable: palaceTiles,
-            // 开了扩展才有扩展的城市板块（没开扩展时和以前一样只有基础的 7 种）
+            // 开了扩展才有扩展的城市板块（没开扩展时和以前一样只有基础的 7 种）；
+            // 船扩的 2 种（3 分 + 1 钥匙 + 2 艘帆船 / 5 分 + 1 钥匙 + 航行轨前进 1 格）只有开了船扩才有
             cityTilesLeft: Object.fromEntries(
-                (expansion ? ALL_CITY_TILE_IDS : CITY_TILE_IDS).map((id) => [id, CITY_TILE_COPIES]),
+                (expansion ? ALL_CITY_TILE_IDS : CITY_TILE_IDS)
+                    .filter((id) => ships || !SHIP_CITY_TILE_IDS.includes(id))
+                    .map((id) => [id, CITY_TILE_COPIES]),
             ) as Partial<Record<CityTileId, number>>,
             neutral,
+            // 船扩：船厂技能板块翻开 5 块（用种子单独算，不动主 rng）；没开船扩的局这里是空的
+            shipSkills: shipSkillPool,
         },
         finalScores: null,
     };
@@ -228,8 +313,8 @@ export function applyPickSet(state: GameState, seat: Seat, setId: SetupSetId): G
 
 // ---------- 方式二：轮抽 ----------
 
-/** 轮抽的 4 类东西；每人每类拿 1 个，所以一共绕 4 圈 */
-export const DRAFT_CATEGORIES: readonly DraftCategory[] = ["planning", "faction", "bonusTile", "palaceTile"];
+/** 轮抽的 5 类东西；每人每类拿 1 个，所以一共绕 5 圈（船扩的船厂技能板块也在这里抽） */
+export const DRAFT_CATEGORIES: readonly DraftCategory[] = ["planning", "faction", "bonusTile", "palaceTile", "shipSkill"];
 
 /**
  * 轮抽每一步轮到谁。按开局设置里的 order 排；
@@ -245,7 +330,7 @@ export function draftOrder(state: GameState): Seat[] {
             // 蛇形 1-2-3, 3-2-1, 1-2-3, 3-2-1；逆序蛇形从后手开始：3-2-1, 1-2-3, 3-2-1, 1-2-3
             const first = mode.order === "snake" ? t : [...t].reverse();
             const result: Seat[] = [];
-            for (let lap = 0; lap < DRAFT_CATEGORIES.length; lap++) {
+            for (let lap = 0; lap < draftCategories(state).length; lap++) {
                 result.push(...(lap % 2 === 0 ? first : [...first].reverse()));
             }
             return result;
@@ -257,29 +342,42 @@ export function draftOrder(state: GameState): Seat[] {
     }
 }
 
+/**
+ * 这局轮抽摆几类。船厂技能板块是第 65 版才进轮抽的：更老的存档重放时仍然只有前 4 类，
+ * 否则老存档的轮抽圈数对不上
+ */
+export function draftCategories(state: GameState): readonly DraftCategory[] {
+    return (state.contractVersion ?? CONTRACT_VERSION) >= 65 && shipsOf(state)
+        ? DRAFT_CATEGORIES
+        : DRAFT_CATEGORIES.filter((c) => c !== "shipSkill");
+}
+
 /** 这个座位现在能拿的东西：自己还没拿过的类别里，池子中剩下的 */
-export function draftOptions(pool: DraftPool, seat: Seat): DraftItem[] {
+export function draftOptions(pool: DraftPool, seat: Seat, categories: readonly DraftCategory[] = DRAFT_CATEGORIES): DraftItem[] {
     const mine = pool.picks[seat];
     const items: DraftItem[] = [];
-    if (mine.planning === null) for (const id of pool.planning) items.push({ category: "planning", id });
-    if (mine.faction === null) for (const id of pool.faction) items.push({ category: "faction", id });
-    if (mine.bonusTile === null) for (const id of pool.bonusTile) items.push({ category: "bonusTile", id });
-    if (mine.palaceTile === null) for (const id of pool.palaceTile) items.push({ category: "palaceTile", id });
+    const has = (c: DraftCategory): boolean => categories.includes(c);
+    if (has("planning") && mine.planning === null) for (const id of pool.planning) items.push({ category: "planning", id });
+    if (has("faction") && mine.faction === null) for (const id of pool.faction) items.push({ category: "faction", id });
+    if (has("bonusTile") && mine.bonusTile === null) for (const id of pool.bonusTile) items.push({ category: "bonusTile", id });
+    if (has("palaceTile") && mine.palaceTile === null) for (const id of pool.palaceTile) items.push({ category: "palaceTile", id });
+    if (has("shipSkill") && mine.shipSkill === null) for (const id of pool.shipSkill) items.push({ category: "shipSkill", id });
     return items;
 }
 
 /** 已经拿了几样：数每个人手上不是 null 的格子，不用另外记 */
-function draftPicksMade(pool: DraftPool): number {
-    return pool.picks.reduce((sum, p) => sum + DRAFT_CATEGORIES.filter((c) => p[c] !== null).length, 0);
+function draftPicksMade(pool: DraftPool, categories: readonly DraftCategory[]): number {
+    return pool.picks.reduce((sum, p) => sum + categories.filter((c) => p[c] !== null).length, 0);
 }
 
 function nextDraftPick(state: GameState): Decision | null {
     const pool = state.board.draft!;
     const order = draftOrder(state);
-    const k = draftPicksMade(pool);
+    const categories = draftCategories(state);
+    const k = draftPicksMade(pool, categories);
     if (k >= order.length) return null;
     const seat = order[k];
-    return { id: `draftPick-${k}`, seat, kind: "draftPick", options: draftOptions(pool, seat) };
+    return { id: `draftPick-${k}`, seat, kind: "draftPick", options: draftOptions(pool, seat, categories) };
 }
 
 export function validateDraftPick(state: GameState, seat: Seat, item: DraftItem): RuleError | null {
@@ -307,6 +405,9 @@ function takeFromPool(pool: DraftPool, seat: Seat, item: DraftItem): DraftPool {
         case "palaceTile":
             picks[seat] = { ...mine, palaceTile: item.id };
             return { ...pool, picks, palaceTile: pool.palaceTile.filter((id) => id !== item.id) };
+        case "shipSkill":
+            picks[seat] = { ...mine, shipSkill: item.id };
+            return { ...pool, picks, shipSkill: pool.shipSkill.filter((id) => id !== item.id) };
     }
 }
 
@@ -319,9 +420,11 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
     if (decision !== null) return { ...next, pending: [decision] };
 
     // 所有人都拿完了：按座位建立玩家，宫殿板块先拿在手上（宫殿建好后才生效）
+    // 船扩：轮抽里挑到的船厂技能板块这时就挂到玩家身上（挑到以后不用再单独走一步选牌）
     const players = pool.picks.map((p, s) => ({
         ...createPlayer(s, { planning: p.planning!, faction: p.faction!, bonusTile: p.bonusTile! }, state.options),
         palaceTile: p.palaceTile,
+        shipSkill: p.shipSkill ?? undefined,
     }));
     // 剩下的回合奖励板块放到场上，各放 1 金币；其他剩下的收回盒子。
     // 全摆轮抽剩下的多：随机抽 3 块放到场上（和别的开局方式一样，场上比人数多 3 块）
@@ -341,10 +444,24 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
 /** 建立一个玩家需要知道的三样东西 */
 export type SetupChoice = Pick<SetupSet, "planning" | "faction" | "bonusTile">;
 
-/** 根据选到的规划板、派系、回合奖励板块建立玩家：开局资源 = 规划板 + 派系。rules 是这局的两个开关（派系强化包、DIY 平衡） */
-export function createPlayer(seat: Seat, choice: SetupChoice, rules: FactionRules & Pick<SetupOptions, "bots"> = {}): PlayerState {
+/**
+ * 船扩：开局每个人手上有几个箱子。
+ * 临时给满（15）方便试玩船厂面板上的 6 项兑换；箱子的获取途径定下来以后改成 0（或者按规则给）
+ */
+export const START_BOXES = 15;
+
+/**
+ * 船扩：开局供应区里有几艘帆船（"3 艘与你地形颜色相同的帆船，和学者、桥梁一起放在自己的供应堆里"）。
+ * 下水一艘就少一艘
+ */
+export const START_SHIPS = SHIPS_TOTAL;
+
+/** 根据选到的规划板、派系、回合奖励板块建立玩家：开局资源 = 规划板 + 派系。rules 是这局的几个开关（派系强化包、DIY 平衡、船扩） */
+export function createPlayer(seat: Seat, choice: SetupChoice, rules: FactionRules & Pick<SetupOptions, "bots" | "ships"> = {}): PlayerState {
     const display = PLANNING_DISPLAYS[choice.planning];
     const faction = factionDef(choice.faction, rules);
+    // 没开船扩的局：帆船、贸易标记、箱子一样都不发（不写这一项的局照旧发，老存档重放出来一样）
+    const ships = rules.ships !== false;
     const science = { banking: 0, law: 0, engineering: 0, medicine: 0 };
     for (const d of DISCIPLINES) {
         science[d] = (display.startScience[d] ?? 0) + (faction.startScience[d] ?? 0);
@@ -375,6 +492,10 @@ export function createPlayer(seat: Seat, choice: SetupChoice, rules: FactionRule
         specialsUsed: [],
         annexes: faction.startAnnexes,
         unlocks: 0,
+        boxes: ships ? START_BOXES : 0,
+        ships: ships ? START_SHIPS : 0,
+        marks: ships ? MARKS_TOTAL : 0,
+        shipPos: {},
         passed: false,
         // 蜻蜓人（过去与未来扩展）：4 块专属能力板块放在身边
         ...(faction.libellas === true ? { libellasTiles: [...LIBELLAS_TILE_IDS] } : {}),
@@ -483,12 +604,44 @@ function nextFuturistSetup(state: GameState): Decision | null {
 }
 
 /**
- * 两种开局方式选完后都从这里接着走：未来人先摆好板块，然后开始放初始工坊。
+ * 两种开局方式选完后都从这里接着走：未来人先摆好板块，再选船厂技能板块（船扩），然后开始放初始工坊。
  * 没有人要放初始工坊时（登记的派系可以不放工坊，比如 2 人局一边僧侣、一边熔岩族），直接去放后面的建筑
  */
 function startInitialWorkshops(state: GameState): GameState {
-    const decision = nextFuturistSetup(state) ?? nextInitialWorkshop(state);
+    const decision = nextFuturistSetup(state) ?? nextShipSkillSetup(state) ?? nextInitialWorkshop(state);
     return decision === null ? continueSetup(state) : { ...state, pending: [decision] };
+}
+
+// ---------- 船扩：选船厂技能板块 ----------
+
+/**
+ * 下一个要选船厂技能板块的决策：按行动顺序每人选 1 块，池子里是这局翻开的 5 块减去别人已经选走的。
+ * 轮完（或者这局没翻开板块、老对局）返回 null。人比牌多时，后面的名额就空着
+ */
+function nextShipSkillSetup(state: GameState): Decision | null {
+    const pool = state.board.shipSkills ?? [];
+    if (pool.length === 0 || state.players.length === 0) return null;
+    const taken = state.players.filter((p) => p.shipSkill !== undefined).length;
+    const order = state.turnOrder;
+    if (taken >= order.length) return null;
+    const left = pool.filter((id) => !state.players.some((p) => p.shipSkill === id));
+    if (left.length === 0) return null;
+    const seat = order[taken];
+    return { id: `shipSkill-${seat}`, seat, kind: "shipSkill", options: left };
+}
+
+export function validateShipSkillPick(state: GameState, seat: Seat, tile: string): RuleError | null {
+    const d = state.pending[0];
+    if (state.phase !== "setup" || d === undefined || d.kind !== "shipSkill") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+    if (!d.options.includes(tile as (typeof d.options)[number])) return "invalid-choice";
+    return null;
+}
+
+/** 选一块船厂技能板块：记到这个人身上，接着轮到下一个人选（都选完了就去放初始工坊）。调用前先用 validateShipSkillPick 检查 */
+export function applyShipSkillPick(state: GameState, seat: Seat, tile: string): GameState {
+    const players = state.players.map((p) => (p.seat === seat ? { ...p, shipSkill: tile as PlayerState["shipSkill"] } : p));
+    return startInitialWorkshops({ ...state, players });
 }
 
 export function validateFuturistSetup(
@@ -628,6 +781,10 @@ export function continueSetup(state: GameState): GameState {
  */
 function finishSetup(state: GameState): GameState {
     const pending: Decision[] = [];
+    // 船扩：初始建筑放完，先按行动顺序轮流放码头标记（每人 1 个，自己挑压在哪座临河建筑下面）。
+    // 一座临河建筑都没有的先不放，等以后建出第一座临河建筑时自动补（move.ts 的 syncDocks）。
+    // 兼容老对局（contractVersion < 56）：那时还没有码头标记，重放老存档时不排这些决策
+    if ((state.contractVersion ?? CONTRACT_VERSION) >= 56) pending.push(...setupDockDecisions(state));
     // 未来人（过去与未来扩展）：别的开局能力之前，先拿 1 个时间旅行板块并放下
     for (const seat of state.turnOrder) {
         if (factionOf(state, seat).futurist === true) pending.push(chronoDecision(`setup-chrono-${seat}`, seat));

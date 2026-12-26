@@ -16,6 +16,7 @@ export type MenuKind =
     | "book"         // 书本行动
     | "innovation"   // 研发创新
     | "special"      // 特殊行动
+    | "ship"         // 船只移动（船扩，船厂面板最下面那一块：橙色八边形特殊行动，占这个回合的主行动）
     | "toolBridge"   // 付 1 工具建桥（鼹鼠）
     | "faction"      // 派系行动：民间派系的专属行动（主行动、自由行动都在这里）
     | "pass"         // pass
@@ -26,7 +27,7 @@ export type MenuKind =
 
 /** 行动列表上按钮的顺序 */
 export const MENU_ORDER: MenuKind[] = [
-    "build", "upgrade", "annex", "scholar", "sailing", "terraforming", "power", "book", "innovation", "special", "toolBridge", "faction", "pass", "riverCity", "unlock",
+    "build", "upgrade", "annex", "scholar", "sailing", "terraforming", "power", "book", "innovation", "special", "ship", "toolBridge", "faction", "pass", "riverCity", "unlock",
 ];
 
 export const MENU_LABEL: Record<MenuKind, string> = {
@@ -40,6 +41,7 @@ export const MENU_LABEL: Record<MenuKind, string> = {
     book: "书本行动",
     innovation: "研发创新",
     special: "特殊行动",
+    ship: "船只移动",
     toolBridge: "付工具建桥",
     faction: "派系行动",
     pass: "pass",
@@ -60,9 +62,11 @@ export interface MenuState {
     hex: HexId | null;
     book: BookActionId | null;
     innovation: InnovationId | null;
+    /** 船只移动：选的是第几艘船（0 起）；没选是 null */
+    ship: number | null;
 }
 
-export const NO_MENU: MenuState = { kind: null, hex: null, book: null, innovation: null };
+export const NO_MENU: MenuState = { kind: null, hex: null, book: null, innovation: null, ship: null };
 
 /** 一条指令属于哪一种行动；结束回合、回应决定不在行动列表里，返回 null */
 export function menuKind(m: Move): MenuKind | null {
@@ -76,6 +80,9 @@ export function menuKind(m: Move): MenuKind | null {
         case "bookAction": return "book";
         case "developInnovation": return "innovation";
         case "specialAction": return "special";
+        case "shipMove":
+        case "shipMoveEnd":
+        case "shipMoveStart": return "ship";
         case "toolBridge": return "toolBridge";
         case "pass": return "pass";
         case "riverCity": return "riverCity";
@@ -98,6 +105,7 @@ function moveHexes(m: Move): HexId[] {
         case "upgrade":
         case "placeAnnex": return [m.hex];
         case "specialAction": return m.hex === undefined ? [] : [m.hex];
+        case "shipMove": return [m.to];
         case "toolBridge": return [m.a, m.b];
         case "riverCity": return [m.river];
         default: return [];

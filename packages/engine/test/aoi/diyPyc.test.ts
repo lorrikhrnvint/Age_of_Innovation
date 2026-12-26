@@ -1171,7 +1171,8 @@ describe("第 4 步：圣者、奥马尔、河流守卫（特殊行动拿学科�
         for (const [name, rules] of [["只开 pyc（开扩展）", { ...PYC_ONLY, expansion: true }], ["两个都开 + 强化包（开扩展）", { ...BOTH_ON, enhanced: true, expansion: true }]] as const) {
             it(`${name}：打到结束，圣者做过特殊行动（第 6 轮也选过），奥马尔 pass 时分过，河流守卫收入时选过学科`, () => {
                 const total = { bonusAction: 0, round6: 0, split: 0, bridgeLevels: 0 };
-                for (const seed of [1, 2, 3, 4]) {
+                // 8 个种子：随机走法改过（船扩的码头、船只移动会多出几步），4 个种子不一定撞上"桥两头都有学校"的局面
+                for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
                     const { state, seen } = playOutWith(FOUR, rules, seed);
                     expect(state.phase).toBe("ended");
                     total.bonusAction += seen.bonusAction;

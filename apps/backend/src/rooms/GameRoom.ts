@@ -163,6 +163,8 @@ const StartMessage = z.object({
     diyPicks: z.partialRecord(z.enum(ALL_FACTION_IDS), z.enum(["luorui", "pyc"])).optional(),
     /** 过去与未来扩展，不写就是不用 */
     expansion: z.boolean().optional(),
+    /** 船扩，不写就是不用。开了船扩，服务器一律把扩展也打开（船扩绑在过去与未来扩展上） */
+    ships: z.boolean().optional(),
     /** 地图：基础地图 aoi-base（版图 3~5 人那一面）/ 小地图 aoi-small（1~3 人那一面），不写是基础地图 */
     mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
     /** 电脑走得多快，不写是中速 */
@@ -355,11 +357,13 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const base = SETUP_MODES[msg.setupMode];
             const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
             // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
-            const expansion = msg.expansion === true;
+            // 船扩绑在过去与未来扩展上：开了船扩，扩展一律跟着开（rules.ts 也这么算）
+            const ships = msg.ships === true;
+            const expansion = msg.expansion === true || ships;
             const off = new Set<string>(msg.excludedFactions ?? []);
-            const excluded = factionPoolOf({ expansion }).filter((id): id is OfficialFactionId => off.has(id));
+            const excluded = factionPoolOf({ expansion, ships }).filter((id): id is OfficialFactionId => off.has(id));
             // 去掉太多、剩下的不够这种开局方式摆：不开局
-            const pool = factionPoolOf({ expansion, excludedFactions: excluded, communityFactions: community });
+            const pool = factionPoolOf({ expansion, ships, excludedFactions: excluded, communityFactions: community });
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
             // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
             if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
@@ -384,7 +388,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const bots = this.botOptions();
             const options: SetupOptions = {
                 playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
-                enhanced: msg.enhanced === true, diyBalance: diy, diyTiles: diy, expansion,
+                enhanced: msg.enhanced === true, diyBalance: diy, diyTiles: diy, expansion, ships,
                 ...(diyFactions !== undefined ? { diyFactions } : {}),
                 ...(bots.length > 0 ? { bots } : {}),
                 // 不要的官方派系：一个都没去掉就不写

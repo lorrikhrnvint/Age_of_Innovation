@@ -13,8 +13,8 @@ const BUILD_OR_UPGRADE_CHANCE = 0.8;
 /** 只剩"小动作"（派学者、只改造不建造……）时，多大机会 pass */
 const PASS_WHEN_ONLY_MINOR = 0.3;
 
-/** 自由行动：电脑不做，免得来回转换 */
-const FREE: Move["t"][] = ["convert", "sacrificePower"];
+/** 自由行动：电脑不做，免得来回转换（船厂兑换也不做：选了"5 箱换 1 铲 + 1 书"就锁死成"改造并建造"） */
+const FREE: Move["t"][] = ["convert", "sacrificePower", "shipExchange"];
 
 // ---------- 开了开关的电脑（SetupOptions.bots）多出来的几个数 ----------
 

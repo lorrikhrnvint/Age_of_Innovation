@@ -327,6 +327,9 @@ CITY_SHEET_CENTERS = {
 }
 CITY_SHEET_R = 51
 
+# 船扩的两块城市板块：外面给的成品图（六边形已经切好、透明底），文件名 城片08.png / 城片09.png
+CITY_SHIP_EXPANSION = {"ships": "城片08.png", "sailing": "城片09.png"}
+
 
 def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) -> None:
     """从 素材/城市.png 裁 7 块：按六边形切下最上面那块，去掉木桌、下面叠着的几块和影子"""
@@ -344,6 +347,14 @@ def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) ->
 
 
 def make_city_tiles(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    # 船扩的两块城市板块是成品图（已经切好的六边形、透明底）：城片08 = 3 分 2 艘帆船、城片09 = 5 分 航行 +1
+    for tile_id, name in CITY_SHIP_EXPANSION.items():
+        src = find(name)
+        if src is None:
+            missing.append(f"cityTile/{tile_id}（文件名以 {name} 结尾）")
+            continue
+        with Image.open(src) as img:
+            save("cityTile", tile_id, img.convert("RGBA"))
     # 有 素材/城市.png 就用它（7 种都有，而且是新版的图）；没有才用 Images 里的扫描图拼
     if CITY_SHEET.exists():
         make_city_tiles_from_sheet(save)

@@ -40,6 +40,7 @@ export default function ability(kit) {
         school: "学校",
         university: "大学",
         palace: "宫殿",
+        shipyard: "船厂", // 船扩：改造家不拆船厂（SPLITS 里没有这一项）
     };
 
     /**

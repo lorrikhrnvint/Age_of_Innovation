@@ -19,9 +19,9 @@ function player(p: Partial<PlayerState> & Pick<PlayerState, "seat" | "faction" |
         bridges: 3, sailing: 0, terraforming: 0,
         science: { banking: 0, law: 0, engineering: 0, medicine: 0 },
         keys: 0,
-        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1 },
+        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1 },
         palaceTile: null, innovations: [], competencies: [], cityTiles: [], bonusTile: null,
-        specialsUsed: [], annexes: 0, unlocks: 0, passed: false,
+        specialsUsed: [], annexes: 0, unlocks: 0, boxes: 0, ships: 3, passed: false,
         ...p,
     };
 }
@@ -46,7 +46,7 @@ function mockHexes(): Record<HexId, HexState> {
     };
     put("E1", 0, "workshop");
     put("E4", 0, "workshop", "plains");
-    put("G3", 0, "guild");
+    put("G3", 0, "shipyard");   // 船扩：小唐的行会升成了船厂（4 工具 6 金币），船厂面板下面那块"船只移动"才能用
     put("E3", 0, "school");
     put("C1", 1, "workshop", "mountain");
     put("D1", 1, "workshop", "mountain");
@@ -55,6 +55,9 @@ function mockHexes(): Record<HexId, HexState> {
     put("F12", 2, "workshop");
     put("B11", 2, "workshop");
     put("E10", 2, "guild");
+    put("E9", 2, "shipyard");   // 船扩：朋友B 的第二座行会升成了船厂（4 工具 6 金币）
+    // 船扩：朋友A 的行会 D2 被两家做过交易（小唐、朋友B），那栋楼上并排压着两个贸易标记
+    hexes["D2"] = { ...hexes["D2"], marks: [0, 2] };
     return hexes;
 }
 
@@ -75,29 +78,32 @@ export const MOCK_STATE: GameState = {
     players: [
         player({
             seat: 0, faction: "philosophers", homeTerrain: "plains",
-            vp: 27, coins: 6, tools: 3, scholars: 1, scholarsInSupply: 4,
+            vp: 27, coins: 6, tools: 4, scholars: 1, scholarsInSupply: 4, boxes: 9, ships: 1,
+            shipPos: { 0: "E5", 1: "D9" }, marks: 14, dock: "G3",   // 船扩：一艘停在 E4 旁边的河上，一艘停在朋友B 船厂/行会旁边的河上（方便试上岸换贸易标记）；D2 上已经放掉 1 个标记；码头压在自己临河的船厂下
             books: { banking: 1, law: 2, engineering: 0, medicine: 0 },
             power: [2, 8, 2], sailing: 1, terraforming: 1,
             science: { banking: 3, law: 5, engineering: 1, medicine: 0 },
-            buildingsLeft: { workshop: 7, guild: 3, school: 2, university: 1, palace: 1 },
+            buildingsLeft: { workshop: 7, guild: 4, school: 2, university: 1, palace: 1, shipyard: 0 },
             competencies: ["incomeVpCoins"], bonusTile: "levelAction",
         }),
         player({
             seat: 1, faction: "moles", homeTerrain: "mountain",
-            vp: 31, coins: 2, tools: 5, scholars: 0, scholarsInSupply: 5, keys: 1,
+            vp: 31, coins: 2, tools: 5, scholars: 0, scholarsInSupply: 5, keys: 1, boxes: 4, ships: 1,
+            shipPos: { 0: "G5", 1: "G9" }, marks: 15, dock: "B1",   // 两艘在河上，一艘在供应堆；码头压在自己临河的宫殿下面
             books: { banking: 0, law: 0, engineering: 2, medicine: 1 },
             power: [0, 6, 6], terraforming: 2, bridges: 2,
             science: { banking: 0, law: 1, engineering: 6, medicine: 2 },
-            buildingsLeft: { workshop: 7, guild: 3, school: 3, university: 1, palace: 0 },
+            buildingsLeft: { workshop: 7, guild: 3, school: 3, university: 1, palace: 0, shipyard: 1 },
             palaceTile: 9, bonusTile: "guildBuild", cityTiles: ["power"], innovations: ["libraries"],
         }),
         player({
             seat: 2, faction: "navigators", homeTerrain: "lake",
-            vp: 22, coins: 11, tools: 1, scholars: 2, scholarsInSupply: 4,
+            vp: 22, coins: 11, tools: 1, scholars: 2, scholarsInSupply: 4, boxes: 14, ships: 0,
+            shipPos: { 0: "F4", 1: "F7", 2: "G8" }, marks: 14, dock: "E9",   // 三艘都在河上；D2 上的贸易标记已经用掉 1 个；码头压在自己临河的船厂下
             books: { banking: 1, law: 0, engineering: 0, medicine: 3 },
             power: [4, 7, 1], sailing: 2,
             science: { banking: 2, law: 0, engineering: 0, medicine: 4 },
-            buildingsLeft: { workshop: 7, guild: 3, school: 3, university: 1, palace: 1 },
+            buildingsLeft: { workshop: 7, guild: 3, school: 3, university: 1, palace: 1, shipyard: 0 },
             bonusTile: "riverWorkshop",
         }),
     ],
@@ -145,7 +151,7 @@ export const MOCK_STATE: GameState = {
         },
         competenciesOut: [],
         palaceTilesAvailable: [3, 12, 17],
-        cityTilesLeft: { tools: 3, spades: 3, books: 3, coins: 3, levels: 3, power: 2, scholar: 3 },
+        cityTilesLeft: { ships: 3, tools: 3, spades: 3, books: 3, sailing: 3, coins: 3, levels: 3, power: 2, scholar: 3 },
         neutral: null,
     },
     finalScores: null,

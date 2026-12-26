@@ -6,7 +6,8 @@
 // 先用 zod 把形状不对的挡在外面，引擎就只会看到真正的 Move。
 import z from "zod";
 import {
-    ALL_BONUS_TILE_IDS, ALL_BOOK_ACTION_IDS, ALL_CITY_TILE_IDS, ALL_COMPETENCY_IDS, ALL_FACTION_IDS, COMMUNITY_FACTION_ID, CONVERSIONS, DISCIPLINES,
+    ALL_BONUS_TILE_IDS, ALL_BOOK_ACTION_IDS, ALL_CITY_TILE_IDS, ALL_FACTION_IDS, COMMUNITY_FACTION_ID, CONVERSIONS, DISCIPLINES,
+    EVERY_COMPETENCY_IDS,
     FUTURIST_INCOME_IDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, LIBELLAS_TILE_IDS,
     ALL_INNOVATION_IDS, POWER_ACTION_COST, TERRAIN_WHEEL, UPGRADE_FROM,
     type ConversionId, type FactionId, type Json, type Move, type PowerActionId,
@@ -37,6 +38,8 @@ const DraftItem = z.discriminatedUnion("category", [
     z.object({ category: z.literal("faction"), id: z.union([z.enum(ALL_FACTION_IDS), CommunityFactionId]) }),
     z.object({ category: z.literal("bonusTile"), id: z.enum(ALL_BONUS_TILE_IDS) }),
     z.object({ category: z.literal("palaceTile"), id: z.number().int() }),
+    // 船扩：船厂技能板块也占一类轮抽项
+    z.object({ category: z.literal("shipSkill"), id: z.enum(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]) }),
 ]);
 
 /**
@@ -48,9 +51,11 @@ const DecisionChoice = z.union([
     // structure（M7-4）：这次放哪种（奥马尔的中立塔写 "tower"；圣禽族挑工坊还是行会）。tower 是老写法
     z.object({
         kind: z.literal("initialWorkshop"), hex: HexId,
-        structure: z.enum(["workshop", "guild", "school", "university", "palace", "tower", "monument"]).optional(), tower: z.boolean().optional(),
+        structure: z.enum(["workshop", "guild", "school", "university", "palace", "shipyard", "tower", "monument"]).optional(), tower: z.boolean().optional(),
     }),
     z.object({ kind: z.literal("leech"), accept: z.boolean() }),
+    z.object({ kind: z.literal("tradeBox"), accept: z.boolean() }),
+    z.object({ kind: z.literal("shipPayBox"), accept: z.boolean() }),
     z.object({
         kind: z.literal("spades"), hex: HexId, build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(),
         use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(),
@@ -62,8 +67,21 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("scienceLevels"), skip: z.literal(true) }),
     z.object({ kind: z.literal("scienceKey"), useKey: z.boolean() }),
     z.object({ kind: z.literal("bookColor"), books: Books }),
+    // 船扩：09 号牌付书时自己挑颜色（本数要对得上，引擎里再核手上有没有）
+    z.object({ kind: z.literal("bookPay"), books: Books }),
+    // 船扩：10 号牌挑哪一门学科降 4 级
+    z.object({ kind: z.literal("scienceDrop"), discipline: Discipline }),
+    // 船扩创新板块 28 科学交流：两门不到 12 级的学科对调（哪两门行不行由引擎核）
+    z.object({ kind: z.literal("scienceSwap"), a: Discipline, b: Discipline }),
+
+    // 船扩创新板块 30 迁都：自己的要塞和工坊对调两格（哪两格行不行由引擎核）
+    z.object({ kind: z.literal("swapBuilding"), a: HexId, b: HexId }),
+    z.object({ kind: z.literal("swapBuilding"), skip: z.literal(true) }),
+    z.object({ kind: z.literal("scienceSwap"), skip: z.literal(true) }),
     z.object({ kind: z.literal("draftPick"), item: DraftItem }),
-    z.object({ kind: z.literal("competency"), tile: z.enum(ALL_COMPETENCY_IDS) }),
+    // 船扩：选船厂技能板块（01 ~ 10，台账见引擎的 shipSkills.ts）
+    z.object({ kind: z.literal("shipSkill"), tile: z.enum(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]) }),
+    z.object({ kind: z.literal("competency"), tile: z.enum(EVERY_COMPETENCY_IDS) }),
     z.object({ kind: z.literal("palaceTile"), tile: z.number().int() }),
     z.object({ kind: z.literal("cityTile"), tile: z.enum(ALL_CITY_TILE_IDS) }),
     z.object({ kind: z.literal("neutralBuilding"), hex: HexId, flight: z.boolean().optional(), tunnel: z.boolean().optional() }),
@@ -85,6 +103,10 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("chrono"), hex: HexId }),
     z.object({ kind: z.literal("chrono"), skip: z.literal(true) }),
     z.object({ kind: z.literal("faction"), value: SmallJson }),
+    z.object({ kind: z.literal("dock"), hex: HexId }),
+    z.object({ kind: z.literal("shipPlace"), hex: HexId }),
+    // 船扩 81 版起：4 箱拿掉一处"船只移动"上的叉（哪一处行不行由引擎核）
+    z.object({ kind: z.literal("clearShipMoveX"), source: z.string().max(40) }),
 ]);
 
 /** 解锁能拿掉叉的行动格（过去与未来扩展） */
@@ -99,8 +121,19 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({ t: z.literal("unlock"), space: ActionSpace }),
     z.object({ t: z.literal("convert"), conversion: z.enum(CONVERSION_IDS), times: Times, color: Discipline.optional() }),
     z.object({ t: z.literal("sacrificePower"), times: Times }),
+    // 第 3 项（4 箱）：81 版起不再给帆船，不写 pick（拿到以后排 clearShipMoveX 决策挑哪一处叉）；
+    // 80 版及更早的老存档还是二选一：pick "ship" 拿 1 艘船、"clearX" 拿掉船只移动上的叉
+    z.object({
+        t: z.literal("shipExchange"), option: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5), z.literal(6)]),
+        pick: z.union([z.literal("ship"), z.literal("clearX")]).optional(),
+    }),
+    // 开始船只移动（八边形玩法：先占主行动、盖叉，再一艘一艘挪）
+    z.object({ t: z.literal("shipMoveStart") }),
+    // 船厂特殊行动"船只移动"：挪哪一艘（0 起）、落到哪一格、要不要给这一艘多付 1 点能量多走 1 格
+    z.object({ t: z.literal("shipMove"), ship: z.number().int().min(0).max(2), to: HexId, power: z.boolean().optional() }),
+    z.object({ t: z.literal("shipMoveEnd") }),
     z.object({ t: z.literal("riverCity"), river: HexId }),
-    z.object({ t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional() }),
+    z.object({ t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(), shipPay: z.boolean().optional() }),
     z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO) }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),
     z.object({ t: z.literal("sendScholar"), discipline: Discipline, space: z.union([z.number().int().min(0).max(3), z.literal("return")]) }),

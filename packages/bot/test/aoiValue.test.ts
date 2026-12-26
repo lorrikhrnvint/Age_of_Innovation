@@ -51,7 +51,10 @@ describe("AoI-Value 三层适配与融合评估", () => {
         expect(result.error).toBeUndefined();
         expect(result.scores).not.toBeNull();
         expect(result.scores!).toHaveLength(4);
-        expect(result.scores!.every((s) => Number.isFinite(s) && s > 20)).toBe(true);
+        // 跑通就算过：随机玩家现在不造船厂也能做"船只移动"（每轮会吃掉一个主行动），
+        // 个别座位打完可能不到起始的 20 分，所以这里只要求分数正常、至少有人打出分
+        expect(result.scores!.every((s) => Number.isFinite(s))).toBe(true);
+        expect(result.scores!.some((s) => s > 20)).toBe(true);
     }, 45_000);
 
     it("扩展 + DIY 4 人局：条件掩码与降权融合安全生效，全流程无 NaN / 越界报错", () => {

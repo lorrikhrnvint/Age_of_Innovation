@@ -2,6 +2,11 @@
 // 用处：随机对局测试；登记的派系的准入测试（packages/community）。引擎自己打牌的时候不调用它。
 import { BRIDGES_TOTAL, BUILDINGS_TOTAL, CHRONO_TOTAL, DISCIPLINES, SCHOLARS_TOTAL, SCIENCE_MAX, UNLOCKS_TOTAL } from "./constants.js";
 import { chronoLeft } from "./chrono.js";
+import {
+    SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS, SHIP_INNOVATION_IDS,
+} from "./content/index.js";
+import { FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP } from "./content/roundScores.js";
+import { shipsOf } from "./rules.js";
 import { structuresOn } from "./stack.js";
 import { unlocksLeft } from "./unlock.js";
 import type { BuildingType, GameState } from "./types.js";
@@ -64,6 +69,45 @@ export function invariantErrors(state: GameState): string[] {
     // 每门学科 12 级最多一个人
     for (const d of DISCIPLINES) {
         check(state.players.filter((p) => p.science[d] === SCIENCE_MAX).length <= 1, `${d} 有两个人 12 级`);
+    }
+    // 船扩关着的局（options.ships 写了 false）：任何一处船扩内容都不该出现
+    if (!shipsOf(state)) {
+        check((state.board.shipSkills ?? []).length === 0, "没开船扩却翻开了船厂技能板块");
+        check(!state.board.innovationDisplay.some((s) => SHIP_INNOVATION_IDS.includes(s.tile)), "没开船扩却摆出了船扩的创新板块");
+        check(!state.board.bonusTiles.some((t) => SHIP_BONUS_TILE_IDS.includes(t.id)), "没开船扩却摆出了船扩的回合奖励板块");
+        check(!state.board.bookActions.some((id) => SHIP_BOOK_ACTION_IDS.includes(id)), "没开船扩却摆出了船扩的书本行动");
+        check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
+        check(!FINAL_ROUND_SCORE_IDS_SHIP.includes(state.board.finalRoundScore), "没开船扩却摆出了船扩的终局板块");
+        check((state.board.extraCompetencySlots ?? []).length === 0, "没开船扩却有额外能力底版");
+        check(
+            DISCIPLINES.every((d) => state.board.competencyGrid[d].every((id) => !SHIP_COMPETENCY_IDS.includes(id))),
+            "没开船扩却摆出了船扩的能力板块",
+        );
+        check(
+            !Object.entries(state.board.competenciesLeft).some(([id, n]) => (n ?? 0) > 0
+                && (SHIP_COMPETENCY_IDS as readonly string[]).includes(id)),
+            "没开船扩却有船扩能力板块的张数",
+        );
+        check(
+            !Object.entries(state.board.cityTilesLeft).some(([id, n]) => (n ?? 0) > 0
+                && (SHIP_CITY_TILE_IDS as readonly string[]).includes(id)),
+            "没开船扩却有船扩的城市板块",
+        );
+        for (const p of state.players) {
+            check((p.ships ?? 0) === 0, `座位 ${p.seat} 没开船扩却有帆船`);
+            check((p.marks ?? 0) === 0, `座位 ${p.seat} 没开船扩却有贸易标记`);
+            check((p.boxes ?? 0) === 0, `座位 ${p.seat} 没开船扩却有箱子`);
+            check(Object.keys(p.shipPos ?? {}).length === 0, `座位 ${p.seat} 没开船扩却把船摆到了版图上`);
+            check(p.shipSkill === undefined, `座位 ${p.seat} 没开船扩却有船厂技能板块`);
+        }
+        const shipyards = Object.values(state.hexes).flatMap((h) => structuresOn(h)).filter((s) => s.type === "shipyard");
+        check(shipyards.length === 0, "没开船扩却出现了船厂建筑");
+        // 码头标记、放船这两类决策也是船扩的东西
+        check(!state.pending.some((d) => d.kind === "dock" || d.kind === "shipPlace"), "没开船扩却在问码头标记、放帆船的事");
+        for (const p of state.players) {
+            check((p.dock === undefined) && (p.docks ?? []).length === 0, `座位 ${p.seat} 没开船扩却压着码头标记`);
+            check((p.pendingDocks ?? 0) === 0, `座位 ${p.seat} 没开船扩却欠着码头标记`);
+        }
     }
     return errors;
 }

@@ -2,28 +2,38 @@
 // 拿到的学科奖励由它在展示区的位置决定：哪一列就是哪门学科，第几行决定几级、几本书。
 // 板块本身的效果见 content/competencies.ts。这里处理"拿到时立刻生效"的那些（M3-1）；
 // 收入、pass、行动得分、特殊行动分别在 income.ts、pass.ts、roundScore.ts、specialActions.ts。
+import { bonusTileDef } from "./content/bonusTiles.js";
 import { chronoDecision } from "./chrono.js";
-import { COMPETENCY_ROW_REWARD, DISCIPLINES } from "./constants.js";
+import { COMPETENCY_ROW_REWARD, DISCIPLINES, EXTRA_COMPETENCY_REWARD } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
+import { dockHexes, dockOptions } from "./docks.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
+import { shipDecisions } from "./shipSkills.js";
 import type { Applied } from "./turn.js";
 import type { CompetencyId, Decision, Discipline, GameEvent, GameState, PlayerState, RuleError, Seat } from "./types.js";
 
-/** 能力板块在展示区的位置：哪门学科那一列、第几行（0~2） */
+/**
+ * 能力板块在展示区的位置：哪门学科那一列、第几行（0~2）。
+ * 船扩：摆在下画那块额外底版上的板块不在任何一列，行号记 -1，学科是那一格印着的那门
+ */
 export function competencyPosition(state: GameState, tile: CompetencyId): { discipline: Discipline; row: number } {
     for (const discipline of DISCIPLINES) {
         const row = state.board.competencyGrid[discipline].indexOf(tile);
         if (row >= 0) return { discipline, row };
     }
+    const extra = (state.board.extraCompetencySlots ?? []).find((s) => s.tile === tile);
+    if (extra !== undefined) return { discipline: extra.discipline, row: -1 };
     throw new Error(`展示区里没有这种能力板块：${tile}`);
 }
 
-/** 这位玩家现在能拿的能力板块：还有剩的、自己还没有的。按展示区一列一列的顺序排 */
+/** 还有得拿、自己还没有的能力板块。按展示区一列一列的顺序排，船扩额外底版上的接在后面 */
 export function competencyOptions(state: GameState, seat: Seat): CompetencyId[] {
     const owned = state.players[seat].competencies;
-    return DISCIPLINES.flatMap((d) => state.board.competencyGrid[d])
-        .filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
+    return [
+        ...DISCIPLINES.flatMap((d) => state.board.competencyGrid[d]),
+        ...(state.board.extraCompetencySlots ?? []).map((s) => s.tile),
+    ].filter((id) => (state.board.competenciesLeft[id] ?? 0) > 0 && !owned.includes(id));
 }
 
 /**
@@ -64,7 +74,8 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
     const d = state.pending[0];
     const extra = d?.kind === "competency" ? d.extra : undefined;
     const plain = d?.kind === "competency" && d.plain === true;
-    const base = COMPETENCY_ROW_REWARD[row];
+    // 船扩：摆在下画那块额外底版上的板块（row 为 -1）给那一格的学科 1 级 + 2 本书，和展示区最下面那行一样
+    const base = row < 0 ? EXTRA_COMPETENCY_REWARD : COMPETENCY_ROW_REWARD[row];
     const reward = plain ? { levels: 0, books: 0 } : { levels: base.levels + (extra?.levels ?? 0), books: base.books + (extra?.books ?? 0) };
     const p = state.players[seat];
     const player: PlayerState = {
@@ -87,8 +98,23 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
         events.push({ type: "resources", seat, delta: { books: { [discipline]: reward.books } }, reason: "competency" });
     }
     const bonus = competencyBonus(result.state, seat, tile);
-    const city = cityRewardForPendingCities(bonus.state, seat, tile);
+    const extraBook = bonusTileBook(bonus.state, seat, `${tile}-${state.version}-bonusBook`);
+    const city = cityRewardForPendingCities(extraBook.state, seat, tile);
     return { state: city.state, events: [...events, ...result.events, ...bonus.events, ...city.events] };
+}
+
+/**
+ * 回合奖励板块"能力板块得书"（船扩）：拿到能力板块时（展示区的、额外底版上的都算，
+ * 蜻蜓人那种专属能力板块也算）额外 1 本任选颜色的书，排一个选颜色的决策放在队列最前面
+ */
+function bonusTileBook(state: GameState, seat: Seat, id: string): Applied {
+    const tile = state.players[seat].bonusTile;
+    const count = tile === null ? 0 : bonusTileDef(tile, state.options).competencyBook ?? 0;
+    if (count <= 0) return { state, events: [] };
+    return {
+        state: { ...state, pending: [{ id, seat, kind: "bookColor", count }, ...state.pending] },
+        events: [],
+    };
 }
 
 /**
@@ -138,6 +164,28 @@ function competencyBonus(state: GameState, seat: Seat, tile: CompetencyId): Appl
     if (def.annexes !== undefined) player = { ...player, annexes: player.annexes + def.annexes };
 
     const next: Decision[] = [];
+    // 船扩「箱子码头船」：给 1 个码头标记。有能压的临河建筑就立刻排一个"压哪一座"的决策，
+    // 压好以后接着让那艘帆船从新码头旁边的河里下水；一座都没有就先记下这 1 个，
+    // 等建出临河建筑时由 docks.ts 的 syncDocks 补。拿牌时连码头都还没有的人，
+    // 补的时候第一座临河建筑放这一个、第二座再放"开局没放成"本该补的那一个（规则：第二个临河建筑也立刻放）
+    if (def.dockMarks !== undefined) {
+        const takenHexes = new Set(dockHexes(state, player));
+        const dockable = dockOptions(state, seat).filter((hex) => !takenHexes.has(hex));
+        if (dockable.length > 0) {
+            next.push({
+                id: `${tile}-${state.version}-dock`, seat, kind: "dock", options: dockable, thenShips: def.ships ?? 0,
+            });
+        } else if (dockHexes(state, player).length > 0) {
+            // 已经有码头、只是没有能再压一座的临河建筑：码头标记先记着，船还是能从老码头下水
+            player = { ...player, pendingDocks: (player.pendingDocks ?? 0) + (def.dockMarks ?? 0) };
+            next.push(...shipDecisions(state, seat, def.ships ?? 0, `${tile}-${state.version}-ship`));
+        } else {
+            player = { ...player, pendingDocks: (player.pendingDocks ?? 0) + (def.dockMarks ?? 0) };
+            // 一处码头都没有：这艘船放不下去，留在公共供应堆里（拿到船的规则是先摆码头旁边），3 箱照拿
+        }
+    } else if (def.ships !== undefined && def.ships > 0) {
+        next.push(...shipDecisions(state, seat, def.ships, `${tile}-${state.version}-ship`));
+    }
     // 开局（发明家、僧侣）拿到的铲子马上用，不能顺带建工坊
     if (spades !== undefined) next.push({ id: `${tile}-${state.version}`, seat, kind: "spades", spades, canBuild: state.phase === "actions" });
     if (def.neutral !== undefined) next.push({ id: `${tile}-${state.version}`, seat, kind: "neutralBuilding", structure: def.neutral });

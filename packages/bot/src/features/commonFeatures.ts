@@ -5,13 +5,13 @@
 //  3. 已 pass 座位的活跃手牌资源显式解耦（乘 0），根治"揣满手资源提前 pass"的离线估值盲区
 //  4. 置信度门控系数 confidenceAlpha(state) 与零和中心化基线 evaluateRelativeAll(state, weights)
 import {
-    BOOK_ACTION_IDS, BONUS_TILE_IDS, CITY_TILE_IDS, COMPETENCIES, COMPETENCY_IDS, DISCIPLINES,
+    BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCIES, COMPETENCY_IDS, DISCIPLINES,
     DIY_BOOK_ACTIONS, DIY_BONUS_TILES, DIY_COMPETENCIES, DIY_FACTIONS, DIY_PALACE_TILES,
-    DIY_PALACE_TILE_INCOME, FACTION_IDS, FINAL_ROUND_SCORE_IDS, INNOVATIONS_BASE, INNOVATION_IDS,
+    DIY_PALACE_TILE_INCOME, FACTION_IDS, FINAL_ROUND_SCORE_IDS_BASE, INNOVATIONS_BASE, INNOVATION_IDS,
     LAST_ROUND, PALACE_TILE_IDS, PLANNING_IDS, ROUND_SCORE_TILES, SCIENCE_KEY_THRESHOLD,
     activePalace, bonusTileDef, geometryOf, incomeOf, isAdjacent, largestArea, reachRange,
     resourceValue, scienceBonusOf, toolsPerSpade,
-    type BookActionId, type BonusTileId, type CompetencyId, type FactionId, type GameState,
+    type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type FactionId, type GameState,
     type HexId, type InnovationId, type OfficialFactionId, type PalaceTileId, type PowerActionId,
     type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
@@ -25,6 +25,12 @@ import type { Weights } from "../evaluate/weights.js";
 const POWER_ACTION_LIST: readonly PowerActionId[] = [
     "bridge", "scholar", "tools2", "coins7", "spade1", "spade2",
 ];
+
+/**
+ * 城市板块那一列（7 + 1 unknown）是按基础 7 种训练的，权重文件把维度写死了 267。
+ * 船扩后来加的两种（ships、sailing）不进这一列，按"不认识的城市板块"那个位置算，维度才不会变
+ */
+export const TRAINED_CITY_TILES: readonly CityTileId[] = ["tools", "spades", "books", "coins", "levels", "power", "scholar"];
 
 const BASE_FACTION_SET = new Set<string>(FACTION_IDS);
 const BASE_PALACE_SET = new Set<number>(PALACE_TILE_IDS);
@@ -399,8 +405,9 @@ function extractCommonWithContext(
     put(curRs?.action === "spade" ? curRs.vp / 5 : 0);
     put(curRs?.action === "scholar" || curRs?.action === "track" ? curRs.vp / 5 : 0);
 
-    // 终局额外回合计分板 one-hot (4)
-    for (const fid of FINAL_ROUND_SCORE_IDS) {
+    // 终局额外回合计分板 one-hot (4)：权重文件把维度写死 267，只能保留基础 4 块；
+    // 船扩那两块（贸易标记 / 大建筑）在这一列全 0，按"其他"处理
+    for (const fid of FINAL_ROUND_SCORE_IDS_BASE) {
         put(state.board.finalRoundScore === fid ? 1 : 0);
     }
 
@@ -604,9 +611,9 @@ function extractCommonWithContext(
     // 4.7 本方已拿城市板块计数 (7 + 1 unknown = 8)
     let unknownCity = 0;
     for (const cid of p.cityTiles) {
-        if (!(CITY_TILE_IDS as readonly string[]).includes(cid)) unknownCity++;
+        if (!(TRAINED_CITY_TILES as readonly string[]).includes(cid)) unknownCity++;
     }
-    for (const cid of CITY_TILE_IDS) {
+    for (const cid of TRAINED_CITY_TILES) {
         const cnt = p.cityTiles.filter((x) => x === cid).length;
         put(cnt / 2);
     }

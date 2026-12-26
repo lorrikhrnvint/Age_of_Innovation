@@ -9,6 +9,7 @@ import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./conte
 import { LAST_ROUND } from "./constants.js";
 import { neighbors } from "./map.js";
 import { geometryOf } from "./reach.js";
+import { shipDecisions } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
 import type { Applied } from "./turn.js";
 import type { GameEvent, GameState, HexId, MapGeometry, PlayerState, Seat, StructureType } from "./types.js";
@@ -27,7 +28,8 @@ export function isBorder(geo: MapGeometry, hex: HexId): boolean {
 function buildingAction(type: StructureType): Partial<Record<ScoreAction, number>> {
     if (type === "guild") return { guild: 1 };
     if (type === "school") return { school: 1 };
-    if (type === "palace" || type === "university") return { bigBuilding: 1 };
+    // 船扩：船厂（含白色/中立船厂）和宫殿、大学一样，统一记成"建大建筑一次"
+    if (type === "palace" || type === "university" || type === "shipyard") return { bigBuilding: 1 };
     return {};
 }
 
@@ -56,6 +58,13 @@ export function scoreActions(geo: MapGeometry, e: GameEvent): Partial<Record<Sco
             if (e.kind === "city") return { city: 1 };
             if (e.kind === "innovation") return { innovation: 1 };
             return {};
+        // 船扩的两种新计分行动：
+        //  - 殖民：退一艘与工坊所在格紧邻的船，代替付 1 工具 2 金币（换贸易标记的退船不算）
+        //  - 放置贸易标记：船停在别人建筑上换成自己的贸易标记
+        case "shipReturned":
+            return e.forBuild === true ? { colonise: 1 } : {};
+        case "shipTraded":
+            return { tradeMark: 1 };
         default:
             return {};
     }
@@ -78,8 +87,22 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
     const final = state.round === LAST_ROUND ? FINAL_ROUND_SCORES[state.board.finalRoundScore] : null;
     let players = state.players;
     const scored: GameEvent[] = [];
+    /** 船扩"城市得船"：拿着这块回合奖励板块组出城市时，要下水几艘帆船（排决策） */
+    const shipsWanted: { seat: Seat; count: number }[] = [];
     for (const e of events) {
         if (!("seat" in e)) continue;
+        // 回合奖励板块"城市得船"（船扩）：每组成一座城市 2 分 + 1 艘帆船（不算进 ScoreAction）
+        if (e.type === "cityFounded") {
+            const cityTile = players[e.seat].bonusTile;
+            const cityFound = cityTile === null ? undefined : bonusTileDef(cityTile, state.options).cityFound;
+            if (cityFound !== undefined) {
+                if (cityFound.vp > 0) {
+                    players = addVp(players, e.seat, cityFound.vp);
+                    scored.push({ type: "resources", seat: e.seat, delta: { vp: cityFound.vp }, reason: "bonusTileAction" });
+                }
+                if (cityFound.ships > 0) shipsWanted.push({ seat: e.seat, count: cityFound.ships });
+            }
+        }
         const done = scoreActions(geo, e);
         const fromTile = (done[tile.action] ?? 0) * tile.vp;
         if (fromTile > 0) {
@@ -114,6 +137,15 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             }
         }
     }
-    if (scored.length === 0) return { state, events: [] };
-    return { state: { ...state, players }, events: scored };
+    if (scored.length === 0 && shipsWanted.length === 0) return { state, events: [] };
+    const after: GameState = { ...state, players };
+    // 船扩"城市得船"：船照通常规则摆到码头旁边的河流格，一艘一个决策；放不下（没码头、河格占满、供应堆没船）
+    // 就一艘也不下水，分数照样拿
+    const ships = shipsWanted.flatMap(({ seat, count }) => shipDecisions(
+        { ...after, players }, seat, count, `cityShip-${state.version}-${seat}`,
+    ));
+    return {
+        state: ships.length === 0 ? after : { ...after, pending: [...after.pending, ...ships] },
+        events: scored,
+    };
 }

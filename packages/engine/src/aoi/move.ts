@@ -8,6 +8,7 @@ import { resolveChronos } from "./chrono.js";
 import { refreshCompetencyDecisions } from "./competency.js";
 import { applyRiverCity, updateCities, validateRiverCity } from "./city.js";
 import { DISCIPLINES } from "./constants.js";
+import { syncDocks } from "./docks.js";
 import { dropFreeCosts } from "./resources.js";
 import { convert } from "./convert.js";
 import { applyDecide, focusDecision, startBatch, startPack, validateDecide } from "./decide.js";
@@ -26,6 +27,10 @@ import { actionPoints } from "./roundScore.js";
 import { refreshScienceKeyDecisions } from "./science.js";
 import { applySendScholar, validateSendScholar } from "./scholar.js";
 import { applySpecialAction, validateSpecialAction } from "./specialActions.js";
+import { applyShipExchange, validateShipExchange } from "./shipyard.js";
+import {
+    applyShipMove, applyShipMoveEnd, applyShipMoveStart, validateShipMove, validateShipMoveEnd, validateShipMoveStart,
+} from "./ships.js";
 import { applyAdvanceTrack, validateAdvanceTrack } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import { applyUnlock, limitUnlocks, validateUnlock } from "./unlock.js";
@@ -44,15 +49,35 @@ function upgradeLegacyMove(state: GameState, seat: Seat, move: Move): Move {
     return { t: "decide", id: d.id, choice: { kind: "initialWorkshop", hex: move.choice.hex, structure: "tower" } };
 }
 
+/**
+ * 主行动的种类（除了"改造并建造"）。船扩的船厂兑换选了"5 箱换 1 铲 + 1 书"以后，
+ * 这一回合的主行动只能是"改造并建造"，别的都在这里挡掉
+ */
+const OTHER_MAIN_ACTIONS: Move["t"][] = [
+    "upgrade", "advanceTrack", "sendScholar", "developInnovation", "powerAction", "bookAction", "specialAction", "placeAnnex", "toolBridge", "shipMove",
+];
+
+/** 这一回合只能"改造并建造"时（turn.mustTerraform），别的主行动都做不了 */
+function validateMainActionAllowed(state: GameState, move: Move): RuleError | null {
+    if (state.turn?.mustTerraform !== true) return null;
+    return OTHER_MAIN_ACTIONS.includes(move.t) ? "must-terraform" : null;
+}
+
 /** 这条指令现在能不能执行？能返回 null，不能返回原因 */
 export function validateMove(state: GameState, seat: Seat, original: Move): RuleError | null {
     const move = upgradeLegacyMove(state, seat, original);
+    const mainAction = validateMainActionAllowed(state, move);
+    if (mainAction !== null) return mainAction;
     switch (move.t) {
         case "convert": return validateConvert(state, seat, move);
         case "sacrificePower": return validateSacrifice(state, seat, move.times);
+        case "shipExchange": return validateShipExchange(state, seat, move.option, move.pick);
+        case "shipMoveStart": return validateShipMoveStart(state, seat);
+        case "shipMove": return validateShipMove(state, seat, move.ship, move.to, move.power);
+        case "shipMoveEnd": return validateShipMoveEnd(state, seat);
         case "riverCity": return validateRiverCity(state, seat, move.river);
         case "unlock": return validateUnlock(state, seat, move.space);
-        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel);
+        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay);
         case "upgrade": return validateUpgrade(state, seat, move.hex, move.to);
         case "endTurn": return validateEndTurn(state, seat);
         case "decide": return validateDecide(state, seat, move.id, move.choice);
@@ -96,9 +121,11 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const chrono = resolveChronos(state, dispatched.state);
     const result = { state: chrono.state, events: [...dispatched.events, ...chrono.events] };
     const cities = settleCities(result.state, result.events);
-    const faction = factionTriggers(cities.state, [...result.events, ...cities.events], state.phase);
+    // 船扩：这一步建出了自己的第一座临河建筑（含临河船厂）→ 自动把码头标记补上去
+    const docks = syncDocks(cities.state);
+    const faction = factionTriggers(docks.state, [...result.events, ...cities.events, ...docks.events], state.phase);
     // 登记进来的派系（extension.ts）：看这一步的指令和事件，给奖励、排决策。没登记时什么都不做
-    const hooks = afterMoveHooks(faction.state, seat, move, [...result.events, ...cities.events, ...faction.events]);
+    const hooks = afterMoveHooks(faction.state, seat, move, [...result.events, ...cities.events, ...docks.events, ...faction.events]);
     // 等着的"选能力板块"、"学科钥匙"决策：这一步拿走的板块或用掉的钥匙，别的决策里不再有效。在自动推进之前清理
     const refreshed = refreshScienceKeyDecisions(refreshCompetencyDecisions(hooks.state));
     const points = actionPoints(refreshed, [...result.events, ...cities.events]);
@@ -113,7 +140,7 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const supply = limitUnlocks(state, next.state);
     // 这一份（宫殿板块 15）、这一批（几次学科前进）还没做完：剩下的标成已经开始，做完之前别的决策不能动
     const packed = terraformOnly(startBatch(startPack(supply.state, decided?.pack), state.phase === "setup" ? undefined : decided));
-    const events = [...result.events, ...cities.events, ...faction.events, ...hooks.events, ...points.events, ...next.events, ...supply.events];
+    const events = [...result.events, ...cities.events, ...docks.events, ...faction.events, ...hooks.events, ...points.events, ...next.events, ...supply.events];
     return {
         state: { ...recordBuilds(packed), version: state.version + 1 },
         // 开了"无视资源"的电脑没真的付的费用，不写进事件（日志里不出现"-2 金币"）
@@ -166,9 +193,13 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
     switch (move.t) {
         case "convert": return applyConvert(state, seat, move);
         case "sacrificePower": return applySacrifice(state, seat, move.times);
+        case "shipExchange": return applyShipExchange(state, seat, move.option, move.pick);
+        case "shipMoveStart": return applyShipMoveStart(state, seat);
+        case "shipMove": return applyShipMove(state, seat, move.ship, move.to, move.power);
+        case "shipMoveEnd": return applyShipMoveEnd(state, seat);
         case "riverCity": return applyRiverCity(state, seat, move.river);
         case "unlock": return applyUnlock(state, seat, move.space);
-        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel);
+        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay);
         case "upgrade": return applyUpgrade(state, seat, move.hex, move.to);
         case "endTurn": return applyEndTurn(state, seat);
         case "decide": return applyDecide(state, seat, move.choice);

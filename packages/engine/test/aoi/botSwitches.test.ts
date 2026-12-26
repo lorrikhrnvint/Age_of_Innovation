@@ -82,7 +82,9 @@ describe("无视资源：金币、工具、能量、书不用付", () => {
         expect(events).toContainEqual({ type: "resources", seat: plains, delta: { coins: 7 }, reason: "powerAction" });
     });
     it("书本行动、研发创新：手上一本书都没有也列得出来，每个只列一种付法", () => {
-        const moves = legal(broke({ resources: true }));
+        // 船扩的书本行动 1（每艘帆船走 2 步）要求版图上有自己的船：给这局摆一艘在河上，三个都列得出来
+        const riverHex = geometryOf(base).hexes.find((h) => h.river)!.id;
+        const moves = legal(broke({ resources: true }, { shipPos: { 0: riverHex }, ships: 2 }));
         const bookActions = moves.filter((m) => m.t === "bookAction" && m.hex === undefined);
         expect(bookActions.map((m) => (m as Extract<Move, { t: "bookAction" }>).id).sort()).toEqual([...base.board.bookActions].sort());
         const innovations = moves.filter((m) => m.t === "developInnovation");

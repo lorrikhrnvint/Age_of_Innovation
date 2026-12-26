@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-    CITY_TILE_IDS, applyCityTile, applyMove, updateCities, validateCityTile, validateMove,
+    CITY_TILE_IDS, applyCityTile, applyMove, applyShipPlace, dockRiverHexes, updateCities, validateCityTile, validateMove,
     type Decision, type GameState, type HexId, type Seat,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -140,5 +140,59 @@ describe("选城市板块", () => {
         const { state } = applyMove(s, plains, move);
         expect(state.players[plains].tools).toBe(s.players[plains].tools + 3);
         expect(validateMove(state, plains, { t: "endTurn" })).toBeNull();
+    });
+});
+
+// 船扩的两块：3 分 + 1 钥匙 + 2 艘帆船；5 分 + 1 钥匙 + 航行轨前进 1 格
+describe("选城市板块：船扩的两块", () => {
+    /** 平原玩家在 D5（临河）有一座工坊，所以可以压码头、下水 */
+    const coastal = withStructure(choosing(almost, plains), "D5", plains, "workshop");
+
+    it("2 艘帆船：排两个选河格的决策，船从供应堆下到码头旁边的河格", () => {
+        const s = withPlayer(coastal, plains, { ships: 2, shipPos: {}, dock: "D5" });
+        const { state } = applyCityTile(s, plains, "ships");
+        const rivers = dockRiverHexes(s, plains);
+        expect(state.players[plains].vp).toBe(s.players[plains].vp + 3);
+        expect(state.players[plains].keys).toBe(s.players[plains].keys + 1);
+        expect(state.pending.map((d) => d.kind)).toEqual(["shipPlace", "shipPlace"]);
+        expect(state.pending).toEqual([
+            { id: "city-0-ship0", seat: plains, kind: "shipPlace", options: rivers },
+            { id: "city-0-ship1", seat: plains, kind: "shipPlace", options: rivers },
+        ]);
+        const one = applyShipPlace(state, plains, rivers[0]).state;
+        const two = applyShipPlace(one, plains, rivers[0]).state;
+        expect(two.players[plains].ships).toBe(0);
+        expect(Object.values(two.players[plains].shipPos!).sort()).toEqual([rivers[0], rivers[0]]);
+        expect(two.pending).toEqual([]);
+    });
+    it("供应堆里只有 1 艘：只排一个决策，板块照样能拿", () => {
+        const s = withPlayer(coastal, plains, { ships: 1, shipPos: {}, dock: "D5" });
+        const { state } = applyCityTile(s, plains, "ships");
+        expect(state.players[plains].vp).toBe(s.players[plains].vp + 3);
+        expect(state.pending.map((d) => d.kind)).toEqual(["shipPlace"]);
+    });
+    it("没有码头（版图上没有自己的临河建筑）：一艘也下不了水，板块照样能拿", () => {
+        const s = withPlayer(coastal, plains, { ships: 2, shipPos: {}, dock: undefined });
+        const { state } = applyCityTile(s, plains, "ships");
+        expect(state.pending).toEqual([]);
+        expect(state.players[plains].cityTiles).toEqual(["ships"]);
+        expect(state.players[plains].ships).toBe(2);
+    });
+    it("5 分 + 航行轨 1 格：航行从 1 到 2，拿这一格的奖励（2 本任选颜色的书要选颜色）", () => {
+        const s = withPlayer(coastal, plains, { sailing: 1 });
+        const { state, events } = applyCityTile(s, plains, "sailing");
+        expect(state.players[plains].vp).toBe(s.players[plains].vp + 5);
+        expect(state.players[plains].sailing).toBe(2);
+        expect(events).toContainEqual({ type: "track", seat: plains, track: "sailing", from: 1, to: 2 });
+        expect(state.pending).toEqual([{ id: "city-0-sailing", seat: plains, kind: "bookColor", count: 2 }]);
+    });
+    it("航行轨已经到顶：拿不到提升，5 分和钥匙照拿", () => {
+        const s = withPlayer(coastal, plains, { sailing: 3 });
+        const { state, events } = applyCityTile(s, plains, "sailing");
+        expect(state.players[plains].sailing).toBe(3);
+        expect(state.players[plains].vp).toBe(s.players[plains].vp + 5);
+        expect(state.players[plains].keys).toBe(s.players[plains].keys + 1);
+        expect(state.pending).toEqual([]);
+        expect(events.some((e) => e.type === "track")).toBe(false);
     });
 });

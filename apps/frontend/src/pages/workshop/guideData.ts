@@ -56,7 +56,7 @@ export const RESOURCE_DOCS: Record<BundleKey, string> = {
 };
 
 export const STRUCTURE_DOCS: Record<StructureType, string> = {
-    workshop: "工坊", guild: "行会", school: "学校", university: "大学", palace: "宫殿", tower: "塔", monument: "纪念碑",
+    workshop: "工坊", guild: "行会", school: "学校", university: "大学", palace: "宫殿", tower: "塔", monument: "纪念碑", shipyard: "船厂",
 };
 
 /** 引擎让派系改的数：是什么；base（引擎算出来的）长什么样、ctx 里有什么 */
@@ -91,7 +91,19 @@ export const EVENT_DOCS: EventDocs = {
     terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形" } },
     cityFounded: { what: "组成了一座城市", common: true, fields: { seat: WHO, cityId: "第几座城市", hexes: "城里的格子", river: "隔着哪格河组的（宫殿板块 14 才有）" } },
     science: { what: "一门学科的等级变了（前进、下降都是它，看 from 和 to 谁大）", common: true, fields: { seat: WHO, discipline: "哪门学科", from: "原来几级", to: "现在几级" } },
+    scienceDropped: { what: "船扩：船厂技能板块 10 号，把一门学科降 4 级（降到 7 级以下返还 1 把钥匙）", fields: { seat: WHO, discipline: "哪门学科", from: "原来几级", to: "现在几级", keyBack: "钥匙有没有还回来" } },
+    scienceSwapped: { what: "船扩创新板块 28 科学交流：把两门学科（都不到 12 级）的等级对调", fields: { seat: WHO, a: "第一门学科", b: "第二门学科", aLevel: "第一门现在几级", bLevel: "第二门现在几级" } },
     scienceKeySkipped: { what: "学科到 7 级可继续前进时，玩家选择不用城市钥匙、停在 7 级", fields: { seat: WHO, discipline: "哪门学科" } },
+    buildingSwapped: { what: "船扩创新板块 30 迁都：把自己的一座要塞和一座工坊换了位置", fields: { seat: WHO, a: "原来要塞在哪一格", b: "原来工坊在哪一格" } },
+    shipMoved: { what: "船扩：挪了一艘帆船（船只移动特殊行动）", fields: { seat: WHO, ship: "第几艘船（0 起）", from: "从哪一格", to: "挪到哪一格" } },
+    shipTraded: { what: "船扩：帆船停在别人的建筑上，换成了本人的贸易标记", fields: { seat: WHO, hex: "哪一格" } },
+    shipReturned: { what: "船扩：帆船回到供应堆（换成了贸易标记，或者是殖民——退一艘紧邻的船抵掉工坊的 1 工具 2 金币）", fields: { seat: WHO, ship: "第几艘船（0 起）", forBuild: "有这一项就是殖民（退船建工坊），没有就是换成贸易标记" } },
+    dockPlaced: { what: "船扩：码头标记放到了自己的一座临河建筑下面", fields: { seat: WHO, hex: "放在哪一格建筑下" } },
+    shipSkillUsed: { what: "船扩：船厂技能板块的特殊行动（once 没有时），或者船厂建好那一下发牌上“1x”的一次性奖励（once: true）", fields: { seat: WHO, skill: "哪一块牌（01 ~ 10）", once: "是不是一次性那一下" } },
+    shipPlaced: { what: "船扩：一艘新拿到的帆船下水，放到码头旁边的河流格", fields: { seat: WHO, ship: "第几艘船（0 起）", hex: "放进哪一格河" } },
+    tradeBonus: { what: "船扩：船换成贸易标记时，船的主人按被贸易建筑的类型拿箱子与分（工坊、行会、灯塔、学院 2 箱 1 分；船厂、要塞、大学、纪念碑 3 箱 2 分）", fields: { seat: WHO, hex: "被贸易的是哪一格", structure: "那座建筑是什么", boxes: "拿了几个箱子", vp: "拿了几分" } },
+    tradeBox: { what: "船扩：被贸易的建筑所有者回应了\"-1 分换 1 箱\"", fields: { seat: WHO, hex: "哪一格建筑的贸易", accepted: "要不要这个箱子" } },
+    shipPayBox: { what: "船扩：用一艘帆船抵掉工坊花费以后，回应\"-1 分换 1 个箱子（交易点）\"", fields: { seat: WHO, hex: "建工坊的那一格", accepted: "要不要失 1 分换这个箱子" } },
     scholarSent: { what: "派了一个学者到学科板上", common: true, fields: { seat: WHO, discipline: "哪门学科", space: "放在第几格；\"return\" 是退回供应区的那一种" } },
     track: { what: "航行轨、改造轨前进了", common: true, fields: { seat: WHO, track: "\"sailing\" 航行轨 / \"terraforming\" 改造轨", from: "原来几级", to: "现在几级" } },
     bridgeBuilt: { what: "建了一座桥", common: true, fields: { seat: WHO, a: "桥的一头", b: "桥的另一头" } },

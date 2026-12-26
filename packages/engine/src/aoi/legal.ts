@@ -20,6 +20,10 @@ import { factionActions, factionChoices } from "./extension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, setupPieceChoices } from "./setup.js";
 import { innovationCost } from "./innovation.js";
 import { validateMove } from "./move.js";
+import { SHIP_OPTION_IDS, clearXOnly, shipExchangePicks, shipMoveXSources } from "./shipyard.js";
+import { spendPower } from "./power.js";
+import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap, validateShipMoveStart } from "./ships.js";
+import { bookPayChoices, SHIP_SKILL_SOURCE, validateShipSkillAction } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
 import type {
     BookPayment, BuildingType, ConversionId, Decision, Discipline, GameState, HexId, Move, PowerActionId, Seat,
@@ -75,6 +79,8 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
             return d.options.map((set) => decide({ kind: "pickSet", set }));
         case "draftPick":
             return d.options.map((item) => decide({ kind: "draftPick", item }));
+        case "shipSkill":
+            return d.options.map((tile) => decide({ kind: "shipSkill", tile }));
         case "initialWorkshop": {
             // 登记的派系摆放单里还没放的有两种以上建筑（圣禽族，M7-4）：每种都列，写明放哪种；只有一种时不写
             const choices = setupPieceChoices(state, d.seat);
@@ -89,6 +95,10 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
         }
         case "leech":
             return [decide({ kind: "leech", accept: true }), decide({ kind: "leech", accept: false })];
+        case "tradeBox":
+            return [decide({ kind: "tradeBox", accept: true }), decide({ kind: "tradeBox", accept: false })];
+        case "shipPayBox":
+            return [decide({ kind: "shipPayBox", accept: true }), decide({ kind: "shipPayBox", accept: false })];
         case "spades":
             // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
             return [
@@ -107,7 +117,7 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
             ];
         case "bridge":
             return [
-                ...bridgeOptions(state, d.seat).map(({ a, b }) => decide({ kind: "bridge", a, b })),
+                ...bridgeOptions(state, d.seat, d.overLand === true).map(({ a, b }) => decide({ kind: "bridge", a, b })),
                 decide({ kind: "bridge", skip: true }),
             ];
         case "scienceLevels":
@@ -166,6 +176,30 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
             ];
         case "faction":
             return factionChoices(state, d).map((c) => decide({ kind: "faction", value: c.value }));
+        case "dock":
+            return d.options.map((hex) => decide({ kind: "dock", hex }));
+        case "shipPlace":
+            return d.options.map((hex) => decide({ kind: "shipPlace", hex }));
+        case "clearShipMoveX":
+            // 船扩 81 版起：4 箱拿掉一处"船只移动"上的叉，戴着叉的那几处各一个
+            return d.options.map((source) => decide({ kind: "clearShipMoveX", source }));
+        case "bookPay":
+            // 船扩：09 号牌付书（颜色自己挑）——把够付的各种分法都列出来
+            return bookPayChoices(state.players[d.seat], d.count).map((books) => decide({ kind: "bookPay", books }));
+        case "scienceDrop":
+            return d.options.map((discipline) => decide({ kind: "scienceDrop", discipline }));
+        case "scienceSwap":
+            // 船扩创新板块 28：把能对调的每一组列出来，另外可以放弃
+            return [
+                ...d.options.map(([a, b]) => decide({ kind: "scienceSwap", a, b })),
+                decide({ kind: "scienceSwap", skip: true }),
+            ];
+        case "swapBuilding":
+            // 船扩创新板块 30：把能对调的每一组列出来，另外可以放弃
+            return [
+                ...d.options.map(([a, b]) => decide({ kind: "swapBuilding", a, b })),
+                decide({ kind: "swapBuilding", skip: true }),
+            ];
         default: {
             const unhandled: never = d;
             throw new Error(`没处理的决定：${JSON.stringify(unhandled)}`);
@@ -194,6 +228,8 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
                 moves.push({ t: "terraformAndBuild", hex, spades, build: true });
                 moves.push({ t: "terraformAndBuild", hex, spades, build: true, flight: true });
                 moves.push({ t: "terraformAndBuild", hex, spades, build: true, tunnel: true });
+                // 船扩：这一格旁边有自己的帆船时，还可以退掉一艘船，把工坊的花费（1 工具、2 金币）免掉
+                if (shipNextTo(state, seat, hex) !== null) moves.push({ t: "terraformAndBuild", hex, spades, build: true, shipPay: true });
             }
         }
     }
@@ -291,6 +327,48 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         }
     }
     moves.push({ t: "sacrificePower", times: 1 });
+    // 船厂兑换（船扩）：回合开始时、做主行动之前，6 项里能做的都列出来（每回合最多 1 次）。
+    // 第 3 项（4 箱）：81 版起只拿掉一处"船只移动"上的叉（能拿的至少有一处才列出这一项，
+    // 拿到以后另排 clearShipMoveX 决策挑哪一处）；80 版及更早还是二选一：拿船 / 拿掉船厂面板那个叉。
+    // "拿掉叉"本来就是给这一轮已经做过船只移动的人用的：主行动用掉了也列
+    if (state.turn!.shipExchangeUsed !== true) {
+        const afterMain = state.turn!.mainActionDone;
+        for (const option of SHIP_OPTION_IDS) {
+            if (option !== 3) {
+                if (!afterMain) moves.push({ t: "shipExchange", option });
+                continue;
+            }
+            if (clearXOnly(state)) {
+                if (shipMoveXSources(state, seat).length > 0) moves.push({ t: "shipExchange", option: 3 });
+                continue;
+            }
+            for (const pick of shipExchangePicks(state, seat)) {
+                if (afterMain && pick !== "clearX") continue;
+                moves.push({ t: "shipExchange", option: 3, pick });
+            }
+        }
+    }
+    // 船厂特殊行动"船只移动"（船扩）：八边形玩法——先 shipMoveStart（占主行动、盖叉），再一艘一艘挪，
+    // 正在挪的时候只列"结束"和各艘船能落到的格子；
+    // 还没开始、船厂建好、这一轮没用过时，先列一条"开始"
+    if (state.turn!.shipMoveActive === true) {
+        moves.push({ t: "shipMoveEnd" });
+        // 每艘船按"还能走几格"算：一次点一格、也可以一次跨几格；
+        // 超过免费额度的每步付 1 点能量（能量够就一直走，所以按每一格各列一条 power 变体）
+        for (const s of shipsOnMap(p)) {
+            const reach = shipReach(state, seat, s.ship);
+            if (reach.finished) continue;
+            for (const target of shipTargets(state, seat, s.ship)) {
+                const cost = shipStepCost(reach, target.steps);
+                if (cost === 0) moves.push({ t: "shipMove", ship: s.ship, to: target.hex });
+                else if (spendPower(p.power, cost) !== null) moves.push({ t: "shipMove", ship: s.ship, to: target.hex, power: true });
+            }
+        }
+    } else if (validateShipMoveStart(state, seat) === null) {
+        moves.push({ t: "shipMoveStart" });
+    }
+    // 船厂技能板块上印的特殊行动（船扩）：建好船厂、这一轮没用过、付得起这一块牌的代价时才列
+    if (validateShipSkillAction(state, seat) === null) moves.push({ t: "specialAction", source: SHIP_SKILL_SOURCE });
     for (const river of riverCityOptions(state, seat)) moves.push({ t: "riverCity", river });
     // 解锁（过去与未来扩展）：盖着叉的能量行动、书本行动、自己用过的特殊行动
     if (p.unlocks > 0) {

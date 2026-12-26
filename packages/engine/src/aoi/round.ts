@@ -9,6 +9,8 @@ import { endGame } from "./final.js";
 import { futuristIncome } from "./futurist.js";
 import { collectIncome, incomeOf } from "./income.js";
 import { gainResources, scaleBundle } from "./resources.js";
+import { shipDecisions } from "./shipSkills.js";
+import { advanceTrackFree } from "./tracks.js";
 import type { Applied } from "./turn.js";
 import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type PlayerState, type ResourceBundle, type Seat } from "./types.js";
 
@@ -57,18 +59,23 @@ export function beginActions(state: GameState): Applied {
 
 /**
  * seat 这一轮的科学奖励：回合计分板块右半边的奖励，乘上学科等级里有几个 per。铲子单独拿出来。
+ * 船扩的 4 块还给帆船（ships）、免费航海等级（sailing），这两种不是资源，单独返回（0 就不写这一项）。
  * 圣者算的时候学科等级当作高几级（超过 12 级也照算）。
  * round、extraLevels 不传就是这一轮、派系的 scienceBonusLevels（和以前一样）；
  * 圣者 pyc 的特殊行动传它要拿的那一轮、高几级
  */
 export function scienceBonusOf(
     state: GameState, seat: Seat, round = state.round, extraLevels = factionOf(state, seat).scienceBonusLevels ?? 0,
-): { gain: ResourceBundle; spades: number } {
-    const { discipline, per, reward } = ROUND_SCORE_TILES[state.board.roundScores[round - 1]].science;
+): { gain: ResourceBundle; spades: number; ships?: number; sailing?: number } {
+    const { discipline, per, reward, ships, sailing } = ROUND_SCORE_TILES[state.board.roundScores[round - 1]].science;
     const level = state.players[seat].science[discipline] + extraLevels;
     const times = Math.floor(level / per);
     const { spades, ...gain } = scaleBundle(reward, times);
-    return { gain, spades: spades ?? 0 };
+    return {
+        gain, spades: spades ?? 0,
+        ...(ships !== undefined ? { ships: ships * times } : {}),
+        ...(sailing !== undefined ? { sailing: sailing * times } : {}),
+    };
 }
 
 /**
@@ -86,7 +93,7 @@ export function endActions(state: GameState): Applied {
     for (const seat of state.nextTurnOrder) {
         // 圣者 pyc：学科奖励用特殊行动拿，轮末不再发（别的派系没有这一项，照常发）
         if (factionOf(state, seat).scienceBonusAction !== undefined) continue;
-        const { gain, spades } = scienceBonusOf(state, seat);
+        const { gain, spades, ships, sailing } = scienceBonusOf(state, seat);
         const { player, bookChoices } = gainResources(players[seat], gain);
         players = players.map((q) => (q.seat === seat ? player : q));
         if (Object.keys(gain).length > 0) events.push({ type: "resources", seat, delta: gain, reason: "scienceBonus" });
@@ -95,6 +102,21 @@ export function endActions(state: GameState): Applied {
         }
         if (spades > 0) {
             pending.push({ id: `science-${state.round}-${seat}`, seat, kind: "spades", spades, canBuild: false });
+        }
+        // 船扩：免费航海等级（银行每 6 级 1 级）。照常拿航行轨新格子的奖励，到顶就停
+        if (sailing !== undefined && sailing > 0) {
+            const id = `science-${state.round}-${seat}-sailing`;
+            const stepped = advanceTrackFree({ ...state, players, pending }, seat, "sailing", sailing, id);
+            const books = stepped.state.pending.find((d) => d.id === id);
+            players = stepped.state.players;
+            events.push(...stepped.events);
+            // 轨上的书是在行动里拿的，会插到队首；这里是轮末按顺位一个个结算，所以挪到队尾，不抢前面玩家排好的决策
+            if (books !== undefined) pending.push(books);
+        }
+        // 船扩：科学奖励给的帆船（医学 / 法律每 4 级 1 艘）。一艘一个"放哪个河格"的决策，
+        // 按 state.nextTurnOrder（跳过以后的顺位）一个个排，摆不出来就一艘也没有
+        if (ships !== undefined && ships > 0) {
+            pending.push(...shipDecisions({ ...state, players, pending }, seat, ships, `science-${state.round}-${seat}-ship`));
         }
     }
     return {

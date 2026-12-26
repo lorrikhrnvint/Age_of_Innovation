@@ -34,7 +34,7 @@ function what(d: Decision): string {
             // 二选一（蜥蜴 DIY@洛瑞 组成城市）：也可以不用铲子，把工坊放到任意一个空的家园地形格上
             if (d.anyHome === true && d.canBuild) return `${d.spades} 把免费铲子 + 免费工坊，或任意家园地形放工坊`;
             return `${d.spades} 把免费铲子${d.freeWorkshop === true ? " + 免费工坊" : ""}`;
-        case "bridge": return d.neutral === true ? "建白桥" : "建桥";
+        case "bridge": return d.neutral === true ? "建白桥" : d.overLand === true ? "建桥（可以架在陆地上）" : "建桥";
         case "scienceLevels": return `学科前进 ${d.levels} 级`;
         case "scienceKey": return `${DISCIPLINE_NAME[d.discipline]}是否用钥匙`;
         case "competency":
@@ -45,6 +45,10 @@ function what(d: Decision): string {
         case "palaceTile": return "选宫殿板块";
         case "cityTile": return "选城市板块";
         case "bookColor": return `${d.count} 本书选颜色`;
+        case "bookPay": return `付 ${d.count} 本书（自己挑颜色）`; // 船扩：09 号牌
+        case "scienceDrop": return `学科降 ${d.levels} 级`; // 船扩：10 号牌
+        case "scienceSwap": return "两门学科对调"; // 船扩创新板块 28
+        case "swapBuilding": return "要塞和工坊换位置"; // 船扩创新板块 30
         case "neutralBuilding": return `放中立${STRUCTURE_NAME[d.structure]}`;
         case "placeBuilding": return `放${d.neutral === true ? "中立" : ""}${STRUCTURE_NAME[d.structure]}`;
         case "swapTower": return "塔和行会对调";
@@ -53,11 +57,17 @@ function what(d: Decision): string {
         case "libellasTile": return "选专属能力板块";
         case "chrono": return "放时间旅行板块";
         case "leech": return `吸 ${d.power} 能量`;
+        case "tradeBox": return "被贸易：-1 分换 1 箱";
+        case "shipPayBox": return "用船抵费：-1 分换 1 箱";
         case "pickSet": return "选开局组合";
         case "draftPick": return "轮抽";
+        case "shipSkill": return "选船厂技能板块"; // 船扩：开局按行动顺序各挑一块
         case "initialWorkshop": return "放初始工坊";
         case "futuristSetup": return "未来人开局";
         case "faction": return "派系能力"; // 登记的派系（M7-1）的专属决策
+        case "dock": return "放码头标记"; // 船扩：开局把码头放到一座临河建筑下面
+        case "shipPlace": return "帆船下水"; // 船扩：4 箱换来的船放到码头旁边的哪一格河
+        case "clearShipMoveX": return "拿掉哪一处船只移动上的叉"; // 船扩 81 版起：4 箱改成只拿叉
     }
 }
 

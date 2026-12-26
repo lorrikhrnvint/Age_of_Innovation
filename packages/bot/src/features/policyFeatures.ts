@@ -8,12 +8,13 @@
 //   - Section 3 (26 维)：走完本回合的局面净增量 Δ(endState - stateBefore) 与一期锚点相对分差
 //   - Section 4 (68 维)：当前玩家盘面摘要 + 官方专属 ID 条件掩码（本方派系 / 候选能力板 / 城市板 / pass 奖励板）
 import {
-    BOOK_ACTION_IDS, BONUS_TILE_IDS, CITY_TILE_IDS, COMPETENCY_IDS, DISCIPLINES,
+    BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DISCIPLINES,
     FACTION_IDS, FINAL_ROUND_SCORES, LAST_ROUND, ROUND_SCORE_TILES, SCIENCE_KEY_THRESHOLD,
     geometryOf, incomeOf, isAdjacent, largestArea,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type GameState,
     type HexId, type Move, type PowerActionId, type Seat,
 } from "@aoi/engine/aoi";
+import { TRAINED_CITY_TILES } from "./commonFeatures.js";
 import { scoresNow } from "../evaluate/evaluate.js";
 import { expansionCost, thisRoundVp } from "../evaluate/expansion.js";
 import { cityProgress } from "../evaluate/potential.js";
@@ -430,8 +431,9 @@ export function extractPolicyFeatures(
     // 4.2 候选选中的城市板块 (7 + 1 = 8)
     const chosenCity: CityTileId | null =
         actionMove.t === "decide" && actionMove.choice.kind === "cityTile" ? actionMove.choice.tile : null;
-    const cityOfficial = chosenCity !== null && (CITY_TILE_IDS as readonly string[]).includes(chosenCity);
-    for (const cid of CITY_TILE_IDS) {
+    // 只按训练时的 7 种算（维度固定）；船扩新加的两种落到 unknown 那一列
+    const cityOfficial = chosenCity !== null && (TRAINED_CITY_TILES as readonly string[]).includes(chosenCity);
+    for (const cid of TRAINED_CITY_TILES) {
         put(cityOfficial && chosenCity === cid ? 1 : 0);
     }
     put(chosenCity !== null && !cityOfficial ? 1 : 0);

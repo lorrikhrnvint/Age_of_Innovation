@@ -2,13 +2,16 @@ import { CITY_MIN_BUILDINGS, CITY_MIN_POWER, DISCIPLINES, STRUCTURE_POWER } from
 import { ALL_CITY_TILE_IDS, CITY_TILES } from "./content/cityTiles.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
+import { canGetShip, dockRiverHexes } from "./docks.js";
 import { modified } from "./extension.js";
 import { activePalace } from "./palace.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
+import { shipyardCity } from "./shipSkills.js";
 import { structuresOn } from "./stack.js";
+import { advanceTrackFree } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
     Bridge, CityTileId, Decision, GameEvent, GameState, HexId, HexState, MapGeometry, PlayerState, RuleError, Seat, Structure,
@@ -55,12 +58,21 @@ function cityBridgeCount(state: GameState, seat: Seat): number {
     return modified("cityBridgeCount", player, 0, { state, player });
 }
 
-/** 组城判定里给登记的派系（M7-1）用的：state 用来问建筑的能量值，bridgeCount 是每座桥算几座建筑 */
-export interface CityExt { state: GameState; bridgeCount: number }
+/**
+ * 组城判定里给登记的派系（M7-1）、船厂技能板块（船扩）用的：
+ * state 用来问建筑的能量值，bridgeCount 是每座桥算几座建筑，
+ * shipyardCity 是这块牌的 04 号（船厂能和 2 座建筑组成城市，船厂算 4 点能量值）
+ */
+export interface CityExt {
+    state: GameState; bridgeCount: number; shipyardCity?: boolean;
+    /** 船扩创新板块 30 迁都：组里有要塞（含白色要塞）时只要 3 座建筑 */
+    capital?: boolean;
+}
 
 /**
  * 这一组建筑满不满足组城条件：能量值合计 ≥ minPower，且座数 ≥ 要求：
  * 一般 minBuildings 座（平常 4；宫殿板块 8 的 DIY 版 3）；组里有大学最多要 3 座；组里有纪念碑最多要 2 座。
+ * 船厂技能板块 04（ext.shipyardCity）：组里有船厂时只要 2 座，船厂按 4 点能量值算。
  * bridgePower：连着这组的每座桥（至少一头在组里）另算几点能量值（老桥），桥不算座数（ext.bridgeCount 不是 0 时才算）
  */
 function isCityGroup(
@@ -69,13 +81,22 @@ function isCityGroup(
 ): boolean {
     const structures = group.flatMap((id) => structuresOn(hexes[id]));
     const within = bridgesWithin(bridges, group).length;
-    const power = structures.reduce((sum, s) => sum + structurePower(s, ext?.state), 0) + bridgePower * within;
+    const shipyardCity = ext?.shipyardCity === true && structures.some((s) => s.type === "shipyard");
+    const power = structures.reduce((sum, s) => sum + (shipyardCity && s.type === "shipyard"
+        ? Math.max(structurePower(s, ext?.state), SHIPYARD_CITY_POWER)
+        : structurePower(s, ext?.state)), 0) + bridgePower * within;
     const count = structures.reduce((sum, s) => sum + structureCount(s), 0) + (ext?.bridgeCount ?? 0) * within;
     let required = minBuildings;
     if (structures.some((s) => s.type === "university")) required = Math.min(required, 3);
     if (structures.some((s) => s.type === "monument")) required = Math.min(required, 2);
+    if (shipyardCity) required = Math.min(required, 2);
+    // 船扩创新板块 30 迁都：要塞所在的城市只要 3 个地形格（能量值还是 7）
+    if (ext?.capital === true && structures.some((s) => s.type === "palace")) required = Math.min(required, 3);
     return power >= minPower && count >= required;
 }
+
+/** 船厂技能板块 04：组城时船厂算几点能量值（平常船厂是 3） */
+const SHIPYARD_CITY_POWER = 4;
 
 /**
  * 找出 seat 还没归入城市的建筑里，第一组满足组城条件的；没有则返回 null。
@@ -142,7 +163,7 @@ export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
             return group !== null
                 && isCityGroup(
                     state.hexes, group, cityMinPower(state, p), bridges, cityBridgePower(state, seat), cityMinBuildings(state, p),
-                    { state, bridgeCount: cityBridgeCount(state, seat) },
+                    { state, bridgeCount: cityBridgeCount(state, seat), capital: p.innovations.includes("relocation") },
                 );
         });
 }
@@ -228,7 +249,10 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const events: GameEvent[] = [];
     const decisions: Decision[] = [];
     const bridgePower = cityBridgePower(state, seat);
-    const ext: CityExt = { state, bridgeCount: cityBridgeCount(state, seat) };
+    const ext: CityExt = {
+        state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(state.players[seat]),
+        capital: state.players[seat].innovations.includes("relocation"),
+    };
     let group = findCityCandidate(geo, hexes, bridges, seat, minPower, bridgePower, minBuildings, ext);
     while (group !== null) {
         const id = cities.length;
@@ -255,18 +279,29 @@ export function validateCityTile(state: GameState, seat: Seat, tile: CityTileId)
 
 /**
  * 拿城市板块：得分和资源、1 把钥匙；带铲子的排一个"免费铲子"决策（可以建工坊），
- * 任选颜色的书排一个选颜色的决策，都插在队列最前面。调用前先用 validateCityTile 检查
+ * 任选颜色的书排一个选颜色的决策；船扩那两种发帆船 / 推进航行轨。都插在队列最前面。调用前先用 validateCityTile 检查
  */
 export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): Applied {
     const d = state.pending[0];
     if (d.kind !== "cityTile") throw new Error("队列第一个不是选城市板块");
     const def = CITY_TILES[tile];
     const { player, bookChoices } = gainResources(state.players[seat], def.gain);
-    const after: PlayerState = { ...player, keys: player.keys + 1, cityTiles: [...player.cityTiles, tile] };
+    // 船扩创新板块 30 迁都：拿城市板块时额外 +2 分
+    const capitalVp = state.players[seat].innovations.includes("relocation") ? 2 : 0;
+    const after: PlayerState = {
+        ...player, keys: player.keys + 1, cityTiles: [...player.cityTiles, tile], vp: player.vp + capitalVp,
+    };
 
     const extra: Decision[] = [];
     if (def.spades !== undefined) extra.push({ id: `${d.id}-spades`, seat, kind: "spades", spades: def.spades, canBuild: true });
     if (bookChoices > 0) extra.push({ id: `${d.id}-books`, seat, kind: "bookColor", count: bookChoices });
+    // 帆船：一艘一艘下水，每艘都要挑一个码头旁边的河格。供应堆里不够、没有码头、码头旁边没有河格，
+    // 就不排这个决策（规则允许照拿板块，只是拿不到那几艘船）
+    if (def.ships !== undefined) {
+        const rivers = dockRiverHexes(state, seat);
+        const count = canGetShip(state, seat) && rivers.length > 0 ? Math.min(def.ships, after.ships ?? 0) : 0;
+        for (let i = 0; i < count; i++) extra.push({ id: `${d.id}-ship${i}`, seat, kind: "shipPlace", options: rivers });
+    }
 
     const left = state.board.cityTilesLeft;
     let next: GameState = {
@@ -280,6 +315,7 @@ export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): A
         { type: "tileTaken", seat, tile, kind: "city" },
         { type: "resources", seat, delta: def.gain, reason: "cityTile" },
     ];
+    if (capitalVp > 0) events.push({ type: "resources", seat, delta: { vp: capitalVp }, reason: "innovation" });
     // 每门学科前进：钥匙已经先拿到了，所以这次就能用
     if (def.levels !== undefined) {
         for (const discipline of DISCIPLINES) {
@@ -287,6 +323,12 @@ export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): A
             next = result.state;
             events.push(...result.events);
         }
+    }
+    // 航行轨前进：照常拿这一格的奖励；已经到顶就不动（板块照样算拿到了）
+    if (def.sailing !== undefined) {
+        const sailed = advanceTrackFree(next, seat, "sailing", def.sailing, `${d.id}-sailing`);
+        next = sailed.state;
+        events.push(...sailed.events);
     }
     return { state: next, events };
 }

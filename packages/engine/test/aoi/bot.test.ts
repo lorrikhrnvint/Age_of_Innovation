@@ -214,6 +214,8 @@ describe("isSetupPlacement：开局摆放（人机对战时由人替电脑做）
         let state = createGame({ playerCount: 2, mapId: "aoi-base", setupMode: { kind: "sets" } }, "bot");
         const pick = (s: GameState): Move => getLegalMoves(s, actingSeat(s))[0];
         while (state.pending[0].kind === "pickSet") state = applyMove(state, actingSeat(state), pick(state)).state;
+        // 船扩：选完组合先各挑一块船厂技能板块（不是"摆放"，电脑自己挑），挑完才轮到放初始工坊
+        while (state.pending[0].kind === "shipSkill") state = applyMove(state, actingSeat(state), pick(state)).state;
         expect(state.pending[0].kind).toBe("initialWorkshop");
         while (state.phase === "setup") {
             expect(isSetupPlacement(state)).toBe(true);

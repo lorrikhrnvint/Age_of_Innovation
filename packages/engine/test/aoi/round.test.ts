@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
-    LAST_ROUND, advance, applyMove, autoAdvance, endActions, incomeOf, nextRound, scienceBonusOf, validateMove,
-    type GameState, type RoundScoreId,
+    LAST_ROUND, MAPS, advance, applyMove, autoAdvance, endActions, incomeOf, isRiverside, nextRound, parseMap, scienceBonusOf,
+    validateMove,
+    type Discipline, type GameState, type RoundScoreId, type Seat,
 } from "../../src/aoi/index.ts";
-import { readyGame, seatOf, withPlayer } from "./fixtures.ts";
+import { readyGame, seatOf, withPlayer, withStructure } from "./fixtures.ts";
 
 // 森林玩家本来是圣者：科学奖励会多算 3 级。这里只测科学奖励本身，把他换成发明家（开局以后没有能力）
 const base = readyGame();
@@ -29,6 +30,26 @@ function allPassed(state: GameState, order = [plains, swamp, forest]): GameState
     };
 }
 
+const geo = parseMap(MAPS["aoi-base"]);
+/** 三格陆地、旁边有河（按编号排）：给三个人各放一座工坊，各压一个码头标记 */
+const RIVERSIDE = Object.keys(geo.byId)
+    .filter((h) => geo.byId[h].river !== true && isRiverside(geo, h)).sort().slice(0, 3);
+
+/** 三个人都有码头、供应堆里都有帆船：科学奖励发船时能真的排下水决策 */
+function withDocks(state: GameState): GameState {
+    let next = state;
+    [plains, swamp, forest].forEach((seat, i) => {
+        next = withStructure(next, RIVERSIDE[i], seat, "workshop");
+        next = withPlayer(next, seat, { docks: [RIVERSIDE[i]], dock: RIVERSIDE[i], ships: 3 });
+    });
+    return next;
+}
+
+/** 改某位玩家某一门学科的等级，别的学科不动 */
+function withScience(state: GameState, seat: Seat, discipline: Discipline, level: number): GameState {
+    return withPlayer(state, seat, { science: { ...state.players[seat].science, [discipline]: level } });
+}
+
 describe("科学奖励", () => {
     it("法律每 3 级 1 学者：7 级拿 2 个", () => {
         const s = withPlayer(withRoundTile(game, "workshopLaw"), plains, { science: { banking: 0, law: 7, engineering: 0, medicine: 0 } });
@@ -44,6 +65,14 @@ describe("科学奖励", () => {
     });
     it("银行每 1 级 1 金币：森林开局银行 2 级拿 2 金币", () => {
         expect(scienceBonusOf(withRoundTile(game, "schoolBanking"), forest)).toEqual({ gain: { coins: 2 }, spades: 0 });
+    });
+    it("船扩 4 块：医学 9 级 2 艘帆船；工程 6 级 1 个解锁；银行 12 级 2 级航海", () => {
+        expect(scienceBonusOf(withScience(withRoundTile(game, "coloniseMedicine"), plains, "medicine", 9), plains))
+            .toEqual({ gain: {}, spades: 0, ships: 2 });
+        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkEngineering"), plains, "engineering", 6), plains))
+            .toEqual({ gain: { unlocks: 1 }, spades: 0 });
+        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkBanking"), plains, "banking", 12), plains))
+            .toEqual({ gain: {}, spades: 0, sailing: 2 });
     });
 });
 
@@ -77,14 +106,50 @@ describe("一轮的行动阶段结束", () => {
         expect(state.players.every((p) => p.specialsUsed.length === 0)).toBe(true);
         expect(state.board.bonusTiles.map((t) => t.coins)).toEqual(game.board.bonusTiles.map((t) => t.coins + 1));
     });
-    it("第 6 轮：没有科学奖励，算终局分，游戏结束", () => {
-        const s: GameState = { ...allPassed(game), round: LAST_ROUND };
+    it("第 6 轮：没有科学奖励，算终局分，游戏结束", () => {        const s: GameState = { ...allPassed(game), round: LAST_ROUND };
         const { state, events } = endActions(s);
         expect(state.phase).toBe("ended");
         expect(state.pending).toEqual([]);
         expect(state.finalScores).toHaveLength(3);
         expect(events).toContainEqual({ type: "phase", round: LAST_ROUND, phase: "ended" });
         expect(events[events.length - 1].type).toBe("gameEnded");
+    });
+});
+
+describe("船扩 4 块：轮末发帆船 / 解锁 / 航海等级", () => {
+    it("医学每 4 级 1 艘帆船：一艘一个下水决策，按跳过后的顺位排（先平原 2 艘，再沼泽 1 艘）", () => {
+        let s = withDocks(allPassed(withRoundTile(game, "coloniseMedicine"), [forest, plains, swamp]));
+        s = withScience(s, plains, "medicine", 8);
+        s = withScience(s, swamp, "medicine", 4);
+        s = withScience(s, forest, "medicine", 0);
+        const { state } = endActions(s);
+        const places = state.pending.filter((d) => d.kind === "shipPlace");
+        expect(places.map((d) => d.seat)).toEqual([plains, plains, swamp]);
+        // 法律每 4 级 1 艘（cityLaw）：只有沼泽够 4 级
+        const city = endActions(withScience(
+            withDocks(allPassed(withRoundTile(game, "cityLaw"), [forest, plains, swamp])), swamp, "law", 4,
+        )).state;
+        expect(city.pending.filter((d) => d.kind === "shipPlace").map((d) => d.seat)).toEqual([swamp]);
+    });
+    it("银行每 6 级免费 1 级航海：照常拿新格子的奖励（第 1 格 2 分）", () => {
+        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkBanking")));
+        s = withScience(s, plains, "banking", 6);
+        s = withPlayer(s, plains, { sailing: 0 });
+        const { state } = endActions(s);
+        expect(state.players[plains].sailing).toBe(1);
+        expect(state.players[plains].vp).toBe(s.players[plains].vp + 2);
+    });
+    it("工程每 6 级 1 个解锁标记：直接记到手上", () => {
+        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkEngineering")));
+        s = withScience(s, plains, "engineering", 6);
+        s = withPlayer(s, plains, { unlocks: 0 });
+        expect(endActions(s).state.players[plains].unlocks).toBe(1);
+    });
+    it("没码头就发不出船：板块照样发，船一艘不给、也不排决策", () => {
+        let s = allPassed(withRoundTile(game, "coloniseMedicine"));
+        s = { ...s, players: s.players.map((p) => ({ ...p, docks: [], dock: undefined })) };
+        s = withScience(s, plains, "medicine", 8);
+        expect(endActions(s).state.pending.filter((d) => d.kind === "shipPlace")).toEqual([]);
     });
 });
 

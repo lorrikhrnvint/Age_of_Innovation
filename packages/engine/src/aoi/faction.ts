@@ -110,9 +110,10 @@ export function factionTriggers(state: GameState, events: GameEvent[], beforePha
             next = city.state;
             out.push(...city.events);
         }
-        // 贵族（过去与未来扩展）：升级出宫殿或大学；放下中立宫殿、中立大学（创新板块给的）也算
+        // 贵族（过去与未来扩展）：升级出宫殿、大学或船厂（DIY 船扩：船厂和宫殿、大学一样算大建筑）；
+        // 放下中立宫殿、中立大学、中立船厂（创新板块给的）也算。没开船扩的局没有船厂，这条判定也就碰不到
         const big = e.type === "upgraded" ? e.to : e.type === "built" ? e.structure : null;
-        if ((big === "palace" || big === "university") && def.bigBuilding !== undefined) {
+        if ((big === "palace" || big === "university" || big === "shipyard") && def.bigBuilding !== undefined) {
             gain(e.seat, def.bigBuilding.gain, id);
             const spades = def.bigBuilding.spades[next.options.playerCount] ?? 0;
             // 排在最后：先选宫殿板块 / 能力板块、拿完它们的奖励，再用这次免费铲子

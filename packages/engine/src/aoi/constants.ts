@@ -17,29 +17,35 @@ export const TERRAIN_BY_CODE: Record<TerrainCode, Terrain> = {
 
 export const DISCIPLINES: readonly Discipline[] = ["banking", "law", "engineering", "medicine"];
 
-/** 建筑的能量值：用于组成城市和吸能。来源：规则书"能量值" */
+/** 建筑的能量值：用于组成城市和吸能。来源：规则书"能量值"；船厂（船扩）按船厂面板写的是 3 */
 export const STRUCTURE_POWER: Record<StructureType, number> = {
-    workshop: 1, guild: 2, school: 2, university: 3, palace: 3, tower: 2, monument: 4,
+    workshop: 1, guild: 2, school: 2, university: 3, palace: 3, tower: 2, monument: 4, shipyard: 3,
 };
 
-/** 建造与升级费用。来源：规则书 Phase II */
+/** 建造与升级费用。来源：规则书 Phase II；船厂：船扩说明"4 工具 6 金币把行会升成船厂" */
 export const BUILD_WORKSHOP_COST: ResourceBundle = { tools: 1, coins: 2 };
-export const UPGRADE_COST: Record<"guild" | "guildWithNeighbor" | "palace" | "school" | "university", ResourceBundle> = {
+export const UPGRADE_COST: Record<"guild" | "guildWithNeighbor" | "palace" | "school" | "university" | "shipyard", ResourceBundle> = {
     guild: { tools: 2, coins: 6 },
     guildWithNeighbor: { tools: 2, coins: 3 }, // 工坊旁边有别家建筑时
     palace: { tools: 4, coins: 6 },
     school: { tools: 3, coins: 5 },
     university: { tools: 5, coins: 8 },
+    shipyard: { tools: 4, coins: 6 },
 };
 
-/** 能量行动、书本行动的花费。来源：规则书 Phase II */
+/** 能量行动、书本行动的花费。来源：规则书 Phase II。后 3 个是船扩加在主版图下面的公共行动 */
 export const POWER_ACTION_COST: Record<PowerActionId, number> = {
     bridge: 3, scholar: 3, tools2: 4, coins7: 4, spade1: 4, spade2: 6,
+    bridge4: 4, ship4: 4, shipMove4: 4,
 };
+
+/** 船扩加在主版图下面的 3 个公共行动：没开船扩（options.ships 写了 false）的局这三格不存在 */
+export const SHIP_POWER_ACTIONS: readonly PowerActionId[] = ["bridge4", "ship4", "shipMove4"];
 
 export const BOOK_ACTION_COST: Record<BookActionId, number> = {
     power5: 1, levels2: 1, coins6: 2, freeGuild: 2, guildVp: 2, spade3: 3,
     scholar1: 1, workshopVp: 2, freeWorkshop: 2, // 过去与未来扩展
+    shipMove2: 1, tradeMarkVp: 2, shipPlusAnnex: 3, // 船扩
 };
 
 /** 开局能量分布：默认 5/7/0，沼泽 3/9/0，森林 4/8/0。来源：规则书"玩家设置" */
@@ -55,6 +61,12 @@ export const BRIDGES_TOTAL = 3;
 export const UNLOCKS_TOTAL = 9;
 /** 过去与未来扩展：时间旅行板块的公共储备一共几个 */
 export const CHRONO_TOTAL = 9;
+/** 船扩：每人手上的箱子上限（船厂面板左边那列从 0 到 15） */
+export const BOX_MAX = 15;
+/** 船扩：每人几艘帆船（供应堆里的上限，也是地图上最多几艘） */
+export const SHIPS_TOTAL = 3;
+/** 船扩：每人几个贸易标记（放到别人建筑上面的那个小剪影，最多 15 个） */
+export const MARKS_TOTAL = 15;
 /** 过去与未来扩展：终局时版图上每个还放着自己学者的时间旅行板块扣几分 */
 export const CHRONO_PENALTY = 5;
 /** 过去与未来扩展：能力板块展示区摆几种（17 种里随机拿掉 5 种） */
@@ -83,9 +95,9 @@ export const NEUTRAL_START_LEVEL = 2;
 /** 双人局中立派系的学者放在每门学科的第几个学者格（下标，0 是升 3 级的那格）：放在第一个升 2 级的格子 */
 export const NEUTRAL_SCHOLAR_SPACE = 1;
 
-/** 每种建筑的总数，也就是规划板上这一行的格子数。来源：规划板 */
+/** 每种建筑的总数，也就是规划板上这一行的格子数。来源：规划板；船厂（船扩）每人只有 1 座 */
 export const BUILDINGS_TOTAL: Record<BuildingType, number> = {
-    workshop: 9, guild: 4, school: 3, university: 1, palace: 1,
+    workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1,
 };
 
 /** 学科到 9 级及以上，每轮收入阶段额外获得。来源：学科展示板第 9 格旁边印的收入 */
@@ -100,8 +112,9 @@ export const SCIENCE_INCOME: Record<Discipline, ResourceBundle> = {
 /**
  * 轮抽开局时派系、回合奖励板块、宫殿板块每一类摆出"人数 + 几"个。
  * 回合奖励板块多摆 3 个，选完剩下的 3 个放到场上，和固定组合开局一样。
+ * 船厂技能板块不按人数加：这局就是翻开的那 5 块（2~5 人局都够每人 1 块，全摆轮抽也不多摆）
  */
-export const DRAFT_EXTRA: Record<Exclude<DraftCategory, "planning">, number> = {
+export const DRAFT_EXTRA: Record<Exclude<DraftCategory, "planning" | "shipSkill">, number> = {
     faction: 1, bonusTile: 3, palaceTile: 1,
 };
 
@@ -118,12 +131,13 @@ export const TOOLS_PER_SPADE: readonly number[] = [3, 2, 1];
 export const FREE_TRACKS_SAILING = 3;
 export const FREE_TRACKS_TERRAFORMING = TOOLS_PER_SPADE.length - 1;
 
-/** 升级路线：升级成某种建筑，原来必须是哪种建筑。来源：规则书"升级建筑" */
-export const UPGRADE_FROM: Record<"guild" | "school" | "palace" | "university", BuildingType> = {
+/** 升级路线：升级成某种建筑，原来必须是哪种建筑。来源：规则书"升级建筑"；船厂：船扩（行会升船厂，每人 1 座） */
+export const UPGRADE_FROM: Record<"guild" | "school" | "palace" | "university" | "shipyard", BuildingType> = {
     guild: "workshop",
     school: "guild",
     palace: "guild",
     university: "school",
+    shipyard: "guild",
 };
 
 /** 学科升到这些等级时获得能量。来源：学科展示板上的紫色圆圈 */
@@ -139,8 +153,25 @@ export const COMPETENCY_ROW_REWARD: readonly { levels: number; books: number }[]
     { levels: 1, books: 2 },
 ];
 
-/** 每种能力板块的张数 */
+/**
+ * 船扩：创新展示板下面那块额外底版有几格。每格左边印着一门学科（顺序和 DISCIPLINES 一样）和这一门的 2 本书，
+ * 开局从这局没摆上展示区的种类里取 4 张摆上去（73 版起：24 种里这局用 16 种，剩下 8 种不用）
+ */
+export const EXTRA_COMPETENCY_SLOTS = 4;
+
+/** 从额外底版上拿能力板块的奖励：这一格印着的那门学科的 1 级 + 2 本书（和展示区最下面那行一样） */
+export const EXTRA_COMPETENCY_REWARD: { levels: number; books: number } = { levels: 1, books: 2 };
+
+/** 每种能力板块的张数（4~5 人局） */
 export const COMPETENCY_COPIES = 4;
+
+/**
+ * 每种能力板块在展示区下面压几张：2 人局每种 2 张、3 人局 3 张、4~5 人局 4 张。
+ * 70 版起按这个算；重放更早的存档时还用 4 张（COMPETENCY_COPIES），摆出来和当时一样
+ */
+export function competencyCopies(players: number): number {
+    return players === 2 ? 2 : players === 3 ? 3 : COMPETENCY_COPIES;
+}
 
 /** 一共 6 轮。第 6 轮 pass 时不再拿新的回合奖励板块。来源：规则书"游戏流程" */
 export const LAST_ROUND = 6;

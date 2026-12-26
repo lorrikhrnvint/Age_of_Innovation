@@ -5,7 +5,7 @@
 //  3. 地图地形质量（本方家园地形陆地格数、临河比例、1 铲邻格数）与对手相邻地形冲突度
 import {
     BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DISCIPLINES, DIY_PALACE_TILE_INCOME, FACTION_IDS,
-    FINAL_ROUND_SCORE_IDS, INNOVATION_IDS, PALACE_TILE_IDS, PALACE_TILE_INCOME, PLANNING_DISPLAYS,
+    FINAL_ROUND_SCORE_IDS_BASE, INNOVATION_IDS, PALACE_TILE_IDS, PALACE_TILE_INCOME, PLANNING_DISPLAYS,
     PLANNING_IDS, ROUND_SCORE_TILES, applyMove, bonusTileDef, factionDef, geometryOf, isRiverside,
     palaceTileDef, terrainDistance,
     type BonusTileId, type FactionId, type GameState, type HexId, type Move, type PalaceTileId,
@@ -33,7 +33,7 @@ interface ProjectedCombo {
     palaceTile: PalaceTileId | null;
     bonusTile: BonusTileId | null;
     bonusCoins: number;
-    pickedCategory: "faction" | "planning" | "palaceTile" | "bonusTile" | "set";
+    pickedCategory: "faction" | "planning" | "palaceTile" | "bonusTile" | "set" | "shipSkill";
 }
 
 function projectComboAfterMove(state: GameState, seat: Seat, move: Move): ProjectedCombo {
@@ -113,6 +113,7 @@ export function extractDraftFeatures(state: GameState, seat: Seat, move: Move, o
     put(combo.pickedCategory === "palaceTile" ? 1 : 0);
     put(combo.pickedCategory === "bonusTile" ? 1 : 0);
     put(combo.pickedCategory === "set" ? 1 : 0);
+    // 船厂技能板块（船扩）：DraftNet 的权重里没有这一类，四个"挑选类别"位全留 0，让它退回看组合本身
     put(combo.faction !== null ? 1 : 0);
     put(combo.planning !== null ? 1 : 0);
     put(combo.palaceTile !== null ? 1 : 0);
@@ -134,7 +135,8 @@ export function extractDraftFeatures(state: GameState, seat: Seat, move: Move, o
         const discIdx = def ? DISCIPLINES.indexOf(def.science.discipline) : -1;
         put(discIdx >= 0 ? (discIdx + 1) / 4 : 0);
     }
-    for (const fid of FINAL_ROUND_SCORE_IDS) {
+    // 终局板块 one-hot 同样只留基础 4 块（权重写死 180 维，船扩两块按"其他"全 0）
+    for (const fid of FINAL_ROUND_SCORE_IDS_BASE) {
         put(state.board.finalRoundScore === fid ? 1 : 0);
     }
 

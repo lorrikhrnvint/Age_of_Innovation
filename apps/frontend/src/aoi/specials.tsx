@@ -11,8 +11,12 @@ interface Spot {
     /** 八边形中心：占图宽、图高的比例 */
     x: number;
     y: number;
-    /** 八边形的直径：占图宽的比例 */
+    /** 八边形的直径：占图宽的比例（叉按 0.78 缩小） */
     d: number;
+    /** 这张图的宽高比（宽 / 高）。船扩的新板块是 331 × 1039，和基础的 239 × 640 不一样，一张一张写 */
+    aspect?: number;
+    /** 能点的范围（占图宽的比例，默认和八边形一样大）：船扩 07"船只移动"那条横幅比叉大得多 */
+    hot?: number;
 }
 
 /** 图的原始像素大小（宽 / 高），用来把"占宽的比例"换成"占高的比例" */
@@ -52,6 +56,11 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         spadeAction: BONUS, bridgeAction: BONUS, levelAction: BONUS,
         // 过去与未来扩展：原图比基础的窄，生成素材时左右补了透明边（make_game_assets.py 的 pad_to_aspect）
         timeTravelAction: { x: 0.521, y: 0.252, d: 0.66 },
+        // 船扩（331 × 1039 的原图，位置是在原图上量的橙色八边形中心）：
+        // 03 行会得工人（上方的八边形）、04 贸易标记得分（下方的八边形）、07 船只+移动（中上那条横着的大八边形，能点的地方比叉宽）
+        guildTools: { x: 0.533, y: 0.254, d: 0.73, aspect: 331 / 1039 },
+        tradeMarkScore: { x: 0.505, y: 0.748, d: 0.73, aspect: 331 / 1039 },
+        shipMoveBonus: { x: 0.505, y: 0.258, d: 0.34, hot: 0.86, aspect: 331 / 1039 },
     },
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },
@@ -76,8 +85,20 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         6: { x: 0.746, y: 0.482, d: 0.365 },
         12: { x: 0.222, y: 0.487, d: 0.36 },
     },
-    innovation: { deusExMachina: { x: 0.27, y: 0.45, d: 0.43 }, professors: { x: 0.51, y: 0.45, d: 0.42 } },
-    innovationDiy: { deusExMachina: { x: 0.26, y: 0.41, d: 0.44 }, professors: { x: 0.5, y: 0.41, d: 0.42 } },
+    innovation: {
+        deusExMachina: { x: 0.27, y: 0.45, d: 0.43 }, professors: { x: 0.51, y: 0.45, d: 0.42 },
+        // 船扩里印着八边形的三块：22 船坞（拿 1 艘帆船）、25 贸易船队（船只移动），还有已经从船扩删掉的 30 迁都（要塞换工坊，只给老存档）。
+        // 位置是在 661×402 的原图上量的橙色八边形中心与直径
+        dockyard: { x: 0.697, y: 0.453, d: 0.36 },
+        tradeFleet: { x: 0.682, y: 0.506, d: 0.34 },
+        relocation: { x: 0.263, y: 0.427, d: 0.36 },
+    },
+    innovationDiy: {
+        deusExMachina: { x: 0.26, y: 0.41, d: 0.44 }, professors: { x: 0.5, y: 0.41, d: 0.42 },
+        dockyard: { x: 0.697, y: 0.453, d: 0.36 },
+        tradeFleet: { x: 0.682, y: 0.506, d: 0.34 },
+        relocation: { x: 0.263, y: 0.427, d: 0.36 },
+    },
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
     factionPyc: FACTION_PYC_SPOT,
@@ -112,6 +133,10 @@ export interface PlayCtx {
     occupiedBooks?: BookActionId[];
     /** 打开行动列表的"派系特殊行动"：列出这轮已经有人做过、现在能做的能量行动和书本行动，或者放弃 */
     pickOccupied?: () => void;
+    /** 打开行动列表的"船只移动"（船扩：船厂面板最下面那一块，占主行动） */
+    pickShipMove?: () => void;
+    /** 只把行动列表切到"船只移动"那一步（引擎那边已经进入船只移动了，别再发 shipMoveStart） */
+    openShipMenu?: () => void;
     /** 连着发几条（先牺牲能量、再做能量行动） */
     sendSeq?: (moves: Move[]) => void;
     /**
@@ -172,6 +197,14 @@ function useSpecialAction(p: PlayerState | undefined, kind: AssetKind, id: strin
             title: "特殊行动：现在没有可以升级的工坊；点了会用掉一次主行动，什么都不升",
         };
     }
+    // 25 贸易船队、船扩 07 回合奖励板块：这一下做完就进了"船只移动"，顺手把行动列表切过去
+    // （不然还得自己点面板下面的橘子带）。两处各盖各的叉，互不阻挡
+    if (source === "innovation:tradeFleet" || source === "bonus:shipMoveBonus") {
+        return {
+            run: () => { send(direct); ctx.openShipMenu?.(); },
+            title: "特殊行动：船只移动（点一下进船只移动，占一个主行动）",
+        };
+    }
     return { run: () => send(direct), title: "特殊行动：点一下就做" };
 }
 
@@ -187,12 +220,18 @@ export function specialUsed(p: PlayerState | undefined, kind: AssetKind, id: str
     return p.specialsUsed.includes(sourceOf(kind, id)) && SPOTS[kind]?.[String(id)] !== undefined;
 }
 
-/** 叉在图里的位置（占图宽、图高的比例）；这张图上没有特殊行动返回 null */
-function spotBox(kind: AssetKind, id: string | number, scale = 0.78) {
+/** 这张图的宽高比：板块自己写了就用它（船扩的新板块和基础板块比例不一样），否则按图种类 */
+function aspectOf(kind: AssetKind, id: string | number): number {
+    return SPOTS[kind]?.[String(id)]?.aspect ?? ASPECT[kind] ?? 1;
+}
+
+/** 叉 / 能点的框在图里的位置（占图宽、图高的比例）；这张图上没有特殊行动返回 null */
+function spotBox(kind: AssetKind, id: string | number, hot = false) {
     const s = SPOTS[kind]?.[String(id)];
     if (!s) return null;
-    const aspect = ASPECT[kind] ?? 1;
-    const size = s.d * scale; // 叉（marker/x 那张"已用"的八边形片）比八边形略小一点；能点的亮框和八边形一样大
+    const aspect = aspectOf(kind, id);
+    // 叉（"已用"的 x 片）比八边形略小一点；能点的亮框默认和八边形一样大，板块写了 hot 就用 hot
+    const size = hot ? (s.hot ?? s.d) : s.d * 0.78;
     return { left: s.x - size / 2, top: s.y - (size * aspect) / 2, w: size, h: size * aspect };
 }
 
@@ -215,7 +254,7 @@ export function UsedX({ kind, id }: { kind: AssetKind; id: string | number }) {
 export function UsedXSvg({ kind, id, box }: { kind: AssetKind; id: string | number; box: { x: number; y: number; w: number; h: number } }) {
     const b = spotBox(kind, id);
     if (!b) return null;
-    const aspect = ASPECT[kind] ?? 1;
+    const aspect = aspectOf(kind, id);
     const w = Math.min(box.w, box.h * aspect), h = w / aspect;
     const x0 = box.x + (box.w - w) / 2, y0 = box.y + (box.h - h) / 2;
     return (
@@ -228,7 +267,7 @@ export function UsedXSvg({ kind, id, box }: { kind: AssetKind; id: string | numb
 /** 盖在一张 HTML 图片上、能直接点的特殊行动八边形（亮框一闪一闪）。现在不能做就什么都不画。父元素要是 position: relative */
 export function SpecialHot({ p, kind, id }: { p: PlayerState | undefined; kind: AssetKind; id: string | number }) {
     const act = useSpecialAction(p, kind, id);
-    const b = spotBox(kind, id, 1);
+    const b = spotBox(kind, id, true);
     if (act === null || b === null) return null;
     return (
         <button
@@ -244,9 +283,9 @@ export function SpecialHotSvg({ p, kind, id, box }: {
     p: PlayerState | undefined; kind: AssetKind; id: string | number; box: { x: number; y: number; w: number; h: number };
 }) {
     const act = useSpecialAction(p, kind, id);
-    const b = spotBox(kind, id, 1);
+    const b = spotBox(kind, id, true);
     if (act === null || b === null) return null;
-    const aspect = ASPECT[kind] ?? 1;
+    const aspect = aspectOf(kind, id);
     const w = Math.min(box.w, box.h * aspect), h = w / aspect;
     const x0 = box.x + (box.w - w) / 2, y0 = box.y + (box.h - h) / 2;
     const cx = x0 + (b.left + b.w / 2) * w, cy = y0 + (b.top + b.h / 2) * h, r = (b.w * w) / 2;

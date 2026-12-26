@@ -92,7 +92,7 @@ const FINAL_REASONS = new Set(["finalArea", "finalScience", "finalResources", "f
 const MAIN_MOVE_TYPES = new Set([
     "terraformAndBuild", "upgrade", "advanceTrack", "sendScholar",
     "developInnovation", "powerAction", "bookAction", "specialAction",
-    "placeAnnex", "toolBridge", "pass",
+    "placeAnnex", "toolBridge", "pass", "shipMove", "shipMoveEnd",
 ]);
 
 const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string }[] = [
@@ -114,6 +114,9 @@ const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
     scholar1: "1 学者",
     workshopVp: "工坊得分",
     freeWorkshop: "免费建工坊",
+    shipMove2: "船各走 2 步",
+    tradeMarkVp: "贸易标记得分",
+    shipPlusAnnex: "1 船 1 附楼",
 };
 
 function bookActionShort(id: BookActionId, options: GameState["options"]): string {
@@ -195,7 +198,7 @@ function emptyAcc(startVp: number): PerSeatAcc {
         powerActions: 0,
         powerActionsById: {},
 
-        builtCount: { workshop: 0, guild: 0, school: 0, university: 0, palace: 0 },
+        builtCount: { workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0 },
         neutralBuilt: 0,
         annexPlaced: 0,
         spades: 0,
@@ -278,7 +281,7 @@ function addVpByReason(acc: PerSeatAcc, reason: string, vp: number) {
 /** 终局版图上某位玩家各类建筑的数量（含中立建筑、改造家同格第二座） */
 function finalBuildingCounts(state: GameState, seat: Seat): Record<BuildingCurveKind, number> {
     const counts: Record<BuildingCurveKind, number> = {
-        all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, other: 0,
+        all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0, other: 0,
     };
     for (const h of Object.values(state.hexes)) {
         for (const s of structuresOn(h)) {
@@ -302,11 +305,12 @@ const BUILDING_CURVE_KINDS: readonly { kind: BuildingCurveKind; label: string }[
     { kind: "school", label: "学校" },
     { kind: "university", label: "大学" },
     { kind: "palace", label: "宫殿" },
+    { kind: "shipyard", label: "船厂" },
     { kind: "other", label: "塔 / 纪念碑" },
 ];
 
 function emptyBuildingCounts(): Record<BuildingCurveKind, number> {
-    return { all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, other: 0 };
+    return { all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0, other: 0 };
 }
 
 /** 根据终局状态和完整日志算出 BGA 风格统计表与每轮 pass 后分数曲线 */

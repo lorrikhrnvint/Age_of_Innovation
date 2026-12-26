@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { ColyseusTestServer, boot } from "@colyseus/testing";
-import { ALL_FACTION_IDS, DISCIPLINES, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
+import { ALL_FACTION_IDS, DISCIPLINES, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, clearFactions, diyFactionsOf, factionModule, getLegalMoves, isSetupPlacement, type GameState, type Move, type OfficialFactionId, type Seat } from "@aoi/engine/aoi";
 import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, registerCommunity, type FactionRecord } from "@aoi/community";
 import { BP_BONUS_TILE, BP_FACTION, BP_PLANNING, buildBpTable, serverAi, type BpData } from "@aoi/bot";
 import { matchMaker } from "colyseus";
@@ -163,11 +163,38 @@ describe("GameRoom", () => {
         const on = (await first.clients[0].request("sync")).state!;
         expect(on.options.expansion).toBe(true);
         expect(on.board.cityTilesLeft.unlock).toBe(3);
+        // 只开扩展、不开船扩：池子是基础 12 种 + 扩展 5 种，展示区 12 格、不摆额外底版、剩下的 5 种这局不用
+        const onPool = Object.keys(on.board.competenciesLeft);
+        expect(onPool).toHaveLength(12 + EXPANSION_COMPETENCY_IDS.length);
+        for (const id of SHIP_COMPETENCY_IDS) expect(onPool).not.toContain(id);
+        expect(on.board.extraCompetencySlots).toHaveLength(0);
+        expect(on.board.competenciesOut).toHaveLength(EXPANSION_COMPETENCY_IDS.length);
         const second = await roomWith("Carol", "Dave");
         await second.clients[0].request("start", { setupMode: "sets" });
         const off = (await second.clients[0].request("sync")).state!;
         expect(off.options.expansion).toBe(false);
-        expect(off.board.competenciesOut).toEqual([]);
+        // 两个都不开：只有基础的 12 种，展示区 12 格正好摆满，额外底版、剩下的都没有
+        const pool = Object.keys(off.board.competenciesLeft);
+        expect(pool).toHaveLength(12);
+        for (const id of EXPANSION_COMPETENCY_IDS) expect(pool).not.toContain(id);
+        for (const id of SHIP_COMPETENCY_IDS) expect(pool).not.toContain(id);
+        expect(off.board.extraCompetencySlots).toHaveLength(0);
+        expect(off.board.competenciesOut).toHaveLength(0);
+    });
+
+    it("开船扩就自动带上过去与未来扩展，两个都不开时一件船扩内容都不出现", async () => {
+        const ships = await roomWith("Eve", "Frank");
+        // 只发 ships：后端要自己把扩展开上
+        await ships.clients[0].request("start", { setupMode: "sets", ships: true });
+        const on = (await ships.clients[0].request("sync")).state!;
+        expect([on.options.ships, on.options.expansion]).toEqual([true, true]);
+        expect(on.board.shipSkills).toHaveLength(5); // 2 人：翻开 5 块
+        expect(on.board.extraCompetencySlots).toHaveLength(4);
+        const pool = Object.keys(on.board.competenciesLeft);
+        // 基础 12 + 扩展 5 + 船扩 7，展示区 12 + 底版 4，剩下 8 种
+        expect(pool).toHaveLength(24);
+        expect(on.board.competenciesOut).toHaveLength(8);
+        expect(on.options.ships).toBe(true);
     });
 
     it("民间派系：勾了的写进开局设置、进随机池；一个都没勾就不写；没登记的编号不开局", async () => {

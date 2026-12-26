@@ -11,7 +11,8 @@ import { EDITIONS, setCodexEdition, useCodexEdition, type CodexEdition } from ".
 /**
  * #/codex/分类/组件：组件图鉴。上面是分类页签和搜索，下面是卡片网格；
  * 网址里带了组件就打开它的大图。卡片和大图的样式照开局工具（codex.css）。
- * 标题右边切换"官方基础 / 强化包 / DIY 平衡 / 官方扩展"：卡片换成那一套的说明和图，"官方扩展"另外多出扩展的组件
+ * 标题右边切换"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"：卡片换成那一套的说明和图，
+ * "官方扩展"另外多出扩展的组件，"船扩"只看船扩的全部配件（船扩不是官方扩展，单独占一条）
  */
 export function CodexPage({ category, item }: { category: string | null; item: string | null }) {
     const edition = useCodexEdition((s) => s.edition);
@@ -43,6 +44,11 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     }, [q, edition, all]);
 
     const open = (c: CodexCategory, i: CodexItem) => navigate({ name: "codex", category: c.id, item: i.id });
+    // 换成"船扩"那一套时网址也跟到船扩那一类：不然地址栏还写着上一类，刷新回来对不上
+    const pickEdition = (e: CodexEdition) => {
+        setCodexEdition(e);
+        if (e === "ships") navigate({ name: "codex", category: "ships", item: null }, true);
+    };
     // 大图：在整类里找（包括这一套里看不到的扩展组件），分享出去的链接换了一套也能打开
     const openCategory = item === null ? null : current;
     const openItem = openCategory ? itemsOf(openCategory).find((i) => i.id === item) ?? null : null;
@@ -56,7 +62,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                         <span className="ui-kicker">组件图鉴</span>
                         <h1>{results ? `搜索「${q}」` : current.name}<small>{results ? `${results.reduce((n, r) => n + r.items.length, 0)} 件` : current.note}</small></h1>
                     </div>
-                    <EditionSwitch edition={edition} />
+                    <EditionSwitch edition={edition} onPick={pickEdition} />
                     <label className="codex-search">
                         <span aria-hidden>⌕</span>
                         <input value={query} placeholder="搜索：铲、书、能量、学者……" onChange={(e) => setQuery(e.target.value)} aria-label="搜索组件" />
@@ -64,17 +70,20 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                     </label>
                 </header>
 
-                <nav className="codex-tabs" aria-label="分类">
-                    {categories.map((c) => (
-                        <a
-                            key={c.id} href={href({ name: "codex", category: c.id, item: null })}
-                            className={!results && c.id === current.id ? "codex-tab on" : "codex-tab"}
-                            onClick={() => setQuery("")}
-                        >
-                            {c.name}<em>{itemsOf(c, edition).length}</em>
-                        </a>
-                    ))}
-                </nav>
+                {/* 只剩一类时不摆这一排（"船扩"那一套只有船扩一类，标题已经是船扩了，再摆一个页签是重复的） */}
+                {categories.length > 1 && (
+                    <nav className="codex-tabs" aria-label="分类">
+                        {categories.map((c) => (
+                            <a
+                                key={c.id} href={href({ name: "codex", category: c.id, item: null })}
+                                className={!results && c.id === current.id ? "codex-tab on" : "codex-tab"}
+                                onClick={() => setQuery("")}
+                            >
+                                {c.name}<em>{itemsOf(c, edition).length}</em>
+                            </a>
+                        ))}
+                    </nav>
+                )}
 
                 {needLogin && edition === "community" && (
                     <p className="muted codex-login">
@@ -97,15 +106,18 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     );
 }
 
-/** 官方基础 / 强化包 / DIY 平衡 / 官方扩展 */
-function EditionSwitch({ edition, only }: { edition: CodexEdition; only?: CodexEdition[] }) {
+/** 官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间 */
+function EditionSwitch({ edition, only, onPick }: {
+    edition: CodexEdition; only?: CodexEdition[]; onPick?: (e: CodexEdition) => void;
+}) {
     const list = only ? EDITIONS.filter((e) => only.includes(e.id)) : EDITIONS;
     return (
         <div className="codex-editions" role="radiogroup" aria-label="版本">
             {list.map((e) => (
                 <button
                     key={e.id} type="button" role="radio" aria-checked={e.id === edition} title={e.note}
-                    className={e.id === edition ? "on" : undefined} onClick={() => setCodexEdition(e.id)}
+                    className={e.id === edition ? "on" : undefined}
+                    onClick={() => (onPick ? onPick(e.id) : setCodexEdition(e.id))}
                 >
                     {e.label}
                 </button>
@@ -125,7 +137,7 @@ function CardGroup({ category, title, items, edition, onOpen }: {
                     const v = viewOf(i, edition);
                     return (
                         <button key={i.id} type="button" className="ccard" onClick={() => onOpen(category, i)} aria-label={`查看 ${v.name} 的大图`}>
-                            <CardArt category={category} img={v.img} focus={i.focus} />
+                            <CardArt category={category} img={v.img} focus={i.focus} ratio={i.ratio} />
                             <span className="ccard-text">
                                 <b>{i.color && <i className="ccard-dot" style={{ background: i.color }} aria-hidden />}{v.name}</b>
                                 <small>{v.note}</small>
@@ -138,15 +150,19 @@ function CardGroup({ category, title, items, edition, onOpen }: {
     );
 }
 
-function CardArt({ category, img, focus }: { category: CodexCategory; img: string; focus?: { x: number; y: number } }) {
+function CardArt({ category, img, focus, ratio }: {
+    category: CodexCategory; img: string; focus?: { x: number; y: number }; ratio?: number;
+}) {
     if (category.shape.kind === "portrait") {
         // 图放大到卡片宽度的 227%（高度大约是卡片的 224%）。把人物那一点放在卡片中间：background-position 的百分比 = (点 × 倍数 − 0.5) ÷ (倍数 − 1)
         const position = focus === undefined ? undefined
             : `${((focus.x * 2.27 - 0.5) / 1.27) * 100}% ${((focus.y * 2.24 - 0.5) / 1.24) * 100}%`;
         return <span className="ccard-art ccard-portrait" style={{ backgroundImage: `url(${img})`, backgroundPosition: position }} aria-hidden />;
     }
+    // 同一类里图片长宽比不一样的（船扩：竖着的牌和横着的板块混在一类里），单个组件可以自己写一个
+    const aspect = ratio ?? category.shape.ratio;
     return (
-        <span className="ccard-art ccard-contain" style={{ aspectRatio: String(category.shape.ratio) }} aria-hidden>
+        <span className="ccard-art ccard-contain" style={{ aspectRatio: String(aspect) }} aria-hidden>
             <img src={img} alt="" loading="lazy" draggable={false} />
         </span>
     );

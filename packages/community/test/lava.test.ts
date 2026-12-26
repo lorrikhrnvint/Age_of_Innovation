@@ -62,7 +62,7 @@ describe("熔岩族：开局", () => {
         const { state, events } = placeNext(before);
         expect(events).toContainEqual({ type: "built", seat: lava, hex, structure: "palace" });
         expect(state.hexes[hex].structure).toEqual({ owner: lava, type: "palace", neutral: false, annex: false, city: null });
-        expect(state.players[lava].buildingsLeft).toEqual({ workshop: 9, guild: 4, school: 3, university: 1, palace: 0 });
+        expect(state.players[lava].buildingsLeft).toEqual({ workshop: 9, guild: 4, school: 3, university: 1, palace: 0, shipyard: 1 });
         expect(state.pending.some((d) => d.kind === "leech")).toBe(false);
         expect(state.players.map((p) => p.vp)).toEqual(before.players.map((p) => p.vp));
         expect(invariantErrors(state)).toEqual([]);

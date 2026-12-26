@@ -88,13 +88,16 @@ describe("自动推进", () => {
             const d = state.pending[0];
             const choice =
                 d.kind === "pickSet" ? { kind: "pickSet" as const, set: freeSet(state) }
+                    : d.kind === "shipSkill" ? { kind: "shipSkill" as const, tile: d.options[0] } // 船扩：挑一块船厂技能板块
                     : d.kind === "initialWorkshop" // 奥马尔工坊放完以后，最后一次放塔
                         ? { kind: "initialWorkshop" as const, hex: firstFreeHome(state, d.seat), ...(canPlaceSetupWorkshop(state, d.seat) ? {} : { tower: true }) }
                         : d.kind === "placeBuilding" ? { kind: "placeBuilding" as const, hex: firstFreeHome(state, d.seat) } // 僧侣的大学
                             : d.kind === "competency" ? { kind: "competency" as const, tile: d.options[0] } // 发明家、僧侣
                                 : d.kind === "bookColor" ? { kind: "bookColor" as const, books: { banking: d.count } }
-                                    : d.kind === "scienceLevels" ? { kind: "scienceLevels" as const, discipline: "law" as const }
-                                        : { kind: "spades" as const, skip: true as const };
+                        : d.kind === "scienceLevels" ? { kind: "scienceLevels" as const, discipline: "law" as const }
+                            : d.kind === "dock" ? { kind: "dock" as const, hex: d.options[0] } // 船扩：挑一座临河建筑压码头
+                                : d.kind === "shipPlace" ? { kind: "shipPlace" as const, hex: d.options[0] } // 船扩：拿到的船放进河里
+                                : { kind: "spades" as const, skip: true as const };
             const move: Move = { t: "decide", id: d.id, choice };
             expect(validateMove(state, d.seat, move)).toBeNull();
             state = applyMove(state, d.seat, move).state;

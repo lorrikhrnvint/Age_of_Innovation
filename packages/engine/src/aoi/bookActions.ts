@@ -2,10 +2,12 @@
 // 付书时颜色随意，只要总数对。只要付得起就能做，拿到的效果可以放弃（免费升行会不填 hex，学科前进、铲子的决策选放弃）。
 // 机械人（DIY）的派系特殊行动：occupied 为真时做一个这轮已经有人做过的书本行动（书照付，每轮一次，和能量行动合起来算）。
 import { BOOK_ACTION_COST, DISCIPLINES } from "./constants.js";
+import { publicActionCoins } from "./content/competencies.js";
 import { bookActionDef } from "./content/tiles.js";
 import { structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { occupiedSpecialError } from "./powerActions.js";
+import { shipDecisions } from "./shipSkills.js";
 import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
@@ -51,6 +53,8 @@ export function validateBookAction(
     if (!isValidPayment(books, BOOK_ACTION_COST[id])) return "bad-move";
     if (payResources(state.players[seat], { books }) === null) return "insufficient-resources";
     if (id === "freeGuild") return validateFreeGuild(state, seat, hex);
+    // 船扩 1 书（shipMove2）：版图上一艘帆船都没有也允许做——1 本书白花，进"船只移动"以后直接"结束船只移动"
+    // 就完（用户的口径：和"放不下也能点"一起放开，别因为没船就点不动）
     if (hex !== undefined) return "bad-move"; // 别的书本行动不用填 hex
     return null;
 }
@@ -75,6 +79,15 @@ export function applyBookAction(
     let gain: ResourceBundle = def.gain ?? {};
     if (def.perGuild !== undefined) gain = addBundles(gain, scaleBundle(def.perGuild, count("guild")));
     if (def.perWorkshop !== undefined) gain = addBundles(gain, scaleBundle(def.perWorkshop, count("workshop")));
+    // 船扩 2 书：版图上自己的每个贸易标记 1 分（格子上的 marks 数组里自己的那几个）
+    if (def.perMark !== undefined) {
+        const marks = Object.values(state.hexes).reduce(
+            (sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0,
+        );
+        gain = addBundles(gain, scaleBundle(def.perMark, marks));
+    }
+    // 船扩 3 书：1 个附楼（放在规划板上，以后每次用一个主行动放出去，和灯塔给的一样）
+    if (def.annexes !== undefined) player = { ...player, annexes: player.annexes + def.annexes };
     // 过去与未来扩展"1 学者"：7 个学者都拿出来了，行动照做，学者拿不到
     if ((gain.scholars ?? 0) > 0 && state.players[seat].scholarsInSupply === 0) gain = { ...gain, scholars: 0 };
     player = gainResources(player, gain).player;
@@ -93,6 +106,25 @@ export function applyBookAction(
         events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
     }
     events.push({ type: "resources", seat, delta: addBundles(negateBundle({ books }), gain), reason: "bookAction" });
+    // 船扩能力板块「公共行动金币」：每做一次公共行动（书本行动）立刻得 2 金币
+    const actionCoins = publicActionCoins(state.players[seat]);
+    if (actionCoins > 0) {
+        player = { ...player, coins: player.coins + actionCoins };
+        events.push({ type: "resources", seat, delta: { coins: actionCoins }, reason: "competency" });
+    }
+
+    // 船扩 3 书：1 艘帆船。规则里每拿到一艘帆船都要立刻摆到"自己码头标记相邻的河流格"上（不留在供应堆等），
+    // 所以供应堆里没船、没有码头、码头旁边没有河格时这艘船就拿不到——行动照做，附楼照拿
+    const shipsGained = def.ships ?? 0;
+    if (shipsGained > 0) {
+        const placing: GameState = { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)) };
+        pending.push(...shipDecisions(placing, seat, shipsGained, `book-${state.version}-ship`));
+    }
+    // 船扩 1 书：每艘帆船固定走 2 步，直接进"船只移动"（一艘一艘挪，挪完 shipMoveEnd）
+    const steps = def.shipsMove;
+    const moveTurn = steps === undefined ? {} : {
+        shipMoveActive: true as const, shipMoveSteps: steps, shipWalk: {}, shipPower: [], shipDone: [],
+    };
 
     return {
         state: {
@@ -101,7 +133,7 @@ export function applyBookAction(
             players: state.players.map((q) => (q.seat === seat ? player : q)),
             board: { ...state.board, bookActionsUsed: occupied ? state.board.bookActionsUsed : [...state.board.bookActionsUsed, id] },
             pending,
-            turn: { ...turn, mainActionDone: true, builtHexes },
+            turn: { ...turn, mainActionDone: true, builtHexes, ...moveTurn },
         },
         events,
     };

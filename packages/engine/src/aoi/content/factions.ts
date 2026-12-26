@@ -166,6 +166,7 @@ export const FACTIONS: Record<OfficialFactionId, FactionDef> = {
     aristocrats: faction("aristocrats", {
         start: { power: 4 },
         startScience: { law: 1, engineering: 1 },
+        // 大建筑 = 宫殿、大学、船厂（船扩：船厂也算，白色的也算）
         bigBuilding: { gain: { tools: 1 }, spades: byCount((n) => (n <= 2 ? 2 : 3)) },
     }),
     mechas: faction("mechas", {

@@ -21,6 +21,8 @@ import { gainResources, scaleBundle } from "./resources.js";
 import { advanceTrackFree, trackRewards } from "./tracks.js";
 import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
+import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSkillAction } from "./shipSkills.js";
+import { swapBuildingOptions } from "./innovation.js";
 import type {
     BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick,
 } from "./types.js";
@@ -53,9 +55,10 @@ function factionSpecialOf(state: GameState, seat: Seat, source: string) {
     return source === "faction" ? factionOf(state, seat).special : undefined;
 }
 
-/** 能力板块上有没有特殊行动："4 能量"，过去与未来扩展的"每座行会 1 分 1 金币" */
+/** 能力板块上有没有特殊行动："4 能量"，过去与未来扩展的"每座行会 1 分 1 金币"，船扩的"获得 1 艘帆船" */
 export function competencyHasSpecial(c: CompetencyId): boolean {
-    return COMPETENCIES[c].special !== undefined || COMPETENCIES[c].specialPerGuild !== undefined;
+    return COMPETENCIES[c].special !== undefined || COMPETENCIES[c].specialPerGuild !== undefined
+        || COMPETENCIES[c].specialShips !== undefined;
 }
 
 /** source 是 "faction"、派系有"立刻拿学科奖励"的特殊行动（圣者 pyc）：返回它；没有返回 undefined */
@@ -120,9 +123,22 @@ export function validateSpecialAction(
 ): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
+    // 船扩：船厂技能板块上印的特殊行动（只有建好船厂才能做，代价和给的帆船看那块牌）
+    if (source === SHIP_SKILL_SOURCE) return validateShipSkillAction(state, seat);
     // 不是自己手上的板块、这个板块没有特殊行动、写错格式
     if (!hasSpecial(state, seat, source)) return "bad-move";
     if (state.players[seat].specialsUsed.includes(source)) return "action-taken";
+    // 船扩创新板块 22 船坞：特殊行动拿 1 艘帆船。和能力板块「帆船」一个口径——没有码头（或临河船厂）、
+    // 码头旁没有空河格、供应堆里没船、船位满了，都允许点下去，只是这一次一艘船也拿不到（用户的口径：一起放开）
+    const innovation = innovationSpecialOf(state, seat, source);
+    // 船扩创新板块 25 贸易船队：特殊行动是"做一次船只移动"。它和船厂面板最下面那块八边形、
+    // 额外公共行动条上 4 能量的那一格是三个不同的按钮：各盖各的叉，谁做过谁才做了，互不阻挡；
+    // 版图上一艘船都没有也照样能点（点完直接"结束船只移动"）
+    // 船扩创新板块 30 迁都：要塞、工坊两样都得有才能换
+    if (innovation?.swapBuilding === true && swapBuildingOptions(state, seat).length === 0) return "insufficient-resources";
+    // 船扩能力板块「帆船」：特殊行动免费拿 1 艘帆船。船只能摆在码头标记相邻的河流格上，
+    // 但"放不下"不算做不了：没有码头（或临河船厂）、码头旁边的河格被占满、供应堆里没船、船位满了，
+    // 都允许点下去——只是这一次走完一艘船也拿不到，特殊行动照样算用掉（用户的口径）
     const palace = palaceSpecialOf(state, seat, source);
     return validateHex(state, seat, palace, hex) ?? validatePick(state, seat, palace, pick) ?? validateRound(state, seat, source, round);
 }
@@ -137,11 +153,15 @@ export function specialIsFree(state: GameState, seat: Seat, source: string): boo
 
 /** 做特殊行动：记下本轮用过了，按种类排一个决策或者直接拿东西。调用前先用 validateSpecialAction 检查 */
 export function applySpecialAction(state: GameState, seat: Seat, source: string, hex?: HexId, pick?: SpecialPick, round?: number): Applied {
+    // 船扩：船厂技能板块的特殊行动自成一套（付费用、拿帆船），不走下面这些板块的写法
+    if (source === SHIP_SKILL_SOURCE) return applyShipSkillAction(state, seat);
     const pending: Decision[] = [...state.pending];
     const events: GameEvent[] = [];
     let player: PlayerState = { ...state.players[seat], specialsUsed: [...state.players[seat].specialsUsed, source] };
     let hexes = state.hexes;
     let builtHexes = state.turn!.builtHexes;
+    /** 圣者的科学奖励里"免费前进几格航行轨"：等 after 拼好了再推进（推进要拿到手的那个 state） */
+    let scienceSailing = 0;
     const id = `special-${state.version}`;
     const gain = (bundle: Parameters<typeof gainResources>[1], reason: "specialAction" | "scienceBonus" = "specialAction") => {
         const gained = gainResources(player, bundle);
@@ -170,18 +190,36 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
     } else if (scienceBonus !== undefined) {
         // 圣者 pyc：拿这一轮（第 6 轮是选的那一轮）回合计分板块上的学科奖励，学科等级当作高几级。
         // 资源马上给（事件原因和轮末的一样是 scienceBonus）；铲子是行动阶段的铲子：能顺带建工坊、缺的能付工具补
-        const { gain: bonus, spades } = scienceBonusOf(state, seat, round ?? state.round, scienceBonus.levels);
+        const { gain: bonus, spades, ships, sailing } = scienceBonusOf(state, seat, round ?? state.round, scienceBonus.levels);
         if (Object.keys(bonus).length > 0) gain(bonus, "scienceBonus");
         if (spades > 0) pending.push({ id, seat, kind: "spades", spades, canBuild: true });
+        // 船扩那 4 块的科学奖励是帆船 / 航海等级（不是资源）：圣者拿这一轮时也照给
+        scienceSailing = sailing ?? 0;
+        if (ships !== undefined && ships > 0) {
+            pending.push(...shipDecisions(state, seat, ships, `${id}-ship`));
+        }
     } else if (tile !== null) {
         const special = bonusTileDef(tile, state.options).special;
         if (special === "spade") pending.push({ id, seat, kind: "spades", spades: 1, canBuild: true });
         if (special === "bridge") pending.push({ id, seat, kind: "bridge" });
         if (special === "level") pending.push({ id, seat, kind: "scienceLevels", levels: 1 });
         if (special === "chrono") pending.push(chronoDecision(id, seat)); // 过去与未来扩展：拿 1 个时间旅行板块并放下
+        // 船扩"行会得工人"：版图上自己每座行会（中立的也算，拆过的格子两座都算）1 工具
+        if (special === "guildTools") {
+            const guilds = Object.values(state.hexes)
+                .flatMap((h) => structuresOn(h))
+                .filter((s) => s.owner === seat && s.type === "guild").length;
+            if (guilds > 0) gain({ tools: guilds });
+        }
+        // 船扩"贸易标记得分"：拿 1 艘帆船，照通常规则摆到码头旁边的河流格（放不下就一艘也拿不到，但照样算用过）
+        if (special === "ship1") pending.push(...shipDecisions(state, seat, 1, `${id}-ship`));
     } else if (competency !== null) {
         const def = competencyDef(competency, state.options);
         if (def.special !== undefined) gain(def.special);
+        // 船扩「帆船」：免费拿 1 艘，照常摆到码头旁边的河流格（排一个下水决策）
+        if (def.specialShips !== undefined) {
+            pending.push(...shipDecisions(state, seat, def.specialShips, `${id}-ship`));
+        }
         if (def.specialPerGuild !== undefined) {
             // 行会收入（过去与未来扩展）：自己每座行会（中立的也算），拆过的格子两座都算
             const guilds = Object.values(state.hexes)
@@ -208,6 +246,14 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
     } else if (innovation !== undefined) {
         if (innovation.gain !== undefined) gain(innovation.gain);
         if (innovation.spades !== undefined) pending.push({ id, seat, kind: "spades", spades: innovation.spades, canBuild: true });
+        // 船扩创新板块 22 船坞：拿 1 艘帆船（放到码头旁边的河流格，一艘一个决策）
+        if (innovation.ships !== undefined) pending.push(...shipDecisions(state, seat, innovation.ships, `${id}-ship`));
+        // 船扩创新板块 30 迁都：拿自己的要塞和自己的工坊换个位置
+        if (innovation.swapBuilding === true) {
+            pending.push({ id, seat, kind: "swapBuilding", options: swapBuildingOptions(state, seat) });
+        }
+        // 船扩创新板块 25 贸易船队：特殊行动＝做一次船只移动。它只盖自己的叉（innovation:tradeFleet），
+        // 不再往 specialsUsed 里塞船厂那块八边形的 "shipyard"——三处船只移动是三个按钮，互不阻挡（用户的口径）
     }
     const after: GameState = {
         ...state,
@@ -215,12 +261,33 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         players: state.players.map((p) => (p.seat === seat ? player : p)),
         pending,
         // 通灵者的派系特殊行动、DIY 版宫殿板块 12 和能力板块「6 能量」不算主行动：做完还能做这回合的主行动
+        // （橙色八边形特殊行动默认是占这个回合的主行动的）
         turn: { ...state.turn!, mainActionDone: !specialIsFree(state, seat, source), builtHexes },
     };
+    // 圣者拿到的科学奖励里有"免费航海等级"（船扩 tradeMarkBanking 那一侧）：照常拿新格子的奖励，到顶就停
+    if (scienceSailing > 0) {
+        const sailed = advanceTrackFree(after, seat, "sailing", scienceSailing, `${id}-science-sailing`);
+        return { state: sailed.state, events: [...events, ...sailed.events] };
+    }
     // 二选一选了航行（宫殿板块 2 的 DIY 版）：航行轨免费前进，照常拿奖励（和宫殿板块 14 一样）
     if (palace?.orSailing !== undefined && pick === "sailing") {
         const sailed = advanceTrackFree(after, seat, "sailing", palace.orSailing, `${id}-sailing`);
         return { state: sailed.state, events: [...events, ...sailed.events] };
+    }
+    // 船扩创新板块 25 贸易船队、回合奖励板块"船只+移动"：直接进入"船只移动"（八边形玩法），一艘一艘挪，挪完 shipMoveEnd。
+    // 它们和船厂面板那块、额外公共行动条 4 能量那格是各自不同的按钮，各盖各的叉、互不阻挡；
+    // 但橙色八边形特殊行动一律占掉这个回合（turn）的主行动，所以同一个回合里只能做其中一处，
+    // 同一个大轮里换到自己下个回合可以再做另一处（用户的口径）
+    const shipMoveSpecial = innovation?.shipMove === true
+        || (tile !== null && bonusTileDef(tile, state.options).special === "shipMove");
+    if (shipMoveSpecial) {
+        return {
+            state: {
+                ...after,
+                turn: { ...after.turn!, mainActionDone: true, shipMoveActive: true, shipWalk: {}, shipPower: [], shipDone: [] },
+            },
+            events,
+        };
     }
     return { state: after, events };
 }

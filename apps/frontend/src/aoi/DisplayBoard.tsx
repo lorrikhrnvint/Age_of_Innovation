@@ -87,12 +87,20 @@ export function DisplayBoard({ state, name, choosing, send }: Props) {
                     );
                 }))}
             </svg>
-            {/* 过去与未来扩展：17 种里随机拿掉的那几种，这局没有 */}
-            {(state.board.competenciesOut ?? []).length > 0 && (
-                <p className="display-out" title="开了过去与未来扩展：能力板块随机拿掉了这几种，这局不用">
-                    这局没有：{(state.board.competenciesOut ?? []).map((c) => `「${competencyLabel(c, state.options).short}」`).join("")}
-                </p>
-            )}
         </section>
+    );
+}
+
+/**
+ * 这局没上桌的能力板块（开了过去与未来扩展时才有）。
+ * 展示区 + 额外底版一共摆 16 种，剩下的都列在这里；提示跟着整块板子走，所以由 Table 放在额外底版下面
+ */
+export function CompetenciesOut({ state }: { state: GameState }) {
+    const out = state.board.competenciesOut ?? [];
+    if (out.length === 0) return null;
+    return (
+        <p className="display-out" title="开了过去与未来扩展：能力板块随机拿掉了这几种，这局不用">
+            这局没有（{out.length} 种）：{out.map((c) => `「${competencyLabel(c, state.options).short}」`).join("、")}
+        </p>
     );
 }

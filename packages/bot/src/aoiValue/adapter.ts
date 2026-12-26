@@ -41,6 +41,8 @@ const STRUCTURE_TO_CHAR: Record<StructureType, AoiBuildingChar> = {
     university: "u",
     tower: "t",
     monument: "m",
+    // 船扩的船厂（3 点能量）：Aoi-Value 的编码里没有这一种，按能量值最接近的大学算（电脑对手不开船扩）
+    shipyard: "u",
 };
 
 /** AoI-Value 内部 12 基础派系编号（经 sample.jsonl + encode.mjs 校验） */
@@ -123,6 +125,12 @@ export const AOI_VALUE_ROUND_SCORE_ID: Record<RoundScoreId, number> = {
     cityEngineering: 9,
     trackEngineering: 10,
     innovationLaw: 11,
+    // 船扩加的 4 块牌这个训练好的价值模型里没有对应的特征位（特征向量固定 392 维、只有基础那 12 块的位置）：
+    // 记 -1，one-hot 全 0、TILES 查不到就按"这一轮不计分"算，不给模型乱塞一个近似的牌
+    coloniseMedicine: -1,
+    tradeMarkEngineering: -1,
+    cityLaw: -1,
+    tradeMarkBanking: -1,
 };
 
 export const AOI_VALUE_FINAL_ROUND_EXTRA: Record<FinalRoundScoreId, [AoiEventKey, number]> = {
@@ -130,9 +138,14 @@ export const AOI_VALUE_FINAL_ROUND_EXTRA: Record<FinalRoundScoreId, [AoiEventKey
     borderWorkshop: ["edge", 3],
     school: ["s", 4],
     workshop: ["w", 2],
+    // 船扩的两块：这个训练好的价值模型只有"建大建筑"这一位，没有"放置贸易标记"；
+    // 贸易标记那块记 0 分（等于这一项对模型不计分），大建筑那块照 5 分算
+    tradeMark: ["w", 0],
+    bigBuilding: ["big", 5],
 };
 
-const POWER_ACTION_INDEX: Record<PowerActionId, number> = {
+// 训练时只有版图上这 6 格；船扩新加的 3 个公共行动不进这一列（按"不认识的格子"跳过）
+const POWER_ACTION_INDEX: Partial<Record<PowerActionId, number>> = {
     bridge: 0,
     scholar: 1,
     tools2: 2,

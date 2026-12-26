@@ -7,7 +7,7 @@ import {
     type CompetencyId, type Decision, type FactionId, type FuturistState, type GameState, type HexId, type LibellasTileId,
     type Move, type SetupSet, type Terrain,
 } from "../../src/aoi/index.ts";
-import { readyGame, seatOf, turnOf, withPlayer } from "./fixtures.ts";
+import { readyGame, seatOf, settleDocks, settleShipSkills, turnOf, withPlayer } from "./fixtures.ts";
 
 const base = readyGame();
 const plains = seatOf(base, "plains"); // 工坊在 C6、E1
@@ -91,6 +91,11 @@ function setupGame(sets: Omit<SetupSet, "id" | "takenBy">[], start: Partial<Reco
     const placed: Record<number, number> = {};
     while (state.phase === "setup") {
         const d = state.pending[0];
+        // 船扩：先各挑一块船厂技能板块，测试里一律挑第一个
+        if (d.kind === "shipSkill") {
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+            continue;
+        }
         if (d.kind === "futuristSetup") {
             state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "futuristSetup", income: ["tools", "books", "unlock"], profit30: "chrono", profit40: "levels" } }).state;
             continue;
@@ -124,21 +129,26 @@ describe("未来人：开局", () => {
         expect(validateMove(s, seat, move)).toBeNull();
         const { state, events } = applyMove(s, seat, move);
         expect(state.players[seat].futurist).toEqual({ income: ["unlock", "tools", "books"], profit30: "chrono", profit40: "levels" });
-        expect(state.pending[0].kind).toBe("initialWorkshop"); // 接着放初始工坊
+        // 船扩：摆完板块先各挑一块船厂技能板块，挑完才放初始工坊
+        expect(state.pending[0].kind).toBe("shipSkill");
+        expect(settleShipSkills(state).pending[0].kind).toBe("initialWorkshop");
         expect(events).toContainEqual({ type: "futuristSetup", seat, income: ["unlock", "tools", "books"], profit30: "chrono", profit40: "levels" });
     });
     it("所有人放完初始工坊以后，先放 1 个时间旅行板块，排在别的开局能力（河流守卫的桥、沙漠的铲子、发明家的能力板块）前面", () => {
         const s = setupGame(SETS, START);
         const seat = seatOf(s, "swamp");
-        expect(s.pending[0]).toEqual({ id: `setup-chrono-${seat}`, seat, kind: "chrono" });
-        expect(s.pending.slice(1).map((d) => d.kind).sort()).toEqual(["bridge", "competency", "spades"]);
-        const place = getLegalMoves(s, seat).find((m) => m.t === "decide" && m.choice.kind === "chrono" && !("skip" in m.choice))!;
+        // 船扩：码头标记的决策排在整队最前面，这里先把它们滤掉看开局能力的先后
+        const rest = s.pending.filter((d) => d.kind !== "dock");
+        expect(rest[0]).toEqual({ id: `setup-chrono-${seat}`, seat, kind: "chrono" });
+        expect(rest.slice(1).map((d) => d.kind).sort()).toEqual(["bridge", "competency", "spades"]);
+        const docked = settleDocks(s);
+        const place = getLegalMoves(docked, seat).find((m) => m.t === "decide" && m.choice.kind === "chrono" && !("skip" in m.choice))!;
         expect(place).toBeDefined();
-        const { state } = applyMove(s, seat, place);
+        const { state } = applyMove(docked, seat, place);
         const hex = (place as Extract<Move, { t: "decide" }>).choice as { hex: HexId };
         expect(state.hexes[hex.hex].chrono).toBe(seat);
         expect(state.players[seat].scholarsInSupply).toBe(s.players[seat].scholarsInSupply - 1);
-        expect(state.pending[0].kind).not.toBe("chrono");
+        expect(state.pending[0].kind).not.toBe("dock");
     });
 });
 
@@ -205,7 +215,13 @@ describe("未来人：30 分、40 分的利润板块", () => {
         // 能力板块「工具、分、金币」给 5 分：26 → 31
         const s = state(26);
         const tile: CompetencyId = "bonusToolVpCoins";
-        const withDecision: GameState = { ...withPlayer(s, plains, { competencies: [] }), pending: [{ id: "c", seat: plains, kind: "competency", options: [tile] }] };
+        // 把这块牌塞进展示区第一格（摆在哪一格不影响它给的东西）
+        const board = {
+            ...s.board,
+            competencyGrid: { ...s.board.competencyGrid, banking: [tile, ...s.board.competencyGrid.banking.slice(1)] },
+            competenciesLeft: { ...s.board.competenciesLeft, [tile]: 1 },
+        };
+        const withDecision: GameState = { ...withPlayer(s, plains, { competencies: [] }), board, pending: [{ id: "c", seat: plains, kind: "competency", options: [tile] }] };
         const { state: after, events } = applyMove(withDecision, plains, { t: "decide", id: "c", choice: { kind: "competency", tile } });
         expect(after.players[plains].vp).toBeGreaterThanOrEqual(31);
         expect(after.players[plains].coins).toBe(s.players[plains].coins + 2 + 4);

@@ -89,7 +89,7 @@ describe("改造家", () => {
         const base = board(start());
         const hex = base.row[0];
         const state = withPlayer(withStructure(base.state, hex, base.seat, "palace"), base.seat, {
-            buildingsLeft: { workshop: 9, guild: 1, school: 3, university: 1, palace: 0 },
+            buildingsLeft: { workshop: 9, guild: 1, school: 3, university: 1, palace: 0, shipyard: 1 },
         });
         expect(() => applyMove(state, base.seat, splitMove(hex))).toThrow();
     });

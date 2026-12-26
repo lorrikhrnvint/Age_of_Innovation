@@ -6,7 +6,7 @@ import {
     getLegalMoves, incomeOf, unlocksLeft, upgradeWorkshopOptions, validateMove,
     type Bridge, type Decision, type FactionId, type GameState, type HexId, type Move, type SetupMode, type SetupSet, type Terrain,
 } from "../../src/aoi/index.ts";
-import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
+import { readyGame, seatOf, settleDocks, turnOf, withPlayer, withStructure } from "./fixtures.ts";
 
 const base = readyGame();
 const plains = seatOf(base, "plains"); // 工坊在 C6、E1
@@ -95,11 +95,36 @@ describe("贵族：每升级出宫殿或大学", () => {
         expect(place("aristocrats", "guild").state.pending).toEqual([]);
         expect(place("philosophers", "palace").state.pending).toEqual([]);
     });
+    it("船扩：升级成船厂也算（船厂技能板块的 1x 奖励照发，之后才是免费铲子）", () => {
+        const s = withStructure(as("aristocrats"), "C6", plains, "guild");
+        expect(validateMove(s, plains, { t: "upgrade", hex: "C6", to: "shipyard" })).toBeNull();
+        const { state, events } = applyMove(s, plains, { t: "upgrade", hex: "C6", to: "shipyard" });
+        expect(state.hexes.C6.structure).toMatchObject({ type: "shipyard" });
+        expect(events).toContainEqual({ type: "resources", seat: plains, delta: { tools: 1 }, reason: "faction" });
+        expect(state.pending.at(-1)).toMatchObject({ seat: plains, kind: "spades", spades: 3, canBuild: true });
+    });
+    it("船扩：2 人局建船厂只有 2 把铲子", () => {
+        const two = readyGame([0, 1]);
+        const seat = seatOf(two, "plains");
+        const s = withStructure(withPlayer(turnOf(two, seat), seat, { faction: "aristocrats", coins: 30, tools: 20 }), "C6", seat, "guild");
+        const { state, events } = applyMove(s, seat, { t: "upgrade", hex: "C6", to: "shipyard" });
+        expect(events).toContainEqual({ type: "resources", seat, delta: { tools: 1 }, reason: "faction" });
+        expect(state.pending.at(-1)).toMatchObject({ kind: "spades", spades: 2 });
+    });
+    it("船扩：中立船厂（22 号船坞给的白色船厂）也算", () => {
+        const s: GameState = { ...as("aristocrats"), pending: [{ id: "n", seat: plains, kind: "neutralBuilding", structure: "shipyard" } as Decision] };
+        const { state, events } = applyMove(s, plains, { t: "decide", id: "n", choice: { kind: "neutralBuilding", hex: "E3" } });
+        expect(state.hexes.E3.structure).toMatchObject({ type: "shipyard", neutral: true });
+        expect(events).toContainEqual({ type: "resources", seat: plains, delta: { tools: 1 }, reason: "faction" });
+        expect(state.pending[0]).toMatchObject({ seat: plains, kind: "spades", spades: 3, canBuild: true });
+    });
 });
 
 describe("机械人：每做一次书本行动", () => {
     it("3 分，任选学科前进 1 级", () => {
-        const s = as("mechas");
+        // 桌上翻开的是哪 3 个书本行动随种子变（船扩加了 3 个以后更不固定）：这里自己摆上 coins6
+        const mechas = as("mechas");
+        const s: GameState = { ...mechas, board: { ...mechas.board, bookActions: ["coins6", "levels2", "power5"] } };
         const id = s.board.bookActions.find((b) => b === "coins6")!;
         const { state, events } = applyMove(s, plains, { t: "bookAction", id, books: { banking: 2 } });
         expect(state.players[plains].vp).toBe(s.players[plains].vp + 3);
@@ -177,6 +202,12 @@ describe("河流守卫", () => {
         for (const id of [0, 1, 2]) state = applyPickSet(state, state.pending[0].seat, id);
         const placed: Record<number, number> = {};
         while (state.phase === "setup") {
+            // 船扩：先各挑一块船厂技能板块，测试里一律挑第一个
+            if (state.pending[0].kind === "shipSkill") {
+                const d = state.pending[0];
+                state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+                continue;
+            }
             const seat = state.pending[0].seat;
             const k = placed[seat] ?? 0;
             placed[seat] = k + 1;
@@ -194,19 +225,27 @@ describe("河流守卫", () => {
         const s = setup([{ planning: "swamp", faction: "riverguards", bonusTile: "guildBuild" }, ...others], START);
         const seat = seatOf(s, "swamp");
         expect(s.round).toBe(1);
-        expect(s.pending).toEqual([{ id: `setup-bridge-${seat}`, seat, kind: "bridge" }]);
-        const build: Move = { t: "decide", id: s.pending[0].id, choice: { kind: "bridge", a: "C7", b: "D8" } };
-        expect(validateMove(s, seat, build)).toBeNull();
-        expect(validateMove(s, seat, { t: "decide", id: s.pending[0].id, choice: { kind: "bridge", skip: true } })).toBeNull();
-        const { state } = applyMove(s, seat, build);
+        // 船扩：最前面还有各自挑一座临河建筑压码头的决策（这里只看开局要建的桥）
+        const bridge = s.pending.find((d) => d.kind === "bridge")!;
+        expect(bridge).toEqual({ id: `setup-bridge-${seat}`, seat, kind: "bridge" });
+        // 先把码头挑掉（测试里都挑第一个），再建桥
+        const docked = settleDocks(s);
+        const build: Move = { t: "decide", id: bridge.id, choice: { kind: "bridge", a: "C7", b: "D8" } };
+        expect(validateMove(docked, seat, build)).toBeNull();
+        expect(validateMove(docked, seat, { t: "decide", id: bridge.id, choice: { kind: "bridge", skip: true } })).toBeNull();
+        const { state } = applyMove(docked, seat, build);
         expect(state.bridges).toEqual([{ owner: seat, a: "C7", b: "D8" }]);
         expect(state.players[seat].bridges).toBe(2);
-        expect(state.phase).toBe("actions"); // 开局的事都做完了，第 1 轮开始
+        // 船扩：有人选的板块是"收入阶段拿船"的话，第 1 轮收入里还有放船的决策，回掉再看阶段
+        let after = state;
+        while (after.pending.length > 0) after = applyMove(after, after.pending[0].seat, getLegalMoves(after, after.pending[0].seat)[0]).state;
+        expect(after.phase).toBe("actions"); // 开局的事都做完了，第 1 轮开始
     });
     it("沙漠的河流守卫：桥排在开局铲子前面", () => {
         const s = setup([{ planning: "desert", faction: "riverguards", bonusTile: "guildBuild" }, ...others], START);
         const seat = seatOf(s, "desert");
-        expect(s.pending.filter((d) => d.seat === seat).map((d) => d.kind)).toEqual(["bridge", "spades"]);
+        // 船扩的码头决策排在最前面，这里只看桥和铲子的先后
+        expect(s.pending.filter((d) => d.seat === seat && d.kind !== "dock").map((d) => d.kind)).toEqual(["bridge", "spades"]);
     });
     it("收入：版图上自己的每座桥 1 工具，白桥也算；别人的桥不算", () => {
         const s = as("riverguards");

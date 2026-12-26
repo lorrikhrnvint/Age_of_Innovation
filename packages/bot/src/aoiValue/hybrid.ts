@@ -22,6 +22,7 @@ import {
 } from "./adapter.js";
 import { encodeAoiValue, encodeAoiValueAllSeats } from "./encode.js";
 import { getDefaultAoiValueModels, predictAoiValue, type CompiledAoiValueModel } from "./predict.js";
+import { isWastedShipMove, patchAssetValue } from "./shipsValue.js";
 
 /** AoI-Value 与 AI+ 融合评估的标量超参数 */
 export interface AoiValueBlendParams {
@@ -40,6 +41,13 @@ export interface AoiValueBlendParams {
      *  - 吸能决策与变体 4 人局同样保持 λ = 1，直接用原始 predictAoiValue 输出估值
      */
     readonly pureRaw?: boolean;
+    /**
+     * 船扩补丁（2026-12-26）：网络只认 392 维基础特征，看不见帆船 / 贸易标记 / 箱子 / 船厂，
+     * 所以开了船扩的局额外加一个显式的船扩增量 Δ（见 shipsValue.ts，1 艘船 = 4.5 分），
+     * 同时挡掉"地图上一艘船都没有还去点船只移动"这种白扔主行动的走法。
+     * 默认关，只有 nnBaseShips 这个电脑开着。
+     */
+    readonly shipPatch?: boolean;
 }
 
 export const DEFAULT_AOI_VALUE_BLEND: AoiValueBlendParams = {
@@ -195,6 +203,7 @@ export function evaluateAoiValueRelative(
  * 融合评估函数：
  *   V_hybrid(s, seat) = (1 - λ(s)) * E_AI+(s, seat) + λ(s) * V_AoIValue(s, seat)
  * 两者均以「预期终局 VP」为量纲，1 分对 1 分直接线性对齐。
+ * 开了船扩补丁（shipPatch）时再加 Δship（网络看不见的船 / 标记 / 箱 / 船厂，见 shipsValue.ts）。
  */
 export function evaluateAoiValueHybrid(
     state: GameState,
@@ -204,15 +213,16 @@ export function evaluateAoiValueHybrid(
     blend: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
 ): number {
     const lam = aoiValueBlendWeight(state, blend);
+    const shipBonus = blend.shipPatch === true ? patchAssetValue(state, seat) : 0;
     if (lam >= 1) {
         const aoiOnly = evaluateAoiValueRelative(state, seat, models, blend.oppWeight, blend.pureRaw === true);
-        if (aoiOnly !== null && Number.isFinite(aoiOnly)) return aoiOnly;
+        if (aoiOnly !== null && Number.isFinite(aoiOnly)) return aoiOnly + shipBonus;
     }
     const aiPlus = evaluate(state, seat, weights).total;
-    if (lam <= 0) return aiPlus;
+    if (lam <= 0) return aiPlus + shipBonus;
     const aoiRel = evaluateAoiValueRelative(state, seat, models, blend.oppWeight, blend.pureRaw === true);
-    if (aoiRel === null || !Number.isFinite(aoiRel)) return aiPlus;
-    return (1 - lam) * aiPlus + lam * aoiRel;
+    if (aoiRel === null || !Number.isFinite(aoiRel)) return aiPlus + shipBonus;
+    return (1 - lam) * aiPlus + lam * aoiRel + shipBonus;
 }
 
 const DET_ZERO = () => 0;
@@ -295,7 +305,12 @@ export function scoreTurnAoiValue(
     }
     const rolled: Rolled[] = [];
     const isPureRaw = blend.pureRaw === true;
-    const candidates = moves.filter((m) => !FREE.includes(m.t));
+    const raw = moves.filter((m) => !FREE.includes(m.t));
+    // 船扩补丁第一层：地图上一艘自己的船都没有时点「船只移动」只是白扔主行动，直接不进候选
+    const filtered = blend.shipPatch === true
+        ? raw.filter((m) => !isWastedShipMove(state, seat, m.t))
+        : raw;
+    const candidates = filtered.length > 0 ? filtered : raw;
     for (const move of candidates.length > 0 ? candidates : moves) {
         const next = tryApply(state, seat, move);
         if (next === null) continue;
@@ -317,12 +332,14 @@ export function scoreTurnAoiValue(
     // λ 统一取决策起点 state，避免第 2/4 轮最后一人 pass 跨轮后 endState.round 递增导致 λ 凭空 +lateSlope 的虚假偏置；
     // 本座吸能决策同样接入 AoI-Value 融合评估（第 1~5 轮已 pass 会投影至下轮起点，第 6 轮已 pass 精确按终局 5:1 算分）
     const lamNow = aoiValueBlendWeight(state, blend);
+    const patchOn = blend.shipPatch === true;
     if (lamNow <= 0) {
         return rolled.map((r) => ({
             move: r.move,
             action: r.action,
             converts: r.converts,
-            value: isPureRaw ? evaluate(r.endState, seat, weights).total : r.base,
+            value: (isPureRaw ? evaluate(r.endState, seat, weights).total : r.base)
+                + (patchOn ? patchAssetValue(r.endState, seat) : 0),
         }));
     }
 
@@ -341,11 +358,12 @@ export function scoreTurnAoiValue(
 
     return pool.map((item) => {
         const aoiRel = evaluateAoiValueRelative(item.endState, seat, models, blend.oppWeight, isPureRaw);
+        const extra = patchOn ? patchAssetValue(item.endState, seat) : 0;
         if (aoiRel === null || !Number.isFinite(aoiRel)) {
             const fallback = isPureRaw ? evaluate(item.endState, seat, weights).total : item.base;
-            return { move: item.move, action: item.action, converts: item.converts, value: fallback };
+            return { move: item.move, action: item.action, converts: item.converts, value: fallback + extra };
         }
-        const value = lamNow >= 1 ? aoiRel : (1 - lamNow) * item.base + lamNow * aoiRel;
+        const value = (lamNow >= 1 ? aoiRel : (1 - lamNow) * item.base + lamNow * aoiRel) + extra;
         return { move: item.move, action: item.action, converts: item.converts, value };
     });
 }

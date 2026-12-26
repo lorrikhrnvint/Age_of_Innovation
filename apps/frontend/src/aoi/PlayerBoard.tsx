@@ -1,5 +1,5 @@
 import {
-    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
+    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
     type BuildingType, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,8 @@ import { CUSTOM_BOARD } from "./customFactions.ts";
 import { describeBundle, factionTitle, factionVersionTag, innovationTitle, palaceTitle } from "./describe.ts";
 import { AnyBookIcon, BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon } from "./icons.tsx";
 import { BOOK_NAME, CITY_TILE_LABEL, LIBELLAS_TILE_LABEL, competencyLabel, STRUCTURE_NAME, TERRAIN_NAME, bonusTileLabel, factionName, reasonText } from "./labels.ts";
-import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, ScholarIcon } from "./pieces.tsx";
+import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, ScholarIcon, pieceSprite } from "./pieces.tsx";
+import { ShipPanel } from "./ShipPanel.tsx";
 
 // 规划板的图是 1400 × 734 像素，7 块规划板的排法一样。下面的坐标都是在图上量的，
 // 叠在图上的 SVG 用同样的坐标系（viewBox），所以图怎么缩放，棋子都摆在对的地方。
@@ -19,9 +20,11 @@ const W = 1400, H = 734;
 
 /**
  * 每种建筑在规划板上的格子（从左到右）。建出去第 k 座，就空出第 k 格、露出下面印的收入；
- * 所以还剩 n 座时，木头建筑摆在最右边的 n 格里（和引擎 PLANNING_DISPLAYS 的说明一致）
+ * 所以还剩 n 座时，木头建筑摆在最右边的 n 格里（和引擎 PLANNING_DISPLAYS 的说明一致）。
+ * 船厂（船扩）规划板上没有印格子：它的棋子摆在船厂面板上（见 ShipPanel），每人只有 1 座
  */
-const SLOTS: Record<BuildingType, { x: number; y: number }[]> = {
+type BoardBuilding = Exclude<BuildingType, "shipyard">;
+const SLOTS: Record<BoardBuilding, { x: number; y: number }[]> = {
     workshop: [170, 233, 296, 358, 420, 485, 548, 610, 672].map((x) => ({ x, y: 662 })),
     guild: [127, 185, 247, 307].map((x) => ({ x, y: 556 })),
     school: [492, 580, 665].map((x) => ({ x, y: 552 })),
@@ -29,7 +32,7 @@ const SLOTS: Record<BuildingType, { x: number; y: number }[]> = {
     // 宫殿站在宫殿板块上，盖住板块上印的收入；建出去以后板块整块露出来
     palace: [{ x: 160, y: 432 }],
 };
-const PIECE_SCALE: Record<BuildingType, number> = { workshop: 1.9, guild: 2, school: 2.4, university: 2.6, palace: 2.8 };
+const PIECE_SCALE: Record<BoardBuilding, number> = { workshop: 1.9, guild: 2, school: 2.4, university: 2.6, palace: 2.8 };
 
 /** 宫殿板块放在宫殿那一行的大空格里 */
 const PALACE_TILE = { x: 97, y: 372, w: 265, h: 125 };
@@ -86,6 +89,8 @@ interface Props {
     bonus: ResourceBundle | null;
     /** 当前是第几轮（第 6 轮没有下一轮收入，全部写 0） */
     round: number;
+    /** 下一轮收入阶段拿到的帆船数（PlayerList 的 nextIncomeShips；帆船不在资源包里，要单独传） */
+    ships: number;
 }
 
 /**
@@ -94,12 +99,12 @@ interface Props {
  * 板子右边两栏：当前拥有（资源、板块、附楼）和供应区（还没拿到的学者、还没建的桥，蜻蜓人还没拿的专属能力板块）。
  * 分数和收入在左边的玩家卡片上
  */
-export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus, round }: Props) {
+export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus, round, ships }: Props) {
     const color = TERRAIN_COLOR[p.homeTerrain];
     const bg = assetUrl("planning", p.planning);
     const notchClip = useId();
     const libellas = p.libellasTiles ?? [];
-    const pieces = (Object.keys(SLOTS) as BuildingType[]).flatMap((b) => {
+    const pieces = (Object.keys(SLOTS) as BoardBuilding[]).flatMap((b) => {
         const built = BUILDINGS_TOTAL[b] - p.buildingsLeft[b];
         return SLOTS[b].map((pos, i) => ({ b, pos, i, onBoard: i >= built }));
     });
@@ -111,7 +116,12 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <strong>{name}</strong>{isMe && <em>你</em>}
                 <span>的规划板（{factionName(p.faction)}{factionVersionTag(p.faction, options)}，家园地形{TERRAIN_NAME[p.homeTerrain]}）</span>
             </p>
-            <svg className="pboard-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={boardSummary(p)}>
+            {/* 船扩面板 + 规划板：并排、严丝合缝等高（高度按"这一块还剩多宽"算，窗口 / 抽屉放大时一起放大）。
+                没开船扩（options.ships 写了 false）的局没有这块面板，规划板自己占满这一块（.pboard-pair.solo） */}
+            <div className={options.ships === false ? "pboard-pair solo" : "pboard-pair"}>
+                {/* 船厂面板：贴在每块规划板左边、和规划板一样高（点开哪位就跟着显示哪位） */}
+                {options.ships !== false && <ShipPanel p={p} />}
+                <svg className="pboard-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={boardSummary(p)}>
                 <image href={bg} x={0} y={0} width={W} height={H} onError={() => reportMissing(bg)} />
 
                 {p.palaceTile !== null && (
@@ -194,10 +204,11 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                     );
                 })}
             </svg>
+            </div>
 
             {/* 当前拥有：手上的资源、拿到的板块、还没放出去的附楼 */}
             <div className="pboard-stack">
-                <Income p={p} color={color} base={income} note={incomeNote} bonus={bonus} options={options} round={round} />
+                <Income p={p} color={color} base={income} note={incomeNote} bonus={bonus} options={options} round={round} ships={ships} />
                 <Owned p={p} color={color} options={options} />
             </div>
 
@@ -210,6 +221,25 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <span className="pboard-pile" title={`还没建的桥：${p.bridges} 座`} aria-label={`还没建的桥 ${p.bridges} 座`}>
                     {Array.from({ length: p.bridges }, (_, i) => <BridgeIcon key={i} color={color} size={34} />)}
                 </span>
+                {/* 船扩：还没下水的帆船（开局 3 艘，和学者、桥梁一起放在供应区） */}
+                {(p.ships ?? 0) > 0 && (
+                    <span className="pboard-pile" title={`供应区里的帆船：${p.ships} 艘（还没下水）`} aria-label={`供应区里的帆船 ${p.ships} 艘`}>
+                        {Array.from({ length: p.ships ?? 0 }, (_, i) => (
+                            <img key={i} className="supply-ship" src={pieceSprite("ship", color)} alt="" draggable={false} />
+                        ))}
+                    </span>
+                )}
+                {/* 船扩：还没放到别人建筑上的贸易标记（放下一个少一个，最多 15 个） */}
+                {(p.marks ?? 0) > 0 && (
+                    <span
+                        className="pboard-pile supply-marks"
+                        title={`供应区里的贸易标记：${p.marks} 个（放到别人的建筑上做交易，一栋楼每家一个，最多 ${MARKS_TOTAL} 个）`}
+                        aria-label={`供应区里的贸易标记 ${p.marks} 个`}
+                    >
+                        <img className="supply-mark" src={pieceSprite("mark", color)} alt="" draggable={false} />
+                        <b className="supply-mark-count">×{p.marks}</b>
+                    </span>
+                )}
                 {/* 蜻蜓人（过去与未来扩展）：还没拿的专属能力板块。每拿一块普通能力板块，再从这里选一块 */}
                 {libellas.length > 0 && (
                     <span
@@ -220,7 +250,7 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         {libellas.map((t) => <Art key={t} kind="token" id={LIBELLAS_TILE_LABEL[t].art} alt={LIBELLAS_TILE_LABEL[t].short} />)}
                     </span>
                 )}
-                {p.scholarsInSupply === 0 && p.bridges === 0 && libellas.length === 0 && <span className="pboard-empty">空了</span>}
+                {p.scholarsInSupply === 0 && p.bridges === 0 && (p.ships ?? 0) === 0 && (p.marks ?? 0) === 0 && libellas.length === 0 && <span className="pboard-empty">空了</span>}
             </div>
         </section>
     );
@@ -231,8 +261,10 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
  * 和左边玩家卡片上的"收入"一样算。
  * 鼠标停上去看分开的两部分
  */
-function Income({ p, color, base, note, bonus, options, round }: {
+function Income({ p, color, base, note, bonus, options, round, ships }: {
     p: PlayerState; color: string; base: ResourceBundle; note: string; bonus: ResourceBundle | null; options: SetupOptions; round: number;
+    /** 下一轮收入阶段拿到的帆船数（PlayerList 的 nextIncomeShips：还没 pass 时手上这块不算） */
+    ships: number;
 }) {
     const lastRound = round >= LAST_ROUND;
     const income = lastRound ? {} : bonus ? addBundles(base, bonus) : base;
@@ -271,6 +303,11 @@ function Income({ p, color, base, note, bonus, options, round }: {
                     <span title={`宫殿板块：收入时一门学科前进 ${palaceLevels} 级`}><em>同一门学科</em><b className="num">+{palaceLevels}</b></span>
                 )}
                 {(income.spades ?? 0) > 0 && <span title="免费铲子（轮末科学奖励）"><em>铲</em><b className="num">+{income.spades}</b></span>}
+                {ships > 0 && (
+                    <span title="收入时拿到帆船：获得时按通常规则放到码头标记相邻的水格上">
+                        <img className="income-ship" src={pieceSprite("ship", color)} alt="帆船" draggable={false} /><b className="num">+{ships}</b>
+                    </span>
+                )}
             </div>
         </div>
     );
@@ -468,8 +505,9 @@ function tokenSpots(n: number): { x: number; y: number }[] {
 
 /** 给读屏软件的一句话 */
 function boardSummary(p: PlayerState): string {
-    const left = (Object.keys(SLOTS) as BuildingType[]).map((b) => `${STRUCTURE_NAME[b]}剩 ${p.buildingsLeft[b]}`).join("，");
-    return `${left}；能量碗 ${p.power.join(" / ")}；航行 ${p.sailing} 级，改造 ${p.terraforming} 级；创新板块 ${p.innovations.length} 块`;
+    const left = (Object.keys(SLOTS) as BoardBuilding[]).map((b) => `${STRUCTURE_NAME[b]}剩 ${p.buildingsLeft[b]}`).join("，");
+    const yard = p.buildingsLeft.shipyard === 0 ? "船厂已建" : "船厂还没建";
+    return `${left}；${yard}；能量碗 ${p.power.join(" / ")}；航行 ${p.sailing} 级，改造 ${p.terraforming} 级；创新板块 ${p.innovations.length} 块`;
 }
 
 /** 一个飞着的能量球：从哪个碗到哪个碗、第几个（越往后出发越晚） */

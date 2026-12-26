@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
     BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, innovationCost, innovationSpace,
-    powerActionCost, terrainDistance, validateMove,
+    powerActionCost, shipReach, terrainDistance, validateMove,
     type BookActionId, type Discipline, type GameState, type HexId, type InnovationId, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { BookActionForm, BookStepper } from "./ActionRow.tsx";
@@ -14,7 +14,7 @@ import {
     DISCIPLINE_NAME, POWER_ACTION_LABEL, STRUCTURE_NAME, TERRAIN_NAME, bookActionLabel, innovationLabel,
     reasonText,
 } from "./labels.ts";
-import { bookOccupied, factionActionChoices, hexChoices, passChoices, powerPayText, powerPlans, sacrificeText, specialActionChoices, type Choice } from "./options.ts";
+import { bookOccupied, factionActionChoices, hexChoices, myShips, passChoices, powerPayText, powerPlans, sacrificeText, shipMoveChoices, specialActionChoices, type Choice } from "./options.ts";
 
 interface Props {
     state: GameState;
@@ -108,6 +108,29 @@ export function MyTurn({ state, me, name, hexName, send, sendSeq, legal, menu, o
         );
     }
 
+    // 第 3 步（船只移动）：选好了哪一艘船，列出它能挪到哪几格
+    if (menu.kind === "ship" && menu.ship !== null) {
+        const choices = shipMoveChoices(state, me, menu.ship, hexName);
+        const reach = shipReach(state, me, menu.ship);
+        return (
+            <>
+                <p className="prompt-text">
+                    {who}：船只移动 · 第 {menu.ship + 1} 艘船（现在在 {hexName(state.players[me].shipPos?.[menu.ship] ?? "")}）
+                    <span className="prompt-hint">
+                        {reach.finished
+                            ? "这艘船这次走完了，选别的船"
+                            : `还能免费走 ${reach.free} 格${reach.power > 0 ? `；再往前每多走 1 格付 1 点能量（现在还有 ${reach.power} 点，浅白的格子就是），付得起就可以一直走，直到你停下` : "（没有能量了，只能免费用）"}：点地图上发光的格子，或者点下面`}
+                    </span>
+                </p>
+                <span className="prompt-buttons">
+                    {back({ ...NO_MENU, kind: "ship" })}
+                    {choices.length === 0 && <button type="button" className="btn btn-small" disabled>这艘船现在没有能去的地方</button>}
+                    {choices.map((c) => <ChoiceButton key={c.label} choice={c} send={send} showCost />)}
+                </span>
+            </>
+        );
+    }
+
     // 第 2 步：选好了一种行动，列出具体选项
     if (menu.kind !== null) {
         return (
@@ -184,7 +207,7 @@ function PassConfirm({ onCancel, onConfirm }: { onCancel: () => void; onConfirm:
 
 /** 第 1 步的按钮分组：顶栏第二行从左到右 */
 const ACTION_GROUPS: { id: string; label: string; kinds: MenuKind[] }[] = [
-    { id: "map", label: "地图", kinds: ["build", "upgrade", "annex", "toolBridge"] },
+    { id: "map", label: "地图", kinds: ["build", "upgrade", "annex", "ship", "toolBridge"] },
     { id: "board", label: "版图", kinds: ["scholar", "innovation", "power", "book", "special"] },
     { id: "faction", label: "派系", kinds: ["faction"] },
     { id: "track", label: "轨道", kinds: ["sailing", "terraforming"] },
@@ -204,6 +227,7 @@ const KIND_HINT: Record<MenuKind, string> = {
     book: "选一个书本行动，再选付哪几本书",
     innovation: "选一块创新板块（展示区上亮起来的也能点），再选付哪几本书",
     special: "选一个特殊行动；要选建筑的（宫殿板块），直接点地图上亮框的建筑",
+    ship: "选一艘船，再选挪到哪一格（落上去就结束这艘船的移动）",
     toolBridge: "选桥的一头（地图上描了亮框），再选另一头；桥可以跨过陆地格",
     faction: "选一个派系行动；对着格子的，也可以点地图上亮框的格子",
     pass: "",
@@ -225,6 +249,20 @@ function KindButton({ state, me, send, legal, kind, onMenu, onPassing }: {
     if (kind === "sailing" || kind === "terraforming") {
         const cost = kind === "sailing" ? display.sailingCost : display.terraformingCost;
         return <MoveButton state={state} me={me} send={send} move={{ t: "advanceTrack", track: kind }} label={MENU_LABEL[kind]} hint={`付 ${describeBundle(cost)}`} />;
+    }
+    if (kind === "ship") {
+        // 船扩：船只移动是一个橙色八边形特殊行动。点一下先发 shipMoveStart（占掉这个回合的主行动、
+        // 船厂面板下方盖叉），然后再在菜单里一艘一艘地挪
+        const start = legal.find((m) => m.t === "shipMoveStart");
+        return (
+            <button
+                type="button" className="btn"
+                title={start !== undefined ? "点一下就用掉这个回合的主行动（船厂面板下方会盖叉），然后一艘一艘地挪自己的帆船" : "接着挪自己的帆船"}
+                onClick={() => { if (start !== undefined) send(start); onMenu({ ...NO_MENU, kind }); }}
+            >
+                {MENU_LABEL[kind]}
+            </button>
+        );
     }
     if (kind === "pass") {
         if (state.round === LAST_ROUND) {
@@ -285,6 +323,40 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                     ))}
                 </>
             );
+        case "ship": {
+            // 先选哪一艘船（地图上自己的帆船也能直接点）；正在挪的时候还有一条"结束船只移动"
+            const ships = myShips(state, me);
+            const active = state.turn?.shipMoveActive === true;
+            return (
+                <>
+                    {ships.map((s) => {
+                        const reach = shipReach(state, me, s.ship);
+                        const tips = reach.finished
+                            ? "这艘船这次已经走完了（额度走完又没有能量了，或者已经停在别人的建筑上）"
+                            : "选这艘船，再选挪到哪一格（地图上浅黄的格子免费、浅白的每多走 1 格付 1 点能量）";
+                        return (
+                            <button
+                                key={s.ship} type="button" className="btn btn-small"
+                                disabled={reach.finished}
+                                title={tips}
+                                onClick={() => onMenu({ ...NO_MENU, kind: "ship", ship: s.ship })}
+                            >
+                                第 {s.ship + 1} 艘船<small>
+                                    {hexName(s.hex)}
+                                    {reach.finished ? " · 走完了" : ` · 免费 ${reach.free} 格${reach.power > 0 ? `，能量 ${reach.power} 点` : ""}`}
+                                </small>
+                            </button>
+                        );
+                    })}
+                    {ships.length === 0 && <button type="button" className="btn btn-small" disabled>地图上没有自己的帆船</button>}
+                    {active && (
+                        <button type="button" className="btn btn-small" title="停在别人建筑上的船换成本人的贸易标记，这个主行动就做完了" onClick={() => send({ t: "shipMoveEnd" })}>
+                            结束船只移动<small>放下贸易标记</small>
+                        </button>
+                    )}
+                </>
+            );
+        }
         case "faction":
             // 民间派系的专属行动：模块列出来的每种选法一个按钮。主行动做完以后，主行动的那几个会变灰。
             // 按钮上的字是能力自己写的，长短不一：一行放不下就换行（btn-wrap），不截掉

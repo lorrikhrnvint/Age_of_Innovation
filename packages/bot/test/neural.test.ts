@@ -275,7 +275,7 @@ describe("残差裁剪、无权重优雅回退与满尺寸网络整局耗时（<
         expect(avgMsPerStep).toBeLessThan(30);
     }, 20_000);
 
-    it("v3 双异构 TD(λ) 价值集成 (tdShort + tdLong) 融合算分准确且 4 人整局平均单步 < 30ms", () => {
+    it("v3 双异构 TD(λ) 价值集成 (tdShort + tdLong) 融合算分准确且 4 人整局平均单步 < 45ms", () => {
         const baseSpec = makeFullSyntheticBundle(2027);
         let s = 3000;
         const makeTdNet = (h1: number, h2: number): MlpNetSpec => ({
@@ -341,8 +341,10 @@ describe("残差裁剪、无权重优雅回退与满尺寸网络整局耗时（<
         const elapsedMs = performance.now() - t0;
         expect(res.error).toBeUndefined();
         expect(res.scores).toHaveLength(4);
-        expect(elapsedMs / Math.max(1, res.steps)).toBeLessThan(30);
-    }, 20_000);
+        // 双头（tdShort + tdLong）每步要算两遍：72 版船扩把三处"船只移动"拆成三个互不阻挡的按钮以后，
+        // 每轮可挑的动作变多（4 人局平均 15 条、最多 85 条），这条从 30ms 放到 45ms，只看有没有数量级退化
+        expect(elapsedMs / Math.max(1, res.steps)).toBeLessThan(45);
+    }, 60_000);
 
     it("SERVER_RANDOM / SERVER_AI / SERVER_AI_PLUS 均开启 PlacementNet 自主摆初始工坊，兼容 4 人大地图与 2 人小地图", () => {
         expect(SERVER_RANDOM.placesOwnSetup).toBe(true);

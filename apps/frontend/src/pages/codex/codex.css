@@ -10,9 +10,11 @@
     --card-blue: #8fc3e8;
 }
 
-.codex-head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 14px; }
-.codex-head h1 { margin-top: 6px; font-size: 28px; }
-.codex-head h1 small { margin-left: 12px; font-size: 14px; font-weight: 500; color: var(--text-3); }
+.codex-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin-bottom: 14px; }
+/* 标题那一块至少留够 260px：右边"版本"那一排变长了（加了"船扩"）就让整排换到下一行，别把标题挤成一条竖线 */
+.codex-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+.codex-head h1 { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; margin-top: 6px; font-size: 28px; }
+.codex-head h1 small { font-size: 14px; font-weight: 500; color: var(--text-3); }
 .codex-search {
     margin-left: auto; display: flex; align-items: center; gap: 8px; width: min(300px, 40vw); height: 38px; padding: 0 12px;
     border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .3); color: var(--text-3);
@@ -21,8 +23,8 @@
 .codex-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); }
 .codex-search button { border: 0; background: none; color: var(--text-2); font-size: 18px; cursor: pointer; }
 
-/* 官方基础 / 强化包 / DIY 平衡 / 官方扩展：图鉴页标题右边和大图里共用 */
-.codex-editions { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: #1a1414; border: 1px solid #5a4338; }
+/* 官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间：图鉴页标题右边和大图里共用 */
+.codex-editions { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 9px; background: #1a1414; border: 1px solid #5a4338; }
 .codex-editions button {
     height: 30px; padding: 0 12px; border: 0; border-radius: 6px; cursor: pointer; white-space: nowrap;
     font: 700 12.5px/1 var(--sans, inherit); color: #b89f88; background: none; transition: background .15s, color .15s;

@@ -3,8 +3,10 @@
 // 加一类：在 CATEGORIES 里加一项（图要先由 tools/assets/make_game_assets.py 生成到 game-assets/ 下）
 // 上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
 import {
-    BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS, INNOVATION_IDS,
-    PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS, ROUND_SCORE_IDS, diyFactionsOf, palaceTileIncome,
+    BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
+    FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceTileIncome,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
 import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt } from "../../aoi/assets.ts";
@@ -15,6 +17,7 @@ import {
     BOOK_ACTION_LABEL, BONUS_TILE_LABEL, CITY_TILE_LABEL, CITY_TILES_IN_ORDER, COMPETENCY_LABEL, DISCIPLINE_NAME, FINAL_ROUND_LABEL,
     POWER_ACTION_LABEL, ROUND_SCORE_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect,
 } from "../../aoi/labels.ts";
+import { shipSkillUrl } from "../../aoi/shipSkillArt.tsx";
 import type { CodexEdition } from "./edition.ts";
 import {
     EXPANSION_BONUSES, EXPANSION_BOOK_ACTIONS, EXPANSION_CITIES, EXPANSION_COMPETENCIES, EXPANSION_FACTIONS, EXPANSION_INNOVATIONS,
@@ -43,6 +46,8 @@ export interface CodexItem {
     focus?: { x: number; y: number };
     /** 和官方基础不一样的版本，按"现在看的是哪一套"挑 */
     versions?: Partial<Record<CodexEdition, CodexVersion>>;
+    /** 卡片图片区长宽比：同一类里图片长宽比不一样时单个组件自己写（船扩：竖着的牌和横着的板块在一类里） */
+    ratio?: number;
 }
 
 /** 组件在这一套里显示成什么样 */
@@ -225,6 +230,11 @@ const bonuses: CodexItem[] = BONUS_TILE_IDS.map((id) => ({
         : undefined,
 }));
 
+/** 船扩的回合奖励板块（7 块），文案和素材都跟基础的一样按 id 取 */
+const shipBonuses: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
+    id, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text, lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id),
+}));
+
 const roundScores: CodexItem[] = ROUND_SCORE_IDS.map((id) => {
     const label = ROUND_SCORE_LABEL[id];
     return { id, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`], img: assetUrl("roundScore", id) };
@@ -234,8 +244,16 @@ const finalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS.map((id) => ({
     id, name: FINAL_ROUND_LABEL[id].replace("最后一轮：", ""), note: FINAL_ROUND_LABEL[id], lines: [FINAL_ROUND_LABEL[id], "盖在第 6 轮回合计分板块的右半边"], img: assetUrl("finalRound", id),
 }));
 
+/** 船扩那两块多一句说明：拿不到的时候板块照样能拿 */
+const CITY_TILE_EXTRA: Record<string, string> = {
+    ships: "供应堆里的帆船只够几艘就给几艘；版图上还没有码头（或码头旁边没有河格）就一艘也下不了水，板块照样能拿",
+    sailing: "照常拿航行轨新格子的奖励；航行轨已经到顶就不再前进，板块照样能拿",
+};
+
 const cities: CodexItem[] = CITY_TILES_IN_ORDER.map((id) => ({
-    id, name: CITY_TILE_LABEL[id], note: "另外都拿 1 把钥匙", lines: [CITY_TILE_LABEL[id], "组成城市时拿一张，另外都拿 1 把钥匙"], img: assetUrl("cityTile", id),
+    id, name: CITY_TILE_LABEL[id], note: "另外都拿 1 把钥匙",
+    lines: [CITY_TILE_LABEL[id], "组成城市时拿一张，另外都拿 1 把钥匙", ...(CITY_TILE_EXTRA[id] === undefined ? [] : [CITY_TILE_EXTRA[id]])],
+    img: assetUrl("cityTile", id),
 }));
 
 const POWER_ACTION_IDS = Object.keys(POWER_ACTION_LABEL) as PowerActionId[];
@@ -255,6 +273,71 @@ const bookActions: CodexItem[] = BOOK_ACTION_IDS.map((id) => ({
         ? bothDiy({ name: bookActionLabel(id, DIY_TILES), img: assetUrl("bookActionDiy", id), lines: bookActionLines(id, true) })
         : undefined,
 }));
+
+// ---------- 船扩（全部分类都收在这一类里，按组件类型分组） ----------
+
+/** 船厂技能板块：竖着的一张牌（原图 343×709），说明用引擎里那一句 */
+const shipSkillItems: CodexItem[] = SHIP_SKILL_IDS.map((id) => {
+    const def = SHIP_SKILLS[id];
+    return {
+        id: `skill-${id}`, name: `${id} ${def.name}`, note: def.text, lines: [def.text],
+        img: shipSkillUrl(id), ratio: 343 / 709,
+    };
+});
+
+/** 创新板块 22~26（船坞、地标、贸易联盟、贸易船队、小额豁免） */
+const shipInnovations: CodexItem[] = SHIP_INNOVATION_IDS.map((id) => {
+    const label = innovationLabel(id, { diyBalance: false });
+    return {
+        id: `innovation-${id}`, name: label.name, note: label.text, lines: label.text.split("；"),
+        img: assetUrl("innovation", id), ratio: 663 / 404,
+    };
+});
+
+const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
+    id: `competency-${id}`, name: COMPETENCY_LABEL[id].short, note: COMPETENCY_LABEL[id].text,
+    lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 260 / 251,
+}));
+
+const shipBookActions: CodexItem[] = SHIP_BOOK_ACTION_IDS.map((id) => ({
+    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本同色的书`,
+    lines: [`付 ${BOOK_ACTION_COST[id]} 本同色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
+    img: assetUrl("bookAction", id), ratio: 377 / 191,
+}));
+
+const shipRoundScores: CodexItem[] = ROUND_SCORE_IDS_SHIP.map((id) => {
+    const label = ROUND_SCORE_LABEL[id];
+    return {
+        id: `round-${id}`, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
+        img: assetUrl("roundScore", id), ratio: 360 / 194,
+    };
+});
+
+const shipFinalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS_SHIP.map((id) => ({
+    id: `final-${id}`, name: FINAL_ROUND_LABEL[id].replace("最后一轮：", ""), note: FINAL_ROUND_LABEL[id],
+    lines: [FINAL_ROUND_LABEL[id], "盖在第 6 轮回合计分板块的右半边"], img: assetUrl("finalRound", id), ratio: 360 / 194,
+}));
+
+const shipBonusItems: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
+    id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
+    lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
+}));
+
+const shipCities: CodexItem[] = SHIP_CITY_TILE_IDS.map((id) => ({
+    id: `city-${id}`, name: CITY_TILE_LABEL[id], note: "另外都拿 1 把钥匙",
+    lines: [CITY_TILE_LABEL[id], "组成城市时拿一张，另外都拿 1 把钥匙", ...(CITY_TILE_EXTRA[id] === undefined ? [] : [CITY_TILE_EXTRA[id]])],
+    img: assetUrl("cityTile", id), ratio: 173 / 200,
+}));
+
+/** 主版图下面那一排 4 能量的公共行动（船扩加的 3 格） */
+const shipPowerActions: CodexItem[] = SHIP_POWER_ACTIONS.map((id) => ({
+    id: `action-${id}`, name: POWER_ACTION_LABEL[id], note: `花 ${POWER_ACTION_COST[id]} 能量`,
+    lines: [`花 ${POWER_ACTION_COST[id]} 能量：${POWER_ACTION_LABEL[id]}`, "每轮每个格子只能用一次（用过盖叉）"],
+    img: assetUrl("powerAction", id), ratio: 377 / 191,
+}));
+
+/** 船扩那几块只在「船扩」那一类里出现：基础/扩展那几栏里把它们去掉，免得同一个组件在两栏里各算一次 */
+const minusShip = (items: CodexItem[], ids: readonly string[]) => items.filter((i) => !ids.includes(i.id));
 
 // ---------- 分类 ----------
 
@@ -283,22 +366,30 @@ export const CATEGORIES: CodexCategory[] = [
     },
     {
         id: "bonus", name: "回合奖励", note: "每轮 pass 时换一块", cols: 10, shape: { kind: "contain", ratio: 239 / 640 },
-        groups: withExpansion("基础回合奖励", bonuses, EXPANSION_BONUSES),
+        groups: [...withExpansion("基础回合奖励", bonuses, EXPANSION_BONUSES), { title: "船扩", items: shipBonuses }],
     },
     {
         id: "round", name: "回合计分", note: "每局随机摆 6 块，加一块终局回合计分", cols: 4, shape: { kind: "contain", ratio: 360 / 194 },
-        groups: [{ title: "回合计分板块", items: roundScores }, { title: "终局回合计分板块", items: finalRounds }],
+        groups: [
+            { title: "回合计分板块", items: minusShip(roundScores, ROUND_SCORE_IDS_SHIP) },
+            { title: "终局回合计分板块", items: minusShip(finalRounds, FINAL_ROUND_SCORE_IDS_SHIP) },
+            { title: "船扩", items: [...shipRoundScores, ...shipFinalRounds] },
+        ],
     },
     {
         id: "city", name: "城市板块", note: "组成城市时拿", cols: 7, shape: { kind: "contain", ratio: 173 / 200 },
-        groups: withExpansion("基础城市板块", cities, EXPANSION_CITIES),
+        groups: [
+            ...withExpansion("基础城市板块", minusShip(cities, SHIP_CITY_TILE_IDS), EXPANSION_CITIES),
+            { title: "船扩", items: shipCities },
+        ],
     },
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
-            { title: "能量行动", items: powerActions },
-            { title: "书本行动", items: bookActions },
+            { title: "能量行动", items: minusShip(powerActions, SHIP_POWER_ACTIONS) },
+            { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
+            { title: "船扩", items: [...shipPowerActions, ...shipBookActions] },
         ],
     },
     {
@@ -308,6 +399,22 @@ export const CATEGORIES: CodexCategory[] = [
             { title: "时间旅行、解锁", items: EXPANSION_TOKENS },
             { title: "蜻蜓人专属能力板块", items: LIBELLAS_TILES },
             { title: "未来人专属板块", items: FUTURIST_TILES },
+        ],
+    },
+    {
+        // 船扩单独一类：船扩的所有组件都在这里，按类型分组；开局设置里「船扩」那个开关一开，这些就一起进这一局
+        id: "ships", name: "船扩", note: "船扩（Sails & Trade）的全部组件：开局设置里开了「船扩」才进这一局", cols: 6,
+        shape: { kind: "contain", ratio: 663 / 404 },
+        groups: [
+            { title: "船厂技能板块（10 块）", items: shipSkillItems },
+            { title: "创新板块 22~26（5 块）", items: shipInnovations },
+            { title: "能力板块（7 种）", items: shipCompetencies },
+            { title: "书本行动（3 个）", items: shipBookActions },
+            { title: "回合计分板块（4 块）", items: shipRoundScores },
+            { title: "终局回合计分板块（2 块）", items: shipFinalRounds },
+            { title: "回合奖励板块（7 块）", items: shipBonusItems },
+            { title: "城市板块（2 种）", items: shipCities },
+            { title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
         ],
     },
 ];
@@ -346,6 +453,8 @@ const OWN_ONLY: CodexEdition[] = ["community"];
 
 /** 这一套里有的分类（一组都不剩的分类不出现）。all：所有分类，默认是固定的那些（加上自制派系的见 withCustomFactions） */
 export function categoriesOf(edition: CodexEdition, all: readonly CodexCategory[] = CATEGORIES): CodexCategory[] {
+    // 船扩不是官方扩展：它在"版本"那一排里自己占一条（官方扩展和民间之间），点进去只看船扩的全部配件
+    if (edition === "ships") return all.filter((c) => c.id === "ships");
     return all.filter((c) => (!c.editions || c.editions.includes(edition)) && groupsOf(c, edition).length > 0);
 }
 

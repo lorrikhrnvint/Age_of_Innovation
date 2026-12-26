@@ -16,7 +16,7 @@ function hasBridge(state: GameState, a: HexId, b: HexId): boolean {
 
 /**
  * 这位玩家现在能建的所有桥：至少一头是自己的建筑（或者自己的时间旅行板块），地形上能架桥，那里还没有桥。
- * overLand 为真时（鼹鼠付工具建的桥）可以跨过陆地格
+ * overLand 为真时（鼹鼠付工具建的桥、船扩的"4 能量建桥"公共行动）可以跨过陆地格
  */
 export function bridgeOptions(state: GameState, seat: Seat, overLand = false): { a: HexId; b: HexId }[] {
     const geo = geometryOf(state);
@@ -40,7 +40,7 @@ export function validateBridge(state: GameState, seat: Seat, a: HexId, b: HexId)
     const geo = geometryOf(state);
     if (geo.byId[a] === undefined || geo.byId[b] === undefined) return "bad-move";
     if (geo.byId[a].river || geo.byId[b].river) return "bad-move"; // 桥的两头都要是陆地
-    if (!bridgeSpots(geo, a).includes(b)) return "invalid-choice";
+    if (!bridgeSpots(geo, a, d.overLand === true).includes(b)) return "invalid-choice";
     if (hasBridge(state, a, b)) return "invalid-choice";
     const own = reachOrigins(state, seat); // 自己的建筑和时间旅行板块
     if (!own.includes(a) && !own.includes(b)) return "no-own-building";

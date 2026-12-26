@@ -10,12 +10,20 @@ export interface BonusTileDef {
     id: BonusTileId;
     /** 收入阶段获得（板块上手掌图标上面的东西） */
     income: ResourceBundle;
+    /** 收入阶段拿几艘帆船（不是资源：一艘一艘摆到码头旁边的河流格上，放不下就不给） */
+    incomeShips?: number;
     /** 特殊行动（橙色八边形，每轮一次）：免费 1 铲改造并建造、免费建桥、任选学科前进 1 级 */
-    special?: "spade" | "bridge" | "level" | "chrono";
+    special?: "spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove";
     /** pass 时的奖励：自己每有一座 buildings 里的建筑，得 vp 分、任选学科前进 levels 级 */
     pass?: { buildings: BuildingType[]; vp: number; levels: number };
+    /** pass 时的奖励：版图上自己每 per 个贸易标记，任选学科前进 levels 级（船扩"跳过信仰+船"） */
+    passTradeMarks?: { per: number; levels: number };
     /** 拿着这块板块时，每做一次 action 得 vp 分（和回合计分板块一样，只在行动阶段算） */
     action?: { action: ScoreAction; vp: number };
+    /** 拿着这块板块时，组成一座城市得 vp 分、几艘帆船（船扩"城市得船"） */
+    cityFound?: { vp: number; ships: number };
+    /** 拿着这块板块时，每拿到一块能力板块额外给几本任选颜色的书（船扩"能力板块得书"） */
+    competencyBook?: number;
     /** 收入阶段任选学科前进几次（每次 1 级）（过去与未来扩展"工坊"） */
     incomeLevels?: number;
     /** pass 时自己每座桥得几分（过去与未来扩展"桥"） */
@@ -26,9 +34,10 @@ export const BONUS_TILES: Record<BonusTileId, BonusTileDef> = {
     riverWorkshop: { id: "riverWorkshop", income: {}, action: { action: "riverWorkshop", vp: 2 } },
     scholarSend: { id: "scholarSend", income: { scholars: 1 }, action: { action: "scholar", vp: 2 } },
     guildBuild: { id: "guildBuild", income: { power: 3 }, action: { action: "guild", vp: 3 } },
+    // 船扩新版牌面：大建筑 = 大学、宫殿（要塞形状那座）、船厂，白色的（中立）也算
     bigBuildingsPass: {
         id: "bigBuildingsPass", income: { tools: 1 },
-        pass: { buildings: ["university", "palace"], vp: 4, levels: 0 },
+        pass: { buildings: ["university", "palace", "shipyard"], vp: 4, levels: 0 },
     },
     spadeAction: { id: "spadeAction", income: { books: { gray: 1 } }, special: "spade" },
     bridgeAction: { id: "bridgeAction", income: { books: { gray: 1 } }, special: "bridge" },
@@ -43,6 +52,21 @@ export const BONUS_TILES: Record<BonusTileId, BonusTileDef> = {
     timeTravelAction: { id: "timeTravelAction", income: { power: 4 }, special: "chrono" },
     bridgePass: { id: "bridgePass", income: { coins: 3 }, passBridgeVp: 3 },
     workshopPass: { id: "workshopPass", income: {}, incomeLevels: 1, pass: { buildings: ["workshop"], vp: 1, levels: 0 } },
+    // ---- 船扩 ----
+    // "这一大轮（round）内"的效果都照"拿着这块板块的时候"算：跳过时拿到，直到自己下次跳过换掉它，正好一个大轮
+    tradeMarkScholar: {
+        id: "tradeMarkScholar", income: {}, incomeShips: 1,
+        passTradeMarks: { per: 3, levels: 1 },
+    },
+    competencyBook: { id: "competencyBook", income: { coins: 3 }, competencyBook: 1 },
+    guildTools: { id: "guildTools", income: { power: 3 }, special: "guildTools" },
+    tradeMarkScore: {
+        id: "tradeMarkScore", income: {}, special: "ship1",
+        action: { action: "tradeMark", vp: 1 },
+    },
+    coloniseScore: { id: "coloniseScore", income: { power: 4 }, action: { action: "colonise", vp: 3 } },
+    cityShip: { id: "cityShip", income: { coins: 2 }, cityFound: { vp: 2, ships: 1 } },
+    shipMoveBonus: { id: "shipMoveBonus", income: {}, incomeShips: 1, special: "shipMove" },
 };
 
 /** DIY 平衡版和官方不一样的地方（照开局工具）：只有"能量和金币"一块，收入的 2 金币改成 3 金币（编号 power4coins2 不变） */
@@ -68,5 +92,14 @@ export const BONUS_TILE_IDS: readonly BonusTileId[] = [
  */
 export const EXPANSION_BONUS_TILE_IDS: readonly BonusTileId[] = ["timeTravelAction", "bridgePass", "workshopPass"];
 
-/** 所有回合奖励板块（基础 + 扩展），给格式检查用 */
-export const ALL_BONUS_TILE_IDS: readonly BonusTileId[] = [...BONUS_TILE_IDS, ...EXPANSION_BONUS_TILE_IDS];
+/**
+ * 船扩的回合奖励板块（7 块）：牌面是船扩的新图，和别的板块一起洗（77 版起；老存档洗牌时没有这 7 块）
+ */
+export const SHIP_BONUS_TILE_IDS: readonly BonusTileId[] = [
+    "tradeMarkScholar", "competencyBook", "guildTools", "tradeMarkScore", "coloniseScore", "cityShip", "shipMoveBonus",
+];
+
+/** 所有回合奖励板块（基础 + 扩展 + 船扩），给格式检查用 */
+export const ALL_BONUS_TILE_IDS: readonly BonusTileId[] = [
+    ...BONUS_TILE_IDS, ...EXPANSION_BONUS_TILE_IDS, ...SHIP_BONUS_TILE_IDS,
+];

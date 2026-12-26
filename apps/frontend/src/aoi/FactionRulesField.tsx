@@ -11,10 +11,10 @@ import { DIY_SET_NAME, factionAbilityLines } from "./describe.ts";
 import { factionName } from "./labels.ts";
 
 /** 能开能关的那几项 */
-type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "officialPick" | "community";
+type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "officialPick" | "community";
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
-export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion">> & {
+export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {
     /** "DIY@pyc"开关。和"DIY@洛瑞"可以同时开：板块共用同一份，派系各用各的 */
     diyPyc: boolean;
     /** 两个 DIY 开关都开时，两套都改了的派系各用哪一套（派系编号 → 哪一套）。没选过的用 pyc 版 */
@@ -32,7 +32,7 @@ export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance"
 };
 
 export const OFFICIAL_RULES: FactionRules = {
-    enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false,
+    enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false,
     community: false, communityOff: [], customOn: [], officialPick: false, officialOff: [],
 };
 
@@ -40,9 +40,9 @@ export const OFFICIAL_RULES: FactionRules = {
  * 两个 DIY 开关都开时要逐个选的派系：两套都改了的，而且这局随机池里本来有的（没开扩展时不列机械人、城市规划师）。
  * 只开了一个开关时是空的
  */
-export function diyChoices(rules: Pick<FactionRules, "diyBalance" | "diyPyc" | "expansion">): OfficialFactionId[] {
+export function diyChoices(rules: Pick<FactionRules, "diyBalance" | "diyPyc" | "expansion" | "ships">): OfficialFactionId[] {
     if (!rules.diyBalance || !rules.diyPyc) return [];
-    const pool = officialFactions(rules.expansion);
+    const pool = officialFactions(rules);
     return diyBothFactionIds().filter((id) => pool.includes(id));
 }
 
@@ -71,14 +71,14 @@ export function communityColumns(): { adopted: FactionId[]; unadopted: FactionId
     };
 }
 
-/** 这局随机池里本来有的官方派系：基础的 12 个，开了扩展再加 6 个 */
-function officialFactions(expansion: boolean): OfficialFactionId[] {
-    return factionPoolOf({ expansion }) as OfficialFactionId[];
+/** 这局随机池里本来有的官方派系：基础的 12 个，开了扩展（或开了船扩，船扩一定带着扩展）再加 6 个 */
+function officialFactions(rules: Pick<FactionRules, "expansion" | "ships">): OfficialFactionId[] {
+    return factionPoolOf({ expansion: rules.expansion, ships: rules.ships }) as OfficialFactionId[];
 }
 
 /** 这局不进随机池的官方派系：开关开着时，名单里去掉的那几个；关着就是空的 */
-export function excludedPicks(rules: Pick<FactionRules, "expansion" | "officialPick" | "officialOff">): OfficialFactionId[] {
-    return rules.officialPick ? officialFactions(rules.expansion).filter((id) => rules.officialOff.includes(id)) : [];
+export function excludedPicks(rules: Pick<FactionRules, "expansion" | "ships" | "officialPick" | "officialOff">): OfficialFactionId[] {
+    return rules.officialPick ? officialFactions(rules).filter((id) => rules.officialOff.includes(id)) : [];
 }
 
 /**
@@ -119,14 +119,16 @@ export function communityPicks(rules: Pick<FactionRules, "community" | "communit
  */
 export function rulesToOptions(
     rules: FactionRules,
-): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "communityFactions" | "excludedFactions" | "customFactions"> {
+): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "communityFactions" | "excludedFactions" | "customFactions"> {
     const community = communityPicks(rules);
     const excluded = excludedPicks(rules);
     const custom = customRecords(community.filter((id) => id.startsWith("u-")));
     const diy = rules.diyBalance || rules.diyPyc;
     const diyFactions = diyFactionsOf({ luorui: rules.diyBalance, pyc: rules.diyPyc, picks: rules.diyPicks });
     return {
-        enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy, expansion: rules.expansion,
+        enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy,
+        // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）
+        expansion: rules.expansion || rules.ships, ships: rules.ships,
         ...(diyFactions !== undefined ? { diyFactions } : {}),
         ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
         ...(community.length > 0 ? { communityFactions: community } : {}),
@@ -162,6 +164,13 @@ const OFFICIAL_PICK: Switch = {
     key: "officialPick",
     name: "自选官方派系",
     text: "开了以后，下面名单里去掉勾的官方派系这局不进随机池（比如这局不想出现某个派系，或者用自己改过的版本顶替原版）。开了“过去与未来扩展”，扩展的 6 个派系也列在名单里。剩下的派系要够摆：固定组合 7 个，轮抽“人数 + 1”个，全摆轮抽和人数一样多（勾上的民间派系也算数），不够时开不了局。一个都不去掉，这局就和不开这个开关一样",
+};
+
+/** 船扩：全部内容都收在这一个开关里，而且它绑在过去与未来扩展上（开船扩必开扩展，关扩展必关船扩） */
+const SHIPS: Switch = {
+    key: "ships",
+    name: "船扩",
+    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（2~4 人翻开 5 块、5 人 6 块、全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块和展示板下面的额外底版；船扩的 3 个书本行动；回合计分板块 4 块、终局回合计分板块 2 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关",
 };
 
 /** 扩展：现在做好了哪些写在说明里，后面几课做完一样就加进去 */
@@ -228,7 +237,7 @@ export function rulesHelp(): HelpSection[] {
         return (own.length > 0 ? own : factionAbilityLines(id, { playerCount: 4 })).join("；") || "没有特别的能力";
     };
     return [
-        { title: "扩展", items: [EXPANSION] },
+        { title: "扩展", items: [SHIPS, EXPANSION] },
         { title: "派系规则", note: "三个都不开，就是官方规则书和基础版创新板块", items: [...SWITCHES, ...DIY_NOTES] },
         { title: "官方派系", items: [OFFICIAL_PICK] },
         ...(community.length === 0 ? [] : [{
@@ -247,11 +256,23 @@ export function rulesHelp(): HelpSection[] {
 export function FactionRulesField({ value, onChange, shortage = null }: {
     value: FactionRules; onChange: (value: FactionRules) => void; shortage?: FactionShortage | null;
 }) {
+    // 开、关一个开关。船扩和过去与未来扩展绑在一起：开船扩顺带开扩展，关扩展顺带关船扩
+    const setSwitch = (key: SwitchKey, on: boolean) => {
+        if (key === "ships") {
+            onChange(on ? { ...value, ships: true, expansion: true } : { ...value, ships: false, expansion: value.expansion });
+            return;
+        }
+        if (key === "expansion") {
+            onChange(on ? { ...value, expansion: true } : { ...value, expansion: false, ships: false });
+            return;
+        }
+        onChange({ ...value, [key]: on });
+    };
     const one = (s: Switch) => (
         <label key={s.key} className="switch">
             <input
                 type="checkbox" role="switch" checked={value[s.key]}
-                onChange={(e) => onChange({ ...value, [s.key]: e.target.checked })}
+                onChange={(e) => setSwitch(s.key, e.target.checked)}
             />
             <span className="switch-track" aria-hidden />
             <strong className="switch-text">{s.name}</strong>
@@ -275,8 +296,8 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
     const setPick = (id: string, set: DiySet) => onChange({ ...value, diyPicks: { ...value.diyPicks, [id]: set } });
     const setAllPicks = (set: DiySet) => onChange({ ...value, diyPicks: { ...value.diyPicks, ...Object.fromEntries(choices.map((id) => [id, set])) } });
     const pickedPyc = choices.filter((id) => diyPickOf(value, id) === "pyc").length;
-    // 官方派系的勾选名单：这局池子里本来有的（开了扩展才列扩展的 6 个）
-    const official = officialFactions(value.expansion);
+    // 官方派系的勾选名单：这局池子里本来有的（开了扩展才列扩展的 6 个；开了船扩一定带着扩展）
+    const official = officialFactions(value);
     const officialIn = official.filter((id) => !value.officialOff.includes(id));
     const setOfficialOff = (off: string[]) => onChange({ ...value, officialOff: off });
     const toggleOfficial = (id: string, on: boolean) => setOfficialOff(on ? value.officialOff.filter((x) => x !== id) : [...value.officialOff, id]);
@@ -284,6 +305,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
         <fieldset className="rules">
             <legend>扩展和派系规则</legend>
             <div className="switch-row">
+                {one(SHIPS)}
                 {one(EXPANSION)}
                 {SWITCHES.map(one)}
                 {one(OFFICIAL_PICK)}

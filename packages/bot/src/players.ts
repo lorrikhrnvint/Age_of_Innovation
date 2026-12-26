@@ -208,6 +208,33 @@ export function nnBaseBp(table: BpTable): Player {
     );
 }
 
+/**
+ * NN-Base + 船扩补丁（2026-12-26）：网络原样不动，只在它给出的基线上加一层显式的船扩 / 解锁估值 Δ，
+ * 并挡掉"地图上一艘船都没有还去点船只移动"这种白扔主行动的走法。
+ * 1 艘帆船按玩家口径算 4.5 分（见 aoiValue/shipsValue.ts 的 SHIP_PATCH_VALUE）。
+ * 没开船扩 / 没开过去与未来的局，Δ 恒为 0，行为和 nnBase 完全一样。
+ */
+export const nnBaseShipsV1: Player = createAoiValuePlayer(
+    "nnBaseShips",
+    "NN-Base + 船扩补丁 (λ=1)：同一套 AoI-Value 网络，额外给船 / 贸易标记 / 箱 / 船厂 / 解锁估值（1 船 = 4.5 分）",
+    getDefaultNeuralBundle,
+    null,
+    OFFICIAL_ENHANCED_TUNED,
+    { ...PURE_AOI_VALUE_BLEND, shipPatch: true },
+);
+
+/** 带 BP 兜底表的 NN-Base + 船扩补丁 */
+export function nnBaseShipsBp(table: BpTable): Player {
+    return createAoiValuePlayer(
+        "nnBaseShipsBp",
+        "NN-Base + 船扩补丁 (λ=1)（带 BP 胜率兜底表）",
+        getDefaultNeuralBundle,
+        table,
+        OFFICIAL_ENHANCED_TUNED,
+        { ...PURE_AOI_VALUE_BLEND, shipPatch: true },
+    );
+}
+
 /** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
 export const SERVER_AI: Player = turnAheadV1;
 /** 线上房间里的 AI+ 用哪一个（M9-7）。speed.ts --ai turnAheadPlus 量它 */
@@ -252,6 +279,7 @@ const registry = new Map<string, Player>([
     [turnAheadProV1.name, turnAheadProV1],
     [nnV1.name, nnV1],
     [nnBaseV1.name, nnBaseV1],
+    [nnBaseShipsV1.name, nnBaseShipsV1],
 ]);
 
 /** 现在能拿来对打的电脑 */

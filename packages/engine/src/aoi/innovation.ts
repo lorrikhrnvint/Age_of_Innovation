@@ -3,21 +3,23 @@
 //  - pass 时的奖励：innovationPassVp
 // 收入在 income.ts，特殊行动在 specialActions.ts。
 import { competencyOptions } from "./competency.js";
-import { DISCIPLINES, INNOVATION_COINS_WITHOUT_PALACE, MAX_INNOVATIONS } from "./constants.js";
+import { DISCIPLINES, INNOVATION_COINS_WITHOUT_PALACE, MAX_INNOVATIONS, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX } from "./constants.js";
 import { innovationDef, type InnovationCount, type InnovationDef } from "./content/innovations.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { structurePower } from "./city.js";
+import { dockHexes, dockOptions, dockRiverHexes } from "./docks.js";
 import { modified } from "./extension.js";
-import { groupHexes, isAdjacent } from "./map.js";
+import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources } from "./resources.js";
 import { advanceScience } from "./science.js";
+import { shipSlots } from "./ships.js";
 import { advanceTrackFree } from "./tracks.js";
 import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
-    BookColor, BookPayment, Decision, GameEvent, GameState, InnovationId, InnovationSpace, PlayerState, ResourceBundle,
-    RuleError, Seat,
+    BookColor, BookPayment, Decision, Discipline, GameEvent, GameState, HexId, InnovationId, InnovationSpace, PlayerState,
+    ResourceBundle, RuleError, Seat, Structure, StructureType,
 } from "./types.js";
 
 /** 展示区上还没被拿走的这一块；不在展示区上、已经被拿走了返回 undefined */
@@ -98,6 +100,30 @@ export function applyDevelopInnovation(state: GameState, seat: Seat, tile: Innov
 
 // ---------- 拿到时立刻生效 ----------
 
+/**
+ * 船扩的"小建筑"：工坊、行会、塔楼、学校（能量值 1~2）；大学、宫殿、船厂、纪念碑算大建筑。
+ * 和 ships.ts 的 TRADE_BONUS 那两档一致。小额豁免数的是自己压在别人这几座小建筑上的贸易标记
+ */
+const SMALL_STRUCTURES: readonly StructureType[] = ["workshop", "guild", "school", "tower"];
+
+/** 一格在版图上算不算边缘：邻居不足 6 格（版图是锯齿边，最外圈的格子都少邻居） */
+function isEdgeHex(state: GameState, hex: HexId): boolean {
+    const geo = geometryOf(state);
+    const h = geo.byId[hex];
+    if (h === undefined) return false;
+    const dirs: [number, number][] = h.row % 2 === 0
+        ? [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]]
+        : [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
+    let n = 0;
+    for (const [dr, dc] of dirs) {
+        const row = h.row + dr;
+        const col = h.col + dc;
+        if (row < 0 || col < 0) continue;
+        if (String.fromCharCode(65 + row) + (col + 1) in geo.byId) n++;
+    }
+    return n < 6;
+}
+
 /** 数一数 seat 有几个 count（含义见 InnovationCount） */
 export function innovationCount(state: GameState, seat: Seat, count: InnovationCount): number {
     const own = structuresOf(state, seat);
@@ -130,7 +156,57 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
         }
         case "power":
             return all.reduce((sum, s) => sum + structurePower(s, state), 0);
+        case "landmark": // 船扩 23：大学 / 要塞 / 船厂 / 纪念碑（中立的也算）
+            return all.filter((s) => s.type === "university" || s.type === "palace"
+                || s.type === "shipyard" || s.type === "monument").length;
+        case "marks": // 船扩 24：自己放在版图上的贸易标记
+            return Object.values(state.hexes).reduce(
+                (sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0,
+            );
+        case "edge": // 船扩 26：建在版图边缘的格子上（一格两座都算）
+            return own.reduce((sum, hex) => sum + (isEdgeHex(state, hex) ? structuresOn(state.hexes[hex]).length : 0), 0);
+        case "exemptMarks": // 船扩 26 小额豁免：自己压在"别人的工坊 / 行会 / 塔楼 / 学校"上的贸易标记
+            // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）
+            return Object.values(state.hexes).reduce((sum, h) => {
+                const structure = h.structure;
+                if (structure === null || structure.owner === seat) return sum;
+                if (!SMALL_STRUCTURES.includes(structure.type)) return sum;
+                return sum + (h.marks ?? []).filter((m) => m === seat).length;
+            }, 0);
+        case "span": { // 船扩 27：自己最远的两座建筑之间要走几格
+            let far = 0;
+            for (let i = 0; i < own.length; i++) {
+                for (let j = i + 1; j < own.length; j++) {
+                    far = Math.max(far, spanDistance(state, own[i], own[j]));
+                }
+            }
+            return far;
+        }
     }
+}
+
+/**
+ * 船扩 27 水路运输："走几格"就是把最短路线上的格子数出来——相邻两格算 1 步，河流格也算 1 格
+ * （河流格不额外加步，只是别把它跳过不数）。全图都能走（不分地形、不绕路），走法取最省的那条。
+ * 例：图上 G1 → H8（G1~G5、H5~H8 八座建筑里最远的两座）是 10 格
+ */
+function spanDistance(state: GameState, from: HexId, to: HexId): number {
+    if (from === to) return 0;
+    const geo = geometryOf(state);
+    const best = new Map<HexId, number>([[from, 0]]);
+    const queue: HexId[] = [from];
+    while (queue.length > 0) {
+        queue.sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0));
+        const hex = queue.shift()!;
+        const cost = best.get(hex) ?? 0;
+        if (hex === to) return cost;
+        for (const next of neighbors(geo, hex)) {
+            if (cost + 1 >= (best.get(next) ?? Infinity)) continue;
+            best.set(next, cost + 1);
+            queue.push(next);
+        }
+    }
+    return best.get(to) ?? 0;
 }
 
 /** 按地图上的东西得几分：每个几分，或者够哪一档拿哪一档 */
@@ -138,6 +214,13 @@ export function innovationPoints(state: GameState, seat: Seat, points: NonNullab
     const n = innovationCount(state, seat, points.count);
     if (points.each !== undefined) return n * points.each;
     return points.tiers!.find(([min]) => n >= min)?.[1] ?? 0;
+}
+
+/** seat 在学科版图上的常驻学者有几名：学者格上压着他的人（船扩 28 科学交流的 PASS 用） */
+export function residentScholars(state: GameState, seat: Seat): number {
+    return DISCIPLINES.reduce(
+        (sum, d) => sum + (state.board.scholarSpaces[d] ?? []).filter((o) => o === seat).length, 0,
+    );
 }
 
 /** seat 地图上有几种不同形状的建筑（建筑学）。中立建筑按它的形状算 */
@@ -170,9 +253,39 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
     if (def.bonusExtra === "powerTokens") {
         player = { ...player, power: [player.power[0], player.power[1], player.power[2] + (def.tokens ?? 3)] };
     }
+    // 船扩 29 灯塔：2 个中立附楼（以后每次用一个主行动放出去）
+    if (def.annexes !== undefined) player = { ...player, annexes: player.annexes + def.annexes };
     if (def.neutral !== undefined) next.push({ id: `${id}-neutral`, seat, kind: "neutralBuilding", structure: def.neutral });
+    // 船扩 29 灯塔：免费放一座白色灯塔到任意一格自家家园地形上
+    if (def.place !== undefined) {
+        next.push({ id: `${id}-place`, seat, kind: "placeBuilding", structure: def.place.structure, neutral: def.place.neutral });
+    }
+    // 船扩 28 科学交流：两门"都不到 12 级"的学科可以对调
+    if (def.bonusExtra === "scienceSwap") {
+        const options = DISCIPLINES
+            .filter((d) => player.science[d] < SCIENCE_MAX)
+            .flatMap((a, i, list) => list.slice(i + 1).map((b): [Discipline, Discipline] => [a, b]))
+            .filter(([a, b]) => swapIsLegal(player, a, b));
+        if (options.length > 0) next.push({ id: `${id}-swap`, seat, kind: "scienceSwap", options });
+    }
     // 老桥（过去与未来扩展）：建一座白桥，不占名额；没地方建可以放弃
     if (def.bonusExtra === "whiteBridge") next.push({ id: `${id}-bridge`, seat, kind: "bridge", neutral: true });
+    // 船扩 25 贸易船队：供应堆多 2 艘船（船位上限也 +2），再挑一格放个码头，两艘船跟着那个码头下水
+    if (def.bonusExtra === "fleet") {
+        player = { ...player, ships: (player.ships ?? 0) + 2, shipSlots: shipSlots(player) + 2 };
+        const taken = dockHexes(state, state.players[seat]);
+        const options = dockOptions(state, seat).filter((hex) => !taken.includes(hex));
+        if (options.length > 0) {
+            next.push({ id: `${id}-dock`, seat, kind: "dock", options, thenShips: 2 });
+        } else {
+            // 临河建筑都已压了码头：那就直接在现有码头旁边的河格下水
+            const rivers = dockRiverHexes(state, seat);
+            const count = Math.min(2, player.ships ?? 0);
+            if (rivers.length > 0) {
+                for (let i = 0; i < count; i++) next.push({ id: `${id}-ship-${i}`, seat, kind: "shipPlace", options: rivers });
+            }
+        }
+    }
     if (def.bonusExtra === "competency") {
         const options = competencyOptions(state, seat);
         if (options.length > 0) next.push({ id: `${id}-competency`, seat, kind: "competency", options });
@@ -195,14 +308,109 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
             events.push(...result.events);
         }
     }
-    if (def.bonusExtra === "tracks") {
-        for (const track of ["sailing", "terraforming"] as const) {
-            const result = advanceTrackFree(after, seat, track, 1, `${id}-${track}`);
-            after = result.state;
-            events.push(...result.events);
-        }
+    // 船扩 25 贸易船队：航行轨也 +1 级（照常拿这一格的奖励）
+    const trackAdvance = def.bonusExtra === "tracks" ? ["sailing", "terraforming"] as const
+        : def.bonusExtra === "fleet" ? ["sailing"] as const
+            : [];
+    for (const track of trackAdvance) {
+        const result = advanceTrackFree(after, seat, track, 1, `${id}-${track}`);
+        after = result.state;
+        events.push(...result.events);
     }
     return { state: after, events };
+}
+
+// ---------- 船扩 28 科学交流：两门学科对调 ----------
+
+/**
+ * 这两门能不能对调：两门都不到 12 级；对调以后钥匙还够——
+ * 每门超过 7 级的学科都要求"别的超过 7 级的有几门"小于手上的钥匙数（science.ts 的 scienceCap 同一套规则）
+ */
+function swapIsLegal(p: PlayerState, a: Discipline, b: Discipline): boolean {
+    if (a === b) return false;
+    if (p.science[a] >= SCIENCE_MAX || p.science[b] >= SCIENCE_MAX) return false;
+    const next = { ...p.science, [a]: p.science[b], [b]: p.science[a] };
+    return DISCIPLINES.every((d) => {
+        if (next[d] <= SCIENCE_KEY_THRESHOLD) return true;
+        const keysUsed = DISCIPLINES.filter((x) => x !== d && next[x] > SCIENCE_KEY_THRESHOLD).length;
+        return keysUsed < p.keys;
+    });
+}
+
+export function validateScienceSwap(state: GameState, seat: Seat, a: Discipline, b: Discipline): RuleError | null {
+    const d = state.pending[0];
+    if (d === undefined || d.kind !== "scienceSwap") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+    if (!d.options.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) return "invalid-choice";
+    return null;
+}
+
+/** 把两门学科的等级对调（书、学者、钥匙、学科板上的学者格都不动）。调用前先用 validateScienceSwap 检查 */
+export function applyScienceSwap(state: GameState, seat: Seat, a: Discipline, b: Discipline): Applied {
+    const p = state.players[seat];
+    const aLevel = p.science[b];
+    const bLevel = p.science[a];
+    return {
+        state: {
+            ...state,
+            players: state.players.map((q) => (q.seat === seat
+                ? { ...q, science: { ...q.science, [a]: aLevel, [b]: bLevel } }
+                : q)),
+            pending: state.pending.slice(1),
+        },
+        events: [{ type: "scienceSwapped", seat, a, b, aLevel, bLevel }],
+    };
+}
+
+// ---------- 船扩 30 迁都：自己的要塞和工坊对调位置 ----------
+
+/**
+ * 能对调的组合：自己的要塞（含白色要塞）× 自己的工坊（含白色工坊），两格上都只放着一座建筑
+ * （拆过的格子两座叠在一起，换位置说不清楚，先不给换）
+ */
+export function swapBuildingOptions(state: GameState, seat: Seat): [HexId, HexId][] {
+    const single = (hex: HexId, type: string): boolean => {
+        const h = state.hexes[hex];
+        const mine = structuresOn(h).filter((s) => s.owner === seat && s.type === type);
+        return mine.length === 1 && structuresOn(h).length === 1;
+    };
+    const palaces = structuresOf(state, seat)
+        .filter((hex) => single(hex, "palace"));
+    const workshops = structuresOf(state, seat)
+        .filter((hex) => single(hex, "workshop"));
+    return palaces.flatMap((a): [HexId, HexId][] => workshops.map((b) => [a, b]));
+}
+
+export function validateSwapBuilding(state: GameState, seat: Seat, a: HexId, b: HexId): RuleError | null {
+    const d = state.pending[0];
+    if (d === undefined || d.kind !== "swapBuilding") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+    if (!d.options.some(([x, y]) => (x === a && y === b) || (x === b && y === a))) return "invalid-choice";
+    return null;
+}
+
+/**
+ * 把自己的要塞和工坊换个位置。磁场、附楼、桥、城市归属都留在原地（只有建筑本身挪），
+ * 所以不会触发别人蹭魔力（规则里也明说不触发）
+ */
+export function applySwapBuilding(state: GameState, seat: Seat, a: HexId, b: HexId): Applied {
+    const sa = state.hexes[a].structure;
+    const sb = state.hexes[b].structure;
+    if (sa == null || sb == null) return { state, events: [] };
+    // 城市的归属跟着"格子"走（两个格子原来属于哪座城市就还在哪座城市），只换建筑本身
+    const moved: Structure[] = [{ ...sb, city: sa.city }, { ...sa, city: sb.city }];
+    return {
+        state: {
+            ...state,
+            hexes: {
+                ...state.hexes,
+                [a]: { ...state.hexes[a], structure: moved[0] },
+                [b]: { ...state.hexes[b], structure: moved[1] },
+            },
+            pending: state.pending.slice(1),
+        },
+        events: [{ type: "buildingSwapped", seat, a, b }],
+    };
 }
 
 // ---------- pass ----------
@@ -214,7 +422,12 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
 export function innovationPassVp(state: GameState, seat: Seat): number {
     let vp = 0;
     for (const tile of state.players[seat].innovations) {
-        const pass = innovationDef(tile, state.options).pass;
+        const def = innovationDef(tile, state.options);
+        // 船扩 28 科学交流：学科版图上的常驻学者（学者格上压着自己的人）每名 1 分
+        if (def.passScholars !== undefined) {
+            vp += residentScholars(state, seat) * def.passScholars;
+        }
+        const pass = def.pass;
         if (pass === undefined) continue;
         const count = structuresOf(state, seat)
             .flatMap((h) => structuresOn(state.hexes[h]))

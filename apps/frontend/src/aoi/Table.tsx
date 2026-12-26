@@ -1,12 +1,14 @@
 import "./aoi.css";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { decisionRun, getLegalMoves, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
+import { decisionRun, getLegalMoves, shipReach, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
 import { HEX_KINDS, NO_MENU, innovationTiles, menuTargets, type MenuState } from "./actionMenu.ts";
 import { ActionPanel, StatusLine } from "./ActionPanel.tsx";
 import { ActionRow } from "./ActionRow.tsx";
 import { useMissingAssets } from "./assets.ts";
 import { describeMove, type Namer } from "./describe.ts";
-import { DisplayBoard } from "./DisplayBoard.tsx";
+import { CompetenciesOut, DisplayBoard } from "./DisplayBoard.tsx";
+import { ExtraCompetencyBoard } from "./ExtraCompetencyBoard.tsx";
+import { ExtraActions } from "./ExtraActions.tsx";
 import { FinalScoreSheet } from "./FinalScoreSheet.tsx";
 import { GameLog, type LogEntry } from "./GameLog.tsx";
 import { HexPanel } from "./HexPanel.tsx";
@@ -15,11 +17,11 @@ import { MapBoard } from "./MapBoard.tsx";
 import { NeutralPanel, NeutralSlot } from "./NeutralPanel.tsx";
 import { boardLabels, mapGeometry, reachableEmpty } from "./mapView.ts";
 import { decisionKey, focusedState, type DecisionFocus } from "./decisions.ts";
-import { decisionTargets, hexChoices, passChoices, powerPlans } from "./options.ts";
+import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMoveTargets } from "./options.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { PlayContext, type BookMove, type PlayCtx } from "./specials.tsx";
 import { PieceFilters } from "./pieces.tsx";
-import { PlayerList, bonusTileNote, nextIncome, roundBonus } from "./PlayerList.tsx";
+import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } from "./PlayerList.tsx";
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
@@ -183,11 +185,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         setSelected(null);
         setMenu(NO_MENU);
     }, [operator]);
-    // 每执行一步（version 变了），关掉格子卡片、pass 选择，行动列表回到第一步，免得上面的选项已经过时
+    // 每执行一步（version 变了），关掉格子卡片、pass 选择，行动列表回到第一步，免得上面的选项已经过时。
+    // 船只移动是连着几步的（开始 → 一艘一艘挪 → 结束）：正在挪的时候别把行动列表退回去；
+    // 引擎那边已经进了船只移动（八边形那块、25 贸易船队、船扩书本行动 1）就直接把选船那一步摆出来
     useEffect(() => {
         setSelected(null);
         setPassing(false);
-        setMenu(NO_MENU);
+        const moving = state.phase === "actions" && state.turn?.shipMoveActive === true;
+        setMenu((m) => (m.kind === "ship" && moving ? m : moving ? { ...NO_MENU, kind: "ship" } : NO_MENU));
     }, [state.version]);
     // 刚结束（或者撤销回去再走到结束）时自动打开计分表
     useEffect(() => {
@@ -233,8 +238,22 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     }, [bookPick, bookHexes, menuHexes, actor, state, geo]);
     // 放初始工坊、用免费铲子时，地图上只画能点的格子，不画可达范围，免得太乱
     const showReach = targets.size === 0 && state.phase !== "setup";
+    // 船扩：船只移动。选中那艘船能去的地方在地图上发光——浅黄＝免费走得到，浅白＝付 1 点能量多走 1 格
+    const shipPick = useMemo(() => {
+        if (!myTurn || actor === null || menu.kind !== "ship" || menu.ship === null) return null;
+        const t = shipMoveTargets(state, actor, menu.ship);
+        return { ship: menu.ship, free: t.free, power: t.power };
+    }, [myTurn, actor, menu.kind, menu.ship, state]);
+    // 船只移动时（还没开始也行），地图上自己的帆船可以直接点着选：点了就先开始这次行动，再选这艘
+    const shipHits = useMemo(() => {
+        if (!myTurn || actor === null) return undefined;
+        if (!legal.some((m) => m.t === "shipMoveEnd" || m.t === "shipMoveStart")) return undefined;
+        const ships = myShips(state, actor).filter((s) => !shipReach(state, actor, s.ship).finished).map((s) => s.ship);
+        return ships.length > 0 ? { seat: actor, ships } : undefined;
+    }, [myTurn, actor, legal, state]);
     const viewedPlayer = state.players[viewed];
-    const choosingSetup = d !== undefined && (d.kind === "pickSet" || d.kind === "draftPick");
+    // 船扩的“挑船厂技能板块”也在开局阶段挑，所以同样把底栏换成选牌面板
+    const choosingSetup = d !== undefined && (d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
     // 现在等操作的人做事（抽屉收起时，把手上提醒一下）
     const isMyMove = actor !== null && (d !== undefined ? d.seat === actor : state.turn?.seat === actor);
 
@@ -299,6 +318,18 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         // 机械人（DIY）：有人做过、现在付得起的书本行动（legal 里写了 occupied 的）
         occupiedBooks: myTurn && !passing ? [...new Set(legal.flatMap((m) => (m.t === "bookAction" && m.occupied === true ? [m.id] : [])))] : [],
         pickOccupied: () => { setMenu({ ...NO_MENU, kind: "occupied" }); setSelected(null); },
+        pickShipMove: () => {
+            // 船只移动是八边形特殊行动：没开始的话先发 shipMoveStart（占掉这次主行动、面板下方盖叉），再进菜单
+            const start = legal.find((m) => m.t === "shipMoveStart");
+            if (start !== undefined) send?.(start);
+            setMenu({ ...NO_MENU, kind: "ship" });
+            setSelected(null);
+        },
+        // 引擎那边已经进了船只移动（25 贸易船队的特殊行动）：只把菜单切过去，不再发 shipMoveStart
+        openShipMenu: () => {
+            setMenu({ ...NO_MENU, kind: "ship" });
+            setSelected(null);
+        },
         sendSeq: seq,
         bookPick, setBookPick,
         check: myTurn && !passing && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
@@ -344,6 +375,16 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             const here = hexChoices(state, actor, id).filter((c) => c.move.t === "factionAction" && c.error === null);
             if (here.length === 1) {
                 send(here[0].move);
+                return;
+            }
+        }
+        // 船只移动：地图上发光的河格，点一下就挪过去（浅白的格子自动付 1 点能量）
+        if (menu.kind === "ship" && menu.ship !== null && send) {
+            const ship = menu.ship;
+            const move = legal.find((m) => m.t === "shipMove" && m.ship === ship && m.to === id && m.power !== true)
+                ?? legal.find((m) => m.t === "shipMove" && m.ship === ship && m.to === id && m.power === true);
+            if (move) {
+                send(move);
                 return;
             }
         }
@@ -410,6 +451,16 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     targets={targets}
                     selected={selected ?? menu.hex}
                     onHexClick={onHexClick}
+                    shipPick={shipPick}
+                    shipHits={shipHits}
+                    shipPlaceTargets={d !== undefined && d.kind === "shipPlace"}
+                    onShipClick={(ship) => {
+                        // 还没开始这次行动：点船就顺便开始（占主行动、面板下方盖叉）
+                        const start = legal.find((m) => m.t === "shipMoveStart");
+                        if (start !== undefined) send?.(start);
+                        setMenu({ ...NO_MENU, kind: "ship", ship });
+                        setSelected(null);
+                    }}
                 />
                 {/* 回合轨和行动格叠在地图贴图对应的位置上 */}
                 <RoundTrack state={state} />
@@ -427,6 +478,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     />
                 )}
             </div>
+            {/* 船扩：主版图下面那一排新的公共行动（4 能量一块，和版图上的能动格一个规则）。没开船扩的局没有这一条 */}
+            {state.options.ships !== false
+                && <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />}
         </main>
     );
 
@@ -456,7 +510,15 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         choosing={myDecision?.kind === "competency" ? { seat: myDecision.seat, id: myDecision.id, options: myDecision.options, extra: myDecision.extra, plain: myDecision.plain } : null}
                         send={send}
                     />
+                    {/* 船扩：能力板块展示板下面还贴着一块额外底版（4 格），紧挨着放 */}
+                    <ExtraCompetencyBoard
+                        state={state} name={name}
+                        choosing={myDecision?.kind === "competency" ? { id: myDecision.id, options: myDecision.options } : null}
+                        send={send}
+                    />
                 </div>
+                {/* 这局没上桌的几种：写在整块板子（展示区 + 额外底版）下面，不插在中间 */}
+                <CompetenciesOut state={state} />
             </section>
             <section className="pub-sec" ref={(el) => { pubSecs.current.supply = el; }} aria-label="回合奖励、城市、宫殿板块">
                 <BonusTiles state={state} name={name} passing={passing && canAct ? passChoices(state, actor!) : null} send={send} />
@@ -474,7 +536,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
         ? <SetupPanel state={state} actor={actor} name={name} send={send} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
-            income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round} />;
+            income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
+            ships={nextIncomeShips(state, viewedPlayer)} />;
 
     if (mobile) {
         // 手机：一列往下排，顺序照 BGA：顶栏 → 玩家 → 行动（吸在顶上）→ 地图 → 规划板 → 公共版图 → 日志

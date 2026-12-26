@@ -6,6 +6,7 @@ import {
     SCHOLAR_SPACE_LEVELS, UPGRADE_FROM,
     activePalace, addBundles, bonusTileDef, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, modified, nextSetupPiece, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
+    shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
     type Move, type PlayerState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
@@ -36,6 +37,45 @@ function choice(state: GameState, seat: Seat, label: string, move: Move, cost: R
 
 /** 能升级成的建筑：UPGRADE_FROM 的键 */
 const UPGRADE_TARGETS = Object.keys(UPGRADE_FROM) as (keyof typeof UPGRADE_FROM)[];
+
+/**
+ * 船厂特殊行动"船只移动"（船扩）：这一艘船现在能落到哪几格，每格一个按钮。
+ * 一艘船可以分几步走：按"这次已经走了几格"算剩下的免费额度，
+ * 免费额度用完以后每多走 1 格付 1 点能量（能量够就一直走，直到自己停下）
+ */
+export function shipMoveChoices(state: GameState, seat: Seat, ship: number, hexName: (id: HexId) => string = (id) => id): Choice[] {
+    const p = state.players[seat];
+    if (p === undefined) return [];
+    const reach = shipReach(state, seat, ship);
+    if (reach.finished) return [];
+    return shipTargets(state, seat, ship).flatMap((target) => {
+        const where = `${hexName(target.hex)}${target.trade ? "（上岸交易）" : ""}`;
+        const steps = target.steps > 1 ? `走 ${target.steps} 格` : "走 1 格";
+        const cost = shipStepCost(reach, target.steps);
+        if (cost === 0) return [choice(state, seat, `移到 ${where} · ${steps}`, { t: "shipMove", ship, to: target.hex })];
+        return [choice(state, seat, `付 ${cost} 能量移到 ${where} · ${steps}`, { t: "shipMove", ship, to: target.hex, power: true }, { power: cost })];
+    });
+}
+
+/** 船只移动时一艘船还能免费走到哪几格、要付能量才能到哪几格（地图上分别打浅黄光、浅白光） */
+export function shipMoveTargets(state: GameState, seat: Seat, ship: number): { free: HexId[]; power: HexId[] } {
+    const reach = shipReach(state, seat, ship);
+    if (state.players[seat] === undefined || reach.finished) return { free: [], power: [] };
+    const free: HexId[] = [];
+    const power: HexId[] = [];
+    for (const target of shipTargets(state, seat, ship)) {
+        const cost = shipStepCost(reach, target.steps);
+        if (cost === 0) free.push(target.hex);
+        else if (cost <= reach.power) power.push(target.hex);
+    }
+    return { free, power };
+}
+
+/** 地图上现在有几艘自己的船（船号 + 在哪一格） */
+export function myShips(state: GameState, seat: Seat): { ship: number; hex: HexId }[] {
+    const p = state.players[seat];
+    return p === undefined ? [] : shipsOnMap(p);
+}
 
 /**
  * 点了地图上的一个格子以后，seat 在这里能做的事：
@@ -91,6 +131,16 @@ export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (i
         }
         if (d.kind === "chrono") {
             return [choice(state, seat, "在这里放时间旅行板块（供应区的 1 个学者放上去）", { t: "decide", id: d.id, choice: { kind: "chrono", hex } })];
+        }
+        if (d.kind === "dock") {
+            // 船扩：码头标记放到自己哪一座临河建筑下面
+            if (!d.options.includes(hex)) return [];
+            return [choice(state, seat, "码头标记放在这座临河建筑下面", { t: "decide", id: d.id, choice: { kind: "dock", hex } })];
+        }
+        if (d.kind === "shipPlace") {
+            // 船扩：新拿到的帆船放到码头旁边哪一个河流格
+            if (!d.options.includes(hex)) return [];
+            return [choice(state, seat, "这艘帆船在这里下水", { t: "decide", id: d.id, choice: { kind: "shipPlace", hex } })];
         }
         if (d.kind === "placeBuilding") {
             const what = `${d.neutral === true ? "中立" : ""}${STRUCTURE_NAME[d.structure]}`;
@@ -154,6 +204,12 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
         result.push(choice(state, seat, distance === 0 ? "建工坊" : `改造 ${distance} 铲并建工坊`,
             { t: "terraformAndBuild", hex, spades: distance, build: true },
             addBundles(spadeCost(p, distance), BUILD_WORKSHOP_COST)));
+        // 船扩：这一格旁边有自己的帆船时，还可以退掉一艘船，把工坊的 1 工具、2 金币免掉
+        if (shipNextTo(state, seat, hex) !== null) {
+            result.push(choice(state, seat,
+                `${distance === 0 ? "建工坊" : `改造 ${distance} 铲并建工坊`}：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）`,
+                { t: "terraformAndBuild", hex, spades: distance, build: true, shipPay: true }, spadeCost(p, distance)));
+        }
         return [...result, ...flightChoices(state, seat, hex, result), ...tunnelChoices(state, seat, hex, result), ...toolBridgeChoices(state, seat, hex, hexName)];
     }
     if (h.structure.owner !== seat) return toolBridgeChoices(state, seat, hex, hexName);
@@ -288,12 +344,19 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     return d.flown === true ? [...result, ...tunnel] : [...result, ...flightChoices(state, seat, hex, result), ...tunnel];
 }
 
-/** 待决策是"放初始工坊""用免费铲子""建桥""放中立建筑""放建筑""放时间旅行板块"时，地图上哪些格子可以点 */
+/** 待决策是"放初始工坊""用免费铲子""建桥""放中立建筑""放建筑""放时间旅行板块""放码头标记""帆船下水"时，地图上哪些格子可以点 */
 export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat): Set<HexId> {
     const d = state.pending[0];
     const targets = new Set<HexId>();
-    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "upgradeWorkshop", "faction"].includes(d.kind)) return targets;
+    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "upgradeWorkshop", "faction", "dock", "shipPlace"].includes(d.kind)) return targets;
+    // 船扩：帆船下水只能放在码头旁边的河流格上，而河流格不在 state.hexes 里（hexChoices 第一句拿不到格子就返回空），
+    // 走下面的循环永远亮不起来，所以这里直接照着决策给的选项点亮框
+    if (d.kind === "shipPlace") {
+        for (const hex of d.options) if (geo.byId[hex]?.river === true) targets.add(hex);
+        return targets;
+    }
     for (const h of geo.hexes) {
+        // 帆船下水点就是河流格，别的决策都只在陆地上点
         if (h.river) continue;
         if (hexChoices(state, seat, h.id).some((c) => c.error === null)) targets.add(h.id);
     }
@@ -302,6 +365,12 @@ export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat):
 
 /** 6 个能量行动，按游戏板上的顺序 */
 export const POWER_ACTIONS: PowerActionId[] = ["bridge", "scholar", "tools2", "coins7", "spade1", "spade2"];
+
+/**
+ * 船扩：主版图下面新加的 3 个公共行动（花 4 能量）。规则和上面 6 个一样（一格一轮一次、用过的盖 X），
+ * 只是画在版图外面，所以单独一排按钮（ExtraActions.tsx），不叠在底图上
+ */
+export const EXTRA_POWER_ACTIONS: PowerActionId[] = ["bridge4", "ship4", "shipMove4"];
 
 /**
  * 能量行动：每个一个选项，花多少能量（魔术师少花 1 个）。
@@ -315,7 +384,7 @@ export function powerActionChoices(state: GameState, seat: Seat): Choice[] {
         result.push(choice(state, seat, label, move, { power }));
         if (payCoins) result.push(choice(state, seat, `${label}（用金币付）`, { ...move, pay: "coins" }, { coins: power }));
     };
-    for (const id of POWER_ACTIONS) {
+    for (const id of [...POWER_ACTIONS, ...EXTRA_POWER_ACTIONS]) {
         const power = powerActionCost(state, seat, id).power;
         add(POWER_ACTION_LABEL[id], { t: "powerAction", id }, power);
         if (hasOccupiedSpecial(state, seat, "power") && state.board.powerActionsUsed.includes(id)) {

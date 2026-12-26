@@ -63,5 +63,7 @@ export function rateOf(table: BpTable, item: DraftItem, banned: PlanningId | nul
         case "faction": return table.faction.get(item.id) ?? PRIOR_RATE;
         case "bonusTile": return table.bonusTile.get(item.id) ?? PRIOR_RATE;
         case "palaceTile": return table.palaceTile.get(item.id) ?? PRIOR_RATE;
+        // 船厂技能板块（船扩）：BP 表里没有这类的胜率，按先验处理（不偏不倚，谁便宜谁先拿）
+        case "shipSkill": return PRIOR_RATE;
     }
 }

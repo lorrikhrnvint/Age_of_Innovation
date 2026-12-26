@@ -1,9 +1,10 @@
-// 组件图鉴上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 民间"：现在看的是哪一套。
+// 组件图鉴上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"：现在看的是哪一套。
 // "diy" 是"DIY@洛瑞"那一套（以前叫"DIY 平衡"，记在浏览器里的名字没改），"pyc" 是"DIY@pyc"那一套
+// "ships" 是船扩（Sails & Trade）：它不是官方扩展，夹在"官方扩展"和"民间"之间单独一条，点进去只看船扩的全部配件
 // 记在浏览器里（localStorage），下次打开图鉴还是上次选的那套
 import { create } from "zustand";
 
-export type CodexEdition = "base" | "enhanced" | "diy" | "pyc" | "expansion" | "community";
+export type CodexEdition = "base" | "enhanced" | "diy" | "pyc" | "expansion" | "ships" | "community";
 
 export const EDITIONS: { id: CodexEdition; label: string; note: string }[] = [
     { id: "base", label: "官方基础", note: "基础游戏，官方规则" },
@@ -11,6 +12,7 @@ export const EDITIONS: { id: CodexEdition; label: string; note: string }[] = [
     { id: "diy", label: "DIY@洛瑞", note: "派系用 DIY@洛瑞 版（以前叫“DIY 平衡”，含过去与未来的机械人、城市规划师）；创新板块，和改过的宫殿板块、能力板块、回合奖励板块、书本行动用 DIY 版；其余同官方基础" },
     { id: "pyc", label: "DIY@pyc", note: "派系用 DIY@pyc 版（《DIY官方种族修改202612》；还没做完，没做到的显示官方版）；板块和“DIY@洛瑞”那一套是同一份；其余同官方基础" },
     { id: "expansion", label: "官方扩展", note: "官方基础 + 过去与未来扩展的新组件" },
+    { id: "ships", label: "船扩", note: "船扩（Sails & Trade）的全部配件：船厂技能板块 10 块、创新板块 22~26、7 种能力板块、3 个书本行动、回合计分与终局板块、7 块回合奖励、2 种城市板块、3 个各 4 能量的公共行动。开局设置里开了「船扩」才进这一局" },
     { id: "community", label: "民间", note: "玩家自己设计的派系。开局设置里打开「民间派系」，勾上的才会进随机池" },
 ];
 

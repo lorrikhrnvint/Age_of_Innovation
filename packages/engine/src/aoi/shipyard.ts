@@ -1,0 +1,212 @@
+// 船厂面板（船扩"帆船与贸易"）第二部分：上半部分船运提示面板上的 6 项"箱子兑换"。
+// 规则：回合开始时（做主行动之前）能且只能从 6 项里选一项做一次，不占用主行动，也不放叉。
+//  1) 2 箱 → 4 点能量
+//  2) 3 箱 → 1 工具 + 1 门任选学科前进 1 级（另排一个"选学科"的决策）
+//  3) 4 箱 → 拿掉一处"船只移动"上的叉（81 版起不再给帆船：船厂面板下方那块八边形、回合奖励板块
+//     "船只+移动"、25 号创新板块三处，挑一处；另排一个"清哪一处"的决策）
+//  4) 5 箱 → 1 把铲子 + 1 本任选学科的书（另排"选书颜色""用铲子"两个决策）；
+//     选了这一项，这一回合的主行动只能是"改造并建造"
+//  5) 6 箱 → 1 学者 + 6 金币
+//  6) 12 箱 → 1 块能力板块（另排"选能力板块"的决策）
+import { BOX_MAX } from "./constants.js";
+import { competencyOptions } from "./competency.js";
+import { bonusTileDef } from "./content/bonusTiles.js";
+import { innovationDef } from "./content/innovations.js";
+import { canGetShip, dockRiverHexes } from "./docks.js";
+import { gainPower } from "./power.js";
+import { gainResources } from "./resources.js";
+import { shipsOf } from "./rules.js";
+import { SHIP_MOVE_SOURCE } from "./ships.js";
+import { checkMainAction, type Applied } from "./turn.js";
+import type { Decision, GameEvent, GameState, PlayerState, ResourceBundle, RuleError, Seat, ShipOption } from "./types.js";
+
+/** 6 项兑换：要付几个箱子、换来什么（text 给按钮和日志用） */
+export const SHIP_EXCHANGES: Record<ShipOption, { boxes: number; text: string }> = {
+    1: { boxes: 2, text: "4 点能量" },
+    2: { boxes: 3, text: "1 工具 + 1 门任选学科前进 1 级" },
+    3: { boxes: 4, text: "拿掉一处船只移动上的叉" },
+    4: { boxes: 5, text: "1 把铲子 + 1 本任选学科的书" },
+    5: { boxes: 6, text: "1 学者 + 6 金币" },
+    6: { boxes: 12, text: "1 块能力板块" },
+};
+
+/** 6 项按面板上的顺序（第三行左边是 2 箱，所以按钮的排法另定，这里只管顺序） */
+export const SHIP_OPTION_IDS: ShipOption[] = [1, 2, 3, 4, 5, 6];
+
+/** 这一项是不是已经做进引擎了（六项都做了） */
+export function shipOptionReady(option: ShipOption): boolean {
+    return option >= 1 && option <= 6;
+}
+
+/** 81 版起第 3 项（4 箱）只拿叉、不再给帆船 */
+export function clearXOnly(state: GameState): boolean {
+    return (state.contractVersion ?? 100) >= 81;
+}
+
+/**
+ * 现在盖着叉、可以用 4 箱拿掉的那几处"船只移动"，按面板上的位置排序：
+ *  - "shipyard"：船厂面板最下面那块八边形
+ *  - "bonus:板块编号"：回合奖励板块"船只+移动"附带的那一块
+ *  - "innovation:tradeFleet"：25 号创新板块（贸易船队）附带的那一块
+ * 额外公共行动条上"4 能量做一次船只移动"不记在 specialsUsed 里，所以永远不会出现在这里（拿不掉它的叉）
+ */
+export function shipMoveXSources(state: GameState, seat: Seat): string[] {
+    const p = state.players[seat];
+    const sources: string[] = [];
+    if (p.specialsUsed.includes(SHIP_MOVE_SOURCE)) sources.push(SHIP_MOVE_SOURCE);
+    const tile = p.bonusTile;
+    if (tile !== null && bonusTileDef(tile, state.options).special === "shipMove"
+        && p.specialsUsed.includes(`bonus:${tile}`)) sources.push(`bonus:${tile}`);
+    for (const i of p.innovations) {
+        if (innovationDef(i, state.options).special?.shipMove === true && p.specialsUsed.includes(`innovation:${i}`)) {
+            sources.push(`innovation:${i}`);
+        }
+    }
+    return sources;
+}
+
+/**
+ * 80 版及更早的第 3 项（4 箱）二选一，现在哪几种做法能选：
+ *  - "ship"：供应堆里还有帆船、版图上有自己的码头或船坞、码头旁边有河流格（下水的地方）
+ *  - "clearX"：船厂面板下方"船只移动"上盖着叉（这一轮已经做过这个特殊行动）
+ * 两个都做不了就返回空数组
+ */
+export function shipExchangePicks(state: GameState, seat: Seat): ("ship" | "clearX")[] {
+    const p = state.players[seat];
+    const picks: ("ship" | "clearX")[] = [];
+    if ((p.ships ?? 0) > 0 && canGetShip(state, seat) && dockRiverHexes(state, seat).length > 0) picks.push("ship");
+    if (p.specialsUsed.includes(SHIP_MOVE_SOURCE)) picks.push("clearX");
+    return picks;
+}
+
+export function validateShipExchange(state: GameState, seat: Seat, option: ShipOption, pick?: "ship" | "clearX"): RuleError | null {
+    // 船厂兑换是船扩的内容：没开船扩的局一项也做不了（这时玩家手上也没有箱子）
+    if (!shipsOf(state)) return "bad-move";
+    const def = SHIP_EXCHANGES[option];
+    if (def === undefined) return "bad-move";
+    // 回合开始时、做主行动之前：轮到这个人、没有待处理的决策、主行动还没做。
+    // 例外（4 箱拿掉船只移动上的叉）：这个做法本来就是给"这一轮已经做过船只移动"的人用的，
+    // 那时主行动已经用掉了，所以只放开"主行动已经做过"这一条
+    const clearX = option === 3 && (pick === "clearX" || (clearXOnly(state) && shipMoveXSources(state, seat).length > 0));
+    const error = checkMainAction(state, seat);
+    if (error !== null && !(clearX && error === "main-action-done")) return error;
+    if (state.turn!.shipExchangeUsed === true) return "limit-reached";
+    if (!shipOptionReady(option)) return "not-implemented";
+    const p = state.players[seat];
+    if ((p.boxes ?? 0) < def.boxes) return "insufficient-resources";
+    if (option === 3) {
+        if (clearXOnly(state)) {
+            // 81 版起：只能拿叉，不能写 pick；而且现在得有一处戴着叉
+            if (pick !== undefined) return "bad-move";
+            if (shipMoveXSources(state, seat).length === 0) return "bad-move";
+        } else {
+            // 80 版及更早：二选一必须写清选哪个做法，而且那个做法现在能做
+            if (pick === undefined) return "bad-move";
+            if (!shipExchangePicks(state, seat).includes(pick)) return "bad-move";
+        }
+    } else if (pick !== undefined) {
+        return "bad-move";
+    }
+    // 12 箱换能力板块：展示区一块能拿的都没有了，做不了
+    if (option === 6 && competencyOptions(state, seat).length === 0) return "tile-unavailable";
+    return null;
+}
+
+/**
+ * 做一项兑换：先扣箱子，再发东西，需要选的排成决策（选学科、选书、选能力板块、用铲子）。
+ * 调用前先用 validateShipExchange 检查
+ */
+export function applyShipExchange(state: GameState, seat: Seat, option: ShipOption, pick?: "ship" | "clearX"): Applied {
+    const def = SHIP_EXCHANGES[option];
+    const p = state.players[seat];
+    let player: PlayerState = { ...p, boxes: Math.max(0, Math.min((p.boxes ?? 0) - def.boxes, BOX_MAX)) };
+    const events: GameEvent[] = [{ type: "resources", seat, delta: { boxes: -def.boxes }, reason: "shipExchange" }];
+    const decisions: Decision[] = [];
+    const id = (what: string) => `ship-${option}-${state.version}-${seat}-${what}`;
+    const gain = (bundle: ResourceBundle, delta: ResourceBundle = bundle) => {
+        player = gainResources(player, bundle).player;
+        events.push({ type: "resources", seat, delta, reason: "shipExchange" });
+    };
+
+    switch (option) {
+        case 1: {
+            // 4 点能量：按能量碗的规则流动，碗装满了的部分作废（事件里写真正拿到的）
+            const { bowls, gained } = gainPower(player.power, 4);
+            player = { ...player, power: bowls };
+            if (gained > 0) events.push({ type: "resources", seat, delta: { power: gained }, reason: "shipExchange" });
+            break;
+        }
+        case 2:
+            gain({ tools: 1 });
+            decisions.push({ id: id("level"), seat, kind: "scienceLevels", levels: 1 });
+            break;
+        case 3:
+            if (clearXOnly(state)) {
+                // 81 版起：不再给帆船，只能拿掉一处"船只移动"上的叉——哪一处另排一个决策让玩家挑
+                decisions.push({ id: id("clearX"), seat, kind: "clearShipMoveX", options: shipMoveXSources(state, seat) });
+            } else if (pick === "clearX") {
+                // 80 版及更早：拿掉船厂面板下方"船只移动"上的叉（这一轮又能做一次这个特殊行动）
+                player = { ...player, specialsUsed: player.specialsUsed.filter((s) => s !== SHIP_MOVE_SOURCE) };
+            } else {
+                // 80 版及更早：拿 1 艘帆船，船在"选哪个河格下水"的决策里才真正落到地图上
+                decisions.push({ id: id("ship"), seat, kind: "shipPlace", options: dockRiverHexes(state, seat) });
+            }
+            break;
+        case 4: {
+            // 1 把铲子 + 1 本任选学科的书：书另排选颜色；铲子只改造、不建工坊（建工坊还是走主行动）
+            decisions.push({ id: id("books"), seat, kind: "bookColor", count: 1 });
+            decisions.push({ id: id("spade"), seat, kind: "spades", spades: 1, canBuild: false });
+            break;
+        }
+        case 5: {
+            // 学者从个人供应区拿，供应区空了就拿不到
+            const scholars = Math.min(1, player.scholarsInSupply);
+            gain({ scholars: 1, coins: 6 }, { scholars, coins: 6 });
+            break;
+        }
+        case 6:
+            decisions.push({ id: id("competency"), seat, kind: "competency", options: competencyOptions(state, seat) });
+            break;
+        default:
+            break;
+    }
+
+    return {
+        state: {
+            ...state,
+            players: state.players.map((q) => (q.seat === seat ? player : q)),
+            pending: decisions.length === 0 ? state.pending : [...decisions, ...state.pending],
+            turn: {
+                ...state.turn!,
+                shipExchangeUsed: true,
+                ...(option === 4 ? { mustTerraform: true } : {}),
+                // 4 箱拿掉叉：主行动已经用掉也能再做一次船只移动（81 版起等玩家在决策里挑完哪一处才放开）
+                ...(option === 3 && !clearXOnly(state) && pick === "clearX" ? { shipMoveReopened: true } : {}),
+            },
+        },
+        events,
+    };
+}
+
+/**
+ * 81 版起：4 箱拿掉一处"船只移动"上的叉（船厂面板下方、回合奖励板块、25 号创新板块，挑一处）。
+ * 拿掉以后这一轮又能做一次那个特殊行动（主行动已经用掉也能做，见 shipMoveGate）
+ */
+export function validateClearShipMoveX(state: GameState, seat: Seat, source: string): RuleError | null {
+    return shipMoveXSources(state, seat).includes(source) ? null : "bad-move";
+}
+
+export function applyClearShipMoveX(state: GameState, seat: Seat, source: string): Applied {
+    const p = state.players[seat];
+    return {
+        state: {
+            ...state,
+            players: state.players.map((q) => (q.seat === seat
+                ? { ...p, specialsUsed: p.specialsUsed.filter((s) => s !== source) }
+                : q)),
+            pending: state.pending.slice(1),
+            turn: { ...state.turn!, shipMoveReopened: true },
+        },
+        events: [],
+    };
+}

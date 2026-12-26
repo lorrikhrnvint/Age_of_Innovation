@@ -1,14 +1,15 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DRAFT_CATEGORIES,
+    DRAFT_CATEGORIES, SHIP_SKILLS, draftCategories,
     type BonusTileId, type DraftItem, type FactionId, type GameState, type Move, type PalaceTileId, type Seat,
-    type SetupOptions, type Terrain,
+    type SetupOptions, type ShipSkillId, type Terrain,
 } from "@aoi/engine/aoi";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { factionRulesText, factionTitle, palaceTitle } from "./describe.ts";
 import { DRAFT_CATEGORY_NAME, TERRAIN_NAME, bonusTileLabel } from "./labels.ts";
 import { bonusArt, factionArt, palaceArt } from "./assets.ts";
 import { Art } from "./pieces.tsx";
+import { ShipSkillArt } from "./shipSkillArt.tsx";
 
 interface Props {
     state: GameState;
@@ -46,6 +47,40 @@ function communityNote(options: SetupOptions): string {
 function SetupChoices({ state, actor, name, send }: Props) {
     const d = state.pending[0];
     const myDecision = d !== undefined && d.seat === actor && send !== undefined;
+
+    // 船扩：船厂技能板块。这局翻开 5 块（5 人 6 块、全摆轮抽 10 块），
+    // 选完轮抽 / 开局组合以后按行动顺序每人挑 1 块，挂在自己的船厂面板上
+    if (d?.kind === "shipSkill") {
+        const options = myDecision ? d.options : [];
+        return (
+            <section className="setup" aria-label="选船厂技能板块">
+                <p className="setup-title">
+                    {myDecision ? `${name(d.seat)}挑一块船厂技能板块` : `${name(d.seat)}在挑船厂技能板块`}
+                    <small className="setup-rules">
+                        这局翻开 {state.board.shipSkills?.length ?? d.options.length} 块，每人 1 块；
+                        只有把自己的行会升级成船厂（4 工具 6 金币）以后才能做上面印的特殊行动，
+                        船厂建好的那一下先拿一次上面"1x"（一次性）的奖励
+                    </small>
+                </p>
+                <ul className="ship-skill-pick">
+                    {d.options.map((id) => (
+                        <li key={id}>
+                            <button
+                                type="button"
+                                className="ship-skill-card"
+                                disabled={!options.includes(id)}
+                                onClick={() => send!({ t: "decide", id: d.id, choice: { kind: "shipSkill", tile: id } })}
+                                title={SHIP_SKILLS[id].text}
+                            >
+                                <ShipSkillArt id={id} />
+                                <small className="ship-skill-text">{SHIP_SKILLS[id].text}</small>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+        );
+    }
 
     if (state.options.setupMode.kind === "sets") {
         const options = myDecision && d.kind === "pickSet" ? d.options : [];
@@ -111,11 +146,22 @@ function SetupChoices({ state, actor, name, send }: Props) {
                         <ItemButton key={id} item={{ category: "palaceTile", id }} can={can} pick={pick}><PalaceChip id={id} options={state.options} /></ItemButton>
                     ))}
                 </DraftColumn>
+                {/* 船厂技能板块只有开了船扩的局才有（没开时池子是空的，这一列不摆） */}
+                {pool.shipSkill.length > 0 && (
+                    <DraftColumn category="shipSkill" count={pool.shipSkill.length}>
+                        {pool.shipSkill.map((id) => (
+                            <ItemButton key={id} item={{ category: "shipSkill", id }} can={can} pick={pick}>
+                                <ShipSkillArt id={id} className="draft-ship-skill" />
+                            </ItemButton>
+                        ))}
+                    </DraftColumn>
+                )}
             </div>
             <table className="draft-picks">
                 <caption>已经拿到的</caption>
                 <thead>
-                    <tr><th scope="col">玩家</th>{DRAFT_CATEGORIES.map((c) => <th key={c} scope="col">{DRAFT_CATEGORY_NAME[c]}</th>)}</tr>
+                    {/* 这一局有哪几类就列哪几类（没开船扩的局没有"船厂技能"这一列，老对局也照引擎算） */}
+                    <tr><th scope="col">玩家</th>{draftCategories(state).map((c) => <th key={c} scope="col">{DRAFT_CATEGORY_NAME[c]}</th>)}</tr>
                 </thead>
                 <tbody>
                     {state.turnOrder.map((seat) => {
@@ -127,6 +173,8 @@ function SetupChoices({ state, actor, name, send }: Props) {
                                 <td>{p.faction ? <FactionCard id={p.faction} options={state.options} /> : "—"}</td>
                                 <td>{p.bonusTile ? <BonusChip id={p.bonusTile} options={state.options} /> : "—"}</td>
                                 <td>{p.palaceTile ? <PalaceChip id={p.palaceTile} options={state.options} /> : "—"}</td>
+                                {pool.shipSkill.length > 0
+                                    && <td>{p.shipSkill ? <ShipSkillArt id={p.shipSkill} className="draft-ship-skill tiny" /> : "—"}</td>}
                             </tr>
                         );
                     })}
@@ -141,6 +189,8 @@ const DRAFT_MAX_ROWS: Record<DraftItem["category"], number> = {
     faction: 3,
     bonusTile: 2,
     palaceTile: 3,
+    // 船扩：船厂技能板块比派系板窄，一层摆 2 个刚好
+    shipSkill: 2,
 };
 
 function DraftColumn({ category, count, children }: { category: DraftItem["category"]; count: number; children: ReactNode }) {

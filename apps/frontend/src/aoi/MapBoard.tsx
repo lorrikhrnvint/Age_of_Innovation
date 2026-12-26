@@ -1,11 +1,11 @@
 import type { GameState, HexId, MapGeometry, Seat } from "@aoi/engine/aoi";
-import { TERRAIN_COLOR } from "./colors.ts";
+import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME } from "./labels.ts";
 import "./boards.css";
 import { HEX_R, HEX_W, boardLabels, boardOf, facingCorner, hexCenter, hexPoints, outlinePath, type ReachableHex } from "./mapView.ts";
 import { useChangedHexes } from "./anim.tsx";
-import { Annex, Piece, Scholar } from "./pieces.tsx";
+import { Annex, Piece, Scholar, pieceSprite } from "./pieces.tsx";
 
 /** 地形图是 214 × 248 像素，宽对齐格子宽度，高按比例 */
 const TILE_H = HEX_W * (248 / 214);
@@ -24,19 +24,40 @@ interface Props {
     selected: HexId | null;
     /** 点了一个陆地格 */
     onHexClick: (id: HexId) => void;
+    /** 船扩：船只移动时选中的那艘船，以及它还能免费走到的格（浅黄）、要付 1 点能量才能到的格（浅白） */
+    shipPick?: { ship: number; free: HexId[]; power: HexId[] } | null;
+    /** 船扩：这次可以点着选的自己的船（船只移动时） */
+    shipHits?: { seat: Seat; ships: number[] };
+    /** 点了一艘自己的帆船 */
+    onShipClick?: (ship: number) => void;
+    /** 船扩：亮着的河流格是不是"帆船下水"的落点（是的话提示语写下水，不写隔河组城） */
+    shipPlaceTargets?: boolean;
 }
 
 /**
  * 地图：底图是一整张地图贴图（地形、河流、格子编号都画在上面），BOARD（boardOf）记的是它在 SVG 坐标里的位置。
  * 改造过的格子盖上新地形的图；上面再摆建筑、桥、城市轮廓，以及"能到哪里""现在能点哪里"的提示框
  */
-export function MapBoard({ geo, state, name, reach, targets, selected, onHexClick }: Props) {
+export function MapBoard({ geo, state, name, reach, targets, selected, onHexClick, shipPick, shipHits, onShipClick, shipPlaceTargets }: Props) {
     const labels = boardLabels(geo);
     const BOARD = boardOf(geo.id);
     const mapUrl = assetUrl("board", BOARD.image);
     const reachById = new Map(reach.map((r) => [r.id, r]));
     const land = geo.hexes.filter((h) => !h.river);
     const color = (seat: Seat) => TERRAIN_COLOR[state.players[seat].homeTerrain];
+    /** 某个人的船在哪几格（船号 + 格） */
+    const shipsOf = (seat: Seat) => Object.entries(state.players[seat]?.shipPos ?? {})
+        .map(([k, hex]) => ({ ship: Number(k), hex }))
+        .sort((a, b) => a.ship - b.ship);
+    // 船扩：每格上有谁在停船（一格里可能并排停好几艘）；贸易标记是各家放在别人建筑头顶的那一格
+    const shipsHere = new Map<HexId, { seat: Seat; ship: number }[]>();
+    for (const p of state.players) {
+        for (const [k, hex] of Object.entries(p.shipPos ?? {})) {
+            const list = shipsHere.get(hex) ?? [];
+            list.push({ seat: p.seat, ship: Number(k) });
+            shipsHere.set(hex, list);
+        }
+    }
     // 这一步里变了的格子：闪一下；新建筑落下来、新地形淡入
     const justChanged = useChangedHexes(state);
 
@@ -125,6 +146,32 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })}
             </g>
 
+            {/* 第 4.5 层：运河（82 版）。一条紫色木板桥，和桥一样大，架在 E7、E8 中间那条边上：
+                它把 E7/E8 上方那条河（D10）和下面那条河（F10）连起来，船在两头之间走 1 格就到。
+                它不算谁的桥，也不挡 E7 与 E8 相邻 */}
+            <g aria-hidden className="canal">
+                {(geo.canals ?? []).map(([a, b], i) => {
+                    const ca = hexCenter(geo.byId[a].row, geo.byId[a].col);
+                    const cb = hexCenter(geo.byId[b].row, geo.byId[b].col);
+                    const mx = (ca.x + cb.x) / 2, my = (ca.y + cb.y) / 2;
+                    const angle = (Math.atan2(cb.y - ca.y, cb.x - ca.x) * 180) / Math.PI;
+                    // 和桥一样大：一格边长（HEX_R）+ 两头各伸出去 BRIDGE_OVERHANG，宽也和桥一样 10
+                    const len = HEX_R + 2 * BRIDGE_OVERHANG;
+                    const w = 10;
+                    return (
+                        <g key={i} transform={`translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${angle.toFixed(1)})`}>
+                            <title>{`运河：${labels[a]} ↔ ${labels[b]}（走 1 格就到，不算桥）`}</title>
+                            <rect x={-len / 2 + 1.5} y={-4} width={len} height={9} rx={2.5} fill="rgba(0,0,0,.45)" />
+                            <rect
+                                x={-len / 2} y={-w / 2} width={len} height={w} rx={2.5}
+                                fill="#7B4DB0" stroke="#21102F" strokeWidth={1}
+                            />
+                            <line x1={-len / 2 + 3} y1={-2.6} x2={len / 2 - 3} y2={-2.6} stroke="rgba(255,255,255,.35)" strokeWidth={1.2} />
+                        </g>
+                    );
+                })}
+            </g>
+
             {/* 第 5 层：桥。一块木板，从一格朝着另一格的那个角，搭到另一格朝回来的那个角（两个角正好隔一条河） */}
             <g>
                 {state.bridges.map((b, i) => {
@@ -202,6 +249,66 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })}
             </g>
 
+            {/* 第 6.3 层：船扩。帆船停在河流格上；贸易标记是地形色的小剪影，各家一个并排摆在别人的建筑头顶；码头标记（锚）压在自己那座临河建筑下面 */}
+            <g aria-hidden className="ship-tokens">
+                {geo.hexes.map((h) => {
+                    const here = shipsHere.get(h.id) ?? [];
+                    const marks = state.hexes[h.id]?.marks ?? [];
+                    if (here.length === 0 && marks.length === 0) return null;
+                    const c = hexCenter(h.row, h.col);
+                    // 帆船：一格里的好几艘叠放着摆，微微错开才数得出有几艘
+                    const bw = HEX_R * 0.92;
+                    const bh = bw * (125 / 112);
+                    // 贸易标记：和主人的家园地形同色的剪影。一栋建筑上每家一个，并排摆在建筑头顶（格子编号下面那一条）
+                    const mw = HEX_R * 0.34;
+                    const mstep = mw * 1.04;   // 并排挨着摆，留一点缝不叠在一起
+                    const mrowW = mw + mstep * (marks.length - 1);
+                    return (
+                        <g key={`ships-${h.id}`}>
+                            {marks.map((m, i) => (
+                                <g key={`mark-${m}`} filter="url(#piece-map)">
+                                    <title>{`${name(m)}的贸易标记：${labels[h.id]}`}</title>
+                                    <image
+                                        href={pieceSprite("mark", color(m))}
+                                        x={c.x - mrowW / 2 + i * mstep} y={c.y - HEX_R * 0.5}
+                                        width={mw} height={mw * (189 / 141)}
+                                    />
+                                </g>
+                            ))}
+                            {here.map((s, i) => {
+                                const dx = (i - (here.length - 1) / 2) * bw * 0.24;
+                                const dy = i * bh * 0.07;
+                                return (
+                                    <g key={`ship-${s.seat}-${s.ship}`} filter="url(#piece-map)">
+                                        <title>{`${name(s.seat)}的帆船：${labels[h.id]}`}</title>
+                                        <image
+                                            href={pieceSprite("ship", color(s.seat))}
+                                            x={c.x + dx - bw / 2} y={c.y + 6 - bh / 2 - dy}
+                                            width={bw} height={bh}
+                                        />
+                                    </g>
+                                );
+                            })}
+                        </g>
+                    );
+                })}
+                {/* 码头标记（锚）：每人一个，压在自己那座临河建筑下面。垫一层玩家色小圆好认是谁的 */}
+                {land.map((h) => {
+                    const owner = state.players.find((p) => p.dock === h.id);
+                    if (owner === undefined) return null;
+                    const c = hexCenter(h.row, h.col);
+                    const r = HEX_R * 0.24;
+                    const cy = c.y + HEX_R * 0.5;
+                    return (
+                        <g key={`dock-${h.id}`}>
+                            <title>{`${name(owner.seat)}的码头标记：${labels[h.id]}`}</title>
+                            <circle cx={c.x} cy={cy} r={r} fill={color(owner.seat)} stroke="#FFFFFF" strokeWidth={1.6} />
+                            <Anchor x={c.x} y={cy} size={HEX_R * 0.42} color="rgba(32,28,26,.9)" />
+                        </g>
+                    );
+                })}
+            </g>
+
             {/* 第 6.5 层：刚变了的格子闪两下白光（key 带版本号，每一步都重新播） */}
             <g aria-hidden className="hex-flashes">
                 {[...justChanged].map((id) => {
@@ -225,22 +332,89 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })()}
             </g>
 
-            {/* 第 8 层：能点的河流格（隔河组城选隔着哪一格河）。河流格平时不能点，描了亮框的才放一个看不见的六边形接住点击 */}
+            {/* 第 7.5 层：船只移动的高亮。选中那艘船能去的地方：浅黄＝免费、浅白＝付 1 点能量。
+                这几格也放一个看不见的六边形接住点击（河流格平时不能点） */}
+            {(shipPick !== null && shipPick !== undefined) && (
+                <g className="ship-targets">
+                    {geo.hexes.filter((h) => shipPick.free.includes(h.id) || shipPick.power.includes(h.id)).map((h) => {
+                        const c = hexCenter(h.row, h.col);
+                        const cost = shipPick.free.includes(h.id) ? "免费" : "付 1 点能量";
+                        return (
+                            <polygon
+                                key={`pick-${h.id}`} data-hex={h.id} points={hexPoints(c.x, c.y, HEX_R * 0.78)}
+                                className={shipPick.free.includes(h.id) ? "ship-target-free" : "ship-target-power"}
+                                role="button" tabIndex={0} aria-label={`把第 ${shipPick.ship + 1} 艘船挪到 ${labels[h.id] ?? h.id}（${cost}）`}
+                                onClick={() => onHexClick(h.id)}
+                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onHexClick(h.id); } }}
+                            >
+                                <title>{`把第 ${shipPick.ship + 1} 艘船挪到 ${labels[h.id] ?? h.id}（${cost}）`}</title>
+                            </polygon>
+                        );
+                    })}
+                </g>
+            )}
+
+            {/* 第 7.6 层：船只移动时，自己的帆船可以直接点（选它，再看它能去哪） */}
+            {shipHits !== undefined && shipHits.ships.length > 0 && (
+                <g className="ship-hits">
+                    {shipsOf(shipHits.seat).filter((s) => shipHits.ships.includes(s.ship)).map((s) => {
+                        const h = geo.byId[s.hex];
+                        if (h === undefined) return null;
+                        const c = hexCenter(h.row, h.col);
+                        const label = `第 ${s.ship + 1} 艘帆船（${labels[s.hex] ?? s.hex}）：点它选这艘船`;
+                        return (
+                            <circle
+                                key={`hit-${s.ship}`} cx={c.x} cy={c.y + 6} r={HEX_R * 0.62}
+                                className="ship-hit" role="button" tabIndex={0} aria-label={label}
+                                onClick={() => onShipClick?.(s.ship)}
+                                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onShipClick?.(s.ship); } }}
+                            >
+                                <title>{label}</title>
+                            </circle>
+                        );
+                    })}
+                </g>
+            )}
+
+            {/* 第 8 层：能点的河流格（隔河组城选隔着哪一格河、帆船下水选放哪一格河）。河流格平时不能点，描了亮框的才放一个看不见的六边形接住点击 */}
             <g className="river-hits">
                 {geo.hexes.filter((h) => h.river && targets.has(h.id)).map((h) => {
                     const c = hexCenter(h.row, h.col);
                     const label = `河流格 ${labels[h.id] ?? h.id}`;
+                    const tip = shipPlaceTargets === true ? `把帆船放在 ${label}` : `隔着 ${label} 组城`;
                     return (
                         <polygon
-                            key={h.id} data-hex={h.id} points={hexPoints(c.x, c.y, HEX_R)} role="button" tabIndex={0} aria-label={label}
+                            key={h.id} data-hex={h.id} points={hexPoints(c.x, c.y, HEX_R)} role="button" tabIndex={0} aria-label={tip}
                             onClick={() => onHexClick(h.id)}
                             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onHexClick(h.id); } }}
                         >
-                            <title>{`隔着 ${label} 组城`}</title>
+                            <title>{tip}</title>
                         </polygon>
                     );
                 })}
             </g>
         </svg>
+    );
+}
+
+/**
+ * 码头标记上的锚（SVG 画的，缩到多小都清楚）：白色外圈 + 玩家色描边。
+ * size 是锚的宽度，(x, y) 是锚的中心
+ */
+function Anchor({ x, y, size, color }: { x: number; y: number; size: number; color: string }) {
+    const k = size / 24;
+    const parts = (
+        <>
+            <circle cx={12} cy={4.8} r={2.5} />
+            <line x1={12} y1={7.2} x2={12} y2={20.2} />
+            <line x1={7.3} y1={11} x2={16.7} y2={11} />
+            <path d="M4.6 14.6 A7.4 7.4 0 0 0 12 20.6 A7.4 7.4 0 0 0 19.4 14.6" />
+        </>
+    );
+    return (
+        <g transform={`translate(${x - 12 * k} ${y - 12 * k}) scale(${k})`} fill="none" strokeLinecap="round" strokeLinejoin="round">
+            <g stroke="#FFFFFF" strokeWidth={3.4}>{parts}</g>
+            <g stroke={color} strokeWidth={2.8}>{parts}</g>
+        </g>
     );
 }

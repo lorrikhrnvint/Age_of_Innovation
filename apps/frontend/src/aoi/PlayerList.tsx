@@ -1,5 +1,5 @@
 import {
-    BOT_ACTIONS_PER_ROUND, DISCIPLINES, LAST_ROUND, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, toolsPerSpade,
+    BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
 } from "@aoi/engine/aoi";
 import { AnimatedNumber } from "./anim.tsx";
@@ -7,7 +7,7 @@ import { describeBundle } from "./describe.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon, UnlockIcon } from "./icons.tsx";
 import { BOOK_NAME, DISCIPLINE_NAME, FUTURIST_PROFIT_LABEL, TERRAIN_NAME, factionName } from "./labels.ts";
-import { Art, BridgeIcon, FactionToken, ScholarIcon } from "./pieces.tsx";
+import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./pieces.tsx";
 
 interface Props {
     state: GameState;
@@ -54,7 +54,7 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                 </span>
                                 <span className="pcard-vp" aria-label={`${p ? p.vp : 0} 分`}><span className="num">{p ? <AnimatedNumber value={p.vp} /> : "—"}</span></span>
                             </span>
-                            {p === undefined ? <span className="pcard-sub">还没选派系</span> : <Holdings p={p} color={color} status={status} on={active || deciding} area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)} bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} milestone={milestoneOf(state, seat)} botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]} />}
+                            {p === undefined ? <span className="pcard-sub">还没选派系</span> : <Holdings p={p} color={color} status={status} on={active || deciding} area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)} bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} ships={nextIncomeShips(state, p)} milestone={milestoneOf(state, seat)} botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]} />}
                         </button>
                     </li>
                 );
@@ -89,6 +89,17 @@ export function nextIncome(state: GameState, p: PlayerState): ResourceBundle {
     return addBundles(incomeOf(returning ? { ...p, bonusTile: null } : p, state.options, state.bridges, state.hexes), futuristIncome(p, state.round + 1));
 }
 
+/**
+ * 下一轮收入阶段会拿到的帆船数（船扩）。帆船不在 ResourceBundle 里（拿到时要按"码头标记相邻的水格"一一下水），
+ * 所以单独算一份，和 nextIncome 一个口径：还没 pass 时手上这块要还回去、不算；船厂技能板块 05 的 2 艘照算
+ */
+export function nextIncomeShips(state: GameState, p: PlayerState): number {
+    if (state.round >= LAST_ROUND) return 0;
+    const returning = state.round >= 1 && !p.passed;
+    const tile = returning || p.bonusTile === null ? 0 : BONUS_TILES[p.bonusTile].incomeShips ?? 0;
+    return tile + shipSkillIncome(p).ships;
+}
+
 /** 这块回合奖励板块现在还算不算进下一轮收入（nextIncome 里不算的话，收入的说明里提一句） */
 export function bonusTileNote(state: GameState, p: PlayerState): string {
     if (state.round >= LAST_ROUND) return "";
@@ -115,9 +126,11 @@ function milestoneOf(state: GameState, seat: Seat): { total: number; next: numbe
 }
 
 /** 一位玩家手上的东西。收入 = 下一轮收入阶段拿的（nextIncome）+ 这一轮轮末的科学奖励 */
-function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, milestone, botLimit }: {
+function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, ships, milestone, botLimit }: {
     p: PlayerState; color: string; status: string; on: boolean; area: number; base: ResourceBundle; note: string; bonus: ResourceBundle | null;
     lastRound: boolean;
+    /** 下一轮收入阶段拿到的帆船数（船扩：不在资源包里，单独算） */
+    ships: number;
     /** 派系有"建筑能量值合计每到 N 的倍数"的（猫人族、蜥蜴、城市规划师 pyc）：现在合计多少、下一次到多少拿奖励；别的派系是 null */
     milestone: { total: number; next: number } | null;
     /** 这个座位的电脑开了"无视资源"时，每轮做几个主行动就 pass（按它的强度） */
@@ -191,6 +204,11 @@ function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, mi
                 {incomeBooks > 0 && <span title="书">书 +{incomeBooks}</span>}
                 {(income.vp ?? 0) > 0 && <span title="分数">分 +{income.vp}</span>}
                 {(income.spades ?? 0) > 0 && <span title="免费铲子（轮末科学奖励）">铲 +{income.spades}</span>}
+                {!lastRound && ships > 0 && (
+                    <span title="收入时拿到帆船：获得时按通常规则放到码头标记相邻的水格上">
+                        <img className="income-ship" src={pieceSprite("ship", color)} alt="" draggable={false} />+{ships}
+                    </span>
+                )}
             </span>
 
             <span className="pcard-extra">

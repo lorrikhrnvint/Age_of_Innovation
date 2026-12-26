@@ -10,7 +10,7 @@ import type { MenuState } from "./actionMenu.ts";
 import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
-import { FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText } from "./labels.ts";
+import { DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
 interface Props {
@@ -151,9 +151,24 @@ function DecisionControls({ state, d, hexName, send }: {
     switch (d.kind) {
         case "leech":
             return <span className="prompt-buttons">{option("yes", { kind: "leech", accept: true }, "接受", true)}{option("no", { kind: "leech", accept: false }, "不要")}</span>;
+        case "tradeBox":
+            // 船扩：自己的建筑被别人的船贸易了，可以 -1 分换 1 箱（标题里已经写清是哪一格、什么建筑，这里只留两个按钮）
+            return (
+                <span className="prompt-buttons">
+                    {option("yes", { kind: "tradeBox", accept: true }, `要这 ${d.boxes} 箱（-${d.vp} 分）`, true)}
+                    {option("no", { kind: "tradeBox", accept: false }, "不要")}
+                </span>
+            );
+        case "shipPayBox":
+            // 船扩：刚用一艘帆船抵掉工坊的花费，可以 -1 分换 1 个箱子（交易点），也可以什么都不换
+            return (
+                <span className="prompt-buttons">
+                    {option("yes", { kind: "shipPayBox", accept: true }, "失 1 分，拿 1 箱", true)}
+                    {option("no", { kind: "shipPayBox", accept: false }, "不失分，也不要")}
+                </span>
+            );
         case "scienceLevels":
-            return <span className="prompt-buttons">{hint("在学科板上点一条轨道")}{option("skip", { kind: "scienceLevels", skip: true }, "放弃")}</span>;
-        case "scienceKey": {
+            return <span className="prompt-buttons">{hint("在学科板上点一条轨道")}{option("skip", { kind: "scienceLevels", skip: true }, "放弃")}</span>;        case "scienceKey": {
             const target = Math.min(SCIENCE_KEY_THRESHOLD + d.levels, scienceCap(state, d.seat, d.discipline));
             return (
                 <span className="prompt-buttons">
@@ -164,8 +179,59 @@ function DecisionControls({ state, d, hexName, send }: {
         }
         case "bookColor":
             return <BookColorPicker key={d.id} count={d.count} onDone={(books) => send({ t: "decide", id: d.id, choice: { kind: "bookColor", books } })} />;
+        case "bookPay":
+            // 船扩：09 号牌付书，颜色自己挑（每种最多减到手上有的那几本）
+            return <BookPayPicker key={d.id} count={d.count} state={state} seat={d.seat} onDone={(books) => send({ t: "decide", id: d.id, choice: { kind: "bookPay", books } })} />;
+        case "scienceDrop":
+            // 船扩：10 号牌挑一门学科降 4 级（只列够降的那几门，按钮上写明降到几级）
+            return (
+                <span className="prompt-buttons">
+                    {d.options.map((x) => option(
+                        x, { kind: "scienceDrop", discipline: x },
+                        `${DISCIPLINE_NAME[x]} ${state.players[d.seat].science[x]} → ${Math.max(0, state.players[d.seat].science[x] - d.levels)} 级`,
+                        true,
+                    ))}
+                </span>
+            );
+        case "scienceSwap":
+            // 船扩创新板块 28 科学交流：挑两门不到 12 级的学科对调（按钮上写明现在各几级、对调后各几级）
+            return (
+                <span className="prompt-buttons">
+                    {d.options.map(([a, b]) => option(
+                        `${a}-${b}`, { kind: "scienceSwap", a, b },
+                        `${DISCIPLINE_NAME[a]} ${state.players[d.seat].science[a]} ↔ ${DISCIPLINE_NAME[b]} ${state.players[d.seat].science[b]}`,
+                        true,
+                    ))}
+                    {option("skip", { kind: "scienceSwap", skip: true }, "不对调")}
+                </span>
+            );
+        case "swapBuilding":
+            // 船扩创新板块 30 迁都：把自己的要塞和工坊换个位置（按钮上写明哪一格换哪一格）
+            return (
+                <span className="prompt-buttons">
+                    {d.options.map(([a, b]) => option(
+                        `${a}-${b}`, { kind: "swapBuilding", a, b },
+                        `要塞 ${a} ↔ 工坊 ${b}`,
+                        true,
+                    ))}
+                    {option("skip", { kind: "swapBuilding", skip: true }, "不换")}
+                </span>
+            );
         case "competency":
             return <span className="prompt-buttons">{hint("在能力板块里点一张亮起来的")}</span>;
+        case "clearShipMoveX":
+            // 船扩 81 版起：4 箱拿掉一处"船只移动"上的叉——现在戴着叉的那几处各一个按钮
+            // （船厂面板下方 / 回合奖励「船只+移动」/ 25 号创新板块；额外公共行动那格不在里面）
+            return (
+                <span className="prompt-buttons">
+                    {hint("挑一处，拿掉它上面的叉（拿掉以后这一轮还能再做一次那个船只移动）")}
+                    {d.options.map((source) => option(
+                        source, { kind: "clearShipMoveX", source },
+                        shipMoveXLabel(source, state.options),
+                        true,
+                    ))}
+                </span>
+            );
         case "palaceTile":
             return <span className="prompt-buttons">{hint("在宫殿板块里点一块")}</span>;
         case "cityTile":
@@ -218,7 +284,7 @@ function DecisionControls({ state, d, hexName, send }: {
             );
         case "bridge": {
             // 能架的桥一般没几座，直接列成按钮；也可以在地图上点桥的一头
-            const options = bridgeOptions(state, d.seat);
+            const options = bridgeOptions(state, d.seat, d.overLand === true);
             return (
                 <span className="prompt-buttons">
                     {options.length === 0 && hint("没有能架桥的地方，只能放弃")}
@@ -308,6 +374,35 @@ function DecisionControls({ state, d, hexName, send }: {
                 </span>
             );
         }
+        case "dock": {
+            // 船扩：开局把码头标记放到自己的一座临河建筑下面。只有一座时不用挑；地图上也描了亮框
+            if (d.options.length === 1) {
+                const hex = d.options[0];
+                return <span className="prompt-buttons">{option(hex, { kind: "dock", hex }, `${hexName(hex)} 临河建筑下`)}</span>;
+            }
+            return (
+                <span className="prompt-buttons prompt-buttons-wrap">
+                    {hint("把码头标记放到自己的一座临河建筑下面（也可以点地图上亮框的格子）")}
+                    {d.options.map((hex) => option(hex, { kind: "dock", hex }, `${hexName(hex)} 临河建筑下`))}
+                </span>
+            );
+        }
+        case "shipPlace": {
+            // 船扩：新拿到的帆船放到码头旁边的哪一格河。地图上这些河流格会亮框，点亮框或点下面一个都行
+            const many = d.options.length > 6;
+            return (
+                <span className="prompt-buttons prompt-buttons-wrap">
+                    {hint(many
+                        ? `地图上高亮的 ${d.options.length} 个河流格都能让帆船下水：点其中一格`
+                        : "地图上高亮的河流格就是能让帆船下水的地方：点一格，或者点下面一个")}
+                    {!many && d.options.map((hex) => option(hex, { kind: "shipPlace", hex }, hexName(hex)))}
+                </span>
+            );
+        }
+        case "shipSkill": {
+            // 船扩：开局挑船厂技能板块（这个只在开局阶段出现，底栏的 SetupPanel 里点牌挑，这里只写一句提示）
+            return <span className="prompt-buttons">{hint("在下面的 5 块船厂技能板块里点一块")}</span>;
+        }
         default: {
             const unhandled: never = d;
             return unhandled;
@@ -396,6 +491,31 @@ function BookColorPicker({ count, onDone }: { count: number; onDone: (books: Par
             <button type="button" className="btn btn-primary" disabled={total !== count}
                 onClick={() => onDone(Object.fromEntries(DISCIPLINES.filter((x) => books[x] > 0).map((x) => [x, books[x]])))}>
                 确定（{total} / {count}）
+            </button>
+        </span>
+    );
+}
+
+/**
+ * 船扩：09 号牌付书时自己挑颜色。每种颜色最多能减到手上有的那几本，
+ * 加起来正好 count 本才能确定（比 BookColorPicker 多了"手上有的"这个上限）
+ */
+function BookPayPicker({ count, state, seat, onDone }: {
+    count: number; state: GameState; seat: Seat; onDone: (books: Partial<Record<Discipline, number>>) => void;
+}) {
+    const have = state.players[seat].books;
+    const [books, setBooks] = useState<Record<Discipline, number>>({ banking: 0, law: 0, engineering: 0, medicine: 0 });
+    const total = DISCIPLINES.reduce((sum, x) => sum + books[x], 0);
+    return (
+        <span className="prompt-buttons">
+            <BookStepper
+                books={books}
+                max={(x) => Math.min(have[x] ?? 0, books[x] + count - total)}
+                onChange={(x, by) => setBooks({ ...books, [x]: books[x] + by })}
+            />
+            <button type="button" className="btn btn-primary" disabled={total !== count}
+                onClick={() => onDone(Object.fromEntries(DISCIPLINES.filter((x) => books[x] > 0).map((x) => [x, books[x]])))}>
+                付这本书（{total} / {count}）
             </button>
         </span>
     );

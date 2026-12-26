@@ -51,7 +51,8 @@ function colorKey(color?: string): string {
     return "neutral";
 }
 
-type SpriteKind = StructureType | "scholar" | "cube" | "marker" | "annex";
+/** 棋子图的种类：建筑 + 学者、方块、标记、附楼 + 船扩的船坞、帆船、贸易标记（盾牌宝箱徽章） */
+type SpriteKind = StructureType | "scholar" | "cube" | "marker" | "annex" | "shipyard" | "ship" | "mark";
 
 export function pieceSprite(kind: SpriteKind, color?: string): string {
     return `/game-assets/piece/${kind}-${colorKey(color)}.png`;
