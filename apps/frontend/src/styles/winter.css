@@ -1189,8 +1189,13 @@ html[data-theme="winter"] .aoi-root .actions-mine .actions-title {
 }
 html[data-theme="winter"] .aoi-root .prompt-text strong,
 html[data-theme="winter"] .aoi-root .online-autoplay-opt-head b,
-html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption strong {
+html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption strong,
+html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-head strong {
     color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-stats b,
+html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-label {
+    color: #1B6EC2;
 }
 html[data-theme="winter"] .aoi-root .decision-tab {
     background: #FFFFFF;

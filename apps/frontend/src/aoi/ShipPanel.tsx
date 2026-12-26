@@ -13,7 +13,7 @@ import {
     SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef,
     type Move, type PlayerState, type RuleError, type ShipOption, type ShipSkillId,
 } from "@aoi/engine/aoi";
-import { PlayContext } from "./specials.tsx";
+import { PlayContext, type PlayCtx } from "./specials.tsx";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { pieceSprite } from "./pieces.tsx";
@@ -205,92 +205,10 @@ function skillXBox(id: ShipSkillId) {
     };
 }
 
-export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: boolean }) {
-    const ctx = useContext(PlayContext);
-    const mine = p !== undefined && ctx.seat === p.seat && ctx.send !== undefined && ctx.check !== undefined;
-    // 81 版及更早的存档：第 3 项还列得出 pick（拿船 / 拿船厂那个叉），那一格要按老的左右两半画
-    const legacy = mine && ctx.legal.some((m) => m.t === "shipExchange" && m.option === 3 && m.pick !== undefined);
-    const boxes = p?.boxes ?? 0;
+/** 船厂技能板块特殊行动的状态（桌面八边形热区与手机端侧栏共用） */
+function shipSkillActionState(p: PlayerState | undefined, ctx: PlayCtx) {
     const def = shipSkillDef(p);
-    const skillUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
-    const moveUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_MOVE_SOURCE);
-    return (
-        <div className={compact ? "ships-panel ships-panel-compact" : "ships-panel"} aria-label="船厂面板（帆船与贸易）">
-            <img
-                className="ships-panel-img"
-                src={PANEL_URL}
-                alt="船厂面板：左边 0 到 15 的箱子轨、上半部分 6 项箱子兑换、中间船厂技能板块放置区、下面船只移动特殊行动"
-                draggable={false}
-                onError={(event) => {
-                    reportMissing(PANEL_URL);
-                    // 图没放进去时不要把桌面撑坏：整块收起来，留一句话
-                    event.currentTarget.parentElement?.classList.add("ships-panel-missing");
-                }}
-            />
-            {/* 船厂技能板块：开局挑的那一块挂在木纹区里（牌上不写字，只看图）；牌上的特殊行动只有造了船厂才能做 */}
-            {p?.shipSkill !== undefined && def !== undefined && (
-                <>
-                    <ShipSkillArt id={p.shipSkill} className="ships-skill-tile" style={box(tileBox())} title={def.text} />
-                    {skillUsed && (
-                        <img
-                            className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
-                            title="船厂技能板块上的特殊行动这一轮已经做过了" draggable={false}
-                            style={skillXBox(p.shipSkill)}
-                        />
-                    )}
-                    {mine && <ShipSkillHot p={p} />}
-                </>
-            )}
-            {/* 左边那条箱子轨：木块摆在"现在有几箱"那一格上（0 ~ 15） */}
-            {p !== undefined && (
-                <img
-                    className="ships-cube" style={cubeAt(boxes)} src={pieceSprite("cube", TERRAIN_COLOR[p.homeTerrain])}
-                    alt={`箱子 ${boxes}（0 到 15）`} title={`箱子 ${boxes}（0 到 15）`} draggable={false}
-                />
-            )}
-            {/* 轨道顶上的小牌：写上现在有几箱（数字 + 前面的"箱子"两个字），木块压住的数字看不清时看这里 */}
-            {p !== undefined && (
-                <span className="ships-count" title={`箱子 ${boxes}（0 到 15）`}>
-                    <i>箱子</i><b>{boxes}</b>
-                </span>
-            )}
-            {/* 船坞棋子：未建时摆在左边深蓝区的白色船坞剪影上（4 工具 6 金币上方）；升到地图上以后从面板移走 */}
-            {p !== undefined && p.buildingsLeft.shipyard > 0 && (
-                <img
-                    className="ships-dock" style={dockBox()} src={pieceSprite("shipyard", TERRAIN_COLOR[p.homeTerrain])}
-                    alt="未建的船厂" title="船厂（还剩 1 座）：把沿河行会升级成船厂（4 工具 6 金币，算 3 点能量），建成后触发右边技能板块 1x 奖励并解锁特殊行动"
-                />
-            )}
-            {mine && SHIP_ORDER.filter((option) => !(legacy && option === 3)).map((option) => (
-                <ShipHot key={option} option={option} p={p!} check={ctx.check!} send={ctx.send!} />
-            ))}
-            {/* 81 版及更早的存档：第 3 项还是二选一，左半边拿帆船、右半边拿掉船厂那个叉 */}
-            {mine && legacy && (
-                <>
-                    <ShipPickHot side="ship" check={ctx.check!} send={ctx.send!} />
-                    <ShipPickHot side="clearX" check={ctx.check!} send={ctx.send!} />
-                </>
-            )}
-            {mine && <ShipMoveHot p={p!} />}
-            {moveUsed && (
-                <img
-                    className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
-                    title="船只移动这一轮已经做过了（可以在下一回合主行动前用 4 箱兑换拿掉这个叉）" draggable={false}
-                    style={X_BOX}
-                />
-            )}
-        </div>
-    );
-}
-
-/**
- * 船厂技能板块上的特殊行动（牌最上面那个橙色八边形）：能做时亮起脉冲金边，点按有按下反馈并直接执行；
- * 本轮已用且手上有解锁（过去与未来扩展）时，直接点按可花 1 个解锁拿掉叉。
- */
-function ShipSkillHot({ p }: { p: PlayerState }) {
-    const ctx = useContext(PlayContext);
-    const def = shipSkillDef(p);
-    if (def === undefined || p.shipSkill === undefined) return null;
+    if (p === undefined || def === undefined || p.shipSkill === undefined) return null;
     const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
     const error = ctx.check?.(move) ?? "bad-move";
     const built = p.buildingsLeft.shipyard === 0;
@@ -313,11 +231,175 @@ function ShipSkillHot({ p }: { p: PlayerState }) {
         : why === null
             ? `${actionText}（占主行动，每轮一次；点一下执行）`
             : `${actionText} —— ${why}`;
-    const cls = canUse
+    return { def, move, unlock, built, used, canUse, canUnlock, clickable, why, actionText, tip };
+}
+
+export function ShipPanel({ p, compact = false, ownerName }: { p?: PlayerState; compact?: boolean; ownerName?: string }) {
+    const ctx = useContext(PlayContext);
+    const mine = p !== undefined && ctx.seat === p.seat && ctx.send !== undefined && ctx.check !== undefined;
+    // 81 版及更早的存档：第 3 项还列得出 pick（拿船 / 拿船厂那个叉），那一格要按老的左右两半画
+    const legacy = mine && ctx.legal.some((m) => m.t === "shipExchange" && m.option === 3 && m.pick !== undefined);
+    const boxes = p?.boxes ?? 0;
+    const def = shipSkillDef(p);
+    const skillUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
+    const moveUsed = p !== undefined && (p.specialsUsed ?? []).includes(SHIP_MOVE_SOURCE);
+    return (
+        <div className="ships-dock-card">
+            <div className={compact ? "ships-panel ships-panel-compact" : "ships-panel"} aria-label="船厂面板（帆船与贸易）">
+                <img
+                    className="ships-panel-img"
+                    src={PANEL_URL}
+                    alt="船厂面板：左边 0 到 15 的箱子轨、上半部分 6 项箱子兑换、中间船厂技能板块放置区、下面船只移动特殊行动"
+                    draggable={false}
+                    onError={(event) => {
+                        reportMissing(PANEL_URL);
+                        // 图没放进去时不要把桌面撑坏：整块收起来，留一句话
+                        event.currentTarget.parentElement?.classList.add("ships-panel-missing");
+                    }}
+                />
+                {/* 船厂技能板块：开局挑的那一块挂在木纹区里（牌上不写字，只看图）；牌上的特殊行动只有造了船厂才能做 */}
+                {p?.shipSkill !== undefined && def !== undefined && (
+                    <>
+                        <ShipSkillArt id={p.shipSkill} className="ships-skill-tile" style={box(tileBox())} title={def.text} />
+                        {skillUsed && (
+                            <img
+                                className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
+                                title="船厂技能板块上的特殊行动这一轮已经做过了" draggable={false}
+                                style={skillXBox(p.shipSkill)}
+                            />
+                        )}
+                        {mine && <ShipSkillHot p={p} />}
+                    </>
+                )}
+                {/* 左边那条箱子轨：木块摆在"现在有几箱"那一格上（0 ~ 15） */}
+                {p !== undefined && (
+                    <img
+                        className="ships-cube" style={cubeAt(boxes)} src={pieceSprite("cube", TERRAIN_COLOR[p.homeTerrain])}
+                        alt={`箱子 ${boxes}（0 到 15）`} title={`箱子 ${boxes}（0 到 15）`} draggable={false}
+                    />
+                )}
+                {/* 轨道顶上的小牌：写上现在有几箱（数字 + 前面的"箱子"两个字），木块压住的数字看不清时看这里 */}
+                {p !== undefined && (
+                    <span className="ships-count" title={`箱子 ${boxes}（0 到 15）`}>
+                        <i>箱子</i><b>{boxes}</b>
+                    </span>
+                )}
+                {/* 船坞棋子：未建时摆在左边深蓝区的白色船坞剪影上（4 工具 6 金币上方）；升到地图上以后从面板移走 */}
+                {p !== undefined && p.buildingsLeft.shipyard > 0 && (
+                    <img
+                        className="ships-dock" style={dockBox()} src={pieceSprite("shipyard", TERRAIN_COLOR[p.homeTerrain])}
+                        alt="未建的船厂" title="船厂（还剩 1 座）：把沿河行会升级成船厂（4 工具 6 金币，算 3 点能量），建成后触发右边技能板块 1x 奖励并解锁特殊行动"
+                    />
+                )}
+                {mine && SHIP_ORDER.filter((option) => !(legacy && option === 3)).map((option) => (
+                    <ShipHot key={option} option={option} p={p!} check={ctx.check!} send={ctx.send!} />
+                ))}
+                {/* 81 版及更早的存档：第 3 项还是二选一，左半边拿帆船、右半边拿掉船厂那个叉 */}
+                {mine && legacy && (
+                    <>
+                        <ShipPickHot side="ship" check={ctx.check!} send={ctx.send!} />
+                        <ShipPickHot side="clearX" check={ctx.check!} send={ctx.send!} />
+                    </>
+                )}
+                {mine && <ShipMoveHot p={p!} />}
+                {moveUsed && (
+                    <img
+                        className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
+                        title="船只移动这一轮已经做过了（可以在下一回合主行动前用 4 箱兑换拿掉这个叉）" draggable={false}
+                        style={X_BOX}
+                    />
+                )}
+            </div>
+            {p !== undefined && <ShipMobileMeta p={p} ownerName={ownerName} mine={mine} />}
+        </div>
+    );
+}
+
+/** 竖屏手机端显示的侧边信息栏（桌面端与横屏/平板隐藏）：弥补触屏无悬停提示的问题，展示状态、技能说明与快捷操作 */
+function ShipMobileMeta({ p, ownerName, mine }: { p: PlayerState; ownerName?: string; mine: boolean }) {
+    const ctx = useContext(PlayContext);
+    const skill = shipSkillActionState(p, ctx);
+    const built = p.buildingsLeft.shipyard === 0;
+    const boxes = p.boxes ?? 0;
+    const shipsOnMap = Object.keys(p.shipPos ?? {}).length;
+    const moveActive = mine && ctx.legal.some((m) => m.t === "shipMoveEnd");
+    const moveCan = mine && (moveActive || ctx.legal.some((m) => m.t === "shipMoveStart" || m.t === "shipMove"));
+    const moveUsed = (p.specialsUsed ?? []).includes(SHIP_MOVE_SOURCE);
+    return (
+        <div className="ships-mobile-meta" aria-label="航运面板信息">
+            <div className="ships-mm-head">
+                <strong>{ownerName ? `${ownerName} · 航运面板` : "航运面板"}</strong>
+                <span className="ships-mm-stats">
+                    <span>箱子 <b className="num">{boxes}</b>/15</span>
+                    <span>船厂 <b>{built ? "已建" : "未建"}</b></span>
+                    <span>海上船 <b className="num">{shipsOnMap}</b></span>
+                </span>
+            </div>
+            {skill !== null && (
+                <div className="ships-mm-sec">
+                    <div className="ships-mm-label">
+                        <span>船厂技能板块 {skill.def.id}</span>
+                        {skill.used && <em>本轮已用</em>}
+                    </div>
+                    <ul className="ships-mm-rules">
+                        {skill.def.text.split("；").map((line, i) => <li key={i}>{line}</li>)}
+                    </ul>
+                    {mine && (
+                        skill.clickable ? (
+                            <button
+                                type="button"
+                                className="btn btn-primary ships-mm-btn"
+                                onClick={() => {
+                                    if (skill.canUnlock && skill.unlock !== undefined) ctx.send?.(skill.unlock);
+                                    else if (skill.canUse) ctx.send?.(skill.move);
+                                }}
+                            >
+                                {skill.canUnlock ? "花 1 解锁拿掉叉" : "执行技能特殊行动"}
+                            </button>
+                        ) : (
+                            <p className="ships-mm-why">{skill.why}</p>
+                        )
+                    )}
+                </div>
+            )}
+            {mine && (
+                <div className="ships-mm-sec">
+                    {moveCan ? (
+                        <button
+                            type="button"
+                            className="btn ships-mm-btn"
+                            onClick={() => {
+                                if (moveActive) ctx.send?.({ t: "shipMoveEnd" });
+                                else ctx.pickShipMove?.();
+                            }}
+                        >
+                            {moveActive ? "结束船只移动" : `船只移动（航行 ${p.sailing} 格）`}
+                        </button>
+                    ) : (
+                        <p className="ships-mm-why">
+                            {moveUsed ? "船只移动本轮已用（可用 4 箱拿掉叉）" : "船只移动：主行动已用完"}
+                        </p>
+                    )}
+                </div>
+            )}
+            <p className="ships-mm-hint">点击左侧面板可直接兑换箱子、触发技能或移动帆船</p>
+        </div>
+    );
+}
+
+/**
+ * 船厂技能板块上的特殊行动（牌最上面那个橙色八边形）：能做时亮起脉冲金边，点按有按下反馈并直接执行；
+ * 本轮已用且手上有解锁（过去与未来扩展）时，直接点按可花 1 个解锁拿掉叉。
+ */
+function ShipSkillHot({ p }: { p: PlayerState }) {
+    const ctx = useContext(PlayContext);
+    const skill = shipSkillActionState(p, ctx);
+    if (skill === null || p.shipSkill === undefined) return null;
+    const cls = skill.canUse
         ? "ship-skill-hot ship-skill-hot-ready"
-        : canUnlock
+        : skill.canUnlock
             ? "ship-skill-hot ship-skill-hot-unlock"
-            : used
+            : skill.used
                 ? "ship-skill-hot ship-skill-hot-off ship-skill-hot-used"
                 : "ship-skill-hot ship-skill-hot-off";
     return (
@@ -325,13 +407,13 @@ function ShipSkillHot({ p }: { p: PlayerState }) {
             type="button"
             className={cls}
             style={box(badgeBox(p.shipSkill))}
-            title={tip}
-            aria-label={tip}
-            disabled={!clickable}
+            title={skill.tip}
+            aria-label={skill.tip}
+            disabled={!skill.clickable}
             onClick={(e) => {
                 e.stopPropagation();
-                if (canUnlock && unlock !== undefined) ctx.send?.(unlock);
-                else if (canUse) ctx.send?.(move);
+                if (skill.canUnlock && skill.unlock !== undefined) ctx.send?.(skill.unlock);
+                else if (skill.canUse) ctx.send?.(skill.move);
             }}
         >
             <svg className="ship-skill-oct" viewBox="0 0 100 100" aria-hidden="true">

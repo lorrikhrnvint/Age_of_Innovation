@@ -155,7 +155,7 @@ function SetupChoices({ state, actor, name, send }: Props) {
                     <DraftColumn category="shipSkill" count={pool.shipSkill.length}>
                         {pool.shipSkill.map((id) => (
                             <ItemButton key={id} item={{ category: "shipSkill", id }} can={can} pick={pick}>
-                                <ShipSkillArt id={id} className="draft-ship-skill" />
+                                <ShipSkillArt id={id} className="draft-ship-skill" title={SHIP_SKILLS[id].text} />
                             </ItemButton>
                         ))}
                     </DraftColumn>
@@ -178,7 +178,7 @@ function SetupChoices({ state, actor, name, send }: Props) {
                                 <td>{p.bonusTile ? <BonusChip id={p.bonusTile} options={state.options} /> : "—"}</td>
                                 <td>{p.palaceTile ? <PalaceChip id={p.palaceTile} options={state.options} /> : "—"}</td>
                                 {pool.shipSkill.length > 0
-                                    && <td>{p.shipSkill ? <ShipSkillArt id={p.shipSkill} className="draft-ship-skill tiny" /> : "—"}</td>}
+                                    && <td>{p.shipSkill ? <ShipSkillArt id={p.shipSkill} className="draft-ship-skill tiny" title={SHIP_SKILLS[p.shipSkill].text} /> : "—"}</td>}
                             </tr>
                         );
                     })}

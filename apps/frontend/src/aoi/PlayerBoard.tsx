@@ -228,14 +228,14 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <Owned p={p} color={color} options={options} />
             </div>
 
-            {/* 供应区：还没拿到的学者、还没建的桥、蜻蜓人还没拿的专属能力板块 */}
+            {/* 供应区：还没拿到的学者、还没建的桥、帆船、贸易标记、蜻蜓人还没拿的专属能力板块 */}
             <div className="pboard-zone pboard-supply" aria-label="供应区">
                 <h4 className="pboard-zone-title">供应区</h4>
                 <span className="pboard-pile" title={`供应区里的学者：${p.scholarsInSupply} 个（还没拿到）`} aria-label={`供应区里的学者 ${p.scholarsInSupply} 个`}>
-                    {Array.from({ length: p.scholarsInSupply }, (_, i) => <ScholarIcon key={i} color={color} size={22} />)}
+                    {Array.from({ length: p.scholarsInSupply }, (_, i) => <ScholarIcon key={i} color={color} size={18} />)}
                 </span>
                 <span className="pboard-pile" title={`还没建的桥：${p.bridges} 座`} aria-label={`还没建的桥 ${p.bridges} 座`}>
-                    {Array.from({ length: p.bridges }, (_, i) => <BridgeIcon key={i} color={color} size={34} />)}
+                    {Array.from({ length: p.bridges }, (_, i) => <BridgeIcon key={i} color={color} size={26} />)}
                 </span>
                 {/* 船扩：还没下水的帆船（开局 3 艘，和学者、桥梁一起放在供应区） */}
                 {(p.ships ?? 0) > 0 && (
@@ -301,10 +301,10 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
         <div className="pboard-zone pboard-income" aria-label="收入" title={title}>
             <h4 className="pboard-zone-title">收入</h4>
             <div className="income-row">
-                <span title="工具"><ToolIcon size={16} /><b className="num">+{income.tools ?? 0}</b></span>
-                <span title="金币"><CoinIcon size={16} /><b className="num">+{income.coins ?? 0}</b></span>
-                <span title="学者"><ScholarIcon color={color} size={16} /><b className="num">+{income.scholars ?? 0}</b></span>
-                <span title="能量"><PowerIcon size={16} /><b className="num">+{income.power ?? 0}</b></span>
+                <span title="工具"><ToolIcon size={15} /><b className="num">+{income.tools ?? 0}</b></span>
+                <span title="金币"><CoinIcon size={15} /><b className="num">+{income.coins ?? 0}</b></span>
+                <span title="学者"><ScholarIcon color={color} size={15} /><b className="num">+{income.scholars ?? 0}</b></span>
+                <span title="能量"><PowerIcon size={15} /><b className="num">+{income.power ?? 0}</b></span>
                 {books.map((d) => (
                     <span key={d} title={`${BOOK_NAME[d]}书`}><BookIcon color={d} /><b className="num">+{income.books![d]}</b></span>
                 ))}

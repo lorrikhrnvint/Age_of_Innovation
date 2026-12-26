@@ -490,7 +490,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             {/* 船扩：航运面板放大放到地图和右侧学科栏中间，3 个新增 4 能量行动缩到和基础能量行动一样大放在航运面板下面，总高与地图对齐 */}
             {shipsOn && (
                 <div className="ship-dock-col">
-                    <ShipPanel p={viewedPlayer} />
+                    <ShipPanel p={viewedPlayer} ownerName={viewedPlayer ? name(viewedPlayer.seat) : undefined} />
                     <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
                 </div>
             )}

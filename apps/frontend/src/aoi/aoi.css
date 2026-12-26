@@ -350,6 +350,9 @@ body:has(.aoi-root.table) { overflow: hidden; }
     display: flex; flex-direction: column; align-items: center; justify-content: space-between;
     gap: calc(var(--stage-h) * 0.014);
 }
+/* 桌面端与平板/横屏下透明穿透，保持 .ships-panel 直接受 .ship-dock-col 布局控制；竖屏手机端转为两栏卡片 */
+.ships-dock-card { display: contents; }
+.ships-mobile-meta { display: none; }
 /* 船厂面板：放大摆在地图和学科栏中间，和下面 3 个新增能量行动加起来和地图等高。
    自身当尺寸容器，里面的小牌字号用 cqh 写，面板放大缩小时字跟着一起变 */
 .ships-panel { position: relative; height: 100%; min-height: 0; flex: none; aspect-ratio: 827 / 2102; border-radius: 10px; overflow: hidden; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); container-type: size; }
@@ -390,6 +393,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
     position: absolute; z-index: 5; display: block; padding: 0; border: 0;
     background: transparent; cursor: pointer; overflow: visible;
     color: transparent; font: 0/0 var(--sans);
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     transition: transform .1s ease;
 }
 .ship-skill-hot:focus-visible { outline: none; }
@@ -449,12 +453,14 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .ship-hot {
     position: absolute; padding: 0; border: 0; border-radius: 8px; background: rgba(255, 241, 208, .14);
     box-shadow: inset 0 0 0 2px rgba(255, 241, 208, .7), 0 0 6px 0 rgba(0, 0, 0, .25);
-    cursor: pointer; transition: background .12s, box-shadow .12s;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: background .12s, box-shadow .12s, transform .08s;
 }
 .ship-hot:hover, .ship-hot:focus-visible {
     background: rgba(255, 241, 208, .32); outline: none;
     box-shadow: inset 0 0 0 2px rgba(255, 241, 208, .9), 0 0 12px 2px rgba(255, 241, 208, .6);
 }
+.ship-hot:active:not(:disabled) { background: rgba(255, 241, 208, .45); transform: scale(.96); }
 .ship-hot-off { cursor: not-allowed; background: rgba(0, 0, 0, .32); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .2); }
 .ship-hot-off:hover { background: rgba(0, 0, 0, .32); box-shadow: inset 0 0 0 2px rgba(0, 0, 0, .2); }
 /* 面板最下面那条橙色区域："船只移动"特殊行动。能做的亮着、点一下打开行动列表；不能做的暗下去 */
@@ -463,12 +469,14 @@ body:has(.aoi-root.table) { overflow: hidden; }
     position: absolute; z-index: 5; display: block; padding: 0; border: 0; border-radius: 10px;
     background: transparent; box-shadow: none; cursor: pointer;
     color: transparent; font: 0/0 var(--sans);
-    transition: background .12s, box-shadow .12s;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: background .12s, box-shadow .12s, transform .08s;
 }
 .ship-move-hot:hover, .ship-move-hot:focus-visible {
     background: rgba(255, 214, 130, .22); outline: none;
     box-shadow: inset 0 0 0 2px rgba(255, 236, 190, .55);
 }
+.ship-move-hot:active:not(:disabled) { background: rgba(255, 214, 130, .38); transform: scale(.97); }
 .ship-move-hot-off { cursor: not-allowed; background: transparent; box-shadow: none; }
 .ship-move-hot-off:hover { background: transparent; box-shadow: none; }
 /* 船只移动做了以后，热区里不能再点（叉只是标记）：叉本身不吃鼠标 */
@@ -608,11 +616,14 @@ body:has(.aoi-root.table) { overflow: hidden; }
 /* 热区本身还是透明的（框子由"能做"的亮框来画），鼠标移上去那一组稍微亮一点 */
 .extrarow .extra-slot {
     position: absolute; top: 4%; height: 92%; padding: 0; border: 0; border-radius: 8px; background: none;
-    outline: none; box-shadow: none; cursor: pointer; transition: filter .15s;
+    outline: none; box-shadow: none; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: filter .15s, transform .08s;
 }
 /* 现在能做的那一组：和版图上的能量行动一样，一圈亮边、一闪一闪 */
 .extrarow .extra-slot.extra-ready { box-shadow: 0 0 0 2px var(--pick), 0 0 18px var(--pick-glow); animation: pick-pulse 1.8s ease-in-out infinite; }
 .extrarow .extra-slot:hover:not(:disabled) { filter: brightness(1.12) drop-shadow(0 0 6px rgba(255, 241, 208, .5)); }
+.extrarow .extra-slot:active:not(:disabled) { transform: scale(.96); filter: brightness(1.22); }
 .extrarow .extra-slot:focus-visible { outline: none; }
 .extrarow .extra-slot:disabled { cursor: default; }
 /* 现在做不了的那一组压暗一点（只压这一组，不压整条图） */
@@ -818,19 +829,14 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
     display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 21vw, 360px); gap: 12px;
 }
 
-/* 规划板这一块自己再分三列：船扩面板＋板子（pboard-pair） │ 当前拥有 │ 供应区 */
-.pboard { height: 100%; min-height: 0; display: grid; grid-template-columns: auto 250px minmax(110px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; container-type: size; }
-/* 船扩面板和规划板并排，**两块永远一样高**：
-   这一块剩下的宽度 = 自己的宽 −（当前拥有 250 + 供应区 110 + 三条 10 的缝 + 两块之间的 10）= 宽 − 400，
-   两块并排时 每 1 份高度要占 0.3934（面板 827/2102）+ 1.9073（板子 1400/734）= 2.3007 份宽。
-   所以高 = min(整行高, (宽 − 400) / 2.3007)：窗口、抽屉放大，两块一起等比放大，谁也不比谁高一点。 */
-.pboard-pair { height: min(100%, calc((100cqw - 400px) / 2.3007)); min-width: 0; display: flex; align-items: stretch; align-self: center; gap: 10px; }
-/* 没开船扩：没有船厂面板，这一组只剩规划板，高度按板子自己的宽高比（1400/734 = 1.9073）算 */
-.pboard-pair.solo { height: min(100%, calc((100cqw - 400px) / 1.9073)); }
+/* 规划板这一块自己再分三列：规划板（pboard-pair） │ 紧凑收入＋当前拥有 │ 压缩后的供应区 */
+.pboard { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0, auto) 246px minmax(88px, 112px); grid-template-rows: minmax(0, 1fr); gap: 8px; container-type: size; }
+.pboard-pair { height: min(100%, calc((100cqw - 376px) / 2.3007)); min-width: 0; max-width: 100%; display: flex; align-items: stretch; align-self: center; gap: 10px; }
+/* 规划板独占这一格，按自身宽高比（1400/734 = 1.9073）扣除右侧两栏（246 + 112 + 2×8 = 374），把省出的宽度全给规划板 */
+.pboard-pair.solo { height: min(100%, calc((100cqw - 376px) / 1.9073)); }
 .pboard-caption { display: none; }
 .pboard-svg { display: block; height: 100%; width: auto; max-width: 100%; border-radius: 8px; filter: drop-shadow(0 10px 20px rgba(0,0,0,.5)); }
-/* 和船扩面板并排时：高度由 pboard-pair 定好，板子不再被 max-width 压窄，两块严丝合缝一样高 */
-.pboard-pair .pboard-svg { max-width: none; flex: none; }
+.pboard-pair .pboard-svg { max-width: 100%; flex: none; }
 .pboard-svg .piece { pointer-events: none; }
 /* 规划板上的建筑：鼠标停上去往上浮，露出格子上印的收入（PlayerBoard.tsx 的 pboard-piece） */
 .pboard-svg .pboard-piece { pointer-events: bounding-box; cursor: help; }
@@ -852,23 +858,27 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 }
 .pboard-zone-title { margin: 0; font: 700 11px/1 var(--sans); letter-spacing: .14em; color: var(--text-2); }
 .pboard-empty { font-size: 12px; color: var(--text-3); }
-/* 供应区里是还没拿到手的东西：颜色压暗一点，和"当前拥有"分开 */
-.pboard-supply { max-width: 220px; background: rgba(255, 255, 255, .015); border-style: dashed; }
-.pboard-supply .pboard-pile { opacity: .82; }
+/* 供应区里是还没拿到手的东西：颜色压暗一点、紧凑排布，尽量省出宽度给规划板 */
+.pboard-supply { max-width: 112px; padding: 7px 7px; gap: 6px; background: rgba(255, 255, 255, .015); border-style: dashed; }
+.pboard-supply .pboard-pile { opacity: .82; gap: 2px 3px; }
 
 /* 收入、当前拥有上下叠成一栏 */
-.pboard-stack { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
-.pboard-stack > .pboard-zone { padding: 8px 10px; }
-/* 收入只有一行：标题和数字排在同一行 */
-.pboard-income { flex: none; flex-direction: row; align-items: center; gap: 10px; overflow: visible; }
+.pboard-stack { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.pboard-stack > .pboard-zone { padding: 7px 8px; }
+/* 收入强制单行展示：标题和各项收入排在同一行，项特别多时可横向滑动不折行 */
+.pboard-income { flex: none; flex-direction: row; align-items: center; gap: 5px; padding: 6px 7px !important; overflow: hidden; }
 .pboard-income .pboard-zone-title { flex: none; white-space: nowrap; }
-.income-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.income-row span { display: inline-flex; align-items: center; gap: 3px; }
-.income-row b { font: 700 13px/1 var(--sans); color: var(--text); }
-.income-row em { font: 700 12px/1 var(--sans); font-style: normal; color: var(--text-2); }
-.income-row .icon-book { height: 16px; }
+.income-row {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: 5px;
+    min-width: 0; overflow-x: auto; scrollbar-width: none;
+}
+.income-row::-webkit-scrollbar { display: none; }
+.income-row span { flex: none; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.income-row b { font: 700 12px/1 var(--sans); color: var(--text); }
+.income-row em { font: 700 11px/1 var(--sans); font-style: normal; color: var(--text-2); }
+.income-row .icon-book { height: 14px; }
 /* 船扩：收入发帆船（"跳过信仰+船"、"船只+移动"、船厂技能 05） */
-.income-row .income-ship { width: 18px; height: 18px; object-fit: contain; }
+.income-row .income-ship { width: 15px; height: 15px; object-fit: contain; }
 .pcard-income .income-ship { width: 15px; height: 15px; object-fit: contain; }
 .income-row .income-none { opacity: .4; }
 /* 任选颜色的书：把一本书的颜色去掉、提亮，成灰白色 */
@@ -910,7 +920,7 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .conv-pop button { padding: 2px; border: 1px solid transparent; border-radius: 4px; background: none; cursor: pointer; }
 .conv-pop button:hover { border-color: var(--pick); }
 .conv-pop .icon-book { height: 20px; }
-.owned-top { display: flex; align-items: flex-start; gap: 10px; width: 100%; }
+.owned-top { display: flex; align-items: flex-start; gap: 8px; width: 100%; }
 .owned-bonus { flex: none; width: 32px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
 .owned-res { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px 4px; }
 .owned-res span { display: flex; align-items: center; gap: 3px; min-width: 0; }
@@ -924,18 +934,18 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .owned-unlock { align-items: center; gap: 2px; }
 .owned-unlock .owned-unlock-token { width: 30px; height: 30px; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
 .pboard-pile { display: inline-flex; flex-wrap: wrap; align-items: flex-end; gap: 4px; }
-/* 供应区里的帆船：跟桥梁一样大；外圈那层浅色亮边照 .piece-icon 来，深色面板上才立得住 */
+/* 供应区里的帆船：跟桥梁一样紧凑；外圈浅色亮边照 .piece-icon 来，深色面板上才立得住 */
 .supply-ship {
-    width: 34px; height: 34px; object-fit: contain;
+    width: 24px; height: 24px; object-fit: contain;
     filter: drop-shadow(0 0 .7px rgba(255, 255, 255, .85)) drop-shadow(0 0 1.6px rgba(255, 255, 255, .3));
 }
 /* 供应区里的贸易标记：只画一个图标 + 剩余数量（图上那枚徽章是 141×189，按高定宽） */
 .supply-marks { align-items: center; gap: 2px; }
 .supply-mark {
-    height: 38px; width: auto; object-fit: contain;
+    height: 26px; width: auto; object-fit: contain;
     filter: drop-shadow(0 0 1px rgba(255, 255, 255, .9)) drop-shadow(0 0 2.2px rgba(255, 255, 255, .35)) drop-shadow(0 1px 1px rgba(0, 0, 0, .45));
 }
-.supply-mark-count { font: 700 16px/1 var(--sans); color: var(--text-2); }
+.supply-mark-count { font: 700 13px/1 var(--sans); color: var(--text-2); }
 
 /* 行动面板（ActionPanel.tsx）：轮到你时亮边；主行动按组一行一组，pass 在最下面 */
 .actions {
@@ -1520,10 +1530,12 @@ td.finalsheet-total { font: 800 28px/1 var(--sans); color: #FFFFFF; }
 /* 选项按钮里带一张小图（蜻蜓人的专属能力板块） */
 .tile-option { display: inline-flex; align-items: center; gap: 6px; }
 .tile-option img { height: 30px; width: auto; }
-/* 蜻蜓人还没拿的专属能力板块：放在规划板旁边的供应区里。供应区比平时多一堆东西，窄屏上这一栏放宽一点，开局（7 个学者、3 座桥、4 块板块）不用滚动就能看全 */
-.pboard:has(.supply-special) { grid-template-columns: auto 250px minmax(150px, 1fr); }
-.supply-special { align-items: center; gap: 4px; }
-.supply-special img { height: 30px; width: auto; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
+/* 蜻蜓人还没拿的专属能力板块：放在规划板旁边的供应区里。供应区稍微放宽一点装下 4 块专属板块 */
+.pboard:has(.supply-special) { grid-template-columns: minmax(0, auto) 246px minmax(112px, 144px); }
+.pboard:has(.supply-special) .pboard-pair.solo { height: min(100%, calc((100cqw - 408px) / 1.9073)); }
+.pboard-supply:has(.supply-special) { max-width: 148px; }
+.supply-special { align-items: center; gap: 3px; }
+.supply-special img { height: 24px; width: auto; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, .45)); }
 /* 未来人的收入板块：摆在回合轨第 2、4、6 轮那一格左边（位置见 RoundTrack.tsx） */
 .roundtrack-income { position: absolute; pointer-events: auto; z-index: 1; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .6)); }
 .roundtrack-income .art { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -1601,16 +1613,78 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 /* 地图：撑满屏宽，按宽度缩放（桌面上是按格子大小算的，这里没有固定高度） */
 .table-mobile .stage { display: flex; flex-direction: column; gap: 8px; container-type: normal; }
 .table-mobile .map-wrap { width: 100%; height: auto; aspect-ratio: auto; }
-/* 手机版：航运面板与 3 个新增能量行动排在地图下面 */
-.table-mobile .ship-dock-col { width: 100%; height: auto; gap: 8px; }
-.table-mobile .ship-dock-col .ships-panel { width: min(260px, 66vw); height: calc(min(260px, 66vw) * 2102 / 827); }
-.table-mobile .ship-dock-col .extrarow { width: min(380px, 100%); height: auto; aspect-ratio: 2302 / 427; margin: 0 auto; }
-/* 手机版：船扩面板照样贴在规划板左边（那一组撑满一行，按宽高比 2.3007 算高，两块还是等高） */
+/* 竖屏手机版（< 640px）：3 个新增 4 能量行动紧贴地图下方（与地图底部 6 个基础能量行动呼应），
+   下方航运面板与右侧信息/快捷操作栏组成两栏卡片，避免细长面板占满整屏且解决触屏无悬停提示的问题 */
+.table-mobile .ship-dock-col { width: 100%; height: auto; gap: 8px; justify-content: flex-start; }
+.table-mobile .ship-dock-col .extrarow {
+    order: -1; width: min(520px, 100%); height: auto; aspect-ratio: 2302 / 427; margin: 0 auto;
+}
+.table-mobile .ships-dock-card {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px;
+    width: 100%; padding: 8px;
+    background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.table-mobile .ship-dock-col .ships-panel {
+    --m-ship-w: clamp(142px, 46vw, 216px);
+    width: var(--m-ship-w);
+    height: calc(var(--m-ship-w) * 2102 / 827);
+    border-radius: 8px;
+    filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .5));
+}
+.table-mobile .ships-mobile-meta {
+    display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    font: 400 12px/1.45 var(--sans); color: var(--text);
+}
+.table-mobile .ships-mm-head { display: flex; flex-direction: column; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.table-mobile .ships-mm-head strong { font-size: 13.5px; color: #FFFFFF; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.table-mobile .ships-mm-stats { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 11.5px; color: var(--text-2); }
+.table-mobile .ships-mm-stats b { color: var(--pick); font-weight: 700; }
+.table-mobile .ships-mm-sec { display: flex; flex-direction: column; gap: 5px; }
+.table-mobile .ships-mm-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 12px; font-weight: 700; color: var(--pick); }
+.table-mobile .ships-mm-label em { font-style: normal; font-size: 10.5px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .1); color: var(--text-2); }
+.table-mobile .ships-mm-rules { margin: 0; padding-left: 14px; display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; line-height: 1.4; color: var(--text-2); }
+.table-mobile .ships-mm-btn { width: 100%; min-height: 34px; height: auto; padding: 6px 8px; font-size: 12px; white-space: normal; line-height: 1.25; }
+.table-mobile .ships-mm-why { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); opacity: .88; }
+.table-mobile .ships-mm-hint { margin: auto 0 0; padding-top: 4px; font-size: 10.5px; line-height: 1.35; color: var(--text-2); opacity: .75; }
+/* 触屏上船只移动按钮给一层淡金框，无悬停也能看出可点 */
+.table-mobile .ship-move-hot:not(:disabled) {
+    box-shadow: inset 0 0 0 2px rgba(255, 241, 208, .55);
+}
+/* 平板竖屏 / 手机横屏（>= 640px）：地图与航运面板+3个新增能量行动恢复左右并排、等高对齐（同桌面端比例） */
+@media (min-width: 640px) {
+    .table-mobile .stage.stage-ships {
+        flex-direction: row; align-items: flex-start; justify-content: center; gap: 8px;
+        container-type: inline-size;
+        --stage-h: calc((100cqw - 8px) / (var(--map-ratio) + var(--ship-col-ratio)));
+    }
+    .table-mobile .stage.stage-ships .map-wrap { width: calc(var(--stage-h) * var(--map-ratio)); }
+    .table-mobile .stage.stage-ships .ship-dock-col {
+        width: calc(var(--stage-h) * var(--ship-col-ratio));
+        height: var(--stage-h);
+        justify-content: space-between;
+        gap: calc(var(--stage-h) * 0.014);
+    }
+    .table-mobile .stage.stage-ships .ships-dock-card { display: contents; }
+    .table-mobile .stage.stage-ships .ships-mobile-meta { display: none; }
+    .table-mobile .stage.stage-ships .ships-panel {
+        height: calc(var(--stage-h) * 0.894);
+        width: calc(var(--stage-h) * 0.894 * 827 / 2102);
+    }
+    .table-mobile .stage.stage-ships .extrarow {
+        order: 0;
+        height: calc(var(--stage-h) * 0.092);
+        width: calc(var(--stage-h) * 0.092 * 2302 / 427);
+        aspect-ratio: auto;
+        margin: 0;
+    }
+}
+@media (max-height: 500px) {
+    .table-mobile .m-actions .actions { max-height: 32vh; }
+}
+/* 手机版规划板：独占整行，按自身宽高比 1400/734 撑满 */
 .table-mobile .pboard { container-type: normal; }
-.table-mobile .pboard-pair { grid-column: 1 / -1; height: auto; display: flex; aspect-ratio: 2.3007; }
-/* 没开船扩的手机版：只有规划板，宽高比换成板子自己的 */
-.table-mobile .pboard-pair.solo { aspect-ratio: 1.9073; }
-.table-mobile .pboard-pair .pboard-svg { grid-column: auto; width: auto; height: 100%; }
+.table-mobile .pboard-pair, .table-mobile .pboard-pair.solo { grid-column: 1 / -1; width: 100%; height: auto; display: flex; aspect-ratio: 1.9073; }
+.table-mobile .pboard-pair .pboard-svg { grid-column: auto; width: 100%; height: 100%; }
 .table-mobile .mapboard { border-radius: 8px; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .5)); }
 /* 格子卡片、付书的小面板开着的时候：地图这一层提到下面规划板的上面（还在吸顶的行动面板下面） */
 .aoi-root.table.table-mobile > .stage:has(.hexpanel, .actionrow-pay) { z-index: 35; }
@@ -1634,9 +1708,9 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .conv-hover { position: static; transform: none; margin-left: 1px; opacity: 1; pointer-events: auto; box-shadow: none; }
 .table-mobile .conv-hover:disabled { display: none; }
 
-/* 规划板：板子撑满屏宽；收入、当前拥有、供应区排在下面 */
+/* 规划板：板子撑满屏宽；收入（单行）、当前拥有、紧凑供应区排在下面 */
 .m-board { padding: 8px; gap: 8px; }
-.table-mobile .pboard { height: auto; container-type: normal; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto; gap: 8px; }
+.table-mobile .pboard { height: auto; container-type: normal; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto; gap: 6px; }
 .table-mobile .pboard:has(.supply-special) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .table-mobile .pboard-caption {
     grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -1646,13 +1720,18 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .pboard-caption em { padding: 0 5px; border-radius: 3px; font: 11px var(--sans); font-style: normal; color: #0B1018; background: var(--accent); }
 .table-mobile .pboard-svg { grid-column: 1 / -1; width: 100%; height: auto; }
 .table-mobile .pboard-stack { grid-column: 1 / -1; }
-.table-mobile .pboard-supply { grid-column: 1 / -1; max-width: none; flex-direction: row; flex-wrap: wrap; align-items: center; }
-.table-mobile .pboard-supply .pboard-zone-title { flex-basis: 100%; }
+.table-mobile .pboard-supply {
+    grid-column: 1 / -1; max-width: none; padding: 6px 8px; gap: 5px 10px;
+    flex-direction: row; flex-wrap: wrap; align-items: center;
+}
+.table-mobile .pboard-supply .pboard-zone-title { flex: none; margin-right: 2px; }
 .table-mobile .pboard-zone { overflow: visible; }
-/* 屏幕宽一点（平板竖屏、手机横屏）：收入 + 当前拥有、供应区并排 */
+.table-mobile .pboard-income { overflow: hidden; }
+/* 屏幕宽一点（平板竖屏、手机横屏）：收入 + 当前拥有占主体，供应区压缩在右侧 */
 @media (min-width: 600px) {
+    .table-mobile .pboard, .table-mobile .pboard:has(.supply-special) { grid-template-columns: minmax(0, 1fr) minmax(112px, 148px); }
     .table-mobile .pboard-stack { grid-column: 1; }
-    .table-mobile .pboard-supply { grid-column: 2; flex-direction: column; align-items: flex-start; }
+    .table-mobile .pboard-supply { grid-column: 2; flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 /* 开局选组合、轮抽 */
 .m-setup { min-width: 0; }
@@ -1673,6 +1752,12 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .draft-all .setup-faction { width: 88px; }
 .table-mobile .draft-all .setup-bonus { width: 38px; }
 .table-mobile .draft-all .setup-palace { width: 86px; }
+.table-mobile .ship-skill-pick { gap: 8px; }
+.table-mobile .ship-skill-pick li { flex: 1 1 140px; }
+.table-mobile .ship-skill-card { padding: 6px 6px 8px; gap: 5px; touch-action: manipulation; }
+.table-mobile .ship-skill-card .ship-skill-art { height: 136px; }
+.table-mobile .draft-ship-skill { height: 76px; }
+.table-mobile .draft-ship-skill.tiny { height: 30px; }
 .table-mobile .draft-picks { display: block; overflow-x: auto; max-width: 100%; }
 .table-mobile .terrain-wheel { max-width: 180px; align-self: center; }
 
