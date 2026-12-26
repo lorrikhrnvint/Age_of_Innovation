@@ -10,8 +10,8 @@
 // 图的地址直接写：素材目录里的图都是 webp，这一张是原样的 png，没走 assets.ts 的 assetUrl。
 import { useContext } from "react";
 import {
-    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILLS, SHIP_SKILL_SOURCE, shipSkillDef,
-    type Move, type PlayerState, type RuleError, type ShipOption,
+    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef,
+    type Move, type PlayerState, type RuleError, type ShipOption, type ShipSkillId,
 } from "@aoi/engine/aoi";
 import { PlayContext } from "./specials.tsx";
 import { assetUrl, reportMissing } from "./assets.ts";
@@ -168,26 +168,34 @@ function tileBox(): Hot {
 }
 
 /**
- * 牌上的特殊行动热区：牌最上面那个八边形徽章。
- * 量了 10 块牌的图（686×1418）：徽章左右固定在 15.5%~85.3%，上下因为有的牌上面多一条标题栏，
- * 上边在 3.8%（有标题栏的 8.6%、07 到 14%）下边在 31.6%~41.6%，所以热区取这 10 块的合集。
- * 规则：只有造了船厂才能做，占一个主行动，每个大轮一次
+ * 牌上的特殊行动热区：牌最上面那个橙色八边形徽章。
+ * 按 10 块牌的原图（343×709）实测外框定位：
+ *   - 01 / 06 / 07 / 08：八边形中心在 y = 25.1%
+ *   - 02 / 03 / 04 / 05 / 09 / 10：八边形中心在 y = 20.4%
+ * 横向中心统一在 x = 50.2%，正八边形宽度占牌宽 76.4%（高度按 343/709 折算为 37.0%）。
+ * 规则：只有造了船厂才能做，占一个主行动，每个大轮一次（过去与未来扩展下用过后可花解锁拿掉叉）。
  */
-const TILE_BADGE: Hot = { left: 0.155, top: 0.035, width: 0.7, height: 0.385 };
+const TILE_RATIO = 343 / 709;
+const SKILL_BADGE_LOW = new Set<ShipSkillId>(["01", "06", "07", "08"]);
+const SKILL_BADGE_W = 0.764;
+const SKILL_BADGE_H = SKILL_BADGE_W * TILE_RATIO;
+const SKILL_OCT_POINTS = "29.3,3 70.7,3 97,29.3 97,70.7 70.7,97 29.3,97 3,70.7 3,29.3";
 
-function badgeBox(): Hot {
+function badgeBox(id: ShipSkillId): Hot {
     const t = tileBox();
+    const cx = 0.502;
+    const cy = SKILL_BADGE_LOW.has(id) ? 0.251 : 0.204;
     return {
-        left: t.left + t.width * TILE_BADGE.left,
-        top: t.top + t.height * TILE_BADGE.top,
-        width: t.width * TILE_BADGE.width,
-        height: t.height * TILE_BADGE.height,
+        left: t.left + t.width * (cx - SKILL_BADGE_W / 2),
+        top: t.top + t.height * (cy - SKILL_BADGE_H / 2),
+        width: t.width * SKILL_BADGE_W,
+        height: t.height * SKILL_BADGE_H,
     };
 }
 
-function skillXBox() {
-    const b = badgeBox();
-    const side = b.width * PANEL_W * 0.58;
+function skillXBox(id: ShipSkillId) {
+    const b = badgeBox(id);
+    const side = b.width * PANEL_W * 0.68;
     return {
         left: `${(b.left + b.width / 2) * 100}%`,
         top: `${(b.top + b.height / 2) * 100}%`,
@@ -222,12 +230,12 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
             {/* 船厂技能板块：开局挑的那一块挂在木纹区里（牌上不写字，只看图）；牌上的特殊行动只有造了船厂才能做 */}
             {p?.shipSkill !== undefined && def !== undefined && (
                 <>
-                    <ShipSkillArt id={p.shipSkill} className="ships-skill-tile" style={box(tileBox())} />
+                    <ShipSkillArt id={p.shipSkill} className="ships-skill-tile" style={box(tileBox())} title={def.text} />
                     {skillUsed && (
                         <img
                             className="ship-move-x" src={assetUrl("marker", "x")} alt="本轮已用"
                             title="船厂技能板块上的特殊行动这一轮已经做过了" draggable={false}
-                            style={skillXBox()}
+                            style={skillXBox(p.shipSkill)}
                         />
                     )}
                     {mine && <ShipSkillHot p={p} />}
@@ -276,34 +284,60 @@ export function ShipPanel({ p, compact = false }: { p?: PlayerState; compact?: b
 }
 
 /**
- * 船厂技能板块上的特殊行动（牌最上面那个八边形）：点一下做了。
- * 规则：只有造了船厂才允许做（造好船厂的那一下先拿牌上"1x"的一次性奖励），占一个主行动、每个大轮一次。
- * 只盖一块透明的热区，不画框（和下面"船只移动"那条一样）
+ * 船厂技能板块上的特殊行动（牌最上面那个橙色八边形）：能做时亮起脉冲金边，点按有按下反馈并直接执行；
+ * 本轮已用且手上有解锁（过去与未来扩展）时，直接点按可花 1 个解锁拿掉叉。
  */
 function ShipSkillHot({ p }: { p: PlayerState }) {
     const ctx = useContext(PlayContext);
     const def = shipSkillDef(p);
-    if (def === undefined) return null;
+    if (def === undefined || p.shipSkill === undefined) return null;
     const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
     const error = ctx.check?.(move) ?? "bad-move";
     const built = p.buildingsLeft.shipyard === 0;
     const used = (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
-    const why = error === null ? null
-        // 引擎现在只回 bad-move：船厂没建好、板块没选、这一轮已经用过了，都说清楚为什么
+    const unlock = used
+        ? ctx.legal.find((m) => m.t === "unlock" && m.space.kind === "special" && m.space.source === SHIP_SKILL_SOURCE)
+        : undefined;
+    const canUse = error === null;
+    const canUnlock = !canUse && unlock !== undefined;
+    const clickable = canUse || canUnlock;
+    const why = canUse ? null
         : !built ? "还没有船厂：先把行会升级成船厂（4 工具 6 金币）"
             : used ? "这一轮已经做过了"
                 : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
                     : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
                         : reasonText(error);
-    const tip = why === null
-        ? `${def.text}（占主行动，每个大轮一次）`
-        : `${def.text} —— ${why}`;
+    const actionText = def.text.split("；")[0];
+    const tip = canUnlock
+        ? `${actionText}（本轮已用）：点一下花 1 个解锁拿掉叉，这回合就能再做`
+        : why === null
+            ? `${actionText}（占主行动，每轮一次；点一下执行）`
+            : `${actionText} —— ${why}`;
+    const cls = canUse
+        ? "ship-skill-hot ship-skill-hot-ready"
+        : canUnlock
+            ? "ship-skill-hot ship-skill-hot-unlock"
+            : used
+                ? "ship-skill-hot ship-skill-hot-off ship-skill-hot-used"
+                : "ship-skill-hot ship-skill-hot-off";
     return (
         <button
-            type="button" className={error === null ? "ship-skill-hot" : "ship-skill-hot ship-skill-hot-off"} style={box(badgeBox())}
-            title={tip} aria-label={tip} disabled={error !== null}
-            onClick={(e) => { e.stopPropagation(); ctx.send?.(move); }}
-        />
+            type="button"
+            className={cls}
+            style={box(badgeBox(p.shipSkill))}
+            title={tip}
+            aria-label={tip}
+            disabled={!clickable}
+            onClick={(e) => {
+                e.stopPropagation();
+                if (canUnlock && unlock !== undefined) ctx.send?.(unlock);
+                else if (canUse) ctx.send?.(move);
+            }}
+        >
+            <svg className="ship-skill-oct" viewBox="0 0 100 100" aria-hidden="true">
+                <polygon points={SKILL_OCT_POINTS} />
+            </svg>
+        </button>
     );
 }
 

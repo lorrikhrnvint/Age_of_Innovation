@@ -328,13 +328,35 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .log ul li::before { content: "– "; }
 @keyframes log-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
-/* ---------- 中间：地图 ----------
+/* ---------- 中间：地图 +（船扩）航运列 ----------
    地图（连下面一排行动格）宽高比 1.538：按格子能放下的最大尺寸摆，不滚动。
-   船扩以后地图下面还多一条 3 块公共行动，地图按剩下的高度算宽度 */
-.stage { grid-area: stage; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; container-type: size; }
-/* 船厂面板：贴在规划板左边、和规划板一样高，宽度照原图比例（827×2102，窄窄一条）。
+   船扩时航运面板 + 3 个新增 4 能量行动并排摆在地图右侧（地图和学科栏之间），总高度和地图一样高 */
+.stage {
+    grid-area: stage; min-width: 0; min-height: 0;
+    display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+    container-type: size;
+    --map-ratio: 1.538;
+    --stage-h: min(100cqh, calc(100cqw / var(--map-ratio)));
+}
+.stage.stage-ships {
+    /* 3 个新增 4 能量行动条（2302:427）按基础能量行动同高（0.092 * H）算出的宽度 = 0.496 * H */
+    --ship-col-ratio: 0.496;
+    --stage-h: min(100cqh, calc((100cqw - 10px) / (var(--map-ratio) + var(--ship-col-ratio))));
+}
+.ship-dock-col {
+    flex: none;
+    height: var(--stage-h);
+    width: calc(var(--stage-h) * var(--ship-col-ratio));
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    gap: calc(var(--stage-h) * 0.014);
+}
+/* 船厂面板：放大摆在地图和学科栏中间，和下面 3 个新增能量行动加起来和地图等高。
    自身当尺寸容器，里面的小牌字号用 cqh 写，面板放大缩小时字跟着一起变 */
 .ships-panel { position: relative; height: 100%; min-height: 0; flex: none; aspect-ratio: 827 / 2102; border-radius: 10px; overflow: hidden; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); container-type: size; }
+.ship-dock-col .ships-panel {
+    height: calc(var(--stage-h) * 0.894);
+    width: calc(var(--stage-h) * 0.894 * 827 / 2102);
+}
 .ships-panel-img { display: block; width: 100%; height: 100%; object-fit: fill; }
 .ships-panel-missing { display: none; }
 /* 轨道顶上的小牌：写"箱子 N"，木块压住格子上的数字时看这里 */
@@ -359,25 +381,48 @@ body:has(.aoi-root.table) { overflow: hidden; }
 }
 /* 船厂技能板块（船扩）：开局挑的那一块挂在面板中间的木纹区里（图 343:709） */
 .ships-skill-tile {
-    position: absolute; object-fit: fill; pointer-events: none; z-index: 1;
+    position: absolute; object-fit: fill; z-index: 1;
     border-radius: 4px;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .45));
 }
-/* 牌名：写在牌最下面那块空木纹上，一块深色小牌，读得清又不压牌上的图 */
-/* （现在牌上不写名字了，只留图；这条留着给以后要加标注的地方用） */
-/* 牌上那个八边形特殊行动的热区：不画框，鼠标停上去才亮一点（和"船只移动"那条一样） */
+/* 牌上那个橙色八边形特殊行动按钮：能点时亮起脉冲金边（和别的特殊行动八边形一致），悬停提亮、点按有下压反馈 */
 .ship-skill-hot {
-    position: absolute; z-index: 5; display: block; padding: 0; border: 0; border-radius: 50%;
-    background: transparent; box-shadow: none; cursor: pointer;
+    position: absolute; z-index: 5; display: block; padding: 0; border: 0;
+    background: transparent; cursor: pointer; overflow: visible;
     color: transparent; font: 0/0 var(--sans);
-    transition: background .12s, box-shadow .12s;
+    transition: transform .1s ease;
 }
-.ship-skill-hot:hover, .ship-skill-hot:focus-visible {
-    background: rgba(255, 214, 130, .22); outline: none;
-    box-shadow: inset 0 0 0 2px rgba(255, 236, 190, .55);
+.ship-skill-hot:focus-visible { outline: none; }
+.ship-skill-oct { display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.ship-skill-oct polygon { fill: transparent; stroke: transparent; stroke-width: 0; transition: fill .12s, stroke .12s, stroke-width .12s, filter .12s; }
+.ship-skill-hot-ready .ship-skill-oct polygon {
+    fill: rgba(255, 241, 208, .08); stroke: var(--pick); stroke-width: 5.5;
+    filter: drop-shadow(0 0 6px rgba(255, 241, 208, .85));
+    animation: hot-pulse-svg 1.6s ease-in-out infinite;
 }
-.ship-skill-hot-off { cursor: not-allowed; background: transparent; box-shadow: none; }
-.ship-skill-hot-off:hover { background: transparent; box-shadow: none; }
+.ship-skill-hot-ready:hover, .ship-skill-hot-ready:focus-visible { transform: scale(1.03); }
+.ship-skill-hot-ready:hover .ship-skill-oct polygon,
+.ship-skill-hot-ready:focus-visible .ship-skill-oct polygon {
+    fill: rgba(255, 241, 208, .24); stroke-width: 7; animation: none;
+    filter: drop-shadow(0 0 10px rgba(255, 241, 208, .95));
+}
+.ship-skill-hot-ready:active { transform: scale(.94); }
+.ship-skill-hot-ready:active .ship-skill-oct polygon { fill: rgba(255, 241, 208, .42); stroke-width: 7.5; }
+/* 已用过但手上有解锁（过去与未来扩展）：虚线金边提示可直接点按解锁 */
+.ship-skill-hot-unlock .ship-skill-oct polygon {
+    fill: rgba(255, 214, 130, .1); stroke: var(--pick); stroke-width: 5.5; stroke-dasharray: 12 6;
+    filter: drop-shadow(0 0 6px rgba(255, 232, 175, .85));
+    animation: hot-pulse-svg 1.6s ease-in-out infinite;
+}
+.ship-skill-hot-unlock:hover, .ship-skill-hot-unlock:focus-visible { transform: scale(1.03); }
+.ship-skill-hot-unlock:hover .ship-skill-oct polygon,
+.ship-skill-hot-unlock:focus-visible .ship-skill-oct polygon {
+    fill: rgba(255, 214, 130, .28); stroke-dasharray: none; stroke-width: 7; animation: none;
+}
+.ship-skill-hot-unlock:active { transform: scale(.94); }
+.ship-skill-hot-off { cursor: not-allowed; }
+.ship-skill-hot-off .ship-skill-oct polygon { fill: rgba(12, 18, 24, .32); stroke: rgba(0, 0, 0, .22); stroke-width: 2; }
+.ship-skill-hot-used .ship-skill-oct polygon { fill: transparent; stroke: transparent; stroke-width: 0; }
 /* 开局挑船厂技能板块：5 块牌并排，点一块就挂到自己面板上 */
 .ship-skill-pick { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .ship-skill-pick li { display: flex; flex: 1 1 130px; min-width: 0; }
@@ -431,8 +476,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .ship-move-x { position: absolute; z-index: 6; pointer-events: none; opacity: .92; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .6)); }
 /* 4 箱那一格拆成左右两半（左：拿 1 艘帆船；右：拿掉船只移动上的叉） */
 .ship-hot-half { border-radius: 7px; }
-.map-wrap { position: relative; width: min(100cqw, calc(100cqh * 1.538)); }
-.stage:has(.extrarow) .map-wrap { width: min(100cqw, calc((100cqh - 11.4cqh) * 1.538)); }
+.map-wrap { position: relative; flex: none; width: calc(var(--stage-h) * var(--map-ratio)); }
 .mapboard { display: block; width: 100%; height: auto; border-radius: 10px; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); }
 .hex-cell { cursor: pointer; }
 .hex-cell:hover image { filter: brightness(1.15) saturate(1.1); }
@@ -551,13 +595,16 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .track-step:focus-visible { outline: none; }
 .slot-x { position: absolute; width: 40%; right: 7%; top: 50%; transform: translateY(-50%); }
 
-/* 船扩：主版图下面那一排公共行动（ExtraActions.tsx）。三个行动画在一整条板件上，用原图、不抠图。
-   比最早那版放大一档（10.8 → 12.8cqh），地图那一行会让出这点高度 */
-/* 船扩的额外公共行动那一排：高度定大小（宽度跟图片比例走），缩到原来的 85%（原来是 12.8cqh → 现在 10.88cqh） */
-.extrarow { height: 10.88cqh; display: flex; align-items: center; justify-content: center; margin-top: 0.4cqh; }
+/* 船扩：航运面板下面那一排 3 个新增 4 能量行动（ExtraActions.tsx），高度与地图底部的 6 个基础能量行动对齐（0.092 * H） */
+.extrarow {
+    flex: none;
+    height: calc(var(--stage-h) * 0.092);
+    width: calc(var(--stage-h) * 0.092 * 2302 / 427);
+    display: flex; align-items: center; justify-content: center;
+}
 /* 一条板件图；宽度跟着图片比例走（2302 : 427），三个透明热区按百分比盖在上面 */
-.extrarow .extra-board { position: relative; height: 100%; display: flex; align-items: center; }
-.extrarow .extra-board > .art { height: 100%; width: auto; display: block; }
+.extrarow .extra-board { position: relative; width: 100%; height: 100%; display: flex; align-items: center; }
+.extrarow .extra-board > .art { width: 100%; height: 100%; object-fit: fill; display: block; }
 /* 热区本身还是透明的（框子由"能做"的亮框来画），鼠标移上去那一组稍微亮一点 */
 .extrarow .extra-slot {
     position: absolute; top: 4%; height: 92%; padding: 0; border: 0; border-radius: 8px; background: none;
@@ -1552,10 +1599,12 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .actions .btn-wrap, .table-mobile .actions .prompt-buttons-wrap .btn { height: auto; min-height: 32px; }
 
 /* 地图：撑满屏宽，按宽度缩放（桌面上是按格子大小算的，这里没有固定高度） */
-.table-mobile .stage { display: block; container-type: normal; }
+.table-mobile .stage { display: flex; flex-direction: column; gap: 8px; container-type: normal; }
 .table-mobile .map-wrap { width: 100%; height: auto; aspect-ratio: auto; }
-/* 手机版：主版图下面那一排公共行动按屏宽缩放，高度写成固定值（手机上不套 cqh） */
-.table-mobile .extrarow { height: 54px; margin: 6px auto 0; gap: 7px; }
+/* 手机版：航运面板与 3 个新增能量行动排在地图下面 */
+.table-mobile .ship-dock-col { width: 100%; height: auto; gap: 8px; }
+.table-mobile .ship-dock-col .ships-panel { width: min(260px, 66vw); height: calc(min(260px, 66vw) * 2102 / 827); }
+.table-mobile .ship-dock-col .extrarow { width: min(380px, 100%); height: auto; aspect-ratio: 2302 / 427; margin: 0 auto; }
 /* 手机版：船扩面板照样贴在规划板左边（那一组撑满一行，按宽高比 2.3007 算高，两块还是等高） */
 .table-mobile .pboard { container-type: normal; }
 .table-mobile .pboard-pair { grid-column: 1 / -1; height: auto; display: flex; aspect-ratio: 2.3007; }

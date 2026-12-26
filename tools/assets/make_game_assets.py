@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -931,6 +932,89 @@ def read_diy_palace_page() -> Image.Image | None:
     return jpegs[7].convert("RGBA")
 
 
+def recolor_shipyard_river(img: Image.Image) -> Image.Image:
+    """把船扩面板里船坞那一栏的近黑深蓝底 (#001E29) 换成和地图河流一致的青蓝河水底色，
+    避免深色棋子（尤其是沼泽黑色船坞）叠在黑底上看不清。保留栏内所有图标与描边抗锯齿。"""
+    out = img.convert("RGBA")
+    w, h = out.size
+    x0, y0 = round(206 * w / 827), round(1057 * h / 2102)
+    x1, y1 = round(402 * w / 827), round(1753 * h / 2102)
+    rw, rh = x1 - x0, y1 - y0
+    if rw <= 0 or rh <= 0:
+        return out
+
+    px = out.load()
+    # 第一遍：定位原底色 #001E29 = RGB(0, 30, 41) 的像素，并用连通域过滤掉数字 4/6 描边里的零星深蓝噪点
+    cand = [[False] * rw for _ in range(rh)]
+    for dy in range(rh):
+        y = y0 + dy
+        row = cand[dy]
+        for dx in range(rw):
+            r, g, b, a = px[x0 + dx, y]
+            if a > 200 and r <= 14 and 20 <= g <= 44 and 30 <= b <= 56 and (b - r) >= 26 and (g - r) >= 16:
+                row[dx] = True
+
+    bg = [[False] * rw for _ in range(rh)]
+    seen = [[False] * rw for _ in range(rh)]
+    for sy in range(rh):
+        for sx in range(rw):
+            if not cand[sy][sx] or seen[sy][sx]:
+                continue
+            comp: list[tuple[int, int]] = []
+            stack = [(sx, sy)]
+            seen[sy][sx] = True
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < rw and 0 <= ny < rh and cand[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True
+                        stack.append((nx, ny))
+            if len(comp) >= 30:
+                for cx, cy in comp:
+                    bg[cy][cx] = True
+
+    # 第二遍：替换底色并在 2px 边缘做线性去底换色（避免图标白边/黑边留下深蓝锯齿）
+    for dy in range(rh):
+        y = y0 + dy
+        for dx in range(rw):
+            x = x0 + dx
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            is_bg = bg[dy][dx]
+            if not is_bg:
+                near = False
+                for ny in range(max(0, dy - 2), min(rh, dy + 3)):
+                    nrow = bg[ny]
+                    for nx in range(max(0, dx - 2), min(rw, dx + 3)):
+                        if nrow[nx]:
+                            near = True
+                            break
+                    if near:
+                        break
+                if not near:
+                    continue
+
+            # 地图河流中位色约为 RGB(74, 149, 156) (#4A959C)：河心略亮、两岸略深，带轻微水波纹
+            u = abs(2.0 * dx / rw - 1.0)
+            wave = math.sin(dy * 0.045 + math.sin(dx * 0.05) * 1.4) * 3.0 + math.sin(dy * 0.11 - dx * 0.03) * 1.5
+            tr = 80.0 - 18.0 * u * u + wave
+            tg = 160.0 - 28.0 * u * u + wave * 1.1
+            tb = 166.0 - 25.0 * u * u + wave
+
+            if is_bg:
+                px[x, y] = (max(0, min(255, round(tr))), max(0, min(255, round(tg))), max(0, min(255, round(tb))), a)
+            elif g > r and b > g and r < 245:
+                w_bg = min(1.0 - r / 255.0, (g - r) / 28.0, (b - r) / 38.0)
+                if w_bg > 0.02:
+                    nr = max(0, min(255, round(r + w_bg * tr)))
+                    ng = max(0, min(255, round(g + w_bg * (tg - 30.0))))
+                    nb = max(0, min(255, round(b + w_bg * (tb - 41.0))))
+                    px[x, y] = (nr, ng, nb, a)
+    return out
+
+
 def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
     """从 素材/船扩内容/ 生成船扩的全部面板、船厂技能、创新、能力、奖励、计分与公共行动图（目录不存在时跳过）"""
     if not SHIPS_DIR.is_dir():
@@ -940,7 +1024,7 @@ def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing:
     panel_src = SHIPS_DIR / "船扩面板.png"
     if panel_src.is_file():
         with Image.open(panel_src) as img:
-            img.convert("RGBA").save(made_png / "shipsPanel.png", "PNG", optimize=True)
+            recolor_shipyard_river(img).save(made_png / "shipsPanel.png", "PNG", optimize=True)
     else:
         missing.append("board/shipsPanel.png（素材/船扩内容/船扩面板.png）")
 

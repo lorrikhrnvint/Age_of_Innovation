@@ -12,7 +12,6 @@ import { describeBundle, factionTitle, factionVersionTag, innovationTitle, palac
 import { AnyBookIcon, BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon } from "./icons.tsx";
 import { BOOK_NAME, CITY_TILE_LABEL, LIBELLAS_TILE_LABEL, competencyLabel, STRUCTURE_NAME, TERRAIN_NAME, bonusTileLabel, factionName, reasonText } from "./labels.ts";
 import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, ScholarIcon, pieceSprite } from "./pieces.tsx";
-import { ShipPanel } from "./ShipPanel.tsx";
 
 // 规划板的图是 1400 × 734 像素，7 块规划板的排法一样。下面的坐标都是在图上量的，
 // 叠在图上的 SVG 用同样的坐标系（viewBox），所以图怎么缩放，棋子都摆在对的地方。
@@ -101,8 +100,6 @@ interface Props {
     round: number;
     /** 下一轮收入阶段拿到的帆船数（PlayerList 的 nextIncomeShips；帆船不在资源包里，要单独传） */
     ships: number;
-    /** 这局是否启用船扩（考虑老存档 contractVersion <= 51） */
-    shipsEnabled?: boolean;
 }
 
 /**
@@ -111,8 +108,7 @@ interface Props {
  * 板子右边两栏：当前拥有（资源、板块、附楼）和供应区（还没拿到的学者、还没建的桥，蜻蜓人还没拿的专属能力板块）。
  * 分数和收入在左边的玩家卡片上
  */
-export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus, round, ships, shipsEnabled }: Props) {
-    const showShips = shipsEnabled ?? (options.ships !== false);
+export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus, round, ships }: Props) {
     const color = TERRAIN_COLOR[p.homeTerrain];
     const bg = assetUrl("planning", p.planning);
     const notchClip = useId();
@@ -129,11 +125,8 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <strong>{name}</strong>{isMe && <em>你</em>}
                 <span>的规划板（{factionName(p.faction)}{factionVersionTag(p.faction, options)}，家园地形{TERRAIN_NAME[p.homeTerrain]}）</span>
             </p>
-            {/* 船扩面板 + 规划板：并排、严丝合缝等高（高度按"这一块还剩多宽"算，窗口 / 抽屉放大时一起放大）。
-                没开船扩（options.ships 写了 false）的局没有这块面板，规划板自己占满这一块（.pboard-pair.solo） */}
-            <div className={showShips ? "pboard-pair" : "pboard-pair solo"}>
-                {/* 船厂面板：贴在每块规划板左边、和规划板一样高（点开哪位就跟着显示哪位） */}
-                {showShips && <ShipPanel p={p} />}
+            {/* 规划板独占这一块（船扩的航运面板放大摆在地图和右侧学科栏之间，见 Table.tsx） */}
+            <div className="pboard-pair solo">
                 <svg className="pboard-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={boardSummary(p)}>
                 <image href={bg} x={0} y={0} width={W} height={H} onError={() => reportMissing(bg)} />
 

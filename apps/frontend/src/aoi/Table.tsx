@@ -25,6 +25,7 @@ import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } fr
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
+import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
 import { TableThemeButton } from "../app/WinterTheme.tsx";
@@ -449,8 +450,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
+    const shipsOn = shipsOf(state);
     const stage = (
-        <main className="stage">
+        <main className={shipsOn ? "stage stage-ships" : "stage"}>
             <div className="map-wrap">
                 <MapBoard
                     geo={geo} state={state} name={name}
@@ -485,9 +487,13 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     />
                 )}
             </div>
-            {/* 船扩：主版图下面那一排新的公共行动（4 能量一块，和版图上的能动格一个规则）。没开船扩的局没有这一条 */}
-            {shipsOf(state)
-                && <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />}
+            {/* 船扩：航运面板放大放到地图和右侧学科栏中间，3 个新增 4 能量行动缩到和基础能量行动一样大放在航运面板下面，总高与地图对齐 */}
+            {shipsOn && (
+                <div className="ship-dock-col">
+                    <ShipPanel p={viewedPlayer} />
+                    <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
+                </div>
+            )}
         </main>
     );
 
@@ -542,7 +548,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     // 抽屉左边那块：开局时是选组合 / 轮抽，之后是正在看的那位玩家的规划板
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
         ? <SetupPanel state={state} actor={actor} name={name} send={send} />
-        : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options} shipsEnabled={shipsOf(state)}
+        : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
             income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
             ships={nextIncomeShips(state, viewedPlayer)} />;
 

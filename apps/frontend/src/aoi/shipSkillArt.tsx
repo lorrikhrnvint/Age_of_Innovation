@@ -10,12 +10,12 @@ export function shipSkillUrl(id: ShipSkillId): string {
 }
 
 /** 一块牌的图（不传 style 时宽度撑满父元素） */
-export function ShipSkillArt({ id, className, style }: { id: ShipSkillId; className?: string; style?: CSSProperties }) {
+export function ShipSkillArt({ id, className, style, title }: { id: ShipSkillId; className?: string; style?: CSSProperties; title?: string }) {
     return (
         <img
             className={className === undefined ? "ship-skill-art" : `ship-skill-art ${className}`}
             style={style}
-            src={shipSkillUrl(id)} alt={`船厂技能板块 ${id}`} draggable={false}
+            src={shipSkillUrl(id)} alt={`船厂技能板块 ${id}`} title={title} draggable={false}
         />
     );
 }
