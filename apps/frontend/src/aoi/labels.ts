@@ -234,6 +234,42 @@ export const PALACE_TILE_EFFECT_DIY: Partial<Record<PalaceTileId, string>> = {
     15: PALACE_TILE_EFFECT[15].replace("2 把免费铲子", "3 把免费铲子"),
 };
 
+/** 宫殿板块的简短中文名（带编号），用于终局卡片等紧凑空间展示 */
+const PALACE_TILE_SHORT: Record<PalaceTileId, string> = {
+    1: "2工具",
+    2: "2铲建房",
+    3: "学校变行会",
+    4: "工坊升行会",
+    5: "免费能力",
+    6: "学科+2",
+    7: "pass学校分",
+    8: "6能组城",
+    9: "飞行",
+    10: "12能2书",
+    11: "免费城市",
+    12: "工坊+2分",
+    13: "行会+3分",
+    14: "跨河组城",
+    15: "2铲2桥2书",
+    16: "任意放行会",
+    17: "10分",
+    18: "学科每级1分",
+    19: "pass城市分",
+    20: "1学者学科+4",
+};
+
+const PALACE_TILE_SHORT_DIY: Partial<Record<PalaceTileId, string>> = {
+    2: "2铲/航行+1",
+    6: "学科+3",
+    15: "3铲2桥2书",
+};
+
+/** 宫殿板块短名：例如 "#9 飞行" */
+export function palaceShortName(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
+    const short = (options.diyTiles === true ? PALACE_TILE_SHORT_DIY[id] : undefined) ?? PALACE_TILE_SHORT[id];
+    return short ? `#${id} ${short}` : `#${id}`;
+}
+
 /** 宫殿板块的效果：开了"DIY 平衡"用 DIY 版，没开用官方的 */
 export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
     return (options.diyTiles === true ? PALACE_TILE_EFFECT_DIY[id] : undefined) ?? PALACE_TILE_EFFECT[id];

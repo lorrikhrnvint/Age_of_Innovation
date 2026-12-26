@@ -1,13 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
     CHRONO_PENALTY, DISCIPLINES, SCIENCE_SCORE_POINTS, chronoHexesOf, largestArea, rankPoints, resourceValue,
-    type FinalScore, type GameState, type Seat,
+    type BonusTileId, type FinalScore, type GameState, type Seat,
 } from "@aoi/engine/aoi";
+import { bonusArt, palaceArt } from "./assets.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
+import { palaceTitle } from "./describe.ts";
 import type { LogEntry } from "./GameLog.tsx";
 import { computeGameStats, type BuildingCurveKind, type CurveSeries, type GameStats, type StatRow } from "./gameStats.ts";
-import { DISCIPLINE_NAME, factionName } from "./labels.ts";
-import { FactionToken } from "./pieces.tsx";
+import { DISCIPLINE_NAME, TERRAIN_NAME, bonusTileLabel, factionName } from "./labels.ts";
+import { Art, FactionToken } from "./pieces.tsx";
 
 /** 计分表上的一行：引擎算好的终局分，加上名次 */
 interface Row {
@@ -31,6 +33,13 @@ export function winnerText(scores: FinalScore[], name: (seat: Seat) => string): 
     return `${names} ${top.length > 1 ? "并列第一" : "获胜"}，${top[0].score.total} 分`;
 }
 
+/** 玩家开局拿到的回合奖励板块（轮抽从 draft.picks 取，固定组合从 setupSets 取） */
+function openingBonusTile(state: GameState, seat: Seat): BonusTileId | null {
+    const draftPick = state.board.draft?.picks[seat]?.bonusTile ?? null;
+    if (draftPick !== null) return draftPick;
+    return state.board.setupSets.find((s) => s.takenBy === seat)?.bonusTile ?? null;
+}
+
 type SheetTab = "scores" | "stats" | "curve";
 
 interface Props {
@@ -50,10 +59,13 @@ interface Props {
 export function FinalScoreSheet({ state, name, log, onClose }: Props) {
     const ref = useRef<HTMLDialogElement>(null);
     const [tab, setTab] = useState<SheetTab>("scores");
+    const [footOpen, setFootOpen] = useState(false);
     useEffect(() => {
         const dialog = ref.current;
         if (dialog && !dialog.open) dialog.showModal();
     }, []);
+    // 切换 tab 时收起手机端展开的说明条
+    useEffect(() => { setFootOpen(false); }, [tab]);
 
     const scores = state.finalScores ?? [];
     // 过去与未来扩展：时间旅行板块扣分单独一列（没开扩展的局没有这一项）
@@ -78,13 +90,54 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
         { id: "curve", label: "数值曲线" },
     ];
 
+    const footNote = (
+        <>
+            {tab === "scores" && (
+                <>
+                    最大区域：自己互相够得着的建筑连成一片，按最大那片的座数排名，18 / 12 / 6 分。
+                    学科：每门按等级排名，8 / 4 / 2 分，0 级不算。并列的平分，向下取整。
+                    剩余资源：金币、工具、书、学者、碗 III 的能量各算 1 金币，5 金币 1 分。
+                    {chrono && ` 时间旅行：版图上每个还放着自己学者的时间旅行板块扣 ${CHRONO_PENALTY} 分。`}
+                    {neutral !== null && (
+                        <>
+                            {" "}双人局：中立派系也一起排名，但自己不得分。它的最大区域 {neutral.area} 座；
+                            学科 {DISCIPLINES.map((d) => `${DISCIPLINE_NAME[d]} ${neutral.science[d]} 级`).join("，")}。
+                        </>
+                    )}
+                </>
+            )}
+            {tab === "stats" && (
+                stats.hasLog
+                    ? "按终局名次从左到右排列；每项数据高者以金色高亮。点击带虚线的统计项可查看说明。所有数据由本局完整日志精确统计。"
+                    : "当前页面没有完整对局日志，仅展示终局版面可统计的项目。"
+            )}
+            {tab === "curve" && (
+                stats.hasLog
+                    ? "切换查看每轮全员 pass 结算后的分数曲线（虚线段为终局计分加成）及各类建筑数量变化曲线。悬停或点击节点查看明细，点击图例或表格行可高亮单人曲线。"
+                    : "当前页面没有完整对局日志，仅展示开局与终局数据。"
+            )}
+        </>
+    );
+
+    const footLabel = tab === "scores" ? "计分说明" : tab === "stats" ? "统计说明" : "曲线说明";
+
     return (
         <dialog ref={ref} className="finalsheet" aria-labelledby="finalsheet-title" onClose={onClose}>
             <header className="finalsheet-head">
                 <div className="finalsheet-head-top">
-                    <div>
-                        <h2 id="finalsheet-title">终局结算</h2>
-                        <p className="finalsheet-winner">{winnerText(scores, name)}</p>
+                    <div className="finalsheet-title-row">
+                        <div>
+                            <h2 id="finalsheet-title">终局结算</h2>
+                            <p className="finalsheet-winner">{winnerText(scores, name)}</p>
+                        </div>
+                        <button
+                            type="button"
+                            className="finalsheet-close"
+                            onClick={() => ref.current?.close()}
+                            aria-label="收起终局结算"
+                        >
+                            ×
+                        </button>
                     </div>
                     <div className="finalsheet-tabs" role="tablist" aria-label="终局页面切换">
                         {tabs.map((t) => (
@@ -103,89 +156,200 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                 </div>
             </header>
 
-            <div className="finalsheet-body" role="tabpanel">
+            <div className={tab === "stats" ? "finalsheet-body finalsheet-body-stats" : "finalsheet-body"} role="tabpanel">
                 {tab === "scores" && (
-                    <table className="finalsheet-table">
-                        <thead>
-                            <tr>
-                                <th scope="col" className="finalsheet-rank">名次</th>
-                                <th scope="col" className="finalsheet-who">玩家</th>
-                                <th scope="col">游戏中</th>
-                                <th scope="col">最大区域</th>
-                                <th scope="col">学科</th>
-                                <th scope="col">剩余资源</th>
-                                {chrono && <th scope="col">时间旅行</th>}
-                                <th scope="col">总分</th>
-                            </tr>
-                        </thead>
-                        <tbody>
+                    <>
+                        <div className="finalsheet-table-wrap">
+                            <table className="finalsheet-table">
+                                <thead>
+                                    <tr>
+                                        <th scope="col" className="finalsheet-rank">名次</th>
+                                        <th scope="col" className="finalsheet-who">玩家</th>
+                                        <th scope="col" className="finalsheet-setup">开局配置</th>
+                                        <th scope="col">游戏中</th>
+                                        <th scope="col">最大区域</th>
+                                        <th scope="col">学科</th>
+                                        <th scope="col">剩余资源</th>
+                                        {chrono && <th scope="col">时间旅行</th>}
+                                        <th scope="col">总分</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {rows.map(({ score, rank }) => {
+                                        const p = state.players[score.seat];
+                                        const color = TERRAIN_COLOR[p.homeTerrain];
+                                        const part = (key: string) => score.breakdown[key] ?? 0;
+                                        const scored = DISCIPLINES.filter((d) => sciencePoints[d][p.seat] > 0);
+                                        const openBonus = openingBonusTile(state, p.seat);
+                                        const openBonusInfo = openBonus !== null ? bonusTileLabel(openBonus, state.options) : null;
+                                        return (
+                                            <tr key={score.seat} className={rank === 1 ? "finalsheet-top" : undefined} style={{ ["--seat" as string]: color }}>
+                                                <td className="finalsheet-rank num">{rank}</td>
+                                                <th scope="row" className="finalsheet-who">
+                                                    <span className="finalsheet-player">
+                                                        <b>{name(p.seat)}</b>
+                                                    </span>
+                                                </th>
+                                                <td className="finalsheet-setup">
+                                                    <div className="finalsheet-setup-wrap">
+                                                        <div className="finalsheet-setup-info">
+                                                            <span className="finalsheet-setup-faction">{factionName(p.faction)}</span>
+                                                            <span className="fs-score-card-terrain">
+                                                                <i className="fs-terrain-dot" style={{ background: color }} aria-hidden />
+                                                                <span>{TERRAIN_NAME[p.homeTerrain]}</span>
+                                                            </span>
+                                                        </div>
+                                                        <div className="finalsheet-setup-tiles">
+                                                            {p.palaceTile !== null ? (
+                                                                <Art
+                                                                    kind={palaceArt(state.options, p.palaceTile)}
+                                                                    id={p.palaceTile}
+                                                                    alt={palaceTitle(p.palaceTile, state.options)}
+                                                                    className="fs-tile-palace"
+                                                                />
+                                                            ) : (
+                                                                <span className="fs-tile-none">无宫殿</span>
+                                                            )}
+                                                            {openBonus !== null && openBonusInfo && (
+                                                                <Art
+                                                                    kind={bonusArt(state.options, openBonus)}
+                                                                    id={openBonus}
+                                                                    alt={`开局回合奖励：${openBonusInfo.text}`}
+                                                                    className="fs-tile-bonus"
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                                <td><Points n={part("game")} /></td>
+                                                <td><Points n={part("area")} plus detail={`最大一片 ${largestArea(state, p.seat)} 座`} /></td>
+                                                <td>
+                                                    <Points
+                                                        n={part("science")} plus
+                                                        detail={scored.length === 0 ? "没有学科得分" : scored.map((d) => `${DISCIPLINE_NAME[d]} ${p.science[d]} 级 +${sciencePoints[d][p.seat]}`).join("，")}
+                                                    />
+                                                </td>
+                                                <td><Points n={part("resources")} plus detail={`折合 ${resourceValue(p)} 金币`} /></td>
+                                                {chrono && <td><Points n={part("chrono")} detail={`版图上还有 ${chronoHexesOf(state, p.seat).length} 个`} /></td>}
+                                                <td className="finalsheet-total num">{score.total}</td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                        <ul className="finalsheet-cards" aria-label="终局计分卡片">
                             {rows.map(({ score, rank }) => {
                                 const p = state.players[score.seat];
                                 const color = TERRAIN_COLOR[p.homeTerrain];
                                 const part = (key: string) => score.breakdown[key] ?? 0;
                                 const scored = DISCIPLINES.filter((d) => sciencePoints[d][p.seat] > 0);
+                                const areaDetail = `最大一片 ${largestArea(state, p.seat)} 座`;
+                                const sciDetail = scored.length === 0
+                                    ? "没有学科得分"
+                                    : scored.map((d) => `${DISCIPLINE_NAME[d]} ${p.science[d]}级 +${sciencePoints[d][p.seat]}`).join("，");
+                                const resDetail = `折合 ${resourceValue(p)} 金币`;
+                                const openBonus = openingBonusTile(state, p.seat);
+                                const openBonusInfo = openBonus !== null ? bonusTileLabel(openBonus, state.options) : null;
                                 return (
-                                    <tr key={score.seat} className={rank === 1 ? "finalsheet-top" : undefined} style={{ ["--seat" as string]: color }}>
-                                        <td className="finalsheet-rank num">{rank}</td>
-                                        <th scope="row" className="finalsheet-who">
-                                            <span className="finalsheet-player">
-                                                <FactionToken faction={p.faction} name={factionName(p.faction)} color={color} size={34} />
-                                                <span>
-                                                    <b>{name(p.seat)}</b>
-                                                    <small>{factionName(p.faction)}</small>
-                                                </span>
-                                            </span>
-                                        </th>
-                                        <td><Points n={part("game")} /></td>
-                                        <td><Points n={part("area")} plus detail={`最大一片 ${largestArea(state, p.seat)} 座`} /></td>
-                                        <td>
-                                            <Points
-                                                n={part("science")} plus
-                                                detail={scored.length === 0 ? "没有学科得分" : scored.map((d) => `${DISCIPLINE_NAME[d]} ${p.science[d]} 级 +${sciencePoints[d][p.seat]}`).join("，")}
-                                            />
-                                        </td>
-                                        <td><Points n={part("resources")} plus detail={`折合 ${resourceValue(p)} 金币`} /></td>
-                                        {chrono && <td><Points n={part("chrono")} detail={`版图上还有 ${chronoHexesOf(state, p.seat).length} 个`} /></td>}
-                                        <td className="finalsheet-total num">{score.total}</td>
-                                    </tr>
+                                    <li
+                                        key={score.seat}
+                                        className={rank === 1 ? "fs-score-card finalsheet-top" : "fs-score-card"}
+                                        style={{ ["--seat" as string]: color }}
+                                    >
+                                        <div className="fs-score-card-head">
+                                            <span className="fs-score-card-rank num">#{rank}</span>
+                                            <div className="fs-score-card-who">
+                                                <b>{name(p.seat)}</b>
+                                            </div>
+                                            <div className="fs-score-card-total">
+                                                <b className="num">{score.total}</b>
+                                                <span>分</span>
+                                            </div>
+                                        </div>
+                                        <dl className="fs-score-card-grid">
+                                            <div className="fs-score-card-item">
+                                                <dt>游戏中</dt>
+                                                <dd><Points n={part("game")} /></dd>
+                                            </div>
+                                            <div className="fs-score-card-item">
+                                                <dt>最大区域</dt>
+                                                <dd><Points n={part("area")} plus detail={areaDetail} /></dd>
+                                            </div>
+                                            <div className="fs-score-card-item">
+                                                <dt>学科</dt>
+                                                <dd><Points n={part("science")} plus detail={sciDetail} /></dd>
+                                            </div>
+                                            <div className="fs-score-card-item">
+                                                <dt>剩余资源</dt>
+                                                <dd><Points n={part("resources")} plus detail={resDetail} /></dd>
+                                            </div>
+                                            {chrono && (
+                                                <div className="fs-score-card-item fs-score-card-item-full">
+                                                    <dt>时间旅行</dt>
+                                                    <dd><Points n={part("chrono")} detail={`版图上还有 ${chronoHexesOf(state, p.seat).length} 个`} /></dd>
+                                                </div>
+                                            )}
+                                        </dl>
+                                        <div className="fs-score-card-meta">
+                                            <dl className="fs-score-card-meta-info">
+                                                <div className="fs-score-card-meta-item">
+                                                    <dt>种族</dt>
+                                                    <dd>{factionName(p.faction)}</dd>
+                                                </div>
+                                                <div className="fs-score-card-meta-item">
+                                                    <dt>地形</dt>
+                                                    <dd className="fs-score-card-terrain">
+                                                        <i className="fs-terrain-dot" style={{ background: color }} aria-hidden />
+                                                        <span>{TERRAIN_NAME[p.homeTerrain]}</span>
+                                                    </dd>
+                                                </div>
+                                            </dl>
+                                            <div className="fs-score-card-meta-tiles">
+                                                {p.palaceTile !== null ? (
+                                                    <Art
+                                                        kind={palaceArt(state.options, p.palaceTile)}
+                                                        id={p.palaceTile}
+                                                        alt={palaceTitle(p.palaceTile, state.options)}
+                                                        className="fs-tile-palace"
+                                                    />
+                                                ) : (
+                                                    <span className="fs-tile-none">无宫殿</span>
+                                                )}
+                                                {openBonus !== null && openBonusInfo && (
+                                                    <Art
+                                                        kind={bonusArt(state.options, openBonus)}
+                                                        id={openBonus}
+                                                        alt={`开局回合奖励：${openBonusInfo.text}`}
+                                                        className="fs-tile-bonus"
+                                                    />
+                                                )}
+                                            </div>
+                                        </div>
+                                    </li>
                                 );
                             })}
-                        </tbody>
-                    </table>
+                        </ul>
+                    </>
                 )}
 
                 {tab === "stats" && <StatsTable state={state} name={name} stats={stats} />}
                 {tab === "curve" && <ScoreCurveView state={state} name={name} stats={stats} />}
             </div>
 
-            <footer className="finalsheet-foot">
-                <p>
-                    {tab === "scores" && (
-                        <>
-                            最大区域：自己互相够得着的建筑连成一片，按最大那片的座数排名，18 / 12 / 6 分。
-                            学科：每门按等级排名，8 / 4 / 2 分，0 级不算。并列的平分，向下取整。
-                            剩余资源：金币、工具、书、学者、碗 III 的能量各算 1 金币，5 金币 1 分。
-                            {chrono && ` 时间旅行：版图上每个还放着自己学者的时间旅行板块扣 ${CHRONO_PENALTY} 分。`}
-                            {neutral !== null && (
-                                <>
-                                    {" "}双人局：中立派系也一起排名，但自己不得分。它的最大区域 {neutral.area} 座；
-                                    学科 {DISCIPLINES.map((d) => `${DISCIPLINE_NAME[d]} ${neutral.science[d]} 级`).join("，")}。
-                                </>
-                            )}
-                        </>
-                    )}
-                    {tab === "stats" && (
-                        stats.hasLog
-                            ? "按终局名次从左到右排列；每项数据高者以金色高亮。所有数据由本局完整日志精确统计。"
-                            : "当前页面没有完整对局日志，仅展示终局版面可统计的项目。"
-                    )}
-                    {tab === "curve" && (
-                        stats.hasLog
-                            ? "左侧切换查看每轮全员 pass 结算后的分数曲线（虚线段为终局计分加成）及各类建筑数量变化曲线。悬停或点击节点查看明细，点击图例或表格行可高亮单人曲线。"
-                            : "当前页面没有完整对局日志，仅展示开局与终局数据。"
-                    )}
-                </p>
-                <button type="button" className="btn btn-primary" onClick={() => ref.current?.close()}>收起，看版图</button>
+            <footer className={footOpen ? "finalsheet-foot is-note-open" : "finalsheet-foot"}>
+                <p className="finalsheet-foot-note">{footNote}</p>
+                <div className="finalsheet-foot-bar">
+                    <button
+                        type="button"
+                        className="finalsheet-note-toggle"
+                        aria-expanded={footOpen}
+                        onClick={() => setFootOpen((v) => !v)}
+                    >
+                        {footLabel} {footOpen ? "▴" : "▾"}
+                    </button>
+                    <button type="button" className="btn btn-primary" onClick={() => ref.current?.close()}>收起，看版图</button>
+                </div>
             </footer>
         </dialog>
     );
@@ -219,6 +383,8 @@ function bestIndexSet(row: StatRow): Set<number> {
 }
 
 function StatsTable({ state, name, stats }: { state: GameState; name: (seat: Seat) => string; stats: GameStats }) {
+    const [openHint, setOpenHint] = useState<string | null>(null);
+    const toggleHint = (id: string) => setOpenHint((cur) => (cur === id ? null : id));
     return (
         <div className="fs-stats-wrap">
             <table className="fs-stats-table">
@@ -244,7 +410,13 @@ function StatsTable({ state, name, stats }: { state: GameState; name: (seat: Sea
                 </thead>
                 <tbody>
                     {stats.sections.map((sec) => (
-                        <StatSectionRows key={sec.id} sec={sec} colSpan={stats.seats.length + 1} />
+                        <StatSectionRows
+                            key={sec.id}
+                            sec={sec}
+                            colSpan={stats.seats.length + 1}
+                            openHint={openHint}
+                            onToggleHint={toggleHint}
+                        />
                     ))}
                 </tbody>
             </table>
@@ -252,11 +424,20 @@ function StatsTable({ state, name, stats }: { state: GameState; name: (seat: Sea
     );
 }
 
-function StatSectionRows({ sec, colSpan }: { sec: GameStats["sections"][number]; colSpan: number }) {
+function StatSectionRows({
+    sec, colSpan, openHint, onToggleHint,
+}: {
+    sec: GameStats["sections"][number];
+    colSpan: number;
+    openHint: string | null;
+    onToggleHint: (id: string) => void;
+}) {
     return (
         <>
             <tr className="fs-stats-sec">
-                <th colSpan={colSpan} scope="colgroup">{sec.title}</th>
+                <th colSpan={colSpan} scope="colgroup">
+                    <span className="fs-stats-sec-label">{sec.title}</span>
+                </th>
             </tr>
             {sec.rows.map((row) => {
                 const best = bestIndexSet(row);
@@ -264,10 +445,23 @@ function StatSectionRows({ sec, colSpan }: { sec: GameStats["sections"][number];
                     row.emphasis ? "fs-stats-em" : "",
                     row.indent ? "fs-stats-sub" : "",
                 ].filter(Boolean).join(" ") || undefined;
+                const hintOpen = row.hint !== undefined && openHint === row.id;
                 return (
                     <tr key={row.id} className={rowCls}>
                         <th scope="row" className="fs-stats-metric" title={row.hint}>
-                            {row.label}
+                            {row.hint ? (
+                                <button
+                                    type="button"
+                                    className={hintOpen ? "fs-stats-metric-btn is-open" : "fs-stats-metric-btn"}
+                                    aria-expanded={hintOpen}
+                                    onClick={() => onToggleHint(row.id)}
+                                >
+                                    <span>{row.label}</span>
+                                </button>
+                            ) : (
+                                row.label
+                            )}
+                            {hintOpen && <small className="fs-stats-hint">{row.hint}</small>}
                         </th>
                         {row.cells.map((cell, i) => {
                             const isZero = cell.num === 0;
@@ -316,9 +510,13 @@ function niceScale(minVal: number, maxVal: number, minStep = 1): number[] {
     return ticks;
 }
 
-const CHART_W = 720;
-const CHART_H = 260;
-const PAD = { top: 18, right: 26, bottom: 34, left: 42 };
+const CHART_DESKTOP = { w: 720, h: 260, pad: { top: 18, right: 26, bottom: 34, left: 42 } };
+const CHART_COMPACT = { w: 400, h: 228, pad: { top: 14, right: 14, bottom: 26, left: 32 } };
+
+function shortPointLabel(label: string): string {
+    const m = /^第\s*(\d+)\s*轮$/.exec(label);
+    return m ? `${m[1]}轮` : label;
+}
 
 function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat: Seat) => string; stats: GameStats }) {
     const [focusSeat, setFocusSeat] = useState<Seat | null>(null);
@@ -426,23 +624,40 @@ function CurveBlock({
     name: (seat: Seat) => string;
 }) {
     const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+    const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 560);
     const tipId = useId();
     const wrapRef = useRef<HTMLDivElement>(null);
 
+    // 窄屏（手机）切换到更适合小屏比例的坐标系与简短横轴标签，防止坐标文字缩得过小看不清
+    useEffect(() => {
+        const el = wrapRef.current;
+        if (!el) return;
+        const update = () => {
+            const w = el.clientWidth;
+            if (w > 0) setCompact(w < 520);
+        };
+        update();
+        if (typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver(update);
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    const { w: chartW, h: chartH, pad } = compact ? CHART_COMPACT : CHART_DESKTOP;
     const allVals = series.flatMap((s) => s.scores);
     const minVal = allVals.length > 0 ? Math.min(...allVals) : 0;
     const maxVal = allVals.length > 0 ? Math.max(...allVals) : 10;
     const ticks = niceScale(minVal, maxVal, minStep);
     const yMin = ticks[0];
     const yMax = ticks[ticks.length - 1];
-    const plotW = CHART_W - PAD.left - PAD.right;
-    const plotH = CHART_H - PAD.top - PAD.bottom;
+    const plotW = chartW - pad.left - pad.right;
+    const plotH = chartH - pad.top - pad.bottom;
 
-    const xOf = (i: number) => PAD.left + (points.length <= 1 ? 0 : (i / (points.length - 1)) * plotW);
-    const yOf = (v: number) => PAD.top + plotH - ((v - yMin) / Math.max(1, yMax - yMin)) * plotH;
+    const xOf = (i: number) => pad.left + (points.length <= 1 ? 0 : (i / (points.length - 1)) * plotW);
+    const yOf = (v: number) => pad.top + plotH - ((v - yMin) / Math.max(1, yMax - yMin)) * plotH;
     const slotW = points.length <= 1 ? plotW : plotW / (points.length - 1);
 
-    // 手机点击点位展开 tooltip，点外面收起
+    // 手机点击点位展开明细，点外面收起
     useEffect(() => {
         if (hoverIdx === null) return;
         const onDown = (e: PointerEvent) => { if (!wrapRef.current?.contains(e.target as Node)) setHoverIdx(null); };
@@ -455,11 +670,14 @@ function CurveBlock({
             .map((s) => ({ ...s, score: s.scores[idx], delta: s.deltas[idx] }))
             .sort((a, b) => b.score - a.score);
 
-    const tipPct = hoverIdx === null ? 50 : Math.min(Math.max((xOf(hoverIdx) / CHART_W) * 100, 18), 82);
+    const tipPct = hoverIdx === null ? 50 : Math.min(Math.max((xOf(hoverIdx) / chartW) * 100, 18), 82);
 
     return (
         <section className="fs-curve-block" aria-label={title}>
-            <h3 className="fs-curve-heading">{title}</h3>
+            <div className="fs-curve-head-row">
+                <h3 className="fs-curve-heading">{title}</h3>
+                {compact && hoverIdx === null && <span className="fs-curve-touch-hint">点按曲线查看明细</span>}
+            </div>
             <div
                 className="fs-curve-stage"
                 ref={wrapRef}
@@ -467,14 +685,14 @@ function CurveBlock({
             >
                 <svg
                     className="fs-curve-svg"
-                    viewBox={`0 0 ${CHART_W} ${CHART_H}`}
+                    viewBox={`0 0 ${chartW} ${chartH}`}
                     role="img"
                     aria-label={title}
                 >
                     {ticks.map((t) => (
                         <g key={t}>
-                            <line className="fs-curve-grid" x1={PAD.left} x2={CHART_W - PAD.right} y1={yOf(t)} y2={yOf(t)} />
-                            <text className="fs-curve-tick" x={PAD.left - 8} y={yOf(t)} dy="0.32em" textAnchor="end">{t}</text>
+                            <line className="fs-curve-grid" x1={pad.left} x2={chartW - pad.right} y1={yOf(t)} y2={yOf(t)} />
+                            <text className="fs-curve-tick" x={pad.left - 6} y={yOf(t)} dy="0.32em" textAnchor="end">{t}</text>
                         </g>
                     ))}
 
@@ -483,8 +701,8 @@ function CurveBlock({
                             className="fs-curve-final-sep"
                             x1={xOf(points.length - 2)}
                             x2={xOf(points.length - 2)}
-                            y1={PAD.top}
-                            y2={PAD.top + plotH}
+                            y1={pad.top}
+                            y2={pad.top + plotH}
                         />
                     )}
 
@@ -493,21 +711,21 @@ function CurveBlock({
                             className="fs-curve-cursor"
                             x1={xOf(hoverIdx)}
                             x2={xOf(hoverIdx)}
-                            y1={PAD.top}
-                            y2={PAD.top + plotH}
+                            y1={pad.top}
+                            y2={pad.top + plotH}
                         />
                     )}
 
-                    <line className="fs-curve-axis" x1={PAD.left} x2={CHART_W - PAD.right} y1={yOf(yMin)} y2={yOf(yMin)} />
+                    <line className="fs-curve-axis" x1={pad.left} x2={chartW - pad.right} y1={yOf(yMin)} y2={yOf(yMin)} />
                     {points.map((label, i) => (
                         <text
                             key={label}
                             className={hoverIdx === i ? "fs-curve-tick fs-curve-tick-on" : "fs-curve-tick"}
                             x={xOf(i)}
-                            y={CHART_H - 10}
+                            y={chartH - (compact ? 7 : 10)}
                             textAnchor="middle"
                         >
-                            {label}
+                            {compact ? shortPointLabel(label) : label}
                         </text>
                     ))}
 
@@ -521,12 +739,13 @@ function CurveBlock({
                             const finalSeg = dashedLast && lastIdx >= 1
                                 ? `M${xOf(lastIdx - 1)},${yOf(s.scores[lastIdx - 1])} L${xOf(lastIdx)},${yOf(s.scores[lastIdx])}`
                                 : "";
+                            const strokeW = focusSeat === s.seat ? (compact ? 3 : 3.5) : (compact ? 2.2 : 2.6);
                             return (
                                 <g key={s.seat} className={dimmed ? "fs-curve-series is-dim" : "fs-curve-series"}>
                                     <polyline
                                         fill="none"
                                         stroke={s.color}
-                                        strokeWidth={focusSeat === s.seat ? 3.5 : 2.6}
+                                        strokeWidth={strokeW}
                                         strokeLinecap="round"
                                         strokeLinejoin="round"
                                         points={solidPts}
@@ -535,7 +754,7 @@ function CurveBlock({
                                         <path
                                             fill="none"
                                             stroke={s.color}
-                                            strokeWidth={focusSeat === s.seat ? 3.5 : 2.6}
+                                            strokeWidth={strokeW}
                                             strokeDasharray="6 4"
                                             strokeLinecap="round"
                                             d={finalSeg}
@@ -548,10 +767,10 @@ function CurveBlock({
                                                 key={i}
                                                 cx={xOf(i)}
                                                 cy={yOf(v)}
-                                                r={hot ? 6 : focusSeat === s.seat ? 4.8 : 4}
+                                                r={hot ? (compact ? 5.2 : 6) : focusSeat === s.seat ? (compact ? 4.2 : 4.8) : (compact ? 3.5 : 4)}
                                                 fill={s.color}
                                                 stroke="#111823"
-                                                strokeWidth={2}
+                                                strokeWidth={compact ? 1.6 : 2}
                                             />
                                         );
                                     })}
@@ -560,21 +779,27 @@ function CurveBlock({
                         })}
 
                     {points.map((label, i) => {
-                        const x0 = Math.max(PAD.left, xOf(i) - slotW / 2);
-                        const x1 = Math.min(CHART_W - PAD.right, xOf(i) + slotW / 2);
+                        const x0 = Math.max(pad.left, xOf(i) - slotW / 2);
+                        const x1 = Math.min(chartW - pad.right, xOf(i) + slotW / 2);
                         return (
                             <rect
                                 key={label}
                                 className="fs-curve-hit"
                                 x={x0}
-                                y={PAD.top}
+                                y={pad.top}
                                 width={Math.max(12, x1 - x0)}
                                 height={plotH}
                                 tabIndex={0}
                                 aria-describedby={hoverIdx === i ? tipId : undefined}
                                 aria-label={`${label}：${sortedAt(i).map((r) => `${name(r.seat)} ${r.score} ${unit}`).join("，")}`}
-                                onPointerEnter={() => setHoverIdx(i)}
-                                onPointerDown={() => setHoverIdx(i)}
+                                onPointerEnter={(e) => { if (e.pointerType !== "touch") setHoverIdx(i); }}
+                                onPointerDown={(e) => {
+                                    if (e.pointerType === "touch") {
+                                        setHoverIdx((cur) => (cur === i ? null : i));
+                                    } else {
+                                        setHoverIdx(i);
+                                    }
+                                }}
                                 onFocus={() => setHoverIdx(i)}
                                 onBlur={(e) => { if (!wrapRef.current?.contains(e.relatedTarget as Node | null)) setHoverIdx(null); }}
                             />
@@ -583,20 +808,39 @@ function CurveBlock({
                 </svg>
 
                 {hoverIdx !== null && (
-                    <div id={tipId} role="tooltip" className="fs-curve-tip" style={{ left: `${tipPct}%` }}>
-                        <span className="fs-curve-tip-title">{points[hoverIdx]}</span>
-                        {sortedAt(hoverIdx).map((r) => (
-                            <span key={r.seat} className="fs-curve-tip-row">
-                                <i style={{ background: r.color }} aria-hidden />
-                                <span className="fs-curve-tip-name">{name(r.seat)}</span>
-                                <b className="num">{r.score} {unit}</b>
-                                {r.delta !== null && (
-                                    <em className={r.delta > 0 ? "num fs-delta-up" : r.delta < 0 ? "num fs-delta-down" : "num"}>
-                                        {r.delta >= 0 ? `+${r.delta}` : r.delta}
-                                    </em>
-                                )}
-                            </span>
-                        ))}
+                    <div
+                        id={tipId}
+                        role="tooltip"
+                        className={compact ? "fs-curve-tip is-inline" : "fs-curve-tip"}
+                        style={compact ? undefined : { left: `${tipPct}%` }}
+                    >
+                        <div className="fs-curve-tip-head">
+                            <span className="fs-curve-tip-title">{points[hoverIdx]}</span>
+                            {compact && (
+                                <button
+                                    type="button"
+                                    className="fs-curve-tip-close"
+                                    onClick={() => setHoverIdx(null)}
+                                    aria-label="收起节点明细"
+                                >
+                                    ×
+                                </button>
+                            )}
+                        </div>
+                        <div className="fs-curve-tip-list">
+                            {sortedAt(hoverIdx).map((r) => (
+                                <span key={r.seat} className="fs-curve-tip-row">
+                                    <i style={{ background: r.color }} aria-hidden />
+                                    <span className="fs-curve-tip-name">{name(r.seat)}</span>
+                                    <b className="num">{r.score} {unit}</b>
+                                    {r.delta !== null && (
+                                        <em className={r.delta > 0 ? "num fs-delta-up" : r.delta < 0 ? "num fs-delta-down" : "num"}>
+                                            {r.delta >= 0 ? `+${r.delta}` : r.delta}
+                                        </em>
+                                    )}
+                                </span>
+                            ))}
+                        </div>
                     </div>
                 )}
             </div>
