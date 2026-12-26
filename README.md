@@ -4,7 +4,7 @@
 
 - **在线体验**：<https://aoi.ayuana.top>
 - **项目仓库**：<https://github.com/tangqiuyuan724/Age_of_Innovation>
-- **测试交流群**：QQ 群 `2169073891`（大创aoi测试群）
+- **测试交流群**：QQ 群 `2169073891`（大创aoi测试群，邀请码在群内）
 
 ---
 
