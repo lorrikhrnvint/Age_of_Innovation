@@ -169,9 +169,16 @@ describe("改造家", () => {
         // 下一回合把另一格的行会升成宫殿：板块还在手上，所以不用再选板块，建宫殿的奖励再给一次
         const next = turnOf(split, seat);
         expect(validateMove(next, seat, { t: "upgrade", hex: base.row[1], to: "palace" })).toBeNull();
-        const rebuilt = applyMove(next, seat, { t: "upgrade", hex: base.row[1], to: "palace" }).state;
+        const rebuiltMove = applyMove(next, seat, { t: "upgrade", hex: base.row[1], to: "palace" });
+        const rebuilt = rebuiltMove.state;
         expect(rebuilt.hexes[base.row[1]].structure?.type).toBe("palace");
-        expect(rebuilt.players[seat].vp).toBe(vp + 10);
+        // 建宫殿的奖励要再给一次（17 号板块 10 分）。桌上那条回合计分板块照常另算（洗牌换了以后可能给分，
+        // 也可能不给），所以这里只盯 palaceBonus 那 10 分，再加上这一局实际给的计分
+        const roundVp = rebuiltMove.events.reduce(
+            (sum, e) => (e.type === "resources" && e.reason === "roundScore" ? sum + ((e.delta as { vp?: number }).vp ?? 0) : sum), 0,
+        );
+        expect(rebuiltMove.events).toContainEqual({ type: "resources", seat, delta: { vp: 10 }, reason: "palaceBonus" });
+        expect(rebuilt.players[seat].vp).toBe(vp + 10 + roundVp);
         expect(rebuilt.pending).toHaveLength(0); // 没有再排"选宫殿板块"的决策
         expect(rebuilt.board.palaceTilesAvailable).toEqual(tiles); // 场上的板块没动
     });

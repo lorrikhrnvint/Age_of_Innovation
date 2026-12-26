@@ -3,7 +3,7 @@
 // 这 6 份记录只在测试里（和 M7-2 一样不进游戏）：在派系工坊里照着录，编号就是一样的。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionModule, getLegalMoves, isInReach, validateMove,
+    applyMove, clearFactions, competencyDef, factionModule, getLegalMoves, isInReach, validateMove,
     type Decision, type FactionId, type GameEvent, type GameState, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, acceptFaction, defaultParams, recordToModule, registerRecord, validateRecord, type FactionRecord, type Params } from "../src/index.ts";
@@ -153,9 +153,16 @@ describe("狸猫族", () => {
 describe("树精族", () => {
     it("拿能力板块（这里用开局变体“选一块能力板块”拿）：手上多 1 个附楼", () => {
         const id = registerRecord({ ...DRYAD, name: "树精发明", setup: "competency" });
-        const state = answerAll(placeAll(setsGame([id, "goblins"])).state).state;
+        const start = placeAll(setsGame([id, "goblins"])).state;
+        // 展示区洗出来的顺序每局不一样，"第一块"本身可能就给附楼。这里挑一块自己的效果里不带附楼的，
+        // 量出来的才是派系能力（拿能力板块时另外得到 1 个附楼）给的那 1 个：开局 1 个 + 这 1 个 = 2 个
+        const state = answerAll(start, (_s, moves) => {
+            const plain = moves.find((m) => m.t === "decide" && m.choice.kind === "competency" && (competencyDef(m.choice.tile).annexes ?? 0) === 0);
+            return plain ?? moves[0];
+        }).state;
         const p = state.players[seatOf(state, id)];
         expect(p.competencies).toHaveLength(1);
+        expect(competencyDef(p.competencies[0]).annexes ?? 0, "挑的这块本身不带附楼").toBe(0);
         expect(p.annexes).toBe(2);
     });
     it("pass：版图上 2 个附楼（手上的不算），排一个“两样里拆着拿”；拿 1 份金币 1 份分", () => {

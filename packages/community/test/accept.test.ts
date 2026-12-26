@@ -121,11 +121,14 @@ describe("写坏的派系会被查出来", () => {
         expect(report.errors[0]).toContain("卡住了");
     });
     it("同一局重放结果不一样（模块用了局面以外的东西）", () => {
-        let calls = 0;
+        // 模块里记着"这一步的版本号见过没有"。第一遍都是新的，重放时每个版本号都见过 → 每次都多给 1 金币。
+        // （不用"第几次调用"来写：那种写法碰巧和这一局走了几步对齐时就查不出来）
+        const seen = new Set<number>();
         const id = bad("c-zz-random", {
             afterMove(state, seat) {
-                calls++;
-                return { state: calls % 5 === 0 ? withCoins(state, seat, state.players[seat].coins + 1) : state, events: [] };
+                const twice = seen.has(state.version);
+                seen.add(state.version);
+                return { state: twice ? withCoins(state, seat, state.players[seat].coins + 1) : state, events: [] };
             },
         });
         const report = acceptFaction(id, quick);
