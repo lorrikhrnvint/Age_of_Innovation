@@ -182,6 +182,136 @@ def render(tris: np.ndarray, color: str) -> Image.Image:
     return Image.fromarray(img, "RGBA").resize((SIZE, SIZE), Image.Resampling.LANCZOS)
 
 
+def extrude_xy(poly: list[tuple[float, float]], thickness: float, z_center: float = 0.0) -> np.ndarray:
+    """把逆时针 2D 轮廓 (x, y) 沿 z 轴挤出成闭合 3D 木头网格（用扇形/耳切拆面，兼容轻微凹多边形）"""
+    z0, z1 = z_center - thickness / 2, z_center + thickness / 2
+    n = len(poly)
+    tris: list[tuple[tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]] = []
+    # 侧面一圈
+    for i in range(n):
+        x0, y0 = poly[i]
+        x1, y1 = poly[(i + 1) % n]
+        a, b = (x0, y0, z0), (x1, y1, z0)
+        c, d = (x1, y1, z1), (x0, y0, z1)
+        tris.append((a, b, c))
+        tris.append((a, c, d))
+    # 前后面：耳切三角化，支持凹多边形（船帆、H 型船坞）
+    idx = list(range(n))
+
+    def cross2(o: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    def in_tri(p: tuple[float, float], a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> bool:
+        c1, c2, c3 = cross2(a, b, p), cross2(b, c, p), cross2(c, a, p)
+        return (c1 >= -1e-9 and c2 >= -1e-9 and c3 >= -1e-9) or (c1 <= 1e-9 and c2 <= 1e-9 and c3 <= 1e-9)
+
+    area = sum(poly[i][0] * poly[(i + 1) % n][1] - poly[(i + 1) % n][0] * poly[i][1] for i in range(n))
+    ccw = area > 0
+    guard = 0
+    while len(idx) > 3 and guard < n * n:
+        guard += 1
+        cut = False
+        for k in range(len(idx)):
+            i0, i1, i2 = idx[k - 1], idx[k], idx[(k + 1) % len(idx)]
+            p0, p1, p2 = poly[i0], poly[i1], poly[i2]
+            turn = cross2(p0, p1, p2)
+            if (turn <= 1e-9) if ccw else (turn >= -1e-9):
+                continue
+            if any(in_tri(poly[j], p0, p1, p2) for j in idx if j not in (i0, i1, i2)):
+                continue
+            tris.append(((p0[0], p0[1], z1), (p1[0], p1[1], z1), (p2[0], p2[1], z1)))
+            tris.append(((p0[0], p0[1], z0), (p2[0], p2[1], z0), (p1[0], p1[1], z0)))
+            idx.pop(k)
+            cut = True
+            break
+        if not cut:
+            break
+    if len(idx) == 3:
+        p0, p1, p2 = poly[idx[0]], poly[idx[1]], poly[idx[2]]
+        tris.append(((p0[0], p0[1], z1), (p1[0], p1[1], z1), (p2[0], p2[1], z1)))
+        tris.append(((p0[0], p0[1], z0), (p2[0], p2[1], z0), (p1[0], p1[1], z0)))
+    return np.array(tris, dtype=float)
+
+
+def rotate_y(tris: np.ndarray, yaw_deg: float) -> np.ndarray:
+    t = math.radians(yaw_deg)
+    turn = np.array([[math.cos(t), 0, math.sin(t)], [0, 1, 0], [-math.sin(t), 0, math.cos(t)]])
+    return tris @ turn.T
+
+
+def box_mesh(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> np.ndarray:
+    """长方体木块（6 个面 12 个三角形）"""
+    p = [
+        (x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+        (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1),
+    ]
+    quads = [
+        (0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4),
+        (2, 3, 7, 6), (0, 3, 7, 4), (1, 2, 6, 5),
+    ]
+    tris = []
+    for a, b, c, d in quads:
+        tris.append((p[a], p[b], p[c]))
+        tris.append((p[a], p[c], p[d]))
+    return np.array(tris, dtype=float)
+
+
+def shipyard_mesh() -> np.ndarray:
+    """船扩船厂棋子：照船扩面板上的 H 型木头剪影——两侧双码头栈桥 + 中间带船坞开口的横梁"""
+    # 沿 x-z 平面平铺再竖直挤出 y（高 0.58），H 型带两端船坞凹槽
+    h_poly = [
+        (-0.62, -0.54), (-0.18, -0.54), (-0.18, -0.22), (0.18, -0.22), (0.18, -0.54), (0.62, -0.54),
+        (0.62, 0.54), (0.18, 0.54), (0.18, 0.22), (-0.18, 0.22), (-0.18, 0.54), (-0.62, 0.54),
+    ]
+    raw = extrude_xy(h_poly, thickness=0.58, z_center=0.29)
+    # 把 extrude_xy 的 (x, y, z) 换成 (x, z, y) 让挤出方向朝上（y 轴）
+    base = np.stack([raw[..., 0], raw[..., 2], raw[..., 1]], axis=-1)
+    # 中间横梁上方加一层略高的船坞顶棚，立体感更接近宫殿/大学
+    roof = box_mesh(-0.28, 0.28, 0.58, 0.80, -0.22, 0.22)
+    return normalize(rotate_y(np.concatenate([base, roof], axis=0), 18), 1.68)
+
+
+def ship_mesh() -> np.ndarray:
+    """船扩帆船木头米宝：照城片10 / 船扩面板图标——梯形船体 + 挺拔斜切主帆"""
+    hull_and_sail = [
+        (-0.46, 0.00), (0.48, 0.00), (0.62, 0.34), (0.24, 0.34),
+        (0.32, 0.92), (0.04, 1.24), (-0.18, 0.34), (-0.60, 0.34),
+    ]
+    tris = extrude_xy(hull_and_sail, thickness=0.34)
+    return normalize(rotate_y(tris, -18), 1.55)
+
+
+def mark_mesh() -> np.ndarray:
+    """船扩贸易标记：木质盾牌徽章（正面带凸起小浮雕边），裁成 141:189 比例"""
+    shield = [
+        (0.00, 0.00), (0.34, 0.26), (0.48, 0.64), (0.48, 1.18),
+        (0.00, 1.26), (-0.48, 1.18), (-0.48, 0.64), (-0.34, 0.26),
+    ]
+    body = extrude_xy(shield, thickness=0.20, z_center=0.0)
+    # 正面中间一块小方形木箱浮雕，让人一眼认出是贸易标记
+    crate = box_mesh(-0.22, 0.22, 0.44, 0.86, 0.08, 0.17)
+    tris = np.concatenate([body, crate], axis=0)
+    # 稍微向后仰一点，让正交相机（仰角 42°）看盾牌正面更清楚
+    tilt = math.radians(-24)
+    rx = np.array([[1, 0, 0], [0, math.cos(tilt), -math.sin(tilt)], [0, math.sin(tilt), math.cos(tilt)]])
+    return normalize(rotate_y(tris @ rx.T, 12), 1.45)
+
+
+def fit_sprite(img: Image.Image, target_w: int, target_h: int, pad: int = 8) -> Image.Image:
+    """把渲染好的透明 PNG 紧裁并居中放进 target_w × target_h 画布，避免小图标留白过多"""
+    bbox = img.getbbox()
+    if bbox is None:
+        return img.resize((target_w, target_h), Image.Resampling.LANCZOS)
+    cropped = img.crop(bbox)
+    max_w, max_h = target_w - pad * 2, target_h - pad * 2
+    scale = min(max_w / cropped.width, max_h / cropped.height)
+    nw, nh = max(1, round(cropped.width * scale)), max(1, round(cropped.height * scale))
+    resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (target_w, target_h), (0, 0, 0, 0))
+    canvas.paste(resized, ((target_w - nw) // 2, (target_h - nh) // 2), resized)
+    return canvas
+
+
 def wedge(length: float = 0.7, depth: float = 0.5, height: float = 0.42, yaw: float = -100) -> np.ndarray:
     """楔形块（附楼）：底面是长方形，后边高、前边贴地，两头是直角三角形。
     再绕竖直方向转 yaw 度，让一头的三角形和斜面都朝着相机，一眼看得出是楔形"""
@@ -207,6 +337,16 @@ def main() -> int:
     render(wedge(), ANNEX_COLOR).save(OUT / "annex-neutral.png", optimize=True)
     made = 1
     print("  annex：楔形块")
+    # 船扩的 3 种棋子（船厂 / 帆船 / 贸易标记）：没有 .obj 模型，用同一套 3D 木头渲染器生成 8 种颜色
+    yard_tris = shipyard_mesh()
+    ship_tris = ship_mesh()
+    mark_tris = mark_mesh()
+    for color_id, color in COLORS.items():
+        render(yard_tris, color).save(OUT / f"shipyard-{color_id}.png", optimize=True)
+        fit_sprite(render(ship_tris, color), 224, 250, pad=8).save(OUT / f"ship-{color_id}.png", optimize=True)
+        fit_sprite(render(mark_tris, color), 212, 284, pad=8).save(OUT / f"mark-{color_id}.png", optimize=True)
+        made += 3
+    print(f"  shipyard / ship / mark：各 8 色（{len(yard_tris)} / {len(ship_tris)} / {len(mark_tris)} 个三角形）")
     if not MODELS.is_dir():
         print(f"找不到模型文件夹 {MODELS.relative_to(ROOT)}", file=sys.stderr)
         return 1
