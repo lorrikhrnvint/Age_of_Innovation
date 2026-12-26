@@ -374,11 +374,11 @@ export function projectPassedToNextRound(state: GameState): GameState {
     return projected;
 }
 
-/** 当前对局是否满足 AoI-Value 编码的硬性前提（2~4 人局 + aoi-base/aoi-small 地图 + 第 1~6 轮） */
+/** 当前对局是否满足 AoI-Value 编码的硬性前提（2~5 人局 + aoi-base/aoi-small 地图 + 第 1~6 轮） */
 export function canEncodeAoiValue(state: GameState): boolean {
     return (
         state.players.length >= 2 &&
-        state.players.length <= 4 &&
+        state.players.length <= 5 &&
         (state.options.mapId === "aoi-base" || state.options.mapId === "aoi-small") &&
         state.round >= 1 &&
         state.round <= LAST_ROUND &&

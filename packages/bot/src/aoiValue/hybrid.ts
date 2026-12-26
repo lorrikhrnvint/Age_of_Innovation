@@ -67,16 +67,16 @@ function clamp01(v: number): number {
 
 /**
  * 计算 AoI-Value 在当前局面下的融合权重 λ(state) ∈ [0, 1]：
- *  - 5 人局或非 aoi-base 大地图：返回 0（完全由 AI+ 评估）
+ *  - 支持 2~5 人局以及 aoi-base / aoi-small 地图；不支持的地图或非法座位数返回 0（退回 AI+）
  *  - 标准 4 人基础/强化包局（confidenceAlpha === 1.0）：按 baseLambda ± lateSlope 分轮次取值
- *  - 2~3 人局或开启扩展 / DIY / 民间派系（confidenceAlpha < 1.0）：乘 variantScale 降权（pureRaw 模式下恒为 1）
+ *  - 2~3 人 / 5 人局或开启扩展 / DIY / 民间派系（confidenceAlpha < 1.0）：乘 variantScale 降权（pureRaw 模式下恒为 1）
  */
 export function aoiValueBlendWeight(
     state: GameState,
     params: AoiValueBlendParams = DEFAULT_AOI_VALUE_BLEND,
 ): number {
     const supportedMap = state.options.mapId === "aoi-base" || state.options.mapId === "aoi-small";
-    if (state.players.length < 2 || state.players.length > 4 || !supportedMap) return 0;
+    if (state.players.length < 2 || state.players.length > 5 || !supportedMap) return 0;
     if (params.pureRaw === true) return 1;
     const rawRound =
         state.round <= 2 ? params.baseLambda - params.lateSlope :
@@ -90,7 +90,7 @@ export function aoiValueBlendWeight(
 function relativeFinalScore(state: GameState, seat: Seat, oppWeight: number): number | null {
     const scores = scoresNow(state);
     const n = scores.length;
-    if (n < 2 || n > 4) return null;
+    if (n < 2 || n > 5) return null;
     const my = scores[seat] ?? 0;
     if (oppWeight === 0) return my;
     let oppSum = 0;
@@ -125,7 +125,7 @@ export function evaluateAoiValueRelative(
     }
     const n = cur.players.length;
     const supportedMap = cur.options.mapId === "aoi-base" || cur.options.mapId === "aoi-small";
-    if (n < 2 || n > 4 || !supportedMap || cur.phase !== "actions") {
+    if (n < 2 || n > 5 || !supportedMap || cur.phase !== "actions") {
         return null;
     }
     // 开启对手牵制权重（oppWeight > 0）时，先模拟结算挂在 pending 里的对手付费吸能，避免对送能代价失明

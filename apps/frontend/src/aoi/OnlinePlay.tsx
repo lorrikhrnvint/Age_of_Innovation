@@ -15,9 +15,9 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
 /** "自动替我走"可选的 AI 玩家 */
-const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; nnOnly?: boolean }[] = [
+const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string }[] = [
     { id: "plus", name: "AI+", short: "AI+" },
-    { id: "nnBase", name: "NN-Base", short: "NN-Base", nnOnly: true },
+    { id: "nnBase", name: "NN-Base", short: "NN-Base" },
 ];
 
 export function OnlinePlay() {
@@ -142,7 +142,6 @@ export function OnlinePlay() {
                     {state.phase !== "ended" && (
                         <OnlineAutoPlayMenu
                             active={autoKind}
-                            canUseNn={state.options.playerCount <= 4}
                             onSelect={setAutoKind}
                         />
                     )}
@@ -198,8 +197,8 @@ function useTurnTitle(myTurn: boolean) {
     }, [myTurn]);
 }
 
-/** 联机顶栏"自动替我走"菜单：可选择由哪一位 AI 玩家（随机 / AI / AI+ / NN / NN-Base）替自己走，运行中支持一键停下或随时切换 AI */
-function OnlineAutoPlayMenu({ active, canUseNn, onSelect }: { active: BotKind | null; canUseNn: boolean; onSelect: (kind: BotKind | null) => void }) {
+/** 联机顶栏"自动替我走"菜单：可选择由哪一位 AI 玩家（AI+ / NN-Base）替自己走，运行中支持一键停下或随时切换 AI */
+function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSelect: (kind: BotKind | null) => void }) {
     const [open, setOpen] = useState(false);
     const box = useRef<HTMLSpanElement>(null);
     useEffect(() => {
@@ -250,13 +249,11 @@ function OnlineAutoPlayMenu({ active, canUseNn, onSelect }: { active: BotKind | 
                     <b className="popover-title">选择替你走的 AI 玩家</b>
                     <span className="online-autoplay-list" role="menu">
                         {AUTO_AI_OPTIONS.map((opt) => {
-                            const disabled = opt.nnOnly === true && !canUseNn;
                             const isCurrent = active === opt.id;
                             return (
                                 <button
-                                    key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent} disabled={disabled}
+                                    key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent}
                                     className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
-                                    title={disabled ? "NN-Base 仅支持 2～4 人局" : undefined}
                                     onClick={() => { setOpen(false); onSelect(opt.id); }}
                                 >
                                     <span className="online-autoplay-opt-head">

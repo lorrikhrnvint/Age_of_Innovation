@@ -812,6 +812,9 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 }
 .online-autoplay-opt small { font-size: 11.5px; line-height: 1.4; color: var(--text-2); }
 .aoi-root .online-autoplay-stop { width: 100%; justify-content: center; }
+.local-autoplay-speed { justify-content: space-between; padding: 6px 2px 2px; border-top: 1px solid var(--line); }
+.local-autoplay-goals { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid var(--line); }
+.aoi-root .local-autoplay-goals .btn { width: 100%; justify-content: center; }
 
 /* 派系头像：圆片里放派系板中间的人物 */
 .ftoken {

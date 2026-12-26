@@ -754,19 +754,19 @@ function vector(
     return x;
 }
 
-/** 将 AoI-Value 局面结构编码为单座位的 392 维特征输入（支持 2~4 人局，大/小地图） */
+/** 将 AoI-Value 局面结构编码为单座位的 392 维特征输入（支持 2~5 人局，大/小地图） */
 export function encodeAoiValue(state: AoiValueBoard, seat = 0): AoiValueInput {
     const n = state?.ps?.length ?? 0;
     if (
         n < 2 ||
-        n > 4 ||
+        n > 5 ||
         state.ps.some((p, i) => p.i !== i) ||
         state.phase !== "action" ||
         !Number.isInteger(state.round) ||
         state.round < 1 ||
         state.round > 6
     ) {
-        throw new Error("Expected a 2-to-4-seat action-phase snapshot, rounds 1 through 6");
+        throw new Error("Expected a 2-to-5-seat action-phase snapshot, rounds 1 through 6");
     }
     if (!Number.isInteger(seat) || seat < 0 || seat >= n) {
         throw new RangeError(`Seat must be between 0 and ${n - 1}`);
@@ -783,19 +783,19 @@ export function encodeAoiValue(state: AoiValueBoard, seat = 0): AoiValueInput {
     return { round: state.round, vp, features };
 }
 
-/** 一次共享棋盘级排名与轮次奖励表，批量编码全部座位（2~4 人，大/小地图，与单座 encodeAoiValue 输出逐位完全一致） */
+/** 一次共享棋盘级排名与轮次奖励表，批量编码全部座位（2~5 人，大/小地图，与单座 encodeAoiValue 输出逐位完全一致） */
 export function encodeAoiValueAllSeats(state: AoiValueBoard): AoiValueInput[] {
     const n = state?.ps?.length ?? 0;
     if (
         n < 2 ||
-        n > 4 ||
+        n > 5 ||
         state.ps.some((p, i) => p.i !== i) ||
         state.phase !== "action" ||
         !Number.isInteger(state.round) ||
         state.round < 1 ||
         state.round > 6
     ) {
-        throw new Error("Expected a 2-to-4-seat action-phase snapshot, rounds 1 through 6");
+        throw new Error("Expected a 2-to-5-seat action-phase snapshot, rounds 1 through 6");
     }
     const topo = topoOf(state);
     if (!state.terrain || topo.land.some((k) => !Object.hasOwn(COSTS, state.terrain[k]))) {

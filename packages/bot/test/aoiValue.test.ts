@@ -3,10 +3,10 @@ import { fileURLToPath } from "node:url";
 import { applyMove, createGame, getLegalMoves, validateMove } from "@aoi/engine/aoi";
 import { describe, expect, it } from "vitest";
 import {
-    MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, evaluateAoiValueHybrid,
-    evaluateAoiValueRelative, fastForwardToActionsPhase, lastRoundCleanupAoiValue, nnBaseV1, nnV1, playGame,
-    predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow, settlePendingOpponentLeeches,
-    toAoiValueBoard, type AoiValueBoard,
+    MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, encodeAoiValueAllSeats,
+    evaluateAoiValueHybrid, evaluateAoiValueRelative, fastForwardToActionsPhase, lastRoundCleanupAoiValue, nnBaseV1,
+    nnV1, playGame, predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow,
+    settlePendingOpponentLeeches, toAoiValueBoard, type AoiValueBoard,
 } from "../src/index.js";
 
 const BOARD_SAMPLE = fileURLToPath(new URL("../../../AoI-Value-main/board.json", import.meta.url));
@@ -142,10 +142,10 @@ describe("AoI-Value 三层适配与融合评估", () => {
         }
     }, 90_000);
 
-    it("5 人局下调用融合评估时平滑回退为 AI+（融合权重为 0，不抛错）", () => {
+    it("5 人局下原生支持 AoI-Value 编码与估值（392 维无 NaN，PURE 模式下融合权重为 1）", () => {
         let st = createGame(
             { playerCount: 5, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true },
-            "aoi-value-fallback-5p",
+            "aoi-value-native-5p",
         );
         const rng = randomFrom(7);
         while (st.phase !== "actions") {
@@ -154,10 +154,18 @@ describe("AoI-Value 三层适配与融合评估", () => {
             st = applyMove(st, seat, m).state;
         }
         expect(st.phase).toBe("actions");
-        expect(aoiValueBlendWeight(st)).toBe(0);
-        expect(aoiValueBlendWeight(st, PURE_AOI_VALUE_BLEND)).toBe(0);
-        expect(toAoiValueBoard(st)).toBeNull();
-        expect(Number.isFinite(evaluateAoiValueHybrid(st, 0))).toBe(true);
+        expect(aoiValueBlendWeight(st)).toBeGreaterThan(0);
+        expect(aoiValueBlendWeight(st, PURE_AOI_VALUE_BLEND)).toBe(1);
+        const board = toAoiValueBoard(st);
+        expect(board).not.toBeNull();
+        expect(board!.ps).toHaveLength(5);
+        const enc = encodeAoiValueAllSeats(board!);
+        expect(enc).toHaveLength(5);
+        for (const item of enc) {
+            expect(item.features).toHaveLength(392);
+            expect(Array.from(item.features).every(Number.isFinite)).toBe(true);
+        }
+        expect(Number.isFinite(evaluateAoiValueHybrid(st, 0, undefined, undefined, PURE_AOI_VALUE_BLEND))).toBe(true);
     });
 
     it("pass 估值分布对齐：第 1~5 轮满手资源不抢 pass、跨轮过渡快进到下轮起点、第 6 轮已 pass 精确对齐终局分", () => {

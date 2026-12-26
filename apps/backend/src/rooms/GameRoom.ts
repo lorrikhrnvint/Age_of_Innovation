@@ -367,10 +367,6 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
             // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
             if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
-            // NN 与 NN-Base 电脑支持 2~4 人局（大/小地图均支持，仅拦截 5 人局）
-            if (this.bots().some((b) => b.nn || b.nnBase) && this.state.players.size > 4) {
-                return ctx.reject("nn-4p-base-only");
-            }
             this.state.botSpeed = msg.botSpeed ?? "normal";
             // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
             if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
@@ -445,7 +441,6 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (this.state.players.size >= MAX_PLAYERS) return ctx.reject("room-full");
             const nnBase = msg?.nnBase === true;
             const nn = !nnBase && msg?.nn === true;
-            if ((nn || nnBase) && this.state.players.size >= 4) return ctx.reject("nn-4p-base-only");
             const plus = !nn && !nnBase && msg?.plus === true;
             this.addBot(this.nextFreeSeat(), undefined, undefined, nnBase || nn || plus || msg?.ai === true, plus, nn, nnBase);
             return { ok: true };
@@ -468,7 +463,6 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const key = this.botKeyAt(msg.seat);
             if (key === undefined) return ctx.reject("not-a-bot");
             const bot = this.state.players.get(key)!;
-            if ((msg.nn === true || msg.nnBase === true) && this.state.players.size > 4) return ctx.reject("nn-4p-base-only");
             // 种类：写了 nnBase: true 是 NN-Base；写了 nn: true 是 NN；写了 plus: true 是 AI+；写了 ai 没写其它按 ai 是普通 AI 或随机；都没写不变
             const ai = msg.nnBase === true || msg.nn === true || msg.plus === true ? true : msg.ai ?? bot.ai;
             const nnBase = ai && (msg.nnBase === true ? true : msg.nnBase === false || msg.nn === true || msg.plus === true || msg.ai !== undefined ? false : bot.nnBase);
@@ -518,9 +512,6 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const player = this.state.players.get(client.sessionId);
             if (!player || player.bot) return ctx.reject("not-seated");
             if (msg.version !== this.game.version) return ctx.reject("stale-version");
-            if ((msg.kind === "nn" || msg.kind === "nnBase") && this.game.options.playerCount > 4) {
-                return ctx.reject("nn-4p-base-only");
-            }
 
             const seat = this.seatFor(client.sessionId, player.seat);
             const moves = getLegalMoves(this.game, seat);

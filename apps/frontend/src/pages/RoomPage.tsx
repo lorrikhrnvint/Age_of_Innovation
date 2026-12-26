@@ -34,7 +34,7 @@ const BOT_STRENGTHS: { id: BotStrength; name: string }[] = [
 const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神经网络自动摆放，其余从能走的里面按几条经验随便挑。可以开「无视资源」「无视航行轨 / 改造轨」让它更碍事";
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
-const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～4 人局（大/小地图均支持），非商用";
+const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
 /** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味） */
 const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean } }[] = [
     { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false } },
@@ -83,8 +83,8 @@ function AiDeclarationDialog() {
                             <h3 className="ui-kicker">适用对局范围与变体说明</h3>
                             <p>
                                 <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，<strong>NN-Base</strong>{" "}
-                                <strong>支持 2～4 人局（基础地图与小地图均支持</strong>，5 人局暂不支持）。
-                                在 2～3 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
+                                <strong>支持 2～5 人局（基础地图与小地图均支持）</strong>。
+                                在非 4 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
                             </p>
                         </section>
                     </div>
@@ -198,20 +198,6 @@ function WaitingRoom() {
     const watching = isSpectating(room, meta);
     const spectators = Object.values(meta.spectators ?? {}).map((s) => s.nickname);
     const botCount = seats.filter(([, p]) => p.bot).length;
-    const hasNn = seats.some(([, p]) => p.bot && (p.nn || p.nnBase));
-    // NN-Base 支持 2～4 人局（大/小地图均支持）；5 人局禁止加入、切换或开局
-    const nnBlockedReason = seats.length > 4
-        ? "5 人局不支持 NN-Base 电脑（仅限 2～4 人局）"
-        : null;
-    const addNnDisabledReason = seats.length >= 4
-        ? "NN-Base 电脑仅支持 2～4 人局，当前已满 4 个座位，不能再加第 5 人"
-        : null;
-    const addOtherDisabledByNn = hasNn && seats.length >= 4
-        ? "房间内有 NN-Base 电脑，仅支持 2～4 人局，不能再加第 5 个座位"
-        : null;
-    const nnStartProblem = !hasNn ? null
-        : seats.length > 4 ? `含 NN-Base 电脑的对局仅限 2～4 人局（当前 ${seats.length} 人，请移走 ${seats.length - 4} 人）`
-        : null;
     // 允许旁观（M8-4）：房主在开局设置里选的（记在浏览器里），房间里的跟着它走，等人的时候大家就看得到
     const { allowSpectate } = prefs;
     useEffect(() => {
@@ -265,11 +251,10 @@ function WaitingRoom() {
                                     <span className="ui-seg bot-kind" role="radiogroup" aria-label={`${p.nickname}是哪种电脑`}>
                                         {BOT_KINDS.map((k) => {
                                             const on = botKindOf(p) === k.id;
-                                            const disabled = (k.id === "nn" || k.id === "nnBase") && !on && nnBlockedReason !== null;
                                             return (
                                                 <button key={k.id} type="button" role="radio" aria-checked={on} className={on ? "on" : undefined}
-                                                    disabled={disabled} title={disabled ? nnBlockedReason! : k.text}
-                                                    onClick={() => { if (!disabled) void setBot(p.seat, k.patch); }}>{k.name}</button>
+                                                    title={k.text}
+                                                    onClick={() => void setBot(p.seat, k.patch)}>{k.name}</button>
                                             );
                                         })}
                                     </span>
@@ -317,17 +302,14 @@ function WaitingRoom() {
                 <div className="add-bots">
                     {isHost && seats.length < MAX_SEATS && (
                         <>
-                            <button type="button" className="ui-btn add-bot" disabled={addOtherDisabledByNn !== null}
-                                title={addOtherDisabledByNn ?? AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
-                            <button type="button" className="ui-btn add-bot" disabled={addNnDisabledReason !== null}
-                                title={addNnDisabledReason ?? AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
                         </>
                     )}
                     <AiDeclarationDialog />
                 </div>
-                {isHost && nnStartProblem !== null && (
-                    <p className="picks-short">{nnStartProblem}</p>
-                )}
                 {spectators.length > 0 && (
                     <p className="waitroom-spectators">
                         <span className="ui-kicker">旁观</span>
@@ -381,11 +363,10 @@ function WaitingRoom() {
                         )}
                         <button
                             type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
-                            disabled={seats.length < 2 || shortage !== null || nnStartProblem !== null}
+                            disabled={seats.length < 2 || shortage !== null}
                             onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules), allowSpectate, communityPalacePicks(rules))}
                         >
                             {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
-                                : nnStartProblem !== null ? nnStartProblem
                                 : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
                                 : `开始游戏（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`}
                         </button>
