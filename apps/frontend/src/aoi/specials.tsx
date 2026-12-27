@@ -61,10 +61,17 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         guildTools: { x: 0.533, y: 0.254, d: 0.73, aspect: 331 / 1039 },
         tradeMarkScore: { x: 0.505, y: 0.748, d: 0.73, aspect: 331 / 1039 },
         shipMoveBonus: { x: 0.505, y: 0.258, d: 0.34, hot: 0.86, aspect: 331 / 1039 },
+        // 拆城与重建第二批（331 × 1039 的原图，位置是在原图上量的橙色八边形）：
+        // 21 行会得分（版图上每座行会 1 分 1 金币）、22 大建得书（每座宫殿/大学 1 本书）、25 聚落得分（1 把能多伸 1 格的铲子）
+        rebuildGuildScore: { x: 0.532, y: 0.254, d: 0.707, aspect: 331 / 1039 },
+        rebuildBigBooks: { x: 0.535, y: 0.254, d: 0.701, aspect: 331 / 1039 },
+        rebuildSettlementPass: { x: 0.5, y: 0.746, d: 0.698, aspect: 331 / 1039 },
     },
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },
         actionGuildVpCoins: { x: 0.52, y: 0.53, d: 0.75 }, // 过去与未来扩展：行会得分
+        // 拆城与重建 25 按钮铲（354 × 354 的原图，八边形在正中）
+        rebuildButtonSpade: { x: 0.501, y: 0.499, d: 0.726, aspect: 1 },
     },
     // "DIY 平衡"版的「6 能量」（开局工具里的图）
     competencyDiy: { actionPower4: { x: 0.487, y: 0.492, d: 0.66 } },
@@ -99,7 +106,7 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         tradeFleet: { x: 0.682, y: 0.506, d: 0.34 },
         relocation: { x: 0.263, y: 0.427, d: 0.36 },
         // 拆城与重建 35：时间旅行板块左边那个大橙色八边形（特殊行动：拿 1 个时间旅行标记）
-        timeTravel: { x: 0.273, y: 0.435, d: 0.37 },
+        timeTravel: { x: 0.273, y: 0.448, d: 0.38, aspect: 660 / 402 },
     },
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
