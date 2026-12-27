@@ -189,6 +189,7 @@ MAX_SIZE: dict[str, tuple[int, int]] = {
     "bookAction": (320, 320),
     "bonus": (240, 640),
     "roundScore": (360, 200),
+    "roundScoreShip": (360, 200),
     "finalRound": (190, 200),
     "marker": (96, 96),
     "book": (96, 96),
@@ -201,11 +202,13 @@ MAX_SIZE: dict[str, tuple[int, int]] = {
     "palaceDiy": (400, 400),
     "competencyDiy": (260, 260),
     "bonusDiy": (240, 640),
+    "bonusShip": (240, 640),
     "bookActionDiy": (320, 320),
     "brand": (840, 700),
     "planningCard": (300, 440),
     "token": (400, 400),
     "shipSkill": (686, 1418),
+    "secondFinal": (500, 600),
 }
 
 
@@ -783,7 +786,7 @@ EXPANSION_TOOL_ART = {
 
 # 扩展的板块图（开局工具里的）和基础的尺寸差一点。统一成基础的尺寸，桌面上摆在一起一样大，
 # 特殊行动八边形的位置也能按同一个比例算（前端 specials.tsx 的 ASPECT）
-BASE_SIZE = {"bonus": (239, 640), "competency": (260, 251), "palace": (400, 195), "bookAction": (320, 164)}
+BASE_SIZE = {"bonus": (239, 640), "bonusShip": (239, 640), "competency": (260, 251), "palace": (400, 195), "bookAction": (320, 164)}
 # "DIY 平衡"版的板块图也统一成基础的尺寸：开没开开关，桌面上的板块一样大
 BASE_SIZE.update({f"{kind}Diy": size for kind, size in list(BASE_SIZE.items())})
 
@@ -1052,13 +1055,13 @@ def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing:
         ("bonus", "coloniseScore", "新的跳过板块/每殖3vp.png"),
         ("bonus", "cityShip", "新的跳过板块/图层 2.png"),
         ("bonus", "shipMoveBonus", "新的跳过板块/走船1船.png"),
-        ("bonus", "bigBuildingsPass", "要替换的板块/PASS每个大建4vp(替换原有的每个大建4vp).png"),
+        ("bonusShip", "bigBuildingsPass", "要替换的板块/PASS每个大建4vp(替换原有的每个大建4vp).png"),
         ("roundScore", "coloniseMedicine", "新的大轮次计分板块/4医学1船：每次殖民3分(新增轮次计分板块).png"),
         ("roundScore", "cityLaw", "新的大轮次计分板块/4法律学1船：每次起城5分(新增轮次计分板块).png"),
         ("roundScore", "tradeMarkEngineering", "新的大轮次计分板块/6工程学1航行等级：每次贸易2分(新增轮次计分板块).png"),
         ("roundScore", "tradeMarkBanking", "新的大轮次计分板块/6经济学1航行等级：每次贸易2分(新增轮次计分板块).png"),
-        ("roundScore", "bigMedicine", "要替换的板块/2医学1工具：替换原大建计分板块.png"),
-        ("roundScore", "bigBanking", "要替换的板块/2经济学1工具：替换原大建计分板块.png"),
+        ("roundScoreShip", "bigMedicine", "要替换的板块/2医学1工具：替换原大建计分板块.png"),
+        ("roundScoreShip", "bigBanking", "要替换的板块/2经济学1工具：替换原大建计分板块.png"),
         ("finalRound", "bigBuilding", "新的大轮次计分板块/每次大建5分(新增最终轮次计分板块).png"),
         ("finalRound", "tradeMark", "新的大轮次计分板块/每次贸易2分(新增最终轮次计分板块).png"),
     ]
@@ -1072,7 +1075,8 @@ def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing:
             missing.append(f"{kind}/{asset_id}（素材/船扩内容/{rel}）")
             continue
         with Image.open(p) as img:
-            save(kind, asset_id, img.convert("RGBA"))
+            rgba = img.convert("RGBA")
+            save(kind, asset_id, to_base_size(kind, rgba) if kind in ("bonus", "bonusShip") else rgba)
 
     extra_bar = SHIPS_DIR / "新的额外公共按钮.png"
     if extra_bar.is_file():

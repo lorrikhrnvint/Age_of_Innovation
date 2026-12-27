@@ -9,7 +9,7 @@
 import { describe, it, expect } from "vitest";
 import {
     applyBookAction, applyCompetency, applyDecide, applyPowerAction, applySpecialAction, applyTerraformAndBuild,
-    competencyPassVp, createGame, geometryOf, neighbors, validateSpecialAction, applyShipMoveEnd,
+    competencyPassVp, createGame, geometryOf, getLegalMoves, neighbors, validateMove, validateSpecialAction, applyShipMoveEnd,
     type CompetencyId, type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { SHIP_COMPETENCY_IDS } from "../../src/aoi/content/competencies.ts";
@@ -129,6 +129,21 @@ describe("殖民得分：用船抵掉工坊的建造费用", () => {
         expect(after.players[seat].ships).toBe(3);
         expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
         expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+    });
+
+    it("自带免费工坊的铲+造（如蜥蜴起城奖励 freeWorkshop）不能用船替代支付费用", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2, competencies: ["shipColonise"],
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "lizard-city-spade", seat, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true }],
+        };
+        expect(validateMove(s, seat, { t: "decide", id: "lizard-city-spade", choice: { kind: "spades", hex: coastal, build: true, shipPay: true } })).toBe("bad-move");
+        const legal = getLegalMoves(s, seat);
+        expect(legal.some((m) => m.t === "decide" && m.choice.kind === "spades" && "shipPay" in m.choice && m.choice.shipPay === true)).toBe(false);
     });
 });
 

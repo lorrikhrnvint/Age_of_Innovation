@@ -71,9 +71,9 @@ export const BOOK_ACTION_LABEL_DIY: Partial<Record<BookActionId, string>> = {
     guildVp: "得 1 分，每个行会再得 2 分",
 };
 
-/** 书本行动的说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
-export function bookActionLabel(id: BookActionId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
-    return (options.diyTiles === true ? BOOK_ACTION_LABEL_DIY[id] : undefined) ?? BOOK_ACTION_LABEL[id];
+/** 书本行动的说明：开了"DIY 平衡"或船扩时用新版说明，没开用官方基础版 */
+export function bookActionLabel(id: BookActionId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): string {
+    return (options.diyTiles === true || options.ships === true ? BOOK_ACTION_LABEL_DIY[id] : undefined) ?? BOOK_ACTION_LABEL[id];
 }
 
 export const PHASE_NAME: Record<Phase, string> = {
@@ -186,7 +186,7 @@ export const COMPETENCY_LABEL: Record<CompetencyId, { short: string; text: strin
     bookUnlock: { short: "书和解锁", text: "立即：1 本任选颜色的书、1 解锁" },
     timeTravelPowerTool: { short: "时间旅行", text: "立即：拿 1 个时间旅行板块并放下（放 1 个学者上去）；6 能量、1 工具" },
     cityVpBook: { short: "组城得分", text: "每组成一座城市：4 分、1 本任选颜色的书" },
-    sailingTool: { short: "航行 +1", text: "立即：1 工具；航行范围一直 +1（不动航行轨，终局区域计分也算）" },
+    sailingTool: { short: "航行 +1", text: "立即：1 工具；航行范围与移动帆船步数一直 +1（不动航行轨，终局区域计分也算）" },
     actionGuildVpCoins: { short: "行会得分", text: "特殊行动：自己的每座行会 1 分、1 金币" },
     // 船扩
     shipColonise: { short: "殖民得分", text: "每用 1 艘帆船代替支付 1 个工坊的建造费用，得 3 分" },
@@ -203,12 +203,9 @@ export const COMPETENCY_LABEL_DIY: Partial<Record<CompetencyId, { short: string;
     actionPower4: { short: "6 能量", text: "特殊行动：获得 6 能量，不算主行动（做完还能做主行动）" },
 };
 
-/** 能力板块的短名字和说明：开了"DIY 平衡"用 DIY 版；开了船扩时 4 魔力板也替换为 6 魔力板 */
-export function competencyLabel(id: CompetencyId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): { short: string; text: string } {
-    if (options.diyTiles === true || (id === "actionPower4" && options.ships === true)) {
-        return COMPETENCY_LABEL_DIY[id] ?? COMPETENCY_LABEL[id];
-    }
-    return COMPETENCY_LABEL[id];
+/** 能力板块的短名字和说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
+export function competencyLabel(id: CompetencyId, options: Pick<SetupOptions, "diyTiles"> = {}): { short: string; text: string } {
+    return (options.diyTiles === true ? COMPETENCY_LABEL_DIY[id] : undefined) ?? COMPETENCY_LABEL[id];
 }
 
 /** 17 个宫殿板块的效果（收入另外从引擎的 PALACE_TILE_INCOME 算）。宫殿建好以后才生效 */
@@ -374,10 +371,10 @@ export const REWARD_PACKAGE_LABEL: Record<RewardPackage, string> = {
 
 /** 10 个回合奖励板块：short 是短名字（自己起的），text 是板块上印的内容 */
 export const BONUS_TILE_LABEL: Record<BonusTileId, { short: string; text: string }> = {
-    riverWorkshop: { short: "河边工坊", text: "在河边建工坊得 2 分；航行范围 +1" },
+    riverWorkshop: { short: "河边工坊", text: "在河边建工坊得 2 分；航行范围与移动帆船步数 +1" },
     scholarSend: { short: "派学者", text: "派学者得 2 分；收入 1 学者" },
     guildBuild: { short: "建行会", text: "建行会得 3 分；收入 3 能量" },
-    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿、船厂（含白色船厂）得 4 分；收入 1 工具" },
+    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿得 4 分；收入 1 工具" },
     spadeAction: { short: "铲子", text: "特殊行动：1 铲改造并建造；收入 1 本任选颜色的书" },
     bridgeAction: { short: "建桥", text: "特殊行动：免费建桥；收入 1 本任选颜色的书" },
     levelAction: { short: "学科", text: "特殊行动：任选学科前进 1 级；收入 2 工具" },
@@ -403,8 +400,14 @@ export const BONUS_TILE_LABEL_DIY: Partial<Record<BonusTileId, { short: string; 
     power4coins2: { short: "能量和金币", text: "收入 4 能量、3 金币" },
 };
 
-/** 回合奖励板块的名字和说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
-export function bonusTileLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles"> = {}): { short: string; text: string } {
+/** 回合奖励板块开了船扩（ships）以后替换牌面的说明（大建筑含船厂） */
+export const BONUS_TILE_LABEL_SHIP: Partial<Record<BonusTileId, { short: string; text: string }>> = {
+    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿、船厂（含白色船厂）得 4 分；收入 1 工具" },
+};
+
+/** 回合奖励板块的名字和说明：开了船扩时大建筑用船扩替换版，开了"DIY 平衡"用 DIY 版，没开用官方的 */
+export function bonusTileLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): { short: string; text: string } {
+    if (options.ships === true && BONUS_TILE_LABEL_SHIP[id] !== undefined) return BONUS_TILE_LABEL_SHIP[id]!;
     return (options.diyTiles === true ? BONUS_TILE_LABEL_DIY[id] : undefined) ?? BONUS_TILE_LABEL[id];
 }
 
@@ -461,8 +464,8 @@ export const ROUND_SCORE_LABEL: Record<string, { action: string; science: string
     guildLaw: { action: "每建 1 个行会 +3 分", science: "法律每 3 级：1 本任选颜色的书" },
     guildMedicine: { action: "每建 1 个行会 +3 分", science: "医学每 4 级：1 把免费铲子" },
     schoolBanking: { action: "每建 1 个学校 +4 分", science: "银行每 1 级：1 金币" },
-    bigMedicine: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "医学每 2 级：1 个工具" },
-    bigBanking: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "银行每 2 级：1 个工具" },
+    bigMedicine: { action: "每建 1 个宫殿或大学 +5 分", science: "医学每 2 级：1 个工具" },
+    bigBanking: { action: "每建 1 个宫殿或大学 +5 分", science: "银行每 2 级：1 个工具" },
     spadeEngineering: { action: "每用 1 把铲子 +2 分", science: "工程每 1 级：1 金币" },
     levelMedicine: { action: "学科每前进 1 级 +1 分", science: "医学每 3 级：1 本任选颜色的书" },
     cityEngineering: { action: "每拿 1 个城市板块 +5 分", science: "工程每 4 级：1 把免费铲子" },
@@ -475,6 +478,18 @@ export const ROUND_SCORE_LABEL: Record<string, { action: string; science: string
     tradeMarkBanking: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：1 个解锁标记" },
     tradeMarkBankingSailing: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
 };
+
+/** 回合计分板块开了船扩（ships）以后替换牌面的说明（大建含船厂） */
+export const ROUND_SCORE_LABEL_SHIP: Record<string, { action: string; science: string }> = {
+    bigMedicine: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "医学每 2 级：1 个工具" },
+    bigBanking: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "银行每 2 级：1 个工具" },
+};
+
+/** 回合计分板块说明：开了船扩时 2 块大建板用船扩替换版，否则用官方基础版 */
+export function roundScoreLabel(id: string, options: Pick<SetupOptions, "ships"> = {}): { action: string; science: string } | undefined {
+    if (options.ships === true && ROUND_SCORE_LABEL_SHIP[id] !== undefined) return ROUND_SCORE_LABEL_SHIP[id];
+    return ROUND_SCORE_LABEL[id];
+}
 
 /** 船扩可选的第 2 终局计分板（第二大链，6 选 1，第 1/2/3 名 18/12/6 分） */
 export const SECOND_FINAL_LABEL: Record<SecondFinalScoreId, { name: string; unit: string; short: string; text: string }> = {

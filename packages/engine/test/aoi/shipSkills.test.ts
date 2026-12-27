@@ -16,10 +16,11 @@ import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures
 const skill = (s: GameState, seat: number, id: ShipSkillId): GameState =>
     withPlayer(s, seat, { shipSkill: id, shipSkillDone: false });
 
-/** 造好船厂（规划板上没有船厂了） */
+/** 造好临河船厂（规划板上没有船厂了，并在临河格 C7 放上这座船厂，自动获得码头资格） */
 const shipyardBuilt = (s: GameState, seat: number): GameState => {
-    const p = s.players[seat];
-    return withPlayer(s, seat, { buildingsLeft: { ...p.buildingsLeft, shipyard: 0 } });
+    const withYard = withStructure(s, "C7", seat, "shipyard");
+    const p = withYard.players[seat];
+    return withPlayer(withYard, seat, { buildingsLeft: { ...p.buildingsLeft, shipyard: 0 } });
 };
 
 describe("翻开 5 块", () => {
@@ -180,6 +181,18 @@ describe("牌上的特殊行动", () => {
         s = withPlayer(s, seat, { tools: 3, coins: 5, ships: 3 });
         s = { ...s, turn: { ...s.turn!, mainActionDone: true } };
         expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("main-action-done");
+    });
+    it("3 艘船都已在版图上（或无码头/无临河船厂）时拦截付费船厂技能造船；免费纯拿船特殊行动仍允许空点盖叉", () => {
+        let full = shipyardBuilt(skill(turnOf(game, seat), seat, "10"), seat);
+        full = withPlayer(full, seat, {
+            science: { banking: 6, law: 0, engineering: 0, medicine: 0 },
+            ships: 0, shipPos: { 0: "D9", 1: "D10", 2: "E5" },
+            competencies: ["shipSpecial"],
+        });
+        expect(validateMove(full, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("limit-reached");
+        expect(getLegalMoves(full, seat).some((m) => m.t === "specialAction" && m.source === SHIP_SKILL_SOURCE)).toBe(false);
+        // 免费的纯拿船特殊行动（如能力板 shipSpecial）仍允许空点盖叉
+        expect(validateMove(full, seat, { t: "specialAction", source: "competency:shipSpecial" })).toBeNull();
     });
 });
 

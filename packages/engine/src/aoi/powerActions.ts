@@ -10,9 +10,9 @@ import { modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { addBundles, gainResources, payResources } from "./resources.js";
 import { shipsOf } from "./rules.js";
-import { shipDecisions } from "./shipSkills.js";
+import { shipDecisions, shipGainError } from "./shipSkills.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { Decision, GameEvent, GameState, PowerActionId, ResourceBundle, RuleError, Seat, TurnInfo } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type TurnInfo } from "./types.js";
 
 /** 有没有"做一个这轮已经有人做过的行动"的派系特殊行动：魔术师（DIY，能量行动）、机械人（DIY，书本行动和能量行动） */
 export function hasOccupiedSpecial(state: GameState, seat: Seat, kind: "power" | "book"): boolean {
@@ -69,6 +69,10 @@ export function validatePowerAction(state: GameState, seat: Seat, id: PowerActio
         if (error !== null) return error;
     } else if (taken) {
         return "action-taken";
+    }
+    if (id === "ship4" && (state.contractVersion ?? CONTRACT_VERSION) >= 84) {
+        const gainError = shipGainError(state, seat);
+        if (gainError !== null) return gainError;
     }
     const p = state.players[seat];
     if (pay !== undefined) {

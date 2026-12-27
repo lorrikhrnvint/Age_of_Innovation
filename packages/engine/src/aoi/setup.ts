@@ -11,7 +11,8 @@ import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
 import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
-    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_LEGACY,
+    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, FINAL_ROUND_SCORE_IDS_SHIP_LEGACY,
+    ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_LEGACY,
     SECOND_FINAL_SCORE_IDS, pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
@@ -191,11 +192,12 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         ? shuffle(SECOND_FINAL_SCORE_IDS, seedFromString(`${seed}#secondFinalScore`))[0][0]
         : null;
     // 终局回合计分板块照旧先抽一次（主 rng 消耗掉，同一个种子里后面能力板块、创新板块都和以前一样）；
-    // 76 版起真正摆上桌的那 1 块用种子单独抽（不占主 rng），池子里多了船扩的 2 块（6 块挑 1 块）；重放老存档时照旧用这一次抽的。
+    // 76~83 版船扩有 2 块（6 挑 1），84 版起按规则书只留 1 块 tradeMark（5 挑 1）；重放老存档时照旧用当时的池子。
     // 它不能和第 6 轮那条的左半边撞同一种行动（放置贸易标记那块还排斥殖民）
     const legacyFinalRoundScores = take(FINAL_ROUND_SCORE_IDS_BASE);
+    const shipFinalPool = contractVersion >= 84 ? FINAL_ROUND_SCORE_IDS_SHIP : FINAL_ROUND_SCORE_IDS_SHIP_LEGACY;
     const finalRoundPool = contractVersion >= 76
-        ? shuffle([...FINAL_ROUND_SCORE_IDS_BASE, ...(ships ? FINAL_ROUND_SCORE_IDS_SHIP : [])], seedFromString(`${seed}#finalRound`))[0]
+        ? shuffle([...FINAL_ROUND_SCORE_IDS_BASE, ...(ships ? shipFinalPool : [])], seedFromString(`${seed}#finalRound`))[0]
         : legacyFinalRoundScores;
     const finalRoundScore = pickFinalRoundScore(finalRoundPool, roundScores[5]);
     // 能力板块：没开扩展时洗基础的 12 种（和以前一样）；开了扩展时连扩展的一起洗，取前 12 种，剩下的这局不用。

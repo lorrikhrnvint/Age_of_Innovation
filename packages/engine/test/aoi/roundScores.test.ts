@@ -113,8 +113,9 @@ describe("开局摆回合计分板块", () => {
 });
 
 describe("最终轮次计分板块", () => {
-    it("6 块（基础 4 + 船扩 2）：两块新的分数与行动", () => {
-        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(6);
+    it("5 块（基础 4 + 船扩规则书 1 块 tradeMark）：新局不抽 bigBuilding", () => {
+        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(5);
+        expect(FINAL_ROUND_SCORE_IDS).not.toContain("bigBuilding");
         expect(FINAL_ROUND_SCORES.tradeMark).toEqual({ id: "tradeMark", action: "tradeMark", vp: 2 });
         expect(FINAL_ROUND_SCORES.bigBuilding).toEqual({ id: "bigBuilding", action: "bigBuilding", vp: 5 });
     });

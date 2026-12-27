@@ -224,4 +224,14 @@ describe("开局：三个新书本行动进池子，且互斥按规则生效", (
         const g = createGame(setup(true), "book-69", 69);
         for (const id of SHIP_BOOK_ACTION_IDS) expect(g.board.bookActions).not.toContain(id);
     });
+
+    it("开启船扩（即使未勾 DIY 板块）时，带锚修改的两个基础书本行动自动按 2 书 7 金币、2 书 1 分 + 每行会 2 分结算", () => {
+        const s = withStructure(shipReady({ coins: 0, vp: 10 }), coastal, plains, "guild");
+        expect(s.options.diyTiles).toBeFalsy();
+        expect(s.options.ships).not.toBe(false);
+        const afterCoins = applyBookAction({ ...s, options: { ...s.options, ships: true } }, plains, "coins6", { banking: 2 }).state;
+        expect(afterCoins.players[plains].coins).toBe(7);
+        const afterGuild = applyBookAction({ ...s, options: { ...s.options, ships: true } }, plains, "guildVp", { banking: 2 }).state;
+        expect(afterGuild.players[plains].vp).toBe(10 + 1 + 2);
+    });
 });

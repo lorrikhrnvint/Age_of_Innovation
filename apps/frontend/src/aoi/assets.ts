@@ -10,8 +10,8 @@ import { create } from "zustand";
 
 export type AssetKind =
     | "faction" | "factionDiy" | "factionPyc" | "factionEnhanced" | "factionCommunity" | "planning" | "planningCard" | "competency" | "palace" | "bonus" | "bookAction"
-    | "roundScore" | "finalRound" | "secondFinal" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
-    | "brand" | "token" | "palaceDiy" | "competencyDiy" | "bonusDiy" | "bookActionDiy";
+    | "roundScore" | "roundScoreShip" | "finalRound" | "secondFinal" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
+    | "brand" | "token" | "palaceDiy" | "competencyDiy" | "bonusDiy" | "bonusShip" | "bookActionDiy";
 
 /** 不在 game-assets 里的图：种类/编号 → 地址（setAssetUrl 登记的） */
 const OTHER_URL = new Map<string, string>();
@@ -96,21 +96,25 @@ export function palaceArt(options: TileRules, id: PalaceTileId): "palace" | "pal
     return options.diyTiles === true && (id in DIY_PALACE_TILES || id in DIY_PALACE_TILE_INCOME) ? "palaceDiy" : "palace";
 }
 
-/** 回合奖励板块的图 */
-export function bonusArt(options: TileRules, id: BonusTileId): "bonus" | "bonusDiy" {
+/** 回合计分板块的图：开了船扩时 2 块「大建 +5 分」板用船扩替换版（roundScoreShip，含船厂图标），否则用基础版 */
+export function roundScoreArt(options: Pick<SetupOptions, "ships">, id: string): "roundScore" | "roundScoreShip" {
+    return options.ships === true && (id === "bigMedicine" || id === "bigBanking") ? "roundScoreShip" : "roundScore";
+}
+
+/** 回合奖励板块的图：开了船扩时「大建筑」用船扩替换版（bonusShip，含船厂图标），否则开了 DIY 板块用 bonusDiy */
+export function bonusArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: BonusTileId): "bonus" | "bonusDiy" | "bonusShip" {
+    if (options.ships === true && id === "bigBuildingsPass") return "bonusShip";
     return options.diyTiles === true && id in DIY_BONUS_TILES ? "bonusDiy" : "bonus";
 }
 
-/** 能力板块的图：开了 DIY 板块，或者开了船扩时的「4 能量 → 6 能量」替换板，都用 competencyDiy */
-export function competencyArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: CompetencyId): "competency" | "competencyDiy" {
-    if (options.diyTiles === true && id in DIY_COMPETENCIES) return "competencyDiy";
-    if (id === "actionPower4" && options.ships === true) return "competencyDiy";
-    return "competency";
+/** 能力板块的图 */
+export function competencyArt(options: TileRules, id: CompetencyId): "competency" | "competencyDiy" {
+    return options.diyTiles === true && id in DIY_COMPETENCIES ? "competencyDiy" : "competency";
 }
 
-/** 书本行动的图 */
-export function bookActionArt(options: TileRules, id: BookActionId): "bookAction" | "bookActionDiy" {
-    return options.diyTiles === true && id in DIY_BOOK_ACTIONS ? "bookActionDiy" : "bookAction";
+/** 书本行动的图：开了 DIY 板块，或开了船扩时的「2 书 7 金币」「2 书 1+2 分/公会」带锚修改板，都用 bookActionDiy */
+export function bookActionArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: BookActionId): "bookAction" | "bookActionDiy" {
+    return (options.diyTiles === true || options.ships === true) && id in DIY_BOOK_ACTIONS ? "bookActionDiy" : "bookAction";
 }
 
 /**

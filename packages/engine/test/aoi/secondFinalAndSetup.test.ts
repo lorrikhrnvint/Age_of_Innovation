@@ -89,31 +89,30 @@ describe("船厂技能板块抽取数量（人数 + 1，全摆轮抽仍全摆 10
     });
 });
 
-describe("开船扩自动用 6 魔力板替换 4 魔力板", () => {
-    it("ships: true 且未开 diyTiles：actionPower4 变为 6 能量且不算主行动", () => {
+describe("4 魔力改 6 魔力能力板仅属于 DIY（不随船扩自动替换）", () => {
+    it("ships: true 且未开 diyTiles：actionPower4 仍为官方 4 能量且占主行动", () => {
         const g = startedShipGame(3);
         const s: GameState = {
             ...g,
+            players: g.players.map((p) => (p.seat === 0 ? { ...p, competencies: ["actionPower4"] } : p)),
+        };
+        expect(specialIsFree(s, 0, "competency:actionPower4")).toBe(false);
+        const { state, events } = applySpecialAction(s, 0, "competency:actionPower4");
+        expect(events).toContainEqual({ type: "resources", seat: 0, delta: { power: 4 }, reason: "specialAction" });
+        expect(state.turn!.mainActionDone).toBe(true);
+    });
+
+    it("开启 diyTiles 时：actionPower4 变为 6 能量且不算主行动", () => {
+        const g = startedShipGame(3);
+        const s: GameState = {
+            ...g,
+            options: { ...g.options, diyTiles: true },
             players: g.players.map((p) => (p.seat === 0 ? { ...p, competencies: ["actionPower4"] } : p)),
         };
         expect(specialIsFree(s, 0, "competency:actionPower4")).toBe(true);
         const { state, events } = applySpecialAction(s, 0, "competency:actionPower4");
         expect(events).toContainEqual({ type: "resources", seat: 0, delta: { power: 6 }, reason: "specialAction" });
         expect(state.turn!.mainActionDone).toBe(false);
-    });
-
-    it("ships: false 且未开 diyTiles：仍为 4 能量且占主行动", () => {
-        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: false }, "no-ship-p4");
-        const base = startedShipGame(3);
-        const s: GameState = {
-            ...base,
-            options: g.options,
-            players: base.players.map((p) => (p.seat === 0 ? { ...p, competencies: ["actionPower4"] } : p)),
-        };
-        expect(specialIsFree(s, 0, "competency:actionPower4")).toBe(false);
-        const { state, events } = applySpecialAction(s, 0, "competency:actionPower4");
-        expect(events).toContainEqual({ type: "resources", seat: 0, delta: { power: 4 }, reason: "specialAction" });
-        expect(state.turn!.mainActionDone).toBe(true);
     });
 });
 

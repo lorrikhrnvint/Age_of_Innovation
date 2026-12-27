@@ -179,6 +179,45 @@ describe("管理页接口", () => {
         expect(mine.games.find((g) => g.code === "ADME5")?.outcome.names).toEqual(e.outcome.names);
     });
 
+    it("列表包含开局设置开关（船扩、第 2 终局计分、DIY 板块、自选官方派系禁用名单等）", async () => {
+        const opts: SetupOptions = {
+            playerCount: 3,
+            mapId: "aoi-base",
+            setupMode: { kind: "draft", order: "reverseSnake", all: true },
+            ships: true,
+            secondFinalScore: true,
+            expansion: true,
+            enhanced: true,
+            diyBalance: true,
+            diyTiles: true,
+            excludedFactions: ["goblins", "felines"],
+        };
+        store.createGame("ADMSW", opts, "admin-ADMSW", [
+            { seat: 0, nickname: "Alice", seatToken: "secret-sw-0", host: true },
+            { seat: 1, nickname: "电脑 1", seatToken: "", bot: true },
+            { seat: 2, nickname: "电脑 2", seatToken: "", bot: true },
+        ]);
+        accounts.claimSeats(alice);
+
+        const all = ((await get("/api/admin/games")).data as AdminGameList).games.find((g) => g.code === "ADMSW")!;
+        expect(all.options).toMatchObject({
+            playerCount: 3,
+            mapId: "aoi-base",
+            ships: true,
+            secondFinalScore: true,
+            expansion: true,
+            enhanced: true,
+            diyBalance: true,
+            diyTiles: true,
+            excludedFactions: ["goblins", "felines"],
+        });
+
+        const mine = ((await get("/api/games/mine", as.alice)).data as MyGameList).games.find((g) => g.code === "ADMSW")!;
+        expect(mine.options.excludedFactions).toEqual(["goblins", "felines"]);
+        expect(mine.options.ships).toBe(true);
+        expect(mine.options.secondFinalScore).toBe(true);
+    });
+
     it("没有这一局：404", async () => {
         expect((await get("/api/admin/games/NOPE9")).status).toBe(404);
     });

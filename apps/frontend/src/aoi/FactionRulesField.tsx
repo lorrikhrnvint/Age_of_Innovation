@@ -192,7 +192,7 @@ const OFFICIAL_PICK: Switch = {
 const SHIPS: Switch = {
     key: "ships",
     name: "船扩",
-    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（随机翻开「玩家人数 + 1」块，全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块、展示板下面的额外底版（16 种能力板每叠「人数 - 1」张）以及 6 魔力板替换基础 4 魔力板；船扩的 3 个书本行动；回合计分板块 5 块（含 6 经济学 1 解锁与 6 经济学 1 航行）、终局回合计分板块 2 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关",
+    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（随机翻开「玩家人数 + 1」块，全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块、展示板下面的额外底版（16 种能力板每叠「人数 - 1」张）以及 6 魔力板替换基础 4 魔力板；船扩的 3 个书本行动；回合计分板块 5 块（含 6 经济学 1 解锁与 6 经济学 1 航行）、终局回合计分板块 1 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关",
 };
 
 /** 船扩可选子开关：第 2 终局计分（第二大链，6 选 1） */
@@ -346,18 +346,27 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
     const setPalacesOff = (off: number[]) => onChange({ ...value, diyPalacesOff: off });
     const togglePalace = (id: PalaceTileId, on: boolean) => setPalacesOff(on ? value.diyPalacesOff.filter((x) => x !== id) : [...value.diyPalacesOff, id]);
     return (
-        <fieldset className="rules">
-            <legend>扩展和派系规则</legend>
-            <div className="switch-row">
-                {one(SHIPS)}
-                {value.ships && one(SECOND_FINAL_SCORE)}
-                {one(EXPANSION)}
-                {SWITCHES.map(one)}
-                {one(OFFICIAL_PICK)}
-                {community.length + unadopted.length > 0 && one(COMMUNITY)}
-                {allPalaces.length > 0 && one(DIY_PALACES)}
-            </div>
-            {needLogin && (
+        <>
+            <section>
+                <fieldset className="rules">
+                    <legend>扩展</legend>
+                    <div className="switch-row">
+                        {one(SHIPS)}
+                        {value.ships && one(SECOND_FINAL_SCORE)}
+                        {one(EXPANSION)}
+                    </div>
+                </fieldset>
+            </section>
+            <section>
+                <fieldset className="rules">
+                    <legend>DIY</legend>
+                    <div className="switch-row">
+                        {SWITCHES.map(one)}
+                        {one(OFFICIAL_PICK)}
+                        {community.length + unadopted.length > 0 && one(COMMUNITY)}
+                        {allPalaces.length > 0 && one(DIY_PALACES)}
+                    </div>
+                    {needLogin && (
                 <p className="muted community-login">
                     民间派系（派系工坊做的）要<button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后能用民间派系")}>登录</button>以后才能用
                 </p>
@@ -484,6 +493,8 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                     </ul>
                 </div>
             )}
-        </fieldset>
+                </fieldset>
+            </section>
+        </>
     );
 }

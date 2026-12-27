@@ -13,6 +13,25 @@
 .games-seg button { min-width: 0; padding: 0 10px; }
 .games-reset { margin-left: auto; }
 
+/* 开局开关三态筛选芯片 */
+.games-switches-field { flex: 1 1 100%; min-width: 0; }
+.games-switches-hint { font-weight: 400; color: var(--text-3); font-size: 11px; }
+.games-switch-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.games-switch-chip {
+    display: inline-flex; align-items: center; gap: 4px;
+    height: 28px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+    font: 600 12px/1 var(--sans); white-space: nowrap;
+    color: var(--text-2); background: rgba(255, 255, 255, .04); border: 1px solid var(--line-strong);
+    transition: background .15s, border-color .15s, color .15s;
+}
+.games-switch-chip:hover { color: var(--text); border-color: rgba(92, 200, 240, .5); background: rgba(255, 255, 240, .07); }
+.games-switch-chip.is-on { color: #0B1018; background: var(--accent); border-color: var(--accent); }
+.games-switch-chip.is-diy.is-on { color: #1A1405; background: var(--pick); border-color: var(--pick); }
+.games-switch-chip.is-vanilla.is-on { color: #0B1018; background: #A7F3D0; border-color: #6EE7B7; }
+.games-switch-chip.is-off {
+    color: #FCA5A5; background: rgba(224, 96, 78, .15); border-color: rgba(224, 96, 78, .55);
+}
+
 /* clip 而不是 hidden：hidden 会让表头的 sticky 只在面板里头吸住，滚动整页时表头就不跟着了 */
 .games-panel { overflow: clip; }
 .games-count {
@@ -62,6 +81,15 @@
 .games-seats .is-winner em { color: var(--pick); }
 
 .games-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.games-tags .ui-tag.is-ext {
+    color: #8FE0FF; background: rgba(92, 200, 240, .15); border: 1px solid rgba(92, 200, 240, .34);
+}
+.games-tags .ui-tag.is-diy {
+    color: #FFE08A; background: rgba(245, 196, 81, .14); border: 1px solid rgba(245, 196, 81, .34);
+}
+.games-tags .ui-tag.is-vanilla {
+    color: var(--text-3); background: transparent; border: 1px dashed var(--line-strong);
+}
 
 .games-status { white-space: nowrap; font-size: 12px; color: var(--text-2); }
 .games-status.is-ended { color: var(--pick); font-weight: 700; }
@@ -140,7 +168,7 @@
 .stats-card-table { max-height: none; }
 
 .bar-list { list-style: none; display: grid; gap: 6px; }
-.bar-list li { display: grid; grid-template-columns: minmax(70px, 7.5em) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12.5px; }
+.bar-list li { display: grid; grid-template-columns: minmax(70px, 8.2em) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 12.5px; }
 .bar-label { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-track { display: block; height: 8px; border-radius: 4px; background: rgba(148, 178, 220, .08); overflow: hidden; }
 .bar-track i { display: block; height: 100%; border-radius: 4px; background: #338ced; }
@@ -198,6 +226,7 @@
     .games-filters-more > .games-date, .games-filters-more > .games-num { grid-column: auto; width: auto; }
     .games-filters-more .games-seg { display: flex; flex-wrap: wrap; width: 100%; }
     .games-filters-more .games-seg button { flex: 1 0 auto; height: 34px; }
+    .games-switch-chip { height: 31px; padding: 0 11px; }
     .games-filters input[type="date"] { width: 100%; }
     .games-hidden-toggle { grid-column: 1 / -1; padding-bottom: 0; }
     .games-reset { grid-column: 1 / -1; margin-left: 0; justify-self: start; }

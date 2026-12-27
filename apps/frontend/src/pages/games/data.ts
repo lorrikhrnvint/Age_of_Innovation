@@ -1,7 +1,9 @@
 // 对局几页共用的：对局列表（所有对局：列表页的"所有对局"和统计页用；我的对局：列表页、首页用）和几个小工具。
+import { expansionEnabled, shipsEnabled } from "@aoi/engine/aoi";
 import { create } from "zustand";
 import { useAccount } from "../../app/account.ts";
-import { learnFactionName } from "../../aoi/labels.ts";
+import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
+import { factionName, learnFactionName } from "../../aoi/labels.ts";
 import { fetchGameList, fetchMyGames, type AdminGameList, type AdminGameSummary, type Fetched, type MyGameList } from "./api.ts";
 
 /** 记下列表里自制派系的名字：这个浏览器没登记过那些派系，不记的话页面上显示的是编号 u-… */
@@ -84,12 +86,149 @@ export function ago(iso: string): string {
 /** 座位上的人（不算电脑） */
 export const humans = (g: AdminGameSummary) => g.seats.filter((s) => !s.bot);
 
+/** 开局方式的大类（筛选用） */
+export type ModeKind = "sets" | "draft" | "draftAll";
+
+export function modeKind(g: AdminGameSummary): ModeKind {
+    const m = g.options.setupMode;
+    if (m.kind === "sets") return "sets";
+    return "all" in m && m.all ? "draftAll" : "draft";
+}
+
 /** 开局方式的中文名：固定组合 / 轮抽 / 全摆轮抽，逆序的后面加"·逆序" */
 export function modeName(g: AdminGameSummary): string {
     const m = g.options.setupMode;
     if (m.kind === "sets") return "固定组合";
     const base = "all" in m && m.all ? "全摆轮抽" : "轮抽";
     return "order" in m && m.order === "reverseSnake" ? `${base}·逆序` : base;
+}
+
+/** 开局设置里的 9 个规则开关（分扩展与 DIY 两组，与开局设置表单一致） */
+export type RuleSwitchKey =
+    | "ships" | "secondFinalScore" | "expansion"
+    | "enhanced" | "luorui" | "pyc" | "officialPick" | "community" | "diyPalaces";
+
+export interface RuleSwitchDef {
+    key: RuleSwitchKey;
+    /** 列表标签与筛选按钮上的短名 */
+    label: string;
+    /** 统计页与悬停提示里的完整名 */
+    full: string;
+    group: "ext" | "diy";
+    isOn: (g: AdminGameSummary) => boolean;
+    /** 标签上可选附带的数量后缀（比如禁用几个、勾选几个） */
+    badge?: (g: AdminGameSummary) => string | null;
+    /** 悬停说明 */
+    detail: (g: AdminGameSummary) => string;
+}
+
+export const GAME_RULE_SWITCHES: readonly RuleSwitchDef[] = [
+    {
+        key: "ships",
+        label: "船扩",
+        full: "船扩",
+        group: "ext",
+        isOn: (g) => shipsEnabled(g.options, g.contractVersion),
+        detail: () => "扩展：船扩（帆船与贸易）",
+    },
+    {
+        key: "secondFinalScore",
+        label: "第 2 终局",
+        full: "第 2 终局计分",
+        group: "ext",
+        isOn: (g) => shipsEnabled(g.options, g.contractVersion) && g.options.secondFinalScore === true,
+        detail: () => "扩展：船扩可选第 2 终局计分（第二大链）",
+    },
+    {
+        key: "expansion",
+        label: "过去与未来",
+        full: "过去与未来扩展",
+        group: "ext",
+        isOn: (g) => expansionEnabled(g.options, g.contractVersion),
+        detail: (g) => g.options.expansion !== true && shipsEnabled(g.options, g.contractVersion)
+            ? "扩展：过去与未来扩展（随船扩联动开启）"
+            : "扩展：过去与未来扩展",
+    },
+    {
+        key: "enhanced",
+        label: "强化包",
+        full: "派系强化包",
+        group: "diy",
+        isOn: (g) => g.options.enhanced === true,
+        detail: () => "DIY：派系强化包",
+    },
+    {
+        key: "luorui",
+        label: DIY_SET_NAME.luorui,
+        full: DIY_SET_NAME.luorui,
+        group: "diy",
+        isOn: (g) => diySetsOf(g.options).includes("luorui"),
+        detail: () => `DIY：${DIY_SET_NAME.luorui}`,
+    },
+    {
+        key: "pyc",
+        label: DIY_SET_NAME.pyc,
+        full: DIY_SET_NAME.pyc,
+        group: "diy",
+        isOn: (g) => diySetsOf(g.options).includes("pyc"),
+        detail: () => `DIY：${DIY_SET_NAME.pyc}`,
+    },
+    {
+        key: "officialPick",
+        label: "自选官方",
+        full: "自选官方派系",
+        group: "diy",
+        isOn: (g) => (g.options.excludedFactions?.length ?? 0) > 0,
+        badge: (g) => {
+            const n = g.options.excludedFactions?.length ?? 0;
+            return n > 0 ? `-${n}` : null;
+        },
+        detail: (g) => {
+            const ex = g.options.excludedFactions ?? [];
+            return ex.length > 0
+                ? `DIY：自选官方派系（禁用 ${ex.length} 个：${ex.map((id) => factionName(id)).join("、")}）`
+                : "DIY：自选官方派系";
+        },
+    },
+    {
+        key: "community",
+        label: "民间派系",
+        full: "民间派系",
+        group: "diy",
+        isOn: (g) => (g.options.communityFactions?.length ?? 0) > 0,
+        badge: (g) => {
+            const n = g.options.communityFactions?.length ?? 0;
+            return n > 0 ? String(n) : null;
+        },
+        detail: (g) => `DIY：民间派系（随机池加入 ${g.options.communityFactions?.length ?? 0} 个）`,
+    },
+    {
+        key: "diyPalaces",
+        label: "DIY 宫殿",
+        full: "DIY 宫殿",
+        group: "diy",
+        isOn: (g) => (g.options.communityPalaces?.length ?? 0) > 0,
+        badge: (g) => {
+            const n = g.options.communityPalaces?.length ?? 0;
+            return n > 0 ? String(n) : null;
+        },
+        detail: (g) => `DIY：DIY 宫殿（随机池加入 ${g.options.communityPalaces?.length ?? 0} 块）`,
+    },
+];
+
+/** 这一局开启了的规则开关 */
+export function activeRuleSwitches(g: AdminGameSummary): RuleSwitchDef[] {
+    return GAME_RULE_SWITCHES.filter((sw) => sw.isOn(g));
+}
+
+/** 这一局全部规则开关的开启/未开概览（供悬停查看） */
+export function ruleSwitchSummary(g: AdminGameSummary): string {
+    const on = GAME_RULE_SWITCHES.filter((sw) => sw.isOn(g)).map((sw) => sw.full);
+    const off = GAME_RULE_SWITCHES.filter((sw) => !sw.isOn(g)).map((sw) => sw.full);
+    return [
+        `已开启（${on.length}）：${on.length > 0 ? on.join("、") : "无（纯基础规则）"}`,
+        `未开启（${off.length}）：${off.length > 0 ? off.join("、") : "无"}`,
+    ].join("\n");
 }
 
 /** 打完的局里得分最高的座位（并列的都算赢）；没打完是空的 */

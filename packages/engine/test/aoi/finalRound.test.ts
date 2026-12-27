@@ -18,8 +18,9 @@ function inRound(state: GameState, round: number, tile: RoundScoreId, final: Fin
 }
 
 describe("终局回合计分板块", () => {
-    it("4 + 2 块：原来的四块，加船扩的贸易标记 2 分、大建筑 5 分", () => {
-        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(6);
+    it("4 + 1 块：原来的四块，加船扩规则书的贸易标记 2 分（bigBuilding 仅留给 76~83 版老存档重放）", () => {
+        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(5);
+        expect(FINAL_ROUND_SCORE_IDS).not.toContain("bigBuilding");
         expect(FINAL_ROUND_SCORES.guild).toEqual({ id: "guild", action: "guild", vp: 3 });
         expect(FINAL_ROUND_SCORES.borderWorkshop).toEqual({ id: "borderWorkshop", action: "borderWorkshop", vp: 3 });
         expect(FINAL_ROUND_SCORES.school).toEqual({ id: "school", action: "school", vp: 4 });

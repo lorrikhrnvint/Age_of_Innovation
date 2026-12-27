@@ -26,8 +26,9 @@ import { spendPower } from "./power.js";
 import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap, validateShipMoveStart } from "./ships.js";
 import { bookPayChoices, SHIP_SKILL_SOURCE, validateShipSkillAction } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
-import type {
-    BookPayment, BuildingType, ConversionId, Decision, Discipline, GameState, HexId, Move, PowerActionId, Seat,
+import {
+    CONTRACT_VERSION,
+    type BookPayment, type BuildingType, type ConversionId, type Decision, type Discipline, type GameState, type HexId, type Move, type PowerActionId, type Seat,
 } from "./types.js";
 
 const UPGRADE_TO = Object.keys(UPGRADE_FROM) as (keyof typeof UPGRADE_FROM)[];
@@ -223,8 +224,43 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
     }
 }
 
+/** 自由转换与牺牲魔力（每次 1 下） */
+function freeConversionMoves(): Move[] {
+    const moves: Move[] = [];
+    for (const conversion of CONVERSION_IDS) {
+        if (NEEDS_COLOR.includes(conversion)) {
+            for (const color of DISCIPLINES) moves.push({ t: "convert", conversion, times: 1, color });
+        } else {
+            moves.push({ t: "convert", conversion, times: 1 });
+        }
+    }
+    moves.push({ t: "sacrificePower", times: 1 });
+    return moves;
+}
+
+/** 移动帆船进行中（shipMoveActive）的挪船与结束结算指令 */
+function activeShipMoves(state: GameState, seat: Seat): Move[] {
+    const p = state.players[seat];
+    const moves: Move[] = [{ t: "shipMoveEnd" }];
+    // 每艘船按"还能走几格"算：一次点一格、也可以一次跨几格；
+    // 超过免费额度的每步付 1 点能量（能量够就一直走，所以按每一格各列一条 power 变体）
+    for (const s of shipsOnMap(p)) {
+        const reach = shipReach(state, seat, s.ship);
+        if (reach.finished) continue;
+        for (const target of shipTargets(state, seat, s.ship)) {
+            const cost = shipStepCost(reach, target.steps);
+            if (cost === 0) moves.push({ t: "shipMove", ship: s.ship, to: target.hex });
+            else if (spendPower(p.power, cost) !== null) moves.push({ t: "shipMove", ship: s.ship, to: target.hex, power: true });
+        }
+    }
+    return moves;
+}
+
 /** 轮到 seat、没有人在等决定时，所有可能的指令 */
 function turnMoves(state: GameState, seat: Seat): Move[] {
+    if (state.turn!.shipMoveActive === true && (state.contractVersion ?? CONTRACT_VERSION) >= 84) {
+        return [...activeShipMoves(state, seat), ...freeConversionMoves()];
+    }
     const p = state.players[seat];
     const moves: Move[] = [];
 
@@ -344,16 +380,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     }
     moves.push({ t: "endTurn" });
     // 自由行动：各做 1 次
-    for (const conversion of CONVERSION_IDS) {
-        if (NEEDS_COLOR.includes(conversion)) {
-            for (const color of DISCIPLINES) moves.push({ t: "convert", conversion, times: 1, color });
-        } else {
-            moves.push({ t: "convert", conversion, times: 1 });
-        }
-    }
-    moves.push({ t: "sacrificePower", times: 1 });
+    moves.push(...freeConversionMoves());
     // 船厂兑换（船扩）：回合开始时、做主行动之前，6 项里能做的都列出来（每回合最多 1 次）。
-    // 第 3 项（4 箱）：82 版起只拿掉一处"船只移动"上的叉；81 版及更早还是二选一：拿船 / 拿掉船厂面板那个叉
+    // 第 3 项（4 箱）：82 版起只拿掉"船只移动"上的叉；81 版及更早还是二选一：拿船 / 拿掉船厂面板那个叉
     if (state.turn!.shipExchangeUsed !== true && !state.turn!.mainActionDone) {
         for (const option of SHIP_OPTION_IDS) {
             if (option !== 3) {
@@ -369,22 +398,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
             }
         }
     }
-    // 船厂特殊行动"船只移动"（船扩）：八边形玩法——先 shipMoveStart（占主行动、盖叉），再一艘一艘挪，
-    // 正在挪的时候只列"结束"和各艘船能落到的格子；
-    // 还没开始、船厂建好、这一轮没用过时，先列一条"开始"
+    // 船厂特殊行动"船只移动"（船扩）：八边形玩法——先 shipMoveStart（占主行动、盖叉），再一艘一艘挪
     if (state.turn!.shipMoveActive === true) {
-        moves.push({ t: "shipMoveEnd" });
-        // 每艘船按"还能走几格"算：一次点一格、也可以一次跨几格；
-        // 超过免费额度的每步付 1 点能量（能量够就一直走，所以按每一格各列一条 power 变体）
-        for (const s of shipsOnMap(p)) {
-            const reach = shipReach(state, seat, s.ship);
-            if (reach.finished) continue;
-            for (const target of shipTargets(state, seat, s.ship)) {
-                const cost = shipStepCost(reach, target.steps);
-                if (cost === 0) moves.push({ t: "shipMove", ship: s.ship, to: target.hex });
-                else if (spendPower(p.power, cost) !== null) moves.push({ t: "shipMove", ship: s.ship, to: target.hex, power: true });
-            }
-        }
+        moves.push(...activeShipMoves(state, seat));
     } else if (validateShipMoveStart(state, seat) === null) {
         moves.push({ t: "shipMoveStart" });
     }

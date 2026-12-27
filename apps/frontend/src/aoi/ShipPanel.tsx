@@ -10,7 +10,7 @@
 // 图的地址直接写：素材目录里的图都是 webp，这一张是原样的 png，没走 assets.ts 的 assetUrl。
 import { useContext } from "react";
 import {
-    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef,
+    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef, shipSteps,
     type Move, type PlayerState, type RuleError, type ShipOption, type ShipSkillId,
 } from "@aoi/engine/aoi";
 import { PlayContext, type PlayCtx } from "./specials.tsx";
@@ -222,9 +222,11 @@ function shipSkillActionState(p: PlayerState | undefined, ctx: PlayCtx) {
     const why = canUse ? null
         : !built ? "还没有船厂：先把行会升级成船厂（4 工具 6 金币）"
             : used ? "这一轮已经做过了"
-                : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
-                    : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
-                        : reasonText(error);
+                : error === "wrong-phase" ? "版图上还没有码头或沿河船厂，无法获得帆船"
+                    : error === "limit-reached" ? "版图上的帆船已满（或供应堆无船），无法再获得新帆船"
+                        : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
+                            : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
+                                : reasonText(error);
     const actionText = def.text.split("；")[0];
     const tip = canUnlock
         ? `${actionText}（本轮已用）：点一下花 1 个解锁拿掉叉，这回合就能再做`
@@ -373,7 +375,7 @@ function ShipMobileMeta({ p, ownerName, mine }: { p: PlayerState; ownerName?: st
                                 else ctx.pickShipMove?.();
                             }}
                         >
-                            {moveActive ? "结束船只移动" : `船只移动（航行 ${p.sailing} 格）`}
+                            {moveActive ? "结束船只移动" : `船只移动（航行 ${shipSteps(p, false)} 格）`}
                         </button>
                     ) : (
                         <p className="ships-mm-why">
@@ -455,7 +457,7 @@ function ShipMoveHot({ p }: { p: PlayerState }) {
     const title = active
         ? "结束船只移动：停在别人建筑上的船换成本人的贸易标记"
         : can
-            ? `船只移动（占这个回合的主行动，每个大轮一次）：挪自己在地图上的帆船${ships > 0 ? `（现在地图上 ${ships} 艘）` : "（现在地图上一艘都没有，点下去直接结束也行）"}；每艘最多挪 ${p.sailing} 格，可以付 1 点能量多挪 1 格`
+            ? `船只移动（占这个回合的主行动，每个大轮一次）：挪自己在地图上的帆船${ships > 0 ? `（现在地图上 ${ships} 艘）` : "（现在地图上一艘都没有，点下去直接结束也行）"}；每艘最多挪 ${shipSteps(p, false)} 格，可以付 1 点能量多挪 1 格`
             : used
                 ? "船只移动：这一轮已经做过了（4 箱可以拿掉这个叉）"
                 : "船只移动：这个回合的主行动已经用掉了，等下一个回合";

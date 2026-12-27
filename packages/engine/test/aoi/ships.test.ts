@@ -1,7 +1,7 @@
 // 船扩：船厂面板最下面的"船只移动"特殊行动
 import { describe, it, expect } from "vitest";
 import {
-    MAPS, MARKS_TOTAL, applyMove, around, canalAcross, geometryOf, getLegalMoves, isAdjacent, parseMap, shipReach, shipReachSet, shipTargets, terrainDistance, validateMove,
+    MAPS, MARKS_TOTAL, applyMove, around, canalAcross, geometryOf, getLegalMoves, isAdjacent, parseMap, shipNextTo, shipReach, shipReachSet, shipTargets, terrainDistance, validateMove,
     type GameState, type Move, type PlayerState,
 } from "../../src/aoi/index.ts";
 import { readyGame, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -90,12 +90,23 @@ describe("船只移动：什么时候能开", () => {
         expect(validateMove(nextTurn, seat, { t: "shipMoveStart" })).toBe("action-taken");
         const exchanged = move(nextTurn, { t: "shipExchange", option: 3 });
         expect(exchanged.players[seat].boxes).toBe(8);
-        const question = exchanged.pending[0];
-        expect(question.kind).toBe("clearShipMoveX");
-        expect(question.kind === "clearShipMoveX" && question.options).toEqual(["shipyard"]);
-        const cleared = move(exchanged, { t: "decide", id: question.id, choice: { kind: "clearShipMoveX", source: "shipyard" } });
-        expect(cleared.players[seat].specialsUsed).not.toContain("shipyard");
-        expect(validateMove(cleared, seat, { t: "shipMoveStart" })).toBeNull();
+        expect(exchanged.pending).toEqual([]);
+        expect(exchanged.players[seat].specialsUsed).not.toContain("shipyard");
+        expect(validateMove(exchanged, seat, { t: "shipMoveStart" })).toBeNull();
+    });
+    it("移动帆船期间仅允许挪船、结束结算及自由转换/牺牲魔力，屏蔽结束回合与隔河组城等无关行动", () => {
+        let ready = start({ power: [0, 4, 0], palaceTile: 14, buildingsLeft: { workshop: 8, guild: 1, school: 3, university: 1, palace: 0, shipyard: 0 } });
+        ready = withStructure(withStructure(withStructure(withStructure(ready, "F8", seat, "guild"), "F9", seat, "guild"), "H8", seat, "guild"), "H9", seat, "workshop");
+        expect(validateMove(ready, seat, { t: "riverCity", river: "G9" })).toBeNull();
+        const opened = move(ready, { t: "shipMoveStart" });
+        const legal = getLegalMoves(opened, seat);
+        expect(legal.every((m) => m.t === "shipMove" || m.t === "shipMoveEnd" || m.t === "convert" || m.t === "sacrificePower")).toBe(true);
+        expect(validateMove(opened, seat, { t: "endTurn" })).toBe("wrong-phase");
+        expect(validateMove(opened, seat, { t: "riverCity", river: "G9" })).toBe("wrong-phase");
+        // 允许中途牺牲魔力凑碗 III 能量继续走船
+        expect(validateMove(opened, seat, { t: "sacrificePower", times: 1 })).toBeNull();
+        const burned = move(opened, { t: "sacrificePower", times: 1 });
+        expect(burned.players[seat].power[2]).toBe(1);
     });
     it("没建船厂的人也列得出这个行动（八边形玩法：先列一条「开始」）", () => {
         const ok = getLegalMoves(start(), seat).filter((m) => m.t === "shipMoveStart");
@@ -141,6 +152,24 @@ describe("船只移动：能落到哪几格", () => {
         const state = start({ sailing: 0, power: [0, 0, 2] });
         expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: "D10" })).toBe("bad-move");
         expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: "D10", power: true })).toBeNull();
+    });
+    it("临时 +1 航海的跳过奖励板（riverWorkshop）与过去与未来扩展 +1 航海能力板（sailingTool）均增加走船步数且可叠加", () => {
+        // 航行轨 0 级，只靠 riverWorkshop 回合奖励板：免费走 1 格
+        const withBonus = move(start({ sailing: 0, power: [0, 0, 0], bonusTile: "riverWorkshop" }), { t: "shipMoveStart" });
+        expect(shipReach(withBonus, seat, 0).free).toBe(1);
+        expect(validateMove(withBonus, seat, { t: "shipMove", ship: 0, to: "D10" })).toBeNull();
+
+        // 航行轨 0 级，只靠过去与未来扩展 sailingTool 能力板：免费走 1 格
+        const withComp = move(start({ sailing: 0, power: [0, 0, 0], competencies: ["sailingTool"] }), { t: "shipMoveStart" });
+        expect(shipReach(withComp, seat, 0).free).toBe(1);
+        expect(validateMove(withComp, seat, { t: "shipMove", ship: 0, to: "D10" })).toBeNull();
+
+        // 航行轨 1 级 + riverWorkshop (+1) + sailingTool (+1) = 每艘船免费走 3 格
+        const both = move(start({ sailing: 1, power: [0, 0, 0], bonusTile: "riverWorkshop", competencies: ["sailingTool"] }), { t: "shipMoveStart" });
+        expect(shipReach(both, seat, 0).free).toBe(3);
+        const threeStep = shipTargets(both, seat, 0).find((t) => t.steps === 3 && !t.trade);
+        expect(threeStep).toBeDefined();
+        expect(validateMove(both, seat, { t: "shipMove", ship: 0, to: threeStep!.hex })).toBeNull();
     });
 });
 
@@ -212,6 +241,11 @@ describe("帆船当起点：旁边的地形格能改造", () => {
         for (const h of reach) expect(near).toContain(h);
         for (const h of reach) expect(state.hexes[h].terrain).toBeDefined(); // 河流格不进这个集合
         expect(reach).toContain("C10");
+    });
+    it("已上岸停在他人建筑上的帆船不在河流格上，不提供相邻可达性也不能退船抵费", () => {
+        const landed = withStructure(withShip({ 0: "E9" }), "E9", 1, "guild");
+        expect([...shipReachSet(landed, seat)]).toEqual([]);
+        expect(shipNextTo(landed, seat, "E10")).toBeNull();
     });
 });
 

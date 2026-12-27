@@ -158,9 +158,7 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
                     )}
                 </div>
             </section>
-            <section>
-                <FactionRulesField value={rules} onChange={onRules} shortage={shortage} />
-            </section>
+            <FactionRulesField value={rules} onChange={onRules} shortage={shortage} />
             {allowSpectate !== undefined && onAllowSpectate && (
                 <section>
                     <h3 className="ui-kicker">旁观</h3>

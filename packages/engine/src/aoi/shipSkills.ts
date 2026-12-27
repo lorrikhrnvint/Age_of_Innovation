@@ -14,8 +14,9 @@ import { advanceTrackFree } from "./tracks.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { negateBundle, payResources } from "./resources.js";
 import { seedFromString, shuffle } from "./rng.js";
-import type {
-    Decision, Discipline, GameEvent, GameState, HexId, PlayerState, ResourceBundle, RuleError, Seat, ShipSkillId,
+import {
+    CONTRACT_VERSION,
+    type Decision, type Discipline, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type ShipSkillId,
 } from "./types.js";
 
 // 船厂技能板块的编号（01 ~ 10）定义在 types.ts 里（PlayerState 要用），这里照旧导出，别处从哪都能拿
@@ -182,7 +183,21 @@ export function droppableDisciplines(p: PlayerState, levels: number): Discipline
     return DISCIPLINES.filter((d) => (p.science[d] ?? 0) >= levels);
 }
 
-/** 现在能不能做这块牌上的特殊行动（造了船厂、这轮还没用过、付得起） */
+/**
+ * 检查当前玩家是否能获得至少 1 艘新帆船（有码头或临河船坞且相邻有河格，且供应堆有船、版图船位未满）。
+ * 规则书规定无码头/船坞或帆船已全在版图上时无法获得新帆船；用于拦截需要付费的纯拿船行动（4 魔拿船、船厂技能造船）
+ */
+export function shipGainError(state: GameState, seat: Seat): RuleError | null {
+    if (!canGetShip(state, seat) || dockRiverHexes(state, seat).length === 0) return "wrong-phase";
+    const p = state.players[seat];
+    const queued = state.pending.filter((d) => d.seat === seat && d.kind === "shipPlace").length;
+    const slots = Math.max(SHIPS_TOTAL, p.shipSlots ?? SHIPS_TOTAL);
+    const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length - queued);
+    const supply = Math.max(0, (p.ships ?? 0) - queued);
+    return Math.min(supply, free) >= 1 ? null : "limit-reached";
+}
+
+/** 现在能不能做这块牌上的特殊行动（造了船厂、这轮还没用过、能下水拿船、付得起） */
 export function validateShipSkillAction(state: GameState, seat: Seat): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
@@ -192,6 +207,10 @@ export function validateShipSkillAction(state: GameState, seat: Seat): RuleError
     // 只有造了船厂才允许做这块牌上的特殊行动（船厂是第 6 种建筑，建好了规划板上就没有了）
     if (p.buildingsLeft.shipyard !== 0) return "bad-move";
     if ((p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE)) return "action-taken";
+    if ((state.contractVersion ?? CONTRACT_VERSION) >= 84) {
+        const gainError = shipGainError(state, seat);
+        if (gainError !== null) return gainError;
+    }
     // 09：手上书够不够（颜色等一下自己挑）；10：得有一门学科够降 4 级
     if (def.bookCost !== undefined && booksTotal(p) < def.bookCost.count) return "insufficient-resources";
     if (def.dropLevels !== undefined && droppableDisciplines(p, def.dropLevels).length === 0) return "insufficient-resources";

@@ -92,24 +92,42 @@ describe("船厂兑换：各项的效果", () => {
         expect(state.players[seat].coins).toBe(6);
         expect(state.players[seat].boxes).toBe(9);
     });
-    it("4 箱 → 81 版起不再给帆船，只问拿掉哪一处船只移动上的叉（三处都戴着叉时都列出来）", () => {
+    it("4 箱 → 84 版起按规则书仅重置航运面板的船只移动（直接清掉 shipyard 的叉，不重置奖励板和 25 号创新板）；83 版兼容三选一", () => {
+        // 若只有奖励板或创新板盖着叉，航运面板没盖叉：84 版不能用 4 箱兑换第 3 项
+        const onlyOther = start(15, {
+            specialsUsed: ["bonus:shipMoveBonus", "innovation:tradeFleet"],
+            bonusTile: "shipMoveBonus",
+            innovations: ["tradeFleet"],
+        });
+        expect(validateMove(onlyOther.state, onlyOther.seat, { t: "shipExchange", option: 3 })).toBe("bad-move");
+        expect(getLegalMoves(onlyOther.state, onlyOther.seat).some((m) => m.t === "shipExchange" && m.option === 3)).toBe(false);
+
+        // 航运面板盖着叉：4 箱直接清掉 "shipyard"，其余两处的叉保留不动
         const { state, seat } = exchange(3, 15, {
             specialsUsed: ["shipyard", "bonus:shipMoveBonus", "innovation:tradeFleet"],
             bonusTile: "shipMoveBonus",
             innovations: ["tradeFleet"],
         });
         expect(state.players[seat].boxes).toBe(11);
-        // 没有任何 shipPlace 决策（不再给船）
-        expect(state.pending.every((d) => d.kind !== "shipPlace")).toBe(true);
-        const question = state.pending[0];
+        expect(state.pending).toEqual([]);
+        expect(state.players[seat].specialsUsed).toEqual(["bonus:shipMoveBonus", "innovation:tradeFleet"]);
+        expect(state.turn!.mainActionDone).toBe(false);
+        expect(validateMove(state, seat, { t: "shipMoveStart" })).toBeNull();
+
+        // 83 版老存档兼容：仍排 clearShipMoveX 让玩家三选一
+        const legacyStart = {
+            ...start(15, {
+                specialsUsed: ["shipyard", "bonus:shipMoveBonus", "innovation:tradeFleet"],
+                bonusTile: "shipMoveBonus",
+                innovations: ["tradeFleet"],
+            }).state,
+            contractVersion: 83,
+        };
+        const legacy = applyMove(legacyStart, 0, { t: "shipExchange", option: 3 }).state;
+        const question = legacy.pending[0];
         expect(question.kind).toBe("clearShipMoveX");
         expect(question.kind === "clearShipMoveX" && question.options)
             .toEqual(["shipyard", "bonus:shipMoveBonus", "innovation:tradeFleet"]);
-        // 挑其中一处：只拿掉那一处的叉，另外两处照旧，本回合主行动还没做就能接着用它
-        const cleared = applyMove(state, seat, { t: "decide", id: question.id, choice: { kind: "clearShipMoveX", source: "innovation:tradeFleet" } }).state;
-        expect(cleared.players[seat].specialsUsed).toEqual(["shipyard", "bonus:shipMoveBonus"]);
-        expect(cleared.turn!.mainActionDone).toBe(false);
-        expect(validateMove(cleared, seat, { t: "specialAction", source: "innovation:tradeFleet" })).toBeNull();
     });
     it("12 箱 → 一块能力板块（选板块的决策）", () => {
         const { state, seat } = exchange(6);

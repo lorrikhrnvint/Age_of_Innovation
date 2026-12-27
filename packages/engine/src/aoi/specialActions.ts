@@ -24,9 +24,8 @@ import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSkillAction } from "./shipSkills.js";
 import { swapBuildingOptions } from "./innovation.js";
-import {
-    CONTRACT_VERSION,
-    type BonusTileId, type CompetencyId, type Decision, type GameEvent, type GameState, type HexId, type HexState, type PlayerState, type RuleError, type Seat, type SpecialPick,
+import type {
+    BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick,
 } from "./types.js";
 
 /** source 是 "bonus:板块编号"，而且正是这位玩家手上那块：返回板块编号，否则返回 null */
@@ -158,21 +157,13 @@ export function validateSpecialAction(
     return validateHex(state, seat, palace, hex) ?? validatePick(state, seat, palace, pick) ?? validateRound(state, seat, source, round);
 }
 
-/** 传给 competencyDef 的规则开关：84 版起开了船扩（options.ships === true）自动用 6 魔力板替换 4 魔力板 */
-function competencyRules(state: GameState) {
-    return {
-        diyTiles: state.options.diyTiles,
-        ships: state.options.ships === true && (state.contractVersion ?? CONTRACT_VERSION) >= 84,
-    };
-}
-
-/** 这个特殊行动算不算主行动：通灵者的派系特殊行动、DIY 版宫殿板块 12、DIY / 船扩版能力板块「6 能量」不算 */
+/** 这个特殊行动算不算主行动：通灵者的派系特殊行动、DIY 版宫殿板块 12、DIY 版能力板块「6 能量」不算 */
 export function specialIsFree(state: GameState, seat: Seat, source: string): boolean {
     if (factionSpecialOf(state, seat, source)?.freeAction === true) return true;
     if (palaceSpecialOf(state, seat, source)?.freeAction === true) return true;
     if (palaceModuleSpecialOf(state, seat, source)?.freeAction === true) return true;
     const competency = competencyOf(state, seat, source);
-    return competency !== null && competencyDef(competency, competencyRules(state)).specialFree === true;
+    return competency !== null && competencyDef(competency, state.options).specialFree === true;
 }
 
 /** 做特殊行动：记下本轮用过了，按种类排一个决策或者直接拿东西。调用前先用 validateSpecialAction 检查 */
@@ -239,7 +230,7 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         // 船扩"贸易标记得分"：拿 1 艘帆船，照通常规则摆到码头旁边的河流格（放不下就一艘也拿不到，但照样算用过）
         if (special === "ship1") pending.push(...shipDecisions(state, seat, 1, `${id}-ship`));
     } else if (competency !== null) {
-        const def = competencyDef(competency, competencyRules(state));
+        const def = competencyDef(competency, state.options);
         if (def.special !== undefined) gain(def.special);
         // 船扩「帆船」：免费拿 1 艘，照常摆到码头旁边的河流格（排一个下水决策）
         if (def.specialShips !== undefined) {

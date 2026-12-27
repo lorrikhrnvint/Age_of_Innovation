@@ -15,7 +15,7 @@ import type { FactionEntry } from "../../aoi/customFactions.ts";
 import { describeBundle, factionAbilityLines } from "../../aoi/describe.ts";
 import {
     BOOK_ACTION_LABEL, BONUS_TILE_LABEL, CITY_TILE_LABEL, CITY_TILES_IN_ORDER, COMPETENCY_LABEL, DISCIPLINE_NAME, FINAL_ROUND_LABEL,
-    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect,
+    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect, roundScoreLabel,
 } from "../../aoi/labels.ts";
 import { shipSkillUrl } from "../../aoi/shipSkillArt.tsx";
 import type { CodexEdition } from "./edition.ts";
@@ -303,19 +303,42 @@ const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
     lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 260 / 251,
 }));
 
-const shipBookActions: CodexItem[] = SHIP_BOOK_ACTION_IDS.map((id) => ({
-    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
-    lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
-    img: assetUrl("bookAction", id), ratio: 377 / 191,
-}));
+const shipBookActions: CodexItem[] = [
+    ...(["coins6", "guildVp"] as const).map((id) => ({
+        id: `book-ship-${id}`,
+        name: bookActionLabel(id, { ships: true }),
+        note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书（船扩修改）`,
+        lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { ships: true })}`, "船扩修改对应基础书本行动"],
+        img: assetUrl("bookActionDiy", id),
+        ratio: 377 / 191,
+    })),
+    ...SHIP_BOOK_ACTION_IDS.map((id) => ({
+        id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
+        lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
+        img: assetUrl("bookAction", id), ratio: 377 / 191,
+    })),
+];
 
-const shipRoundScores: CodexItem[] = ROUND_SCORE_IDS_SHIP.map((id) => {
-    const label = ROUND_SCORE_LABEL[id];
-    return {
-        id: `round-${id}`, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
-        img: assetUrl("roundScore", id), ratio: 360 / 194,
-    };
-});
+const shipRoundScores: CodexItem[] = [
+    ...(["bigMedicine", "bigBanking"] as const).map((id) => {
+        const label = roundScoreLabel(id, { ships: true })!;
+        return {
+            id: `round-ship-${id}`,
+            name: label.action,
+            note: `轮末：${label.science}（替换原大建计分板）`,
+            lines: [label.action, `轮末：${label.science}`, "船扩替换原大建回合计分板块（船厂也算大建筑）"],
+            img: assetUrl("roundScoreShip", id),
+            ratio: 360 / 194,
+        };
+    }),
+    ...ROUND_SCORE_IDS_SHIP.map((id) => {
+        const label = ROUND_SCORE_LABEL[id];
+        return {
+            id: `round-${id}`, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
+            img: assetUrl("roundScore", id), ratio: 360 / 194,
+        };
+    }),
+];
 
 const shipFinalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS_SHIP.map((id) => ({
     id: `final-${id}`, name: FINAL_ROUND_LABEL[id].replace("最后一轮：", ""), note: FINAL_ROUND_LABEL[id],
@@ -331,10 +354,20 @@ const shipSecondFinals: CodexItem[] = SECOND_FINAL_SCORE_IDS.map((id) => {
     };
 });
 
-const shipBonusItems: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
-    id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
-    lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
-}));
+const shipBonusItems: CodexItem[] = [
+    {
+        id: "bonus-ship-bigBuildingsPass",
+        name: bonusTileLabel("bigBuildingsPass", { ships: true }).short,
+        note: `${bonusTileLabel("bigBuildingsPass", { ships: true }).text}（替换原大建板）`,
+        lines: [...bonusTileLabel("bigBuildingsPass", { ships: true }).text.split("；"), "船扩替换原大建回合奖励板块（船厂也算大建筑）"],
+        img: assetUrl("bonusShip", "bigBuildingsPass"),
+        ratio: 239 / 640,
+    },
+    ...SHIP_BONUS_TILE_IDS.map((id) => ({
+        id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
+        lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 239 / 640,
+    })),
+];
 
 const shipCities: CodexItem[] = SHIP_CITY_TILE_IDS.map((id) => ({
     id: `city-${id}`, name: CITY_TILE_LABEL[id], note: "另外都拿 1 把钥匙",
@@ -423,7 +456,7 @@ export const CATEGORIES: CodexCategory[] = [
             { id: "competency", tabLabel: "能力板块", title: "能力板块（7 种）", items: shipCompetencies },
             { id: "book", tabLabel: "书本行动", title: "书本行动（3 个）", items: shipBookActions },
             { id: "round", tabLabel: "回合计分板块", title: "回合计分板块（5 块）", items: shipRoundScores },
-            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块（2 块）", items: shipFinalRounds },
+            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块（1 块）", items: shipFinalRounds },
             { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（6 张，可选）", items: shipSecondFinals },
             { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块（7 块）", items: shipBonusItems },
             { id: "city", tabLabel: "城市板块", title: "城市板块（2 种）", items: shipCities },

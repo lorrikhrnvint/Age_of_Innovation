@@ -75,7 +75,7 @@ export const DIY_BOOK_ACTIONS: Partial<Record<BookActionId, BookActionDef>> = {
     guildVp: { gain: { vp: 1 }, perGuild: { vp: 2 } },
 };
 
-/** 这一局 id 这个书本行动实际用的那一份：开了"DIY 平衡"（diyTiles）用 DIY 版，否则用官方的 */
-export function bookActionDef(id: BookActionId, rules: TileRules = {}): BookActionDef {
-    return (rules.diyTiles === true ? DIY_BOOK_ACTIONS[id] : undefined) ?? BOOK_ACTIONS[id];
+/** 这一局 id 这个书本行动实际用的那一份：开了"DIY 平衡"（diyTiles）或船扩（ships，规则书带锚修改 2书7钱、2书1+2分/公会）时用新版数值 */
+export function bookActionDef(id: BookActionId, rules: TileRules & Pick<SetupOptions, "ships"> = {}): BookActionDef {
+    return (rules.diyTiles === true || rules.ships === true ? DIY_BOOK_ACTIONS[id] : undefined) ?? BOOK_ACTIONS[id];
 }

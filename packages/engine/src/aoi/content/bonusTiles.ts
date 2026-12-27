@@ -12,7 +12,7 @@ export interface BonusTileDef {
     income: ResourceBundle;
     /** 收入阶段拿几艘帆船（不是资源：一艘一艘摆到码头旁边的河流格上，放不下就不给） */
     incomeShips?: number;
-    /** 特殊行动（橙色八边形，每轮一次）：免费 1 铲改造并建造、免费建桥、任选学科前进 1 级 */
+    /** 特殊行动（橙色八边形，每轮一次）：免费 1 铲改造并建造、免费建桥、任选学科前进 1 级等 */
     special?: "spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove";
     /** pass 时的奖励：自己每有一座 buildings 里的建筑，得 vp 分、任选学科前进 levels 级 */
     pass?: { buildings: BuildingType[]; vp: number; levels: number };

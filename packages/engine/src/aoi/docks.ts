@@ -11,7 +11,7 @@
  *
  * 补放在 applyMove 里统一做（syncDocks），不用每条建造路径各自记账。
  */
-import type { Decision, DecisionChoice, GameEvent, GameState, HexId, PlayerState, RuleError, Seat } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type DecisionChoice, type GameEvent, type GameState, type HexId, type PlayerState, type RuleError, type Seat } from "./types.js";
 import { SHIPS_TOTAL } from "./constants.js";
 import { geometryOf } from "./reach.js";
 import { around, isCoastal } from "./ships.js";
@@ -141,9 +141,13 @@ function placeDock(state: GameState, seat: Seat, hex: HexId): Applied {
  */
 export function syncDocks(state: GameState): Applied {
     if (state.phase === "setup") return { state, events: [] };
+    const v84 = (state.contractVersion ?? CONTRACT_VERSION) >= 84;
     let next = state;
     const events: GameEvent[] = [];
     for (const original of state.players) {
+        // 84 版起：队列里还有这位玩家的放码头决策（如开局 setup-dock-seat）没回答时，不抢先自动补放，
+        // 否则开局有 2 座临河建筑的玩家会被自动压 1 个、自己选完再压第 2 个，变成开局放了 2 个码头标记
+        if (v84 && next.pending.some((d) => d.seat === original.seat && d.kind === "dock")) continue;
         let pending = next.players[original.seat].pendingDocks ?? 0;
         const p = next.players[original.seat];
         const liveDock = new Set(dockHexes(next, p));

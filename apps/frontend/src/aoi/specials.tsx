@@ -56,11 +56,11 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         spadeAction: BONUS, bridgeAction: BONUS, levelAction: BONUS,
         // 过去与未来扩展：原图比基础的窄，生成素材时左右补了透明边（make_game_assets.py 的 pad_to_aspect）
         timeTravelAction: { x: 0.521, y: 0.252, d: 0.66 },
-        // 船扩（331 × 1039 的原图，位置是在原图上量的橙色八边形中心）：
+        // 船扩（已统一补透明边缩放至 239 × 640 基础奖励板尺寸）：
         // 03 行会得工人（上方的八边形）、04 贸易标记得分（下方的八边形）、07 船只+移动（中上那条横着的大八边形，能点的地方比叉宽）
-        guildTools: { x: 0.533, y: 0.254, d: 0.73, aspect: 331 / 1039 },
-        tradeMarkScore: { x: 0.505, y: 0.748, d: 0.73, aspect: 331 / 1039 },
-        shipMoveBonus: { x: 0.505, y: 0.258, d: 0.34, hot: 0.86, aspect: 331 / 1039 },
+        guildTools: { x: 0.527, y: 0.254, d: 0.623 },
+        tradeMarkScore: { x: 0.503, y: 0.748, d: 0.623 },
+        shipMoveBonus: { x: 0.503, y: 0.258, d: 0.29, hot: 0.734 },
     },
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },

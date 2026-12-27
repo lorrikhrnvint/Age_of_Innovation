@@ -607,6 +607,51 @@ html[data-theme="winter"] .cdetail-nav {
 html[data-theme="winter"] .games-filters input[type="date"] {
     color-scheme: light;
 }
+html[data-theme="winter"] .games-switch-chip {
+    background: rgba(255, 255, 255, .82);
+    border-color: rgba(76, 120, 168, .32);
+    color: #2A435E;
+}
+html[data-theme="winter"] .games-switch-chip:hover {
+    background: rgba(27, 110, 194, .08);
+    border-color: rgba(27, 110, 194, .48);
+    color: #0F2238;
+}
+html[data-theme="winter"] .games-switch-chip.is-on {
+    color: #FFFFFF;
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .games-switch-chip.is-diy.is-on {
+    color: #FFFFFF;
+    background: #C97E10;
+    border-color: #C97E10;
+}
+html[data-theme="winter"] .games-switch-chip.is-vanilla.is-on {
+    color: #FFFFFF;
+    background: #059669;
+    border-color: #059669;
+}
+html[data-theme="winter"] .games-switch-chip.is-off {
+    color: #991B1B;
+    background: rgba(254, 226, 226, .9);
+    border-color: rgba(220, 38, 38, .42);
+}
+html[data-theme="winter"] .games-tags .ui-tag.is-ext {
+    color: #155394;
+    background: rgba(27, 110, 194, .12);
+    border-color: rgba(27, 110, 194, .32);
+}
+html[data-theme="winter"] .games-tags .ui-tag.is-diy {
+    color: #8A5008;
+    background: rgba(245, 188, 66, .20);
+    border-color: rgba(201, 126, 16, .38);
+}
+html[data-theme="winter"] .games-tags .ui-tag.is-vanilla {
+    color: var(--text-3);
+    background: rgba(255, 255, 255, .55);
+    border-color: rgba(92, 134, 178, .32);
+}
 html[data-theme="winter"] .games-pager-on {
     color: #FFFFFF !important;
 }

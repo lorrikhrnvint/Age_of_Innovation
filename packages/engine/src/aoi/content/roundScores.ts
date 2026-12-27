@@ -176,18 +176,23 @@ export const FINAL_ROUND_SCORES: Record<FinalRoundScoreId, FinalRoundScoreDef> =
     borderWorkshop: { id: "borderWorkshop", action: "borderWorkshop", vp: 3 },
     school: { id: "school", action: "school", vp: 4 },
     workshop: { id: "workshop", action: "workshop", vp: 2 },
-    // 船扩加的两块
+    // 船扩规则书加入的 1 块
     tradeMark: { id: "tradeMark", action: "tradeMark", vp: 2 },
+    // 76~83 版曾放入池子的第 2 块（84 版起移出新局池子与图鉴，仅保留定义供老存档重放）
     bigBuilding: { id: "bigBuilding", action: "bigBuilding", vp: 5 },
 };
 
-export const FINAL_ROUND_SCORE_IDS = Object.keys(FINAL_ROUND_SCORES) as FinalRoundScoreId[];
-
-/** 基础那 4 块终局板块（75 版以前池子里的全部）：重放 74 版及更早的存档时照旧只洗这 4 块 */
+/** 基础那 4 块终局板块（75 版以前池子里的全部）：重放 75 版及更早的存档时照旧只洗这 4 块 */
 export const FINAL_ROUND_SCORE_IDS_BASE: FinalRoundScoreId[] = ["guild", "borderWorkshop", "school", "workshop"];
 
-/** 船扩加的 2 块终局板块：75 版起和上面 4 块一起洗，每局从 6 块里挑 1 块盖在第 6 轮上 */
-export const FINAL_ROUND_SCORE_IDS_SHIP: FinalRoundScoreId[] = ["tradeMark", "bigBuilding"];
+/** 76~83 版老存档用的船扩终局板块（2 块） */
+export const FINAL_ROUND_SCORE_IDS_SHIP_LEGACY: FinalRoundScoreId[] = ["tradeMark", "bigBuilding"];
+
+/** 船扩规则书的 1 块终局板块（84 版起和上面 4 块一起洗，共 5 块挑 1 块盖在第 6 轮上） */
+export const FINAL_ROUND_SCORE_IDS_SHIP: FinalRoundScoreId[] = ["tradeMark"];
+
+/** 当前正式使用的全部 5 块终局回合计分板块（基础 4 + 船扩 1） */
+export const FINAL_ROUND_SCORE_IDS: FinalRoundScoreId[] = [...FINAL_ROUND_SCORE_IDS_BASE, ...FINAL_ROUND_SCORE_IDS_SHIP];
 
 /**
  * 终局板块不能压在哪几种左半边行动上（这一轮左半边和它撞同一种行动，等于同一次行动被算两遍）：

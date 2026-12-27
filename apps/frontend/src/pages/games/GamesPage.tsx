@@ -3,10 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { Shell } from "../../app/Shell.tsx";
 import { href, navigate } from "../../app/router.ts";
-import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
 import { PHASE_NAME, factionName } from "../../aoi/labels.ts";
 import { abandonGame, deleteGame, hideGame, type AdminGameSummary, type MyGame } from "./api.ts";
-import { ago, humans, loadGames, loadMyGames, localDay, modeName, shortTime, useGameList, useMyGames, winners } from "./data.ts";
+import {
+    GAME_RULE_SWITCHES, activeRuleSwitches, ago, humans, loadGames, loadMyGames, localDay, modeKind, modeName,
+    ruleSwitchSummary, shortTime, useGameList, useMyGames, winners,
+    type ModeKind, type RuleSwitchKey,
+} from "./data.ts";
 import { NeedLogin } from "./NeedLogin.tsx";
 import { useAccount } from "../../app/account.ts";
 import { continueGame } from "../../net.ts";
@@ -19,6 +22,7 @@ import { continueGame } from "../../net.ts";
 
 type Status = "all" | "ended" | "playing" | "abandoned" | "broken";
 type Sort = "created" | "lastMove" | "steps";
+type SwitchState = "on" | "off";
 
 interface Filters {
     /** 名字或房间码，包含就算 */
@@ -27,7 +31,12 @@ interface Filters {
     /** 0 是不限 */
     players: number;
     map: "all" | "aoi-base" | "aoi-small";
+    mode: "all" | ModeKind;
     bots: "all" | "with" | "without";
+    /** 只看未开任何扩展/DIY 开关的纯基础对局 */
+    vanillaOnly: boolean;
+    /** 按单项开局开关筛选：on 只看开启，off 只看未开 */
+    switches: Partial<Record<RuleSwitchKey, SwitchState>>;
     minSteps: number;
     /** "2026-12-01"：按你电脑的时区算开局那天；空的是不限 */
     from: string;
@@ -37,7 +46,11 @@ interface Filters {
     showHidden: boolean;
 }
 
-const NO_FILTERS: Filters = { q: "", status: "all", players: 0, map: "all", bots: "all", minSteps: 0, from: "", to: "", sort: "created", showHidden: false };
+const NO_FILTERS: Filters = {
+    q: "", status: "all", players: 0, map: "all", mode: "all", bots: "all",
+    vanillaOnly: false, switches: {},
+    minSteps: 0, from: "", to: "", sort: "created", showHidden: false,
+};
 
 interface GamesStore {
     /** 看我的对局还是所有对局（管理员） */
@@ -86,9 +99,16 @@ function matches(g: AdminGameSummary, f: Filters): boolean {
     if (!f.showHidden && (g as Partial<MyGame>).hidden === true) return false;
     if (f.players !== 0 && g.options.playerCount !== f.players) return false;
     if (f.map !== "all" && g.options.mapId !== f.map) return false;
+    if (f.mode !== "all" && modeKind(g) !== f.mode) return false;
     const hasBot = g.seats.some((s) => s.bot);
     if (f.bots === "with" && !hasBot) return false;
     if (f.bots === "without" && hasBot) return false;
+    if (f.vanillaOnly && activeRuleSwitches(g).length > 0) return false;
+    for (const sw of GAME_RULE_SWITCHES) {
+        const want = f.switches[sw.key];
+        if (want === "on" && !sw.isOn(g)) return false;
+        if (want === "off" && sw.isOn(g)) return false;
+    }
     if (g.steps < f.minSteps) return false;
     const day = localDay(g.createdAt);
     if (f.from && day < f.from) return false;
@@ -183,7 +203,7 @@ export function GamesPage() {
 
             {mineList !== null && mineList.length > 0 && <MyRecord games={mineList} />}
 
-            <FilterBar filters={filters} />
+            <FilterBar filters={filters} scope={scope} />
 
             <section className="ui-panel games-panel" ref={panel}>
                 <div className="games-count">
@@ -237,17 +257,28 @@ export function GamesPage() {
 
 /** 筛选里改过几项（不算搜索框）：手机上收起时按钮上写着 */
 function changedCount(f: Filters): number {
-    return (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => k !== "q" && f[k] !== NO_FILTERS[k]).length;
+    const scalarKeys: (keyof Filters)[] = ["status", "players", "map", "mode", "bots", "vanillaOnly", "minSteps", "from", "to", "sort", "showHidden"];
+    const scalar = scalarKeys.filter((k) => f[k] !== NO_FILTERS[k]).length;
+    return scalar + Object.keys(f.switches).length;
+}
+
+function toggleSwitchFilter(f: Filters, key: RuleSwitchKey) {
+    const cur = f.switches[key];
+    const next: SwitchState | undefined = cur === undefined ? "on" : cur === "on" ? "off" : undefined;
+    const switches = { ...f.switches };
+    if (next === undefined) delete switches[key];
+    else switches[key] = next;
+    setFilters({ switches, ...(next === "on" ? { vanillaOnly: false } : {}) });
 }
 
 /**
  * 上面一排筛选。手机上（games.css 里 720px 以下）只露搜索框和"筛选"按钮，别的收起来，点按钮再展开；
  * 电脑上 .games-filters-more 是 display: contents，和以前一样排成一排
  */
-function FilterBar({ filters: f }: { filters: Filters }) {
-    const changed = JSON.stringify(f) !== JSON.stringify(NO_FILTERS);
-    const [open, setOpen] = useState(false);
+function FilterBar({ filters: f, scope }: { filters: Filters; scope: "mine" | "all" }) {
     const n = changedCount(f);
+    const changed = n > 0 || f.q !== "";
+    const [open, setOpen] = useState(false);
     return (
         <section className={open ? "ui-panel ui-pad games-filters is-open" : "ui-panel ui-pad games-filters"}>
             <label className="field games-search">
@@ -260,7 +291,7 @@ function FilterBar({ filters: f }: { filters: Filters }) {
             <div className="games-filters-more">
                 <Seg label="状态" value={f.status} onChange={(status) => setFilters({ status })}
                     options={[["all", "全部"], ["ended", "打完了"], ["playing", "进行中"], ["abandoned", "弃局"], ["broken", "规则改过"]]} />
-                {useGames.getState().scope === "mine" && (
+                {scope === "mine" && (
                     <label className="games-hidden-toggle muted">
                         <input type="checkbox" checked={f.showHidden} onChange={(e) => setFilters({ showHidden: e.target.checked })} /> 显示我隐藏了的
                     </label>
@@ -269,6 +300,8 @@ function FilterBar({ filters: f }: { filters: Filters }) {
                     options={[[0, "不限"], [2, "2"], [3, "3"], [4, "4"], [5, "5"]]} />
                 <Seg label="地图" value={f.map} onChange={(map) => setFilters({ map })}
                     options={[["all", "不限"], ["aoi-base", "基础"], ["aoi-small", "小"]]} />
+                <Seg label="方式" value={f.mode} onChange={(mode) => setFilters({ mode })}
+                    options={[["all", "不限"], ["sets", "固定组合"], ["draft", "轮抽"], ["draftAll", "全摆轮抽"]]} />
                 <Seg label="电脑" value={f.bots} onChange={(bots) => setFilters({ bots })}
                     options={[["all", "不限"], ["with", "有电脑"], ["without", "全是人"]]} />
                 <label className="field games-num">
@@ -286,6 +319,44 @@ function FilterBar({ filters: f }: { filters: Filters }) {
                 </label>
                 <Seg label="排序" value={f.sort} onChange={(sort) => setFilters({ sort })}
                     options={[["created", "开局最新"], ["lastMove", "最近有人走"], ["steps", "步数最多"]]} />
+                <div className="field games-switches-field">
+                    <span>开局开关 <small className="games-switches-hint">（点 1 下筛开启 · 点 2 下筛未开）</small></span>
+                    <div className="games-switch-chips" role="group" aria-label="开局开关筛选">
+                        <button
+                            type="button"
+                            className={f.vanillaOnly ? "games-switch-chip is-on is-vanilla" : "games-switch-chip is-vanilla"}
+                            aria-pressed={f.vanillaOnly}
+                            title="只看未开启任何扩展或 DIY 开关的纯基础对局"
+                            onClick={() => setFilters(f.vanillaOnly ? { vanillaOnly: false } : { vanillaOnly: true, switches: {} })}
+                        >
+                            {f.vanillaOnly ? "✓ 纯基础" : "纯基础"}
+                        </button>
+                        {GAME_RULE_SWITCHES.map((sw) => {
+                            const state = f.switches[sw.key];
+                            const cls = [
+                                "games-switch-chip",
+                                sw.group === "ext" ? "is-ext" : "is-diy",
+                                state === "on" ? "is-on" : state === "off" ? "is-off" : "",
+                            ].filter(Boolean).join(" ");
+                            const title = state === "on"
+                                ? `${sw.full}：只看开启的局（再点筛未开启）`
+                                : state === "off"
+                                    ? `${sw.full}：只看未开启的局（再点恢复不限）`
+                                    : `${sw.full}：不限（点一下只看开启）`;
+                            return (
+                                <button
+                                    key={sw.key}
+                                    type="button"
+                                    className={cls}
+                                    title={title}
+                                    onClick={() => toggleSwitchFilter(f, sw.key)}
+                                >
+                                    {state === "on" ? `✓ ${sw.label}` : state === "off" ? `✕ ${sw.label}` : sw.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
                 <button type="button" className="ui-btn ui-btn-quiet games-reset" disabled={!changed} onClick={() => useGames.setState({ filters: NO_FILTERS, page: 1 })}>
                     清空筛选
                 </button>
@@ -340,6 +411,8 @@ function Seg<T extends string | number>({ label, value, options, onChange }: { l
 function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: MyGame | null; onChanged: () => void }) {
     const o = g.outcome;
     const won = winners(g);
+    const activeSwitches = activeRuleSwitches(g);
+    const switchSummary = ruleSwitchSummary(g);
     const open = () => navigate({ name: "replay", code: g.code });
     return (
         <tr className="games-row" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === "Enter") open(); }}>
@@ -361,16 +434,27 @@ function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: M
                     })}
                 </ul>
             </td>
-            <td className="g-tags">
+            <td className="g-tags" title={switchSummary}>
                 <span className="games-tags">
                     <span className="ui-tag">{g.options.playerCount} 人</span>
-                    {g.options.mapId === "aoi-small" && <span className="ui-tag">小地图</span>}
+                    <span className="ui-tag">{g.options.mapId === "aoi-small" ? "小地图" : "基础图"}</span>
                     <span className="ui-tag">{modeName(g)}</span>
-                    {g.options.expansion && <span className="ui-tag">扩展</span>}
-                    {diySetsOf(g.options).map((set) => <span key={set} className="ui-tag">{DIY_SET_NAME[set]}</span>)}
-                    {g.options.enhanced && <span className="ui-tag">强化</span>}
-                    {(g.options.communityFactions?.length ?? 0) > 0 && <span className="ui-tag">民间派系</span>}
-                    {(g.options.communityPalaces?.length ?? 0) > 0 && <span className="ui-tag">DIY 宫殿</span>}
+                    {activeSwitches.length === 0 ? (
+                        <span className="ui-tag is-vanilla" title={switchSummary}>纯基础</span>
+                    ) : (
+                        activeSwitches.map((sw) => {
+                            const extra = sw.badge?.(g);
+                            return (
+                                <span
+                                    key={sw.key}
+                                    className={sw.group === "ext" ? "ui-tag is-ext" : "ui-tag is-diy"}
+                                    title={`${sw.detail(g)}\n${switchSummary}`}
+                                >
+                                    {sw.label}{extra ? ` ${extra}` : ""}
+                                </span>
+                            );
+                        })
+                    )}
                 </span>
             </td>
             <td className="g-progress"><Progress game={g} /></td>

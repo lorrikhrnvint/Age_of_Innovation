@@ -22,7 +22,7 @@ export interface Namer {
     diy?: boolean;
     /** 这局开没开"DIY 平衡"的板块部分（options.diyTiles：书本行动、回合奖励板块的说明跟着变） */
     tiles?: boolean;
-    /** 这局开没开船扩（options.ships：影响 6 魔力能力板文案） */
+    /** 这局开没开船扩（options.ships：影响带锚修改版书本行动文案） */
     ships?: boolean;
 }
 
@@ -113,16 +113,16 @@ const REASON: Record<string, string> = {
 export function actionSpaceName(space: ActionSpace, diy: boolean, tiles = false, ships = false): string {
     switch (space.kind) {
         case "power": return `能量行动「${POWER_ACTION_LABEL[space.id]}」`;
-        case "book": return `书本行动「${bookActionLabel(space.id, { diyTiles: tiles })}」`;
-        case "special": return `特殊行动：${specialSourceName(space.source, diy, tiles, ships)}`;
+        case "book": return `书本行动「${bookActionLabel(space.id, { diyTiles: tiles, ships })}」`;
+        case "special": return `特殊行动：${specialSourceName(space.source, diy, tiles)}`;
     }
 }
 
 /** 特殊行动的来源 "bonus:板块编号"、"competency:板块编号" 写成人看的名字；以后别的来源在这里加 */
-function specialSourceName(source: string, diy: boolean, tiles = false, ships = false): string {
+function specialSourceName(source: string, diy: boolean, tiles = false): string {
     const [kind, id] = source.split(":");
     if (kind === "bonus" && id in BONUS_TILE_LABEL) return `回合奖励板块「${bonusTileLabel(id as BonusTileId, { diyTiles: tiles }).short}」`;
-    if (kind === "competency" && id in COMPETENCY_LABEL) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles, ships }).short}」`;
+    if (kind === "competency" && id in COMPETENCY_LABEL) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles }).short}」`;
     if (kind === "palace") return palaceName(Number(id));
     if (kind === "innovation" && id in INNOVATION_LABEL) return `创新板块「${innovationLabel(id as InnovationId, { diyBalance: diy }).name}」`;
     if (kind === "faction") return "派系板";
@@ -287,7 +287,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "shipMove": return `把第 ${m.ship + 1} 艘船挪到 ${n.hex(m.to)}${m.power === true ? "（超过免费额度，每多走 1 格付 1 点能量）" : ""}`;
         case "shipMoveEnd": return "结束船只移动（停在别人建筑上的船换成贸易标记）";
         case "riverCity": return `隔着 ${n.hex(m.river)}组成城市`;
-        case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true)}的叉`;
+        case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "terraformAndBuild": {
             const fly = m.flight ? "飞过去，" : m.tunnel ? "挖隧道过去，" : "";
             const pay = m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
@@ -306,7 +306,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "bookAction": {
             const guild = m.id !== "freeGuild" ? "" : m.hex ? `（${n.hex(m.hex)}）` : "（放弃升级）";
             const occupied = m.occupied === true ? "（派系特殊行动：这一格已经有人做过）" : "";
-            return `书本行动：${bookActionLabel(m.id, { diyTiles: n.tiles })}${guild}${occupied}${paid(m.books)}`;
+            return `书本行动：${bookActionLabel(m.id, { diyTiles: n.tiles, ships: n.ships })}${guild}${occupied}${paid(m.books)}`;
         }
         case "specialAction": return `特殊行动：${specialSourceName(m.source, n.diy === true, n.tiles === true)}${m.hex === undefined ? "" : `（${n.hex(m.hex)}）`}${m.round === undefined ? "" : `（拿第 ${m.round} 轮的学科奖励）`}`;
         case "placeAnnex": return `在 ${n.hex(m.hex)} 放附楼`;
@@ -345,7 +345,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "scienceDrop": return `${DISCIPLINE_NAME[c.discipline]}降 4 级`;
                 case "scienceSwap": return "skip" in c ? "学科不对调" : `把${DISCIPLINE_NAME[c.a]}和${DISCIPLINE_NAME[c.b]}对调`;
                 case "swapBuilding": return "skip" in c ? "不换位置" : `把 ${n.hex(c.a)} 的要塞和 ${n.hex(c.b)} 的工坊对调`;
-                case "competency": return `拿能力板块「${competencyLabel(c.tile, { diyTiles: n.tiles, ships: n.ships }).short}」`;
+                case "competency": return `拿能力板块「${competencyLabel(c.tile, { diyTiles: n.tiles }).short}」`;
                 case "palaceTile": return `拿${palaceName(c.tile)}`;
                 case "cityTile": return `拿城市板块「${CITY_TILE_LABEL[c.tile] ?? c.tile}」`;
                 case "neutralBuilding": return "skip" in c ? "不放中立建筑" : `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}在 ${n.hex(c.hex)} 放中立建筑`;
@@ -458,7 +458,7 @@ export function describeEvent(e: GameEvent, n: Namer): string {
                 : `${n.name(e.seat)}派学者到${DISCIPLINE_NAME[e.discipline]}第 ${e.space + 1} 格`;
         case "tileTaken": {
             const tile = e.kind === "competency" && e.tile in COMPETENCY_LABEL
-                ? `「${competencyLabel(e.tile as CompetencyId, { diyTiles: n.tiles, ships: n.ships }).short}」`
+                ? `「${competencyLabel(e.tile as CompetencyId, { diyTiles: n.tiles }).short}」`
                 : e.kind === "bonus" && e.tile in BONUS_TILE_LABEL
                     ? `「${BONUS_TILE_LABEL[e.tile as BonusTileId].short}」`
                     : e.kind === "city" && e.tile in CITY_TILE_LABEL

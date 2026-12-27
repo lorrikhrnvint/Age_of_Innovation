@@ -4,13 +4,12 @@ import { create } from "zustand";
 import type { FactionId } from "@aoi/engine/aoi";
 import { Shell } from "../../app/Shell.tsx";
 import { href } from "../../app/router.ts";
-import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
 import { factionName } from "../../aoi/labels.ts";
 import type { AdminGameSummary } from "./api.ts";
 import { NeedLogin } from "./NeedLogin.tsx";
 import { useAccount } from "../../app/account.ts";
 import { BarList, ChartCard, ColumnChart, StatTile, fmt, type Column } from "./charts.tsx";
-import { humans, loadGames, localDay, modeName, shortTime, useGameList, winners } from "./data.ts";
+import { GAME_RULE_SWITCHES, humans, loadGames, localDay, modeName, shortTime, useGameList, winners } from "./data.ts";
 
 // #/stats：数据统计（管理页的一部分，和对局列表一样要管理密钥）。
 // 数据就是对局列表那一份（GET /admin/games），全在浏览器里算：
@@ -287,16 +286,9 @@ export function StatsPage() {
                                 <div><h3>地图</h3><BarList rows={countBy(s.games, (g) => (g.options.mapId === "aoi-small" ? "小地图" : "基础地图"))} /></div>
                                 <div>
                                     <h3>规则开关（开了的局）</h3>
-                                    <BarList max={s.games.length || 1} rows={[
-                                        ["过去与未来扩展", (g: AdminGameSummary) => g.options.expansion === true],
-                                        [DIY_SET_NAME.luorui, (g: AdminGameSummary) => diySetsOf(g.options).includes("luorui")],
-                                        [DIY_SET_NAME.pyc, (g: AdminGameSummary) => diySetsOf(g.options).includes("pyc")],
-                                        ["派系强化包", (g: AdminGameSummary) => g.options.enhanced === true],
-                                        ["民间派系", (g: AdminGameSummary) => (g.options.communityFactions?.length ?? 0) > 0],
-                                        ["DIY 宫殿", (g: AdminGameSummary) => (g.options.communityPalaces?.length ?? 0) > 0],
-                                    ].map(([label, test]) => {
-                                        const n = s.games.filter(test as (g: AdminGameSummary) => boolean).length;
-                                        return { label: label as string, value: n, text: `${n}（${pct(n, s.games.length)}）` };
+                                    <BarList max={s.games.length || 1} rows={GAME_RULE_SWITCHES.map((sw) => {
+                                        const n = s.games.filter(sw.isOn).length;
+                                        return { label: sw.full, value: n, text: `${n}（${pct(n, s.games.length)}）` };
                                     })} />
                                 </div>
                             </div>
