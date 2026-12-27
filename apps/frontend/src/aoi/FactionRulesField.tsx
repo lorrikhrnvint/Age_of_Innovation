@@ -117,9 +117,10 @@ export function communityPicks(rules: Pick<FactionRules, "community" | "communit
 }
 
 /**
- * 几个开关写进开局设置。两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个，创新板块（diyBalance）
- * 和宫殿、回合奖励板块、书本行动等（diyTiles）都用 DIY 版，两个开关共用同一份板块；
- * 派系用哪一套：开了 DIY@pyc 才写 diyFactions（引擎的 diyFactionsOf 算，逐个派系写明），只开 DIY@洛瑞 不写，和以前的局一样。
+ * 几个开关写进开局设置。两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个，或者开了船扩，创新板块（diyBalance）
+ * 和宫殿、回合奖励板块、书本行动等（diyTiles）都用 DIY 版，共用同一份板块；
+ * 派系用哪一套：开了 DIY@pyc 才写 diyFactions（引擎的 diyFactionsOf 算，逐个派系写明）；
+ * 只开船扩、没开 DIY 派系时写空表 {}（仅改板块、不改派系）；只开 DIY@洛瑞 不写，和以前的局一样。
  * 联机房间由服务器照这个规矩写（GameRoom.ts）。
  * 民间派系一个都没勾就不写 communityFactions、官方派系一个都没去掉就不写 excludedFactions，这样的局和以前的一模一样。
  * 勾了自制派系（u-…）：它们的记录抄进 customFactions（快照），本地试玩的存档靠它读档；联机时服务器自己从数据库抄，不用网页给的
@@ -137,8 +138,9 @@ export function rulesToOptions(
     const palaces = communityPalacePicks(rules);
     const excluded = excludedPicks(rules);
     const custom = customRecords(community.filter((id) => id.startsWith("u-")));
-    const diy = rules.diyBalance || rules.diyPyc;
-    const diyFactions = diyFactionsOf({ luorui: rules.diyBalance, pyc: rules.diyPyc, picks: rules.diyPicks });
+    const diy = rules.diyBalance || rules.diyPyc || rules.ships;
+    const diyFactions = diyFactionsOf({ luorui: rules.diyBalance, pyc: rules.diyPyc, picks: rules.diyPicks })
+        ?? (rules.ships && !rules.diyBalance ? {} : undefined);
     return {
         enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy,
         // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）
@@ -192,7 +194,7 @@ const OFFICIAL_PICK: Switch = {
 const SHIPS: Switch = {
     key: "ships",
     name: "船扩",
-    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（随机翻开「玩家人数 + 1」块，全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块、展示板下面的额外底版（16 种能力板每叠「人数 - 1」张）以及 6 魔力板替换基础 4 魔力板；船扩的 3 个书本行动；回合计分板块 5 块（含 6 经济学 1 解锁与 6 经济学 1 航行）、终局回合计分板块 1 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关",
+    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（随机翻开「玩家人数 + 1」块，全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块、展示板下面的额外底版（16 种能力板每叠「人数 - 1」张）以及 6 魔力板替换基础 4 魔力板；船扩的 3 个书本行动；回合计分板块 5 块（含 6 经济学 1 解锁与 6 经济学 1 航行）、终局回合计分板块 1 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开，并默认启用 DIY 板块修改（创新板块、宫殿、能力、回合奖励、书本行动，不影响派系）；关掉扩展，船扩也一起关",
 };
 
 /** 船扩可选子开关：第 2 终局计分（第二大链，6 选 1） */
@@ -230,7 +232,7 @@ function pycText(): string {
 const DIY_NOTES: { name: string; text: string }[] = [
     {
         name: "DIY 板块",
-        text: `“${DIY_SET_NAME.luorui}”“${DIY_SET_NAME.pyc}”开了任何一个就用，两个开关用的是同一份：创新板块用 DIY 版（11 块数值不同，都不开时用基础版）；宫殿板块 1~9、11、12、15，能力板块「4 能量」（改成 6 能量、不算主行动），回合奖励板块「能量和金币」，书本行动「金币」「行会得分」也用 DIY 版（改过的换成 DIY 版的图）`,
+        text: `“${DIY_SET_NAME.luorui}”“${DIY_SET_NAME.pyc}”或“船扩”开了任何一个就用，共用同一份：创新板块用 DIY 版（11 块数值不同，都不开时用基础版）；宫殿板块 1~9、11、12、15，能力板块「4 能量」（改成 6 能量、不算主行动），回合奖励板块「能量和金币」，书本行动「金币」「行会得分」也用 DIY 版（改过的换成 DIY 版的图）`,
     },
     {
         name: "两个 DIY 开关一起开",

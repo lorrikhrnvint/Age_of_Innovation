@@ -1,6 +1,6 @@
 import { FUTURIST_INCOME_ROUNDS, type GameState } from "@aoi/engine/aoi";
 import { FINAL_ROUND_LABEL, FUTURIST_INCOME_LABEL, PHASE_NAME, roundScoreLabel } from "./labels.ts";
-import { roundScoreArt } from "./assets.ts";
+import { roundScoreAssetId } from "./assets.ts";
 import type { CSSProperties } from "react";
 import { boardBox } from "./mapView.ts";
 import { Art } from "./pieces.tsx";
@@ -63,7 +63,7 @@ export function RoundTrack({ state }: { state: GameState }) {
                 const cls = "roundtile" + (round === state.round ? " roundtile-now" : round < state.round ? " roundtile-past" : "");
                 return (
                     <div key={round} className={cls} style={slotBox(state.options.mapId, round)} title={text}>
-                        <Art kind={label ? roundScoreArt(state.options, id) : "roundScore"} id={label ? id : "back"} alt={text} />
+                        <Art kind="roundScore" id={label ? roundScoreAssetId(state.options, id) : "back"} alt={text} />
                     </div>
                 );
             })}

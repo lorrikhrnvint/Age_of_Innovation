@@ -20,8 +20,8 @@ const OTHER_URL = new Map<string, string>();
 const ASSET_VER: Partial<Record<AssetKind, string>> = {
     bonus: "20261227b",
     bonusShip: "20261227b",
-    roundScore: "20261227b",
-    roundScoreShip: "20261227b",
+    roundScore: "20261227c",
+    roundScoreShip: "20261227c",
 };
 
 /** public 文件夹里的文件，网页上从根路径 / 开始就能访问到 */
@@ -79,7 +79,7 @@ export function factionArt(
     if (isCommunityFaction(faction)) return "factionCommunity";
     if (options.diyFactions !== undefined) {
         const version = factionVersion(faction as FactionId, options);
-        if (version === "pyc") return "factionPyc";
+        if (version === "pyc") return faction === "mechas" ? "factionDiy" : "factionPyc";
         if (version === "luorui") return "factionDiy";
         return version === "enhanced" && ENHANCED_ART.includes(faction) ? "factionEnhanced" : "faction";
     }
@@ -107,9 +107,9 @@ export function palaceArt(options: TileRules, id: PalaceTileId): "palace" | "pal
     return options.diyTiles === true && (id in DIY_PALACE_TILES || id in DIY_PALACE_TILE_INCOME) ? "palaceDiy" : "palace";
 }
 
-/** 回合计分板块的图：开了船扩时 2 块「大建 +5 分」板用船扩替换版（roundScoreShip，含船厂图标），否则用基础版 */
-export function roundScoreArt(options: Pick<SetupOptions, "ships">, id: string): "roundScore" | "roundScoreShip" {
-    return options.ships === true && (id === "bigMedicine" || id === "bigBanking") ? "roundScoreShip" : "roundScore";
+/** 回合计分板块的图片文件名：非船扩时 2 块「大建 +5 分」板用 _noShip 版（不含船厂），船扩用原 id（含船厂与锚） */
+export function roundScoreAssetId(options: Pick<SetupOptions, "ships">, id: string): string {
+    return options.ships !== true && (id === "bigMedicine" || id === "bigBanking") ? `${id}_noShip` : id;
 }
 
 /** 回合奖励板块的图：开了船扩时「大建筑」用船扩替换版（bonusShip，含船厂图标），否则开了 DIY 板块用 bonusDiy */

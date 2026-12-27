@@ -103,9 +103,9 @@ describe("factionDef：没写 diyFactions 时和以前一模一样", () => {
             }
         }
     });
-    it("只开洛瑞：魔术师的特殊行动只管能量行动，机械人开局有解锁", () => {
-        expect(factionDef("illusionists", LUORUI_ONLY).powerAction!.anyOccupied).toBe(true);
-        expect(factionDef("illusionists", LUORUI_ONLY).occupiedActions).toBeUndefined();
+    it("只开洛瑞：魔术师的特殊行动同时管能量行动和书本行动（与 pyc 一致），机械人开局有解锁", () => {
+        expect(factionDef("illusionists", LUORUI_ONLY).occupiedActions).toBe(true);
+        expect(factionDef("illusionists", LUORUI_ONLY)).toEqual(PYC_FACTIONS.illusionists);
         expect(factionDef("mechas", LUORUI_ONLY).start).toEqual({ unlocks: 1 });
     });
 });
@@ -129,6 +129,16 @@ describe("factionDef：写了 diyFactions 就照它逐个派系取", () => {
         }
         expect(factionDef("moles", PYC_ONLY).tunnel!.levels).toBe(0);
         expect(factionDef("moles", BOTH_ON).tunnel!.levels).toBe(1);
+    });
+    it("空表 diyFactions: {}（如只开船扩默认启用 DIY 板块）：全部 18 个官方派系保持官方版或强化包版", () => {
+        const shipsOnly: FactionRules = { diyBalance: true, diyTiles: true, diyFactions: {} };
+        const shipsEnhanced: FactionRules = { enhanced: true, diyBalance: true, diyTiles: true, diyFactions: {} };
+        for (const id of ALL_FACTION_IDS) {
+            expect(factionDef(id, shipsOnly), id).toEqual(FACTIONS[id]);
+            expect(factionVersion(id, shipsOnly), id).toBe("official");
+            expect(factionDef(id, shipsEnhanced), `${id} enhanced`).toEqual(factionDef(id, { enhanced: true }));
+            expect(factionVersion(id, shipsEnhanced), `${id} enhanced`).toBe(factionVersion(id, { enhanced: true }));
+        }
     });
     it("和强化包一起开：用 pyc、洛瑞版的以 DIY 为准，用官方版的照强化包", () => {
         const rules = { ...PYC_ONLY, enhanced: true };
@@ -241,10 +251,10 @@ describe("pyc 魔术师", () => {
         expect(validateMove(s, plains, occupiedBook)).toBe("action-taken");
         expect(validateMove(s, plains, occupiedPower)).toBe("action-taken");
     });
-    it("洛瑞版、官方版的魔术师做不了有人做过的书本行动", () => {
-        for (const g of [base, withDiyTiles(base)]) {
-            expect(validateMove(withBooks(as("illusionists", g), ["coins6"]), plains, occupiedBook)).toBe("bad-move");
-        }
+    it("官方版的魔术师做不了有人做过的书本行动；洛瑞版和 pyc 版能力一致，可以做", () => {
+        expect(validateMove(withBooks(as("illusionists", base), ["coins6"]), plains, occupiedBook)).toBe("bad-move");
+        expect(factionDef("illusionists", LUORUI_ONLY)).toEqual(def);
+        expect(validateMove(withBooks(as("illusionists", withDiyTiles(base)), ["coins6"]), plains, occupiedBook)).toBeNull();
     });
     it("能走的走法里列出了派系特殊行动的两种", () => {
         const s = withBooks({ ...as("illusionists", pycGame), board: { ...pycGame.board, powerActionsUsed: ["coins7"] } }, ["coins6"]);
@@ -256,17 +266,15 @@ describe("pyc 魔术师", () => {
 
 describe("pyc 机械人", () => {
     const def = PYC_FACTIONS.mechas!;
-    it("能力和洛瑞版一样，开局没有解锁", () => {
+    it("能力和洛瑞版完全一致（含开局 1 解锁）", () => {
         const luorui = factionDef("mechas", LUORUI_ONLY);
-        expect(def.bookAction).toEqual(luorui.bookAction);
+        expect(def).toEqual(luorui);
         expect(def.occupiedActions).toBe(true);
-        expect(def.startScience).toEqual(luorui.startScience);
-        expect(luorui.start).toEqual({ unlocks: 1 });
-        expect(def.start).toEqual({});
+        expect(def.start).toEqual({ unlocks: 1 });
     });
-    it("建立玩家：pyc 版 0 个解锁，官方、洛瑞版 1 个", () => {
+    it("建立玩家：pyc 版、洛瑞版、官方版均为 1 个解锁", () => {
         const choice = { planning: "plains", faction: "mechas", bonusTile: "coins6" } as const;
-        expect(createPlayer(0, choice, { ...PYC_ONLY, expansion: true } as FactionRules).unlocks).toBe(0);
+        expect(createPlayer(0, choice, { ...PYC_ONLY, expansion: true } as FactionRules).unlocks).toBe(1);
         expect(createPlayer(0, choice, LUORUI_ONLY).unlocks).toBe(1);
         expect(createPlayer(0, choice, {}).unlocks).toBe(1);
         expect(createPlayer(0, choice, diyOptions(true, true, { mechas: "luorui" })).unlocks).toBe(1);

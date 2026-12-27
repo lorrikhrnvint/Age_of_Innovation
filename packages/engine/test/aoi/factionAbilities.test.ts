@@ -200,7 +200,7 @@ describe("魔术师：能量行动少花 1 能量；2~4 人得 3 分、5 人 4 �
         expect(validateMove(withPlayer(game, plains, { power: [0, 0, 3] }), plains, { t: "powerAction", id: "coins7" })).toBe("insufficient-power");
     });
 
-    describe("DIY 的特殊行动：做一个这轮已经有人做过的能量行动", () => {
+    describe("DIY 的特殊行动：做一个这轮已经有人做过的能量行动或书本行动", () => {
         const taken = diy({ ...s, board: { ...s.board, powerActionsUsed: ["coins7"] } });
         const move = { t: "powerAction", id: "coins7", occupied: true } as const;
         it("能做；照样少花 1 能量、得分；记下特殊行动用过了", () => {
@@ -210,6 +210,18 @@ describe("魔术师：能量行动少花 1 能量；2~4 人得 3 分、5 人 4 �
             expect(state.players[plains].coins).toBe(s.players[plains].coins + 7);
             expect(state.players[plains].specialsUsed).toEqual(["faction"]);
             expect(state.board.powerActionsUsed).toEqual(["coins7"]);
+        });
+        it("也能做有人做过的书本行动（和 DIY@pyc 一致）", () => {
+            const bookTaken = withPlayer(
+                diy({ ...s, board: { ...s.board, bookActions: ["coins6", "levels2", "power5"], bookActionsUsed: ["coins6"] } }),
+                plains,
+                { books: { banking: 2, law: 0, engineering: 0, medicine: 0 } },
+            );
+            const bookMove = { t: "bookAction", id: "coins6", books: { banking: 2 }, occupied: true } as const;
+            expect(validateMove(bookTaken, plains, bookMove)).toBeNull();
+            const { state } = applyMove(bookTaken, plains, bookMove);
+            expect(state.players[plains].specialsUsed).toEqual(["faction"]);
+            expect(state.board.bookActionsUsed).toEqual(["coins6"]);
         });
         it("每轮一次", () => {
             const used = withPlayer(taken, plains, { specialsUsed: ["faction"] });

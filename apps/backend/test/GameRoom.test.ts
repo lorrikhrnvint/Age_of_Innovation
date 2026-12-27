@@ -188,6 +188,9 @@ describe("GameRoom", () => {
         await ships.clients[0].request("start", { setupMode: "sets", ships: true, secondFinalScore: true });
         const on = (await ships.clients[0].request("sync")).state!;
         expect([on.options.ships, on.options.expansion, on.options.secondFinalScore]).toEqual([true, true, true]);
+        // 开船扩默认启用 DIY 板块修改（diyBalance / diyTiles 为 true），但不改派系（diyFactions 为空表）
+        expect([on.options.diyBalance, on.options.diyTiles]).toEqual([true, true]);
+        expect(on.options.diyFactions).toEqual({});
         expect(on.board.shipSkills).toHaveLength(3); // 2 人：翻开人数 + 1 = 3 块
         expect(on.board.secondFinalScore).toBeDefined();
         expect(on.board.extraCompetencySlots).toHaveLength(4);

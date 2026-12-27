@@ -382,10 +382,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 .sort((a, b) => a.seat - b.seat)
                 .forEach((player, i) => (player.seat = i));
 
-            // 两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个：创新板块（diyBalance）和别的板块（diyTiles）都用 DIY 版，两个开关共用同一份板块。
-            // 派系用哪一套：开了 DIY@pyc 才写 diyFactions（逐个派系写明）；只开 DIY@洛瑞 不写，和以前的局一样
-            const diy = msg.diyBalance === true || msg.diyPyc === true;
-            const diyFactions = diyFactionsOf({ luorui: msg.diyBalance === true, pyc: msg.diyPyc === true, picks: msg.diyPicks });
+            // 两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个，或者开了船扩：创新板块（diyBalance）和别的板块（diyTiles）都用 DIY 版，共用同一份板块。
+            // 派系用哪一套：开了 DIY@pyc 才写 diyFactions（逐个派系写明）；只开船扩、没开 DIY 派系时写空表 {}（仅改板块、不改派系）；只开 DIY@洛瑞 不写，和以前的局一样
+            const diy = msg.diyBalance === true || msg.diyPyc === true || ships;
+            const diyFactions = diyFactionsOf({ luorui: msg.diyBalance === true, pyc: msg.diyPyc === true, picks: msg.diyPicks })
+                ?? (ships && msg.diyBalance !== true ? {} : undefined);
             // 开了开关的电脑写进开局设置（规则和电脑的挑法都看它）；一个都没开就不写
             const bots = this.botOptions();
             const options: SetupOptions = {

@@ -9,7 +9,7 @@ import {
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
-import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt } from "../../aoi/assets.ts";
+import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt, roundScoreAssetId } from "../../aoi/assets.ts";
 import { TERRAIN_COLOR } from "../../aoi/colors.ts";
 import type { FactionEntry } from "../../aoi/customFactions.ts";
 import { describeBundle, factionAbilityLines } from "../../aoi/describe.ts";
@@ -114,7 +114,7 @@ const PYC_RULES: FactionRules = { diyBalance: true, diyTiles: true, diyFactions:
 /** "DIY@pyc"那一套里这个派系的样子；这一套没改（或者还没做到）的派系没有，显示官方的 */
 function pycVersion(id: string): { pyc?: CodexVersion } {
     if (PYC_FACTIONS[id as OfficialFactionId] === undefined) return {};
-    return { pyc: { img: assetUrl("factionPyc", id), lines: factionLines(id as FactionId, PYC_RULES) } };
+    return { pyc: { img: assetUrl(id === "mechas" ? "factionDiy" : "factionPyc", id), lines: factionLines(id as FactionId, PYC_RULES) } };
 }
 
 /** 板块两套 DIY 用的是同一份：同一个版本在"DIY@洛瑞""DIY@pyc"两套里都显示 */
@@ -243,7 +243,10 @@ const shipBonuses: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
 
 const roundScores: CodexItem[] = ROUND_SCORE_IDS.map((id) => {
     const label = ROUND_SCORE_LABEL[id];
-    return { id, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`], img: assetUrl("roundScore", id) };
+    return {
+        id, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
+        img: assetUrl("roundScore", roundScoreAssetId({ ships: false }, id)),
+    };
 });
 
 const finalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS.map((id) => ({
@@ -329,7 +332,7 @@ const shipRoundScores: CodexItem[] = [
             name: label.action,
             note: `轮末：${label.science}（替换原大建计分板）`,
             lines: [label.action, `轮末：${label.science}`, "船扩替换原大建回合计分板块（船厂也算大建筑）"],
-            img: assetUrl("roundScoreShip", id),
+            img: assetUrl("roundScore", roundScoreAssetId({ ships: true }, id)),
             ratio: 360 / 194,
         };
     }),

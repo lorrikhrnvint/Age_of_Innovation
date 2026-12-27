@@ -37,8 +37,7 @@ const ASPECT: Partial<Record<AssetKind, number>> = {
 
 const BONUS: Spot = { x: 0.52, y: 0.24, d: 0.66 };
 const FACTION_SPOT: Record<string, Spot> = { philosophers: { x: 0.127, y: 0.8, d: 0.2 }, psychics: { x: 0.137, y: 0.56, d: 0.22 } };
-// 魔术师（DIY）：派系板左下角的八边形是"做一个这轮已经有人做过的能量行动"；
-// 机械人（DIY，"DIY 平衡"补全第 3 步）同一个位置，书本行动、能量行动都行
+// 魔术师（DIY）、机械人（DIY）：派系板左下角的八边形都是"做一个这轮已经有人做过的能量行动或书本行动"
 const FACTION_DIY_SPOT: Record<string, Spot> = {
     philosophers: { x: 0.127, y: 0.76, d: 0.21 }, psychics: { x: 0.133, y: 0.56, d: 0.22 }, illusionists: { x: 0.127, y: 0.82, d: 0.215 },
     mechas: { x: 0.128, y: 0.822, d: 0.215 },
