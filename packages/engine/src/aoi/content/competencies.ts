@@ -35,8 +35,16 @@ export const SHIP_COMPETENCY_IDS: readonly CompetencyId[] = [
     "shipPublicCoins", "shipTradeScore", "shipPassTrade",
 ];
 
-/** 引擎认识的每一种能力板块（基础 + 过去与未来 + 船扩）。格式检查、存档校验用，不代表这局桌上一定有 */
-export const EVERY_COMPETENCY_IDS: readonly CompetencyId[] = [...ALL_COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS];
+/** 拆城与重建扩展的能力板块（DIY，编号 25 ~ 31）：只有开了这一项才进池子 */
+export const REBUILD_COMPETENCY_IDS: readonly CompetencyId[] = [
+    "rebuildButtonSpade", "rebuildFaith4", "rebuildBonusSwap", "rebuildExtraRoundScore",
+    "rebuildNearbyScore", "rebuildSpadeSkip", "rebuildSailingSkip",
+];
+
+/** 引擎认识的每一种能力板块（基础 + 过去与未来 + 船扩 + 拆城扩）。格式检查、存档校验用，不代表这局桌上一定有 */
+export const EVERY_COMPETENCY_IDS: readonly CompetencyId[] = [
+    ...ALL_COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS, ...REBUILD_COMPETENCY_IDS,
+];
 
 /** 开局摆放：把打乱后的板块按顺序放进 4 列，每列从上到下 3 格（多出来的不摆） */
 export function layCompetencies(order: readonly CompetencyId[]): Record<Discipline, CompetencyId[]> {
@@ -83,6 +91,8 @@ export interface CompetencyDef {
     special?: ResourceBundle;
     /** 特殊行动：免费获得几艘帆船（照常放到码头旁边的河流格上）（船扩） */
     specialShips?: number;
+    /** 特殊行动：免费获得几把铲子（改造并建造，缺的能付工具补）（拆城与重建 25 按钮铲） */
+    specialSpades?: number;
     /** 特殊行动不算主行动：做完这回合还能做主行动（DIY 版「4 能量」改成的「6 能量」） */
     specialFree?: boolean;
     /** 拿到时拿 1 个时间旅行板块并放下（过去与未来扩展） */
@@ -103,6 +113,16 @@ export interface CompetencyDef {
     dockMarks?: number;
     /** 拿到时给几艘帆船（照常放到码头旁边的河流格上）（船扩"箱子码头船"） */
     ships?: number;
+    /** 学科奖励阶段学科等级一直视为多几级（拆城与重建 26「+4 信仰奖励」），和派系数值表的 scienceBonusLevels 一样用 */
+    scienceBonusLevels?: number;
+    /** 拿到时立刻把自己手上的回合奖励板块与公共区 1 块交换（拆城与重建 27） */
+    bonusSwap?: true;
+    /** 按回合计分板得分时再得「该分数 -1」（拆城与重建 28；"每推进 1 级学科 1 分"那种不给） */
+    extraRoundScore?: true;
+    /** 紧邻其他玩家的格子上建 / 升级建筑时，按相邻的不同玩家数得分（拆城与重建 29） */
+    nearbyPlayerVp?: true;
+    /** pass 时按 5 个条件各 2 分：spade 是改造轨那 5 条、sailing 是航行轨那 5 条（拆城与重建 30、31） */
+    passConditions?: "spade" | "sailing";
 }
 
 export const COMPETENCIES: Record<CompetencyId, CompetencyDef> = {
@@ -131,6 +151,21 @@ export const COMPETENCIES: Record<CompetencyId, CompetencyDef> = {
     shipPublicCoins: { id: "shipPublicCoins", publicActionCoins: 2 },
     shipTradeScore: { id: "shipTradeScore", tradeMarkVp: { big: 2, small: 1 } },
     shipPassTrade: { id: "shipPassTrade", pass: "tradeMarks" },
+    // ---- 拆城与重建扩展（DIY，编号 25 ~ 31）----
+    // 25 按钮铲：特殊行动得 1 把铲子
+    rebuildButtonSpade: { id: "rebuildButtonSpade", specialSpades: 1 },
+    // 26 +4 信仰奖励：每大轮学科奖励阶段学科等级视为 +4
+    rebuildFaith4: { id: "rebuildFaith4", scienceBonusLevels: 4 },
+    // 27 回合奖励板块：拿到时立刻与公共区的一块交换（见 rebuild.ts 的 bonusSwapDecisions）
+    rebuildBonusSwap: { id: "rebuildBonusSwap", bonusSwap: true },
+    // 28 额外得分：按回合计分板得分时再得「该分数 -1」（第 6 轮那块也算）
+    rebuildExtraRoundScore: { id: "rebuildExtraRoundScore", extraRoundScore: true },
+    // 29 附近得分：紧邻其他玩家的格子上建 / 升级建筑，按相邻的不同玩家数得分
+    rebuildNearbyScore: { id: "rebuildNearbyScore", nearbyPlayerVp: true },
+    // 30 铲跳过得分：大建筑 2、行会 3、常驻学者 4、创新板块 2、改造等级 2，各 2 分
+    rebuildSpadeSkip: { id: "rebuildSpadeSkip", passConditions: "spade" },
+    // 31 航跳过得分：学院 3、工坊 7、某学科 12 级、桥 3、航行等级 3，各 2 分
+    rebuildSailingSkip: { id: "rebuildSailingSkip", passConditions: "sailing" },
 };
 
 /** DIY 平衡版和官方不一样的地方（照开局工具）：「4 能量」改成 6 能量，用完立即再做 1 个行动（编号 actionPower4 不变） */
@@ -150,4 +185,29 @@ export function competencyDef(id: CompetencyId, rules: TileRules = {}): Competen
  */
 export function publicActionCoins(p: PlayerState): number {
     return p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].publicActionCoins ?? 0), 0);
+}
+
+/** 手上各块能力板块一共让学科奖励阶段的学科等级多几级（拆城与重建 26「+4 信仰奖励」） */
+export function competencyScienceBonusLevels(p: PlayerState): number {
+    return p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].scienceBonusLevels ?? 0), 0);
+}
+
+/** 手里有没有「额外得分」（拆城与重建 28）：按回合计分板得分时再得「该分数 -1」 */
+export function hasExtraRoundScore(p: PlayerState): boolean {
+    return p.competencies.some((id) => COMPETENCIES[id].extraRoundScore === true);
+}
+
+/** 手里有没有「附近得分」（拆城与重建 29）：紧邻其他玩家的格子上建 / 升级建筑时按不同玩家数得分 */
+export function hasNearbyScore(p: PlayerState): boolean {
+    return p.competencies.some((id) => COMPETENCIES[id].nearbyPlayerVp === true);
+}
+
+/** 手里所有「跳过得分」条件板块的种类（拆城与重建 30 铲、31 航） */
+export function competencyPassConditions(p: PlayerState): ("spade" | "sailing")[] {
+    const out: ("spade" | "sailing")[] = [];
+    for (const id of p.competencies) {
+        const kind = COMPETENCIES[id].passConditions;
+        if (kind !== undefined && !out.includes(kind)) out.push(kind);
+    }
+    return out;
 }

@@ -4,18 +4,18 @@ import {
     SHIPS_TOTAL, STARTING_POWER,
     STARTING_VP, competencyCopies,
 } from "./constants.js";
-import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
+import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, REBUILD_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
 import { EXPANSION_FACTION_IDS, FACTION_IDS, LIBELLAS_TILE_IDS, diyFactionsError, factionDef, type FactionRules } from "./content/factions.js";
 import { MAPS } from "./content/maps.js";
 import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "./content/palaceTiles.js";
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
-import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
+import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, REBUILD_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
     FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP,
     pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
-import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
+import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, REBUILD_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
 import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, REBUILD_INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, layInnovations } from "./content/innovations.js";
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
@@ -110,10 +110,13 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 77 版起船扩的 7 块也一起洗；76 版及更早的存档没有这 7 块（重放老存档时洗出来的板块不变）。
     // 79 版起没开船扩的局也没有这 7 块
     const shipBonus = contractVersion >= 78 && ships ? SHIP_BONUS_TILE_IDS : [];
+    // 85 版起开了拆城与重建（DIY）的局再并进 21~27 这 7 块；没开的局和以前一模一样
+    const rebuildBonus = contractVersion >= 85 && rebuildEnabled(options) ? REBUILD_BONUS_TILE_IDS : [];
     const bonusPool = [
         ...BONUS_TILE_IDS,
         ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
         ...shipBonus,
+        ...rebuildBonus,
     ];
     // 船扩：船厂技能板块翻开几块——2~4 人 5 块、5 人 6 块（67 版起的规则）；全摆轮抽把 10 块全摆出来。
     // 重放老存档时按当时的规则：66 版固定 5 块，65 版及更早这一局没有船厂技能板块。
@@ -167,6 +170,7 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             ...BOOK_ACTION_IDS,
             ...(expansion ? EXPANSION_BOOK_ACTION_IDS : []),
             ...(ships ? SHIP_BOOK_ACTION_IDS : []),
+            ...(contractVersion >= 85 && rebuildEnabled(options) ? REBUILD_BOOK_ACTION_IDS : []),
         ], seedFromString(`${seed}#book`))[0]
         : legacyBookPool;
     // 顺着洗好的顺序往桌上摆，遇到和已经摆下的互斥的（tradeMarkVp 与 guildVp / workshopVp）就跳过这一块
@@ -200,6 +204,7 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             ...COMPETENCY_IDS,
             ...(expansion ? EXPANSION_COMPETENCY_IDS : []),
             ...(ships ? SHIP_COMPETENCY_IDS : []),
+            ...(contractVersion >= 85 && rebuildEnabled(options) ? REBUILD_COMPETENCY_IDS : []),
         ], seedFromString(`${seed}#competency`))[0]
         : legacyCompetencyPool;
     const competencyGrid = layCompetencies(competencyOrder);

@@ -141,9 +141,10 @@ export function rulesToOptions(
     const diyFactions = diyFactionsOf({ luorui: rules.diyBalance, pyc: rules.diyPyc, picks: rules.diyPicks });
     return {
         enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy,
-        // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）
-        expansion: rules.expansion || rules.ships, ships: rules.ships,
-        // 拆城与重建：自制的纸质扩展，独立开关，不和船扩、过去与未来扩展联动
+        // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）。
+        // 拆城与重建和船扩互斥，所以开了拆城就把船扩写成 false
+        expansion: rules.expansion || rules.ships || rules.rebuild, ships: rules.rebuild ? false : rules.ships,
+        // 拆城与重建：纸质自制扩展，独立开关，但必须带上过去与未来扩展（上一条的 expansion 已经算进去了）
         ...(rules.rebuild ? { rebuild: true } : {}),
         ...(diyFactions !== undefined ? { diyFactions } : {}),
         ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
@@ -193,7 +194,7 @@ const OFFICIAL_PICK: Switch = {
 const SHIPS: Switch = {
     key: "ships",
     name: "船扩",
-    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（2~4 人翻开 5 块、5 人 6 块、全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块和展示板下面的额外底版；船扩的 3 个书本行动；回合计分板块 4 块、终局回合计分板块 2 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关",
+    text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（2~4 人翻开 5 块、5 人 6 块、全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块和展示板下面的额外底版；船扩的 3 个书本行动；回合计分板块 4 块、终局回合计分板块 2 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开；关掉扩展，船扩也一起关。船扩和拆城与重建互斥：开了拆城与重建就不能开船扩",
 };
 
 /** 扩展：现在做好了哪些写在说明里，后面几课做完一样就加进去 */
@@ -203,11 +204,14 @@ const EXPANSION: Switch = {
     text: "Future & Past。现在能用：解锁（主行动前花 1 个，拿掉一个行动格上的叉）；时间旅行（放一个板块占住格子、扩大可达范围，以后在上面建造拿回学者，终局每个扣 5 分）；新的回合奖励板块、书本行动、宫殿板块 18~20、城市板块、创新板块（老桥、大都会、宪法）；能力板块 17 种里随机拿掉 5 种；6 个新派系：贵族、机械人、城市规划师、河流守卫、蜻蜓人、未来人",
 };
 
-/** 拆城与重建：自制纸质扩展，独立开关，全部内容就是 9 块创新板块（编号 27~35） */
+/** 拆城与重建：自制纸质扩展。内容两批：创新板块 27~35，第二批的回合奖励板块 21~27、能力板块 25~31、书本行动 13~21、3 个公共行动 */
 const REBUILD: Switch = {
     key: "rebuild",
     name: "拆城与重建",
-    text: "自制扩展《拆城与重建》（纸质板件）：开了才把 9 块创新板块洗进创新展示区，编号 27~35——27 前哨、28 水路运输、29 科学交流、30 灯塔、31 迁都（这 5 块原来印在船扩里，80 版起从船扩删掉、挪到这里）、32 经贸合作、33 三线建设、34 城市建设、35 时间旅行。和船扩、过去与未来扩展都不相干，各开各的",
+    text: "自制扩展《拆城与重建》（纸质板件）：开了才把这些内容洗进这一局——创新板块 27~35（27 前哨、28 水路运输、29 科学交流、30 灯塔、31 迁都、"
+        + "32 经贸合作、33 三线建设、34 城市建设、35 时间旅行）；回合奖励板块 21~27（行会得分、大建得书、航行等级分、建城得分、聚落得分、公共行动得豆、创新少书）；"
+        + "能力板块 25~31（按钮铲、+4 信仰、换板块、额外得分、附近得分、铲跳过得分、航跳过得分）；书本行动 13~21；主版图下面 3 个公共行动（4 能量建桥可以是陆桥、"
+        + "6 能量航海科技 +1、6 能量退 1 个学者拿能力板）。和船扩互斥：开了拆城与重建就不许开船扩；而且它必须和过去与未来扩展一起开（开拆城会自动带上扩展，反过来不强制）",
 };
 
 /**
@@ -296,28 +300,44 @@ export function rulesHelp(): HelpSection[] {
 export function FactionRulesField({ value, onChange, shortage = null }: {
     value: FactionRules; onChange: (value: FactionRules) => void; shortage?: FactionShortage | null;
 }) {
-    // 开、关一个开关。船扩和过去与未来扩展绑在一起：开船扩顺带开扩展，关扩展顺带关船扩
+    // 开、关一个开关。船扩和过去与未来扩展绑在一起：开船扩顺带开扩展，关扩展顺带关船扩。
+    // 拆城与重建（85 版起）：和船扩互斥（开拆城就把船扩关掉），并且一定带上过去与未来扩展（开拆城顺带开扩展；
+    // 只开扩展、不开拆城是允许的，所以关拆城不会把扩展一起关掉）
     const setSwitch = (key: SwitchKey, on: boolean) => {
         if (key === "ships") {
-            onChange(on ? { ...value, ships: true, expansion: true } : { ...value, ships: false, expansion: value.expansion });
+            onChange(on
+                ? { ...value, ships: true, expansion: true, rebuild: false }
+                : { ...value, ships: false, expansion: value.expansion });
             return;
         }
         if (key === "expansion") {
-            onChange(on ? { ...value, expansion: true } : { ...value, expansion: false, ships: false });
+            onChange(on ? { ...value, expansion: true } : { ...value, expansion: false, ships: false, rebuild: false });
+            return;
+        }
+        if (key === "rebuild") {
+            onChange(on
+                ? { ...value, rebuild: true, expansion: true, ships: false }
+                : { ...value, rebuild: false });
             return;
         }
         onChange({ ...value, [key]: on });
     };
-    const one = (s: Switch) => (
-        <label key={s.key} className="switch">
-            <input
-                type="checkbox" role="switch" checked={value[s.key]}
-                onChange={(e) => setSwitch(s.key, e.target.checked)}
-            />
-            <span className="switch-track" aria-hidden />
-            <strong className="switch-text">{s.name}</strong>
-        </label>
-    );
+    // 拆城与重建和船扩互斥（85 版）：开着拆城时船扩一律显示成关、点不动。
+    // 这样以前存下来的"两个都开"的设置也不会在界面上继续显示成两个都开着
+    const effective: FactionRules = value.rebuild ? { ...value, ships: false } : value;
+    const one = (s: Switch) => {
+        const locked = s.key === "ships" && value.rebuild;
+        return (
+            <label key={s.key} className="switch" title={locked ? "开了拆城与重建就不能开船扩" : undefined}>
+                <input
+                    type="checkbox" role="switch" checked={effective[s.key]} disabled={locked} aria-label={s.name}
+                    onChange={(e) => setSwitch(s.key, e.target.checked)}
+                />
+                <span className="switch-track" aria-hidden />
+                <strong className="switch-text">{s.name}</strong>
+            </label>
+        );
+    };
     // 服务器上的自制派系：这一块一出现就去要一次名单（拿不到也没关系，只是两栏里没有它们）
     useEffect(() => { void loadCustomFactions(); }, []);
     useCustomFactions((s) => s.entries);   // 名单到了、变了，这里重画

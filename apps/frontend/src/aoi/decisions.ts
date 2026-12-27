@@ -57,7 +57,11 @@ function what(d: Decision): string {
         case "libellasTile": return "选专属能力板块";
         case "chrono": return "放时间旅行板块";
         case "travelMark": return "放时间旅行标记"; // 拆城与重建 35
-        case "cityTileCopy": return "挑一张城市板块再领一次"; // 拆城与重建 34
+        case "cityTileCopy": return d.minus !== undefined ? `挑一张城市板块领「分数减 ${d.minus}」和资源` : "挑一张城市板块再领一次"; // 拆城与重建 34 / 书行动 19
+        case "bonusSwap": return "换一块回合奖励板块"; // 拆城扩 27
+        case "order": return "先做哪一件"; // 拆城扩 书行动 16、21
+        case "trackStep": return "航行轨前进 1 级（照常拿奖励）"; // 拆城扩 书行动 21
+        case "scienceThree": return "3 门各不相同的学科各前进 1 级"; // 拆城扩 书行动 20
         case "leech": return `吸 ${d.power} 能量`;
         case "tradeBox": return "被贸易：-1 分换 1 箱";
         case "shipPayBox": return "用船抵费：-1 分换 1 箱";

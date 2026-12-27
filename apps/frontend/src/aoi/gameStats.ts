@@ -120,6 +120,15 @@ const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
     shipMove2: "船各走 2 步",
     tradeMarkVp: "贸易标记得分",
     shipPlusAnnex: "1 船 1 附楼",
+    rebuildScholarVp: "学者得分",
+    rebuildFreeWorkshop: "免费建工坊（可补铲）",
+    rebuildTrackVp: "航海改造得分",
+    rebuildBridgeSpade: "桥 + 铲",
+    rebuildTravelPower: "时间旅行 + 4 能量",
+    rebuildCoinAnnex: "1 金币 1 侧楼",
+    rebuildCityCopy: "城市片分数 -2",
+    rebuildToolThree: "1 工具 + 3 学科",
+    rebuildSailingSpade: "航行 +1 + 铲",
 };
 
 function bookActionShort(id: BookActionId, options: GameState["options"]): string {

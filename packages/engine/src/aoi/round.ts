@@ -3,6 +3,7 @@
 // 每执行完一条指令，applyMove 都调用 autoAdvance：没有人需要做决定的时候，游戏自己往下走。
 import { LAST_ROUND } from "./constants.js";
 import { ROUND_SCORE_TILES } from "./content/roundScores.js";
+import { competencyScienceBonusLevels } from "./content/competencies.js";
 import { roundStartHooks } from "./extension.js";
 import { palaceAfterScienceBonusHooks, palaceRoundStartHooks } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
@@ -67,7 +68,8 @@ export function beginActions(state: GameState): Applied {
  * 圣者 pyc 的特殊行动传它要拿的那一轮、高几级
  */
 export function scienceBonusOf(
-    state: GameState, seat: Seat, round = state.round, extraLevels = factionOf(state, seat).scienceBonusLevels ?? 0,
+    state: GameState, seat: Seat, round = state.round,
+    extraLevels = (factionOf(state, seat).scienceBonusLevels ?? 0) + competencyScienceBonusLevels(state.players[seat]),
 ): { gain: ResourceBundle; spades: number; ships?: number; sailing?: number } {
     const { discipline, per, reward, ships, sailing } = ROUND_SCORE_TILES[state.board.roundScores[round - 1]].science;
     const level = state.players[seat].science[discipline] + extraLevels;

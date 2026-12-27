@@ -97,11 +97,16 @@ export function validateCityTileCopy(state: GameState, seat: Seat, tile: CityTil
  */
 export function applyCityTileCopy(state: GameState, seat: Seat, tile: CityTileId): Applied {
     const def = CITY_TILES[tile];
-    const { player, bookChoices } = gainResources(state.players[seat], def.gain);
+    const d = state.pending[0];
+    // 拆城扩 19（书行动）：领「牌面分数 -2」以后的分数（不能成负数），资源照牌面给；
+    // 34 城市建设（创新板块）没有这一项，照原分数给
+    const minus = d?.kind === "cityTileCopy" ? d.minus ?? 0 : 0;
+    const gain = minus > 0 ? { ...def.gain, vp: Math.max(0, (def.gain.vp ?? 0) - minus) } : def.gain;
+    const { player, bookChoices } = gainResources(state.players[seat], gain);
     const pending: Decision[] = state.pending.slice(1);
     if (bookChoices > 0) pending.unshift({ id: `${state.pending[0].id}-books`, seat, kind: "bookColor", count: bookChoices });
     return {
         state: { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)), pending },
-        events: [{ type: "resources", seat, delta: def.gain, reason: "cityBuild" }],
+        events: [{ type: "resources", seat, delta: gain, reason: "cityBuild" }],
     };
 }

@@ -5,6 +5,7 @@
 import { competencyOptions } from "./competency.js";
 import { DISCIPLINES, INNOVATION_COINS_WITHOUT_PALACE, MAX_INNOVATIONS, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX } from "./constants.js";
 import { innovationDef, type InnovationCount, type InnovationDef } from "./content/innovations.js";
+import { innovationBookDiscountOf } from "./content/bonusTiles.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { structurePower } from "./city.js";
 import { dockHexes, dockOptions, dockRiverHexes } from "./docks.js";
@@ -63,6 +64,26 @@ export function isBookPaymentFor(books: BookPayment, cost: Partial<Record<BookCo
     return paid === required;
 }
 
+/**
+ * 拆城扩 27「创新板块少书」能接受哪几种付法：拿着那块回合奖励板块时最多少付 1 本，
+ * 减哪一门颜色由玩家自己挑（减的那门不能减成负数；书需求本来就是 0 的不减）。
+ * 返回的第一项是原价，后面每项是少付某一门之后的价钱
+ */
+export function innovationCostVariants(
+    books: Partial<Record<BookColor, number>>, discount: number,
+): Partial<Record<BookColor, number>>[] {
+    const out: Partial<Record<BookColor, number>>[] = [books];
+    if (discount <= 0) return out;
+    const total = (Object.values(books) as number[]).reduce((sum, n) => sum + n, 0);
+    if (total <= 0) return out; // 本来就不用付书：减不出负数，也就不减
+    for (const color of Object.keys(books) as BookColor[]) {
+        const n = books[color] ?? 0;
+        if (n <= 0) continue;
+        out.push({ ...books, [color]: n - Math.min(discount, n) });
+    }
+    return out;
+}
+
 export function validateDevelopInnovation(state: GameState, seat: Seat, tile: InnovationId, books: BookPayment): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
@@ -71,7 +92,9 @@ export function validateDevelopInnovation(state: GameState, seat: Seat, tile: In
     const p = state.players[seat];
     if (p.innovations.length >= MAX_INNOVATIONS) return "limit-reached";
     const cost = innovationCost(p, space, state.hexes);
-    if (!isBookPaymentFor(books, cost.books)) return "bad-move";
+    // 拆城扩 27：手上那块回合奖励板块让这次少付 1 本任选颜色的书
+    const variants = innovationCostVariants(cost.books, innovationBookDiscountOf(p, state.options));
+    if (!variants.some((variant) => isBookPaymentFor(books, variant))) return "bad-move";
     if (payResources(p, { books, coins: cost.coins }) === null) return "insufficient-resources";
     return null;
 }

@@ -11,7 +11,7 @@ import { factionOf } from "./faction.js";
 import { innovationPassVp } from "./innovation.js";
 import { palacePassVp } from "./palace.js";
 import { sacrificePower } from "./power.js";
-import { structuresOf } from "./reach.js";
+import { bonusTilePassRewards, competencySkipConditionsVp } from "./rebuildExtra.js";
 import { isCoastal } from "./ships.js";
 import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
@@ -24,13 +24,6 @@ export function validatePass(state: GameState, seat: Seat, bonusTile: BonusTileI
     if (bonusTile === null) return "bad-move"; // 第 1~5 轮一定要拿一块
     if (!state.board.bonusTiles.some((t) => t.id === bonusTile)) return "tile-unavailable";
     return null;
-}
-
-/** 这位玩家有几座 types 里的建筑（拆过的格子两座都算） */
-function countBuildings(state: GameState, seat: Seat, types: BuildingType[]): number {
-    return structuresOf(state, seat)
-        .flatMap((h) => structuresOn(state.hexes[h]))
-        .filter((s) => types.some((t) => t === s.type)).length;
 }
 
 /**
@@ -81,24 +74,11 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
     let player = p;
 
     // 1. pass 奖励
-    const bonus = p.bonusTile === null ? undefined : bonusTileDef(p.bonusTile, state.options).pass;
-    if (bonus !== undefined) {
-        const count = countBuildings(state, seat, bonus.buildings);
-        if (bonus.vp > 0 && count > 0) {
-            player = { ...player, vp: player.vp + bonus.vp * count };
-            events.push({ type: "resources", seat, delta: { vp: bonus.vp * count }, reason: "pass" });
-        }
-        for (let i = 0; i < count * bonus.levels; i++) {
-            pending.push({ id: `pass-${state.version}-${i}`, seat, kind: "scienceLevels", levels: 1 });
-        }
-    }
-    // 回合奖励板块"桥"（过去与未来扩展）：自己每座桥几分
-    const bridgeVp = p.bonusTile === null ? 0 : bonusTileDef(p.bonusTile, state.options).passBridgeVp ?? 0;
-    const bridges = state.bridges.filter((b) => b.owner === seat).length;
-    if (bridgeVp > 0 && bridges > 0) {
-        player = { ...player, vp: player.vp + bridgeVp * bridges };
-        events.push({ type: "resources", seat, delta: { vp: bridgeVp * bridges }, reason: "pass" });
-    }
+    // 回合奖励板块自己的 pass 奖励（按建筑数得分 / 学科前进、每座桥几分、航行等级得分、聚落得分）
+    const settled = bonusTilePassRewards(state, seat, p.bonusTile, `pass-${state.version}`);
+    player = settled.player;
+    events.push(...settled.events);
+    pending.push(...settled.decisions);
     // 回合奖励板块"跳过信仰+船"（船扩）：版图上自己每 3 个贸易标记，任选学科前进 1 级
     const perMarks = p.bonusTile === null ? undefined : bonusTileDef(p.bonusTile, state.options).passTradeMarks;
     if (perMarks !== undefined) {
@@ -107,7 +87,7 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
             pending.push({ id: `pass-${state.version}-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
         }
     }
-    const fromCompetencies = competencyPassVp(state, seat);
+    const fromCompetencies = competencyPassVp(state, seat) + competencySkipConditionsVp(state, seat);
     if (fromCompetencies > 0) {
         player = { ...player, vp: player.vp + fromCompetencies };
         events.push({ type: "resources", seat, delta: { vp: fromCompetencies }, reason: "competencyPass" });

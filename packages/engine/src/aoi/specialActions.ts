@@ -26,7 +26,7 @@ import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSki
 import { swapBuildingOptions } from "./innovation.js";
 import { travelMarkDecision } from "./rebuild.js";
 import type {
-    BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick,
+    BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick, StructureType,
 } from "./types.js";
 
 /** source 是 "bonus:板块编号"，而且正是这位玩家手上那块：返回板块编号，否则返回 null */
@@ -66,7 +66,7 @@ function factionSpecialOf(state: GameState, seat: Seat, source: string) {
 /** 能力板块上有没有特殊行动："4 能量"，过去与未来扩展的"每座行会 1 分 1 金币"，船扩的"获得 1 艘帆船" */
 export function competencyHasSpecial(c: CompetencyId): boolean {
     return COMPETENCIES[c].special !== undefined || COMPETENCIES[c].specialPerGuild !== undefined
-        || COMPETENCIES[c].specialShips !== undefined;
+        || COMPETENCIES[c].specialShips !== undefined || COMPETENCIES[c].specialSpades !== undefined;
 }
 
 /** source 是 "faction"、派系有"立刻拿学科奖励"的特殊行动（圣者 pyc）：返回它；没有返回 undefined */
@@ -85,6 +85,12 @@ function hasSpecial(state: GameState, seat: Seat, source: string): boolean {
     if (palaceSpecialOf(state, seat, source) !== undefined) return true;
     if (palaceModuleSpecialOf(state, seat, source) !== undefined) return true;
     return innovationSpecialOf(state, seat, source) !== undefined;
+}
+
+/** 版图上自己的建筑：中立的也算（它们也属于这位玩家），拆过的格子两座都算 */
+function countOwnStructures(state: GameState, seat: Seat, types: StructureType[]): number {
+    return Object.values(state.hexes).flatMap((h) => structuresOn(h))
+        .filter((s) => s.owner === seat && types.includes(s.type)).length;
 }
 
 /**
@@ -230,6 +236,18 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         }
         // 船扩"贸易标记得分"：拿 1 艘帆船，照通常规则摆到码头旁边的河流格（放不下就一艘也拿不到，但照样算用过）
         if (special === "ship1") pending.push(...shipDecisions(state, seat, 1, `${id}-ship`));
+        // 拆城扩 21 行会得分：版图上自己每座行会（中立的也算，拆过的格子两座都算）1 分 + 1 金币
+        if (special === "guildScore") {
+            const guilds = countOwnStructures(state, seat, ["guild"]);
+            if (guilds > 0) gain({ vp: guilds, coins: guilds });
+        }
+        // 拆城扩 22 大建得书：自己的宫殿、大学每座 1 本任选颜色的书（中立的也算）
+        if (special === "bigBooks") {
+            const big = countOwnStructures(state, seat, ["palace", "university"]);
+            if (big > 0) pending.push({ id: `${id}-books`, seat, kind: "bookColor", count: big });
+        }
+        // 拆城扩 25 聚落得分：1 把能多伸 1 格的铲子（等同临时 +1 航行等级），改造完可就地建工坊
+        if (special === "settlementSpade") pending.push({ id, seat, kind: "spades", spades: 1, canBuild: true, reach: 1 });
     } else if (competency !== null) {
         const def = competencyDef(competency, state.options);
         if (def.special !== undefined) gain(def.special);
@@ -237,6 +255,8 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         if (def.specialShips !== undefined) {
             pending.push(...shipDecisions(state, seat, def.specialShips, `${id}-ship`));
         }
+        // 拆城扩 25 按钮铲：特殊行动得 1 把铲子
+        if (def.specialSpades !== undefined) pending.push({ id, seat, kind: "spades", spades: def.specialSpades, canBuild: true });
         if (def.specialPerGuild !== undefined) {
             // 行会收入（过去与未来扩展）：自己每座行会（中立的也算），拆过的格子两座都算
             const guilds = Object.values(state.hexes)

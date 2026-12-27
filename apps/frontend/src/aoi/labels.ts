@@ -43,6 +43,10 @@ export const POWER_ACTION_LABEL: Record<PowerActionId, string> = {
     bridge4: "建一座桥（可以架在陆地上）",
     ship4: "获得 1 艘帆船",
     shipMove4: "船只移动",
+    // 拆城与重建扩展第二批
+    rebuildBridge4: "建一座桥（可以架在陆地上）",
+    rebuildSailing6: "航行轨前进 1 级（照常拿这一格的奖励）",
+    rebuildCompetency6: "退还 1 学者，免费拿 1 块能力板块（不领左边的学科和书）",
 };
 
 export const BOOK_ACTION_LABEL: Record<BookActionId, string> = {
@@ -60,6 +64,16 @@ export const BOOK_ACTION_LABEL: Record<BookActionId, string> = {
     shipMove2: "版图上自己的每艘帆船各走最多 2 步（不看航行等级，不能付能量多走）",
     tradeMarkVp: "版图上自己的每个贸易标记 1 分",
     shipPlusAnnex: "获得 1 艘帆船和 1 个附楼",
+    // 拆城与重建扩展第二批
+    rebuildScholarVp: "科学版图上每名常驻学者 1 分",
+    rebuildFreeWorkshop: "免费建 1 座工坊，缺的铲子按改造等级付工具补",
+    rebuildTrackVp: "每 1 级航海等级、每 1 级改造等级各 1 分、1 金币",
+    rebuildBridgeSpade: "1 座桥和 1 把免费铲子，先做哪件自己定",
+    rebuildTravelPower: "1 个时间旅行标记、4 能量",
+    rebuildCoinAnnex: "1 金币和 1 个侧楼",
+    rebuildCityCopy: "选 1 张自己的城市板块，领上面的分数减 2 和它的资源（不拿钥匙）",
+    rebuildToolThree: "1 工具，3 门各不相同的学科各前进 1 级",
+    rebuildSailingSpade: "航行轨前进 1 级（照常拿奖励）和 1 把免费铲子，先做哪件自己定",
 };
 
 /**
@@ -198,6 +212,30 @@ export const COMPETENCY_LABEL: Record<CompetencyId, { short: string; text: strin
     shipPublicCoins: { short: "公共行动金币", text: "每做一次公共行动（书本行动、能量行动、船扩的 3 个 4 能量行动），得 2 金币" },
     shipTradeScore: { short: "贸易得分", text: "在别人的大学 / 宫殿 / 船厂 / 纪念碑上放贸易标记得 2 分，在工坊 / 行会 / 学院 / 塔上放得 1 分" },
     shipPassTrade: { short: "贸易跳过分", text: "pass 时：1 分，再按版图上自己的贸易标记每 3 个得 2 分" },
+    // 拆城与重建扩展第二批
+    rebuildButtonSpade: { short: "按钮铲", text: "特殊行动：获得 1 把铲子（改造并建造）" },
+    rebuildFaith4: { short: "+4 信仰", text: "每大轮的科学奖励阶段，你的学科等级视为多 4 级（照此拿学科奖励）" },
+    rebuildBonusSwap: {
+        short: "换板块",
+        text: "拿到时一次性：把手上这块回合奖励板块与公共区的 1 块交换。旧板块的跳过奖励照整份结算；新板块的立即收入当场领、"
+            + "“持有期间”的能力立刻生效，本大轮的跳过阶段也按新板块算",
+    },
+    rebuildExtraRoundScore: {
+        short: "额外得分",
+        text: "每次按回合计分板块得分时，再额外得“该分数减 1”分（第 6 轮的计分板也算）；"
+            + "计分板是“每推进 1 级学科得 1 分”那种时不给额外分",
+    },
+    rebuildNearbyScore: { short: "附近得分", text: "在与其他玩家直接相邻的地形格上建造或升级建筑时，相邻几名不同玩家就得几分" },
+    rebuildSpadeSkip: {
+        short: "铲跳过得分",
+        text: "pass 时逐条检查，每条满足得 2 分：大建筑（要塞 / 大学 / 船厂，含白色的）2 座以上、行会（含白色的）3 座以上、"
+            + "常驻学者 4 名以上、创新板块 2 块以上、改造等级 2 级以上",
+    },
+    rebuildSailingSkip: {
+        short: "航跳过得分",
+        text: "pass 时逐条检查，每条满足得 2 分：学院（学校 / 大学，含白色的）3 座以上、工坊（含白色的）7 座以上、"
+            + "某门学科到 12 级、桥（含白色的）3 座以上、航行等级 3 级以上",
+    },
 };
 
 /** 能力板块开了"DIY 平衡"（diyTiles）以后不一样的（引擎的 DIY_COMPETENCIES） */
@@ -404,6 +442,14 @@ export const BONUS_TILE_LABEL: Record<BonusTileId, { short: string; text: string
     coloniseScore: { short: "殖民得分", text: "用帆船代替支付工坊的建造费用时额外得 3 分；收入 4 能量" },
     cityShip: { short: "城市得船", text: "组成城市时得 2 分和 1 艘帆船；收入 2 金币" },
     shipMoveBonus: { short: "船只+移动", text: "特殊行动：船只移动一次（单独一个叉）；收入 1 艘帆船" },
+    // 拆城与重建扩展第二批
+    rebuildGuildScore: { short: "行会得分", text: "特殊行动：版图上每座自己的行会 1 分、1 金币；收入 1 工具" },
+    rebuildBigBooks: { short: "大建得书", text: "特殊行动：版图上每座自己的宫殿、大学各 1 本任选颜色的书；收入 3 金币" },
+    rebuildSailingPass: { short: "航行等级分", text: "pass 时每 1 级航行等级 3 分；收入 2 金币" },
+    rebuildCityScore: { short: "建城得分", text: "组成城市时 4 分，再选 1 门学科前进 2 级；收入 3 能量" },
+    rebuildSettlementPass: { short: "聚落得分", text: "pass 时每个聚落 1 分；特殊行动：1 把能多伸 1 格的铲子（改造并建造）" },
+    rebuildPublicBean: { short: "公共行动得豆", text: "每做一次公共行动（书本行动、能量行动）1 金币、1 颗能量豆（直接进碗 III）；收入 1 工具" },
+    rebuildInnovationDiscount: { short: "创新少书", text: "研发创新板块时少付 1 本任选颜色的书；收入 1 本任选颜色的书" },
 };
 
 /** 回合奖励板块开了"DIY 平衡"（diyTiles）以后不一样的（引擎的 DIY_BONUS_TILES） */
@@ -433,7 +479,10 @@ export function shipMoveXLabel(source: string, options: Pick<SetupOptions, "diyB
     return source;
 }
 
-/** 回合奖励板块上的特殊行动（橙色八边形）做什么 */export const SPECIAL_ACTION_LABEL: Record<"spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove", string> = {
+/** 回合奖励板块上的特殊行动（橙色八边形）做什么 */export const SPECIAL_ACTION_LABEL: Record<
+    "spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove" | "guildScore" | "bigBooks" | "settlementSpade",
+    string
+> = {
     spade: "免费 1 铲改造并建造",
     bridge: "免费建一座桥",
     level: "任选学科前进 1 级",
@@ -441,6 +490,9 @@ export function shipMoveXLabel(source: string, options: Pick<SetupOptions, "diyB
     guildTools: "每座行会得 1 工具",
     ship1: "得 1 艘帆船",
     shipMove: "船只移动",
+    guildScore: "每座行会 1 分、1 金币",
+    bigBooks: "每座宫殿、大学 1 本任选颜色的书",
+    settlementSpade: "1 把多伸 1 格的铲子，改造并建造",
 };
 
 /** 7 种资源转换 */
