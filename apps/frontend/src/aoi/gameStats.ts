@@ -92,16 +92,19 @@ const FINAL_REASONS = new Set(["finalArea", "finalScience", "finalResources", "f
 const MAIN_MOVE_TYPES = new Set([
     "terraformAndBuild", "upgrade", "advanceTrack", "sendScholar",
     "developInnovation", "powerAction", "bookAction", "specialAction",
-    "placeAnnex", "toolBridge", "pass",
+    "placeAnnex", "toolBridge", "pass", "shipMoveStart",
 ]);
 
-const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string }[] = [
+const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string; ships?: true }[] = [
     { id: "bridge", label: "建桥" },
     { id: "scholar", label: "1 学者" },
     { id: "tools2", label: "2 工具" },
     { id: "coins7", label: "7 金币" },
     { id: "spade1", label: "1 铲改造" },
     { id: "spade2", label: "2 铲改造" },
+    { id: "bridge4", label: "4 能建桥", ships: true },
+    { id: "ship4", label: "4 能拿船", ships: true },
+    { id: "shipMove4", label: "4 能移船", ships: true },
 ];
 
 const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
@@ -114,6 +117,9 @@ const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
     scholar1: "1 学者",
     workshopVp: "工坊得分",
     freeWorkshop: "免费建工坊",
+    shipMove2: "船各走 2 步",
+    tradeMarkVp: "贸易标记得分",
+    shipPlusAnnex: "1 船 1 附楼",
 };
 
 function bookActionShort(id: BookActionId, options: GameState["options"]): string {
@@ -136,6 +142,7 @@ interface PerSeatAcc {
     vpIncome: number;
     vpBookSpecial: number;
     vpFaction: number;
+    vpTrade: number;
     vpLeech: number; // 负数或 0
     vpOther: number;
 
@@ -179,6 +186,7 @@ function emptyAcc(startVp: number): PerSeatAcc {
         vpIncome: 0,
         vpBookSpecial: 0,
         vpFaction: 0,
+        vpTrade: 0,
         vpLeech: 0,
         vpOther: 0,
 
@@ -195,7 +203,7 @@ function emptyAcc(startVp: number): PerSeatAcc {
         powerActions: 0,
         powerActionsById: {},
 
-        builtCount: { workshop: 0, guild: 0, school: 0, university: 0, palace: 0 },
+        builtCount: { workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0 },
         neutralBuilt: 0,
         annexPlaced: 0,
         spades: 0,
@@ -278,7 +286,7 @@ function addVpByReason(acc: PerSeatAcc, reason: string, vp: number) {
 /** 终局版图上某位玩家各类建筑的数量（含中立建筑、改造家同格第二座） */
 function finalBuildingCounts(state: GameState, seat: Seat): Record<BuildingCurveKind, number> {
     const counts: Record<BuildingCurveKind, number> = {
-        all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, other: 0,
+        all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0, other: 0,
     };
     for (const h of Object.values(state.hexes)) {
         for (const s of structuresOn(h)) {
@@ -302,11 +310,12 @@ const BUILDING_CURVE_KINDS: readonly { kind: BuildingCurveKind; label: string }[
     { kind: "school", label: "学校" },
     { kind: "university", label: "大学" },
     { kind: "palace", label: "宫殿" },
+    { kind: "shipyard", label: "船厂" },
     { kind: "other", label: "塔 / 纪念碑" },
 ];
 
 function emptyBuildingCounts(): Record<BuildingCurveKind, number> {
-    return { all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, other: 0 };
+    return { all: 0, workshop: 0, guild: 0, school: 0, university: 0, palace: 0, shipyard: 0, other: 0 };
 }
 
 /** 根据终局状态和完整日志算出 BGA 风格统计表与每轮 pass 后分数曲线 */
@@ -371,6 +380,7 @@ export function computeGameStats(
             }
             if (currentRound >= 1 && MAIN_MOVE_TYPES.has(m.t)) actorAcc.mainActions += 1;
             if (currentRound >= 1 && (m.t === "factionAction" || m.t === "palaceAction")) actorAcc.mainActions += 1;
+            if (currentRound >= 1 && m.t === "shipExchange" && m.option === 4) actorAcc.mainActions += 1;
         }
 
         // 本步里拿到的城市/能力/创新板块，用于把同一步的得分归到具体板块上
@@ -378,6 +388,8 @@ export function computeGameStats(
         let stepCompTile: CompetencyId | null = null;
         let stepInnovTile: InnovationId | null = null;
         const stepHasScholarSent = entry.events.some((ev) => ev.type === "scholarSent");
+        const stepHasShipTraded = entry.events.some((ev) => ev.type === "shipTraded");
+        const stepHasColonise = entry.events.some((ev) => ev.type === "shipReturned" && ev.forBuild === true);
 
         for (const e of entry.events) {
             switch (e.type) {
@@ -437,9 +449,16 @@ export function computeGameStats(
                                 acc.vpCompetency += vp;
                                 const tile = stepCompTile ?? (m.t === "decide" && m.choice.kind === "competency" ? m.choice.tile : null);
                                 if (tile !== null) acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
+                            } else if (e.reason === "competency") {
+                                acc.vpCompetency += vp;
+                                const tile: CompetencyId | null = stepHasShipTraded ? "shipTradeScore" : stepHasColonise ? "shipColonise" : null;
+                                if (tile !== null) {
+                                    noteSeen(seenCompetencies, tile);
+                                    acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
+                                }
                             } else if (e.reason === "competencyAction") {
                                 acc.vpCompetency += vp;
-                                const tile: CompetencyId = stepHasScholarSent ? "scholarVp" : "borderWorkshopVp";
+                                const tile: CompetencyId = stepHasScholarSent ? "scholarVp" : stepHasColonise ? "shipColonise" : "borderWorkshopVp";
                                 noteSeen(seenCompetencies, tile);
                                 acc.vpByCompetency[tile] = (acc.vpByCompetency[tile] ?? 0) + vp;
                             } else if (e.reason === "competencyCity") {
@@ -450,13 +469,16 @@ export function computeGameStats(
                                 acc.vpCompetency += vp;
                                 const owned = liveCompetencies.get(e.seat);
                                 const isPostPassScience = m.t === "decide" && (m.choice.kind === "scienceLevels" || m.choice.kind === "scienceKey");
-                                if (isPostPassScience || !owned?.has("passCityVp")) {
+                                const passTiles = (["passCityVp", "passLowestScience", "shipPassBig", "shipPassTrade"] as CompetencyId[])
+                                    .filter((t) => owned?.has(t));
+                                if (isPostPassScience) {
                                     noteSeen(seenCompetencies, "passLowestScience");
                                     acc.vpByCompetency.passLowestScience = (acc.vpByCompetency.passLowestScience ?? 0) + vp;
-                                } else if (!owned?.has("passLowestScience")) {
-                                    noteSeen(seenCompetencies, "passCityVp");
-                                    acc.vpByCompetency.passCityVp = (acc.vpByCompetency.passCityVp ?? 0) + vp;
-                                } else {
+                                } else if (passTiles.length === 1) {
+                                    const only = passTiles[0];
+                                    noteSeen(seenCompetencies, only);
+                                    acc.vpByCompetency[only] = (acc.vpByCompetency[only] ?? 0) + vp;
+                                } else if (owned?.has("passCityVp") && owned?.has("passLowestScience") && passTiles.length === 2) {
                                     // 同时拥有「城市得分」与「最低学科」：先按当前城市板块数 × 2 拆分
                                     const cityPart = Math.min(vp, 2 * (liveCityCount.get(e.seat) ?? 0));
                                     const sciPart = vp - cityPart;
@@ -611,6 +633,23 @@ export function computeGameStats(
                     }
                     break;
                 }
+                case "tradeBonus": {
+                    if (e.vp !== 0) {
+                        const acc = accBySeat.get(e.seat);
+                        if (acc !== undefined) acc.vpTrade += e.vp;
+                        liveVp.set(e.seat, (liveVp.get(e.seat) ?? 0) + e.vp);
+                    }
+                    break;
+                }
+                case "tradeBox":
+                case "shipPayBox": {
+                    if (e.accepted) {
+                        const acc = accBySeat.get(e.seat);
+                        if (acc !== undefined) acc.vpTrade -= 1;
+                        liveVp.set(e.seat, (liveVp.get(e.seat) ?? 0) - 1);
+                    }
+                    break;
+                }
                 default:
                     break;
             }
@@ -624,7 +663,7 @@ export function computeGameStats(
         const snaps = snapshots.get(seat)!;
         const inGameSum = acc.startVp + acc.vpRoundScore + acc.vpBonusTile + acc.vpCity
             + acc.vpCompetency + acc.vpPalace + acc.vpInnovation + acc.vpTrack
-            + acc.vpIncome + acc.vpBookSpecial + acc.vpFaction + acc.vpLeech + acc.vpOther;
+            + acc.vpIncome + acc.vpBookSpecial + acc.vpFaction + acc.vpTrade + acc.vpLeech + acc.vpOther;
         const gameVp = fs.breakdown.game ?? inGameSum;
         if (hasLog && inGameSum !== gameVp) acc.vpOther += gameVp - inGameSum;
         if (snaps[LAST_ROUND] === null) snaps[LAST_ROUND] = gameVp;
@@ -665,7 +704,7 @@ export function computeGameStats(
         };
     };
 
-    const chrono = state.options.expansion === true;
+    const chrono = state.options.expansion === true || state.options.ships === true;
 
     // 1. 分数来源拆解
     const vpRows: StatRow[] = [];
@@ -703,6 +742,7 @@ export function computeGameStats(
         push(numRow("vp-income", "收入与学科 9 级", (s) => accBySeat.get(s)!.vpIncome, { highlight: "max", signed: true, hint: "医学 9+ 级、派系收入等（能力板块「分和金币」与创新板块「大学」已归入各自板块）" }));
         push(numRow("vp-book", "书本 / 特殊行动", (s) => accBySeat.get(s)!.vpBookSpecial, { highlight: "max", signed: true }));
         push(numRow("vp-faction", "派系能力", (s) => accBySeat.get(s)!.vpFaction, { highlight: "max", signed: true }));
+        push(numRow("vp-trade", "帆船贸易与换箱", (s) => accBySeat.get(s)!.vpTrade, { highlight: "max", signed: true, hint: "贸易别人建筑得分与被贸易/殖民后 -1 分换箱的净得分" }));
         push(numRow("vp-leech", "吸能扣分", (s) => accBySeat.get(s)!.vpLeech, { negative: true, keepZero: true, hint: "接受付费吸能所支付的总分" }));
         push(numRow("vp-other", "其他游戏中得分", (s) => accBySeat.get(s)!.vpOther, { signed: true }));
     } else {
@@ -739,8 +779,9 @@ export function computeGameStats(
         powerRows.push(numRow("pow-sac", "牺牲能量（爆能）", (s) => accBySeat.get(s)!.sacrifices, { keepZero: true, hint: "手动牺牲能量的总次数（不含第 6 轮 pass 自动爆能）" })!);
         powerRows.push(numRow("pow-act", "能量行动次数", (s) => accBySeat.get(s)!.powerActions, { highlight: "max", keepZero: true })!);
         for (const pa of POWER_ACTIONS_ORDER) {
+            if (pa.ships === true && state.options.ships === false) continue;
             powerRows.push(numRow(`pow-act-${pa.id}`, `· ${pa.label}`, (s) => accBySeat.get(s)!.powerActionsById[pa.id] ?? 0, {
-                indent: true, highlight: "max", keepZero: true,
+                indent: true, highlight: "max", keepZero: pa.ships !== true,
             })!);
         }
     }
@@ -755,15 +796,16 @@ export function computeGameStats(
         buildRows.push({
             id: "bld-breakdown",
             label: "建 / 升建筑明细",
-            hint: "正式轮次中建造/升级：工坊 / 行会 / 学校 / 大学 / 宫殿（不含开局摆放）",
+            hint: "正式轮次中建造/升级：工坊 / 行会 / 学校 / 大学 / 宫殿 / 船厂（不含开局摆放）",
             cells: seats.map((s) => {
                 const b = accBySeat.get(s)!.builtCount;
-                const sum = b.workshop + b.guild + b.school + b.university + b.palace + accBySeat.get(s)!.neutralBuilt;
+                const sum = b.workshop + b.guild + b.school + b.university + b.palace + b.shipyard + accBySeat.get(s)!.neutralBuilt;
+                const shipText = state.options.ships !== false || b.shipyard > 0 ? ` 船${b.shipyard}` : "";
                 const extra = accBySeat.get(s)!.neutralBuilt > 0 ? ` +中立${accBySeat.get(s)!.neutralBuilt}` : "";
                 return {
                     text: `${sum} 次`,
                     num: sum,
-                    sub: `工${b.workshop} 行${b.guild} 学${b.school} 大${b.university} 宫${b.palace}${extra}`,
+                    sub: `工${b.workshop} 行${b.guild} 学${b.school} 大${b.university} 宫${b.palace}${shipText}${extra}`,
                 };
             }),
             highlight: "max",

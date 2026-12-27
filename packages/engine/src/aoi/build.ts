@@ -1,15 +1,18 @@
 // 主行动"改造并建造"：把一格的地形朝自己的家园地形改造，改成家园地形后可以建工坊。
 import { BUILD_WORKSHOP_COST, FREE_TRACKS_TERRAFORMING, TOOLS_PER_SPADE } from "./constants.js";
+import { COMPETENCIES } from "./content/competencies.js";
 import { occupiedError } from "./chrono.js";
 import { factionOf } from "./faction.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { palaceModified } from "./palaceExtension.js";
 import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
+import { shipNextTo, shipReachSet, shipSlots } from "./ships.js";
+import { addBoxes, shipPayBoxes, shipUseScience } from "./shipSkills.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { GameEvent, GameState, HexId, PlayerState, ResourceBundle, RuleError, Seat, Structure } from "./types.js";
+import { CONTRACT_VERSION, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
 
 /** 这位玩家每把铲子要几个工具：看改造轨等级；开了"无视航行轨 / 改造轨"的电脑按推到头算（1 个工具） */
 export function toolsPerSpade(p: PlayerState): number {
@@ -63,7 +66,7 @@ export function payWithSpadeGain(p: PlayerState, first: ResourceBundle, then: Re
 }
 
 export function validateTerraformAndBuild(
-    state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, coinSpades = 0,
+    state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
 ): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
@@ -79,8 +82,14 @@ export function validateTerraformAndBuild(
     } else if (flight) {
         const flightError = validateFlight(state, seat, hex);
         if (flightError !== null) return flightError;
-    } else if (!isInReach(state, seat, hex)) {
+    } else if (!isInReach(state, seat, hex) && !shipReachSet(state, seat).has(hex)) {
+        // 船扩：自己的帆船紧挨着的地形格也能改造 / 建造（只认相邻这一层，不按航行等级延伸）
         return "not-in-reach";
+    }
+    // 船扩：旁边有自己的帆船时，可以退掉一艘船，把工坊的花费（1 工具、2 金币）免掉
+    if (shipPay) {
+        if (!build) return "bad-move"; // 只有"建工坊"能用船换
+        if (shipNextTo(state, seat, hex) === null) return "bad-move"; // 旁边没有自己的帆船
     }
 
     const distance = terrainDistance(h.terrain, p.homeTerrain);
@@ -96,7 +105,7 @@ export function validateTerraformAndBuild(
     if (breakdown === null) return "bad-move";
     // 用铲子马上拿到的派系奖励（哥布林的金币）和宫殿买铲奖励（航铲满级返金币）可以拿来付工坊的钱
     const first = addBundles(breakdown.cost, tunnel ? { tools: tunnelTools(state, seat) } : {});
-    const then = build ? BUILD_WORKSHOP_COST : {};
+    const then = build && !shipPay ? BUILD_WORKSHOP_COST : {};
     const instantGain = addBundles(build ? spadeGain(state, seat, spades) : {}, breakdown.extraGain);
     if (payWithSpadeGain(p, first, then, instantGain) === null) return "insufficient-resources";
     return null;
@@ -104,16 +113,19 @@ export function validateTerraformAndBuild(
 
 /**
  * 改造（可以只改一部分），并且可以选择建工坊；flight 为真时飞过去，tunnel 为真时挖隧道过去。
- * 调用前先用 validateTerraformAndBuild 检查
+ * shipPay 为真时建工坊不付工坊的花费，改成把旁边的一艘帆船退回供应堆。调用前先用 validateTerraformAndBuild 检查
  */
 export function applyTerraformAndBuild(
-    state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, coinSpades = 0,
+    state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
 ): Applied {
     const p = state.players[seat];
     const h = state.hexes[hex];
     const distance = terrainDistance(h.terrain, p.homeTerrain);
     const breakdown = paidSpadesBreakdown(state, p, spades, coinSpades)!;
-    const cost = addBundles(breakdown.cost, build ? BUILD_WORKSHOP_COST : {});
+    // 用船付的时候工坊不要钱：只有铲子（和隧道）的花费
+    const workshopCost = build && !shipPay ? BUILD_WORKSHOP_COST : {};
+    const cost = addBundles(breakdown.cost, workshopCost);
+    const paidShip = build && shipPay ? shipNextTo(state, seat, hex) : null;
     const events: GameEvent[] = [];
 
     // 飞行、挖隧道先付：后面付工坊的钱时可能先借了用铲子马上拿到的金币（payWithSpadeGain），金币会暂时是负的
@@ -133,7 +145,7 @@ export function applyTerraformAndBuild(
         pending = [...dug.decisions, ...pending];
     }
     const instantGain = addBundles(build ? spadeGain(state, seat, spades) : {}, breakdown.extraGain);
-    player = payWithSpadeGain(player, breakdown.cost, build ? BUILD_WORKSHOP_COST : {}, instantGain)!;
+    player = payWithSpadeGain(player, breakdown.cost, workshopCost, instantGain)!;
     if (Object.keys(breakdown.extraGain).length > 0) {
         player = gainResources(player, breakdown.extraGain).player;
     }
@@ -146,6 +158,35 @@ export function applyTerraformAndBuild(
         player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
         events.push({ type: "built", seat, hex, structure: "workshop" });
     }
+    // 用船付工坊：这艘船退回供应堆（地图上就没有了，编号空出来给以后的新船）
+    if (paidShip !== null) {
+        const shipPos = { ...(player.shipPos ?? {}) };
+        delete shipPos[paidShip];
+        player = { ...player, shipPos, ships: Math.min(shipSlots(player), (player.ships ?? 0) + 1) };
+        // forBuild：这是"殖民"用的退船（回合计分板块的左半边按殖民算分），和换贸易标记的退船分开
+        events.push({ type: "shipReturned", seat, ship: paidShip, forBuild: true });
+        // 船厂技能板块（船扩）：02 用帆船抵工坊花费时多拿 2 箱；10 每用 1 艘船任选学科前进 1 级
+        const extraBoxes = shipPayBoxes(p);
+        if (extraBoxes > 0) {
+            player = { ...player, boxes: addBoxes(player.boxes ?? 0, extraBoxes) };
+            events.push({ type: "resources", seat, delta: { boxes: extraBoxes }, reason: "shipSkill" });
+        }
+        const extraLevels = shipUseScience(p);
+        for (let i = 0; i < extraLevels; i++) {
+            pending = [{ id: `shipPay-${state.version}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...pending];
+        }
+        // 船扩能力板块「殖民得分」：每用 1 艘船代替付掉 1 个工坊的建造费用，得 3 分
+        const coloniseVp = p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].shipPayVp ?? 0), 0);
+        if (coloniseVp > 0) {
+            player = { ...player, vp: player.vp + coloniseVp };
+            events.push({ type: "resources", seat, delta: { vp: coloniseVp }, reason: "competency" });
+        }
+        // 船扩核心规则：退船抵费以后若手里至少有 1 分，可以选"失去 1 分换 1 交易点（1 箱）"，也可以什么都不换。
+        // 72 版以前没有这个决定：老存档重放时不排，否则后面的指令全错位
+        if ((state.contractVersion ?? CONTRACT_VERSION) >= 72 && player.vp >= 1) {
+            pending = [{ id: `shipPay-${state.version}-box`, seat, kind: "shipPayBox", hex }, ...pending];
+        }
+    }
     if (Object.keys(cost).length > 0) events.push({ type: "resources", seat, delta: negateBundle(cost), reason: build ? "build" : "terraform" });
     if (Object.keys(breakdown.extraGain).length > 0) events.push({ type: "resources", seat, delta: breakdown.extraGain, reason: "palaceAction" });
     events.push(...extra);
@@ -155,13 +196,29 @@ export function applyTerraformAndBuild(
         ? { owner: seat, type: "workshop", neutral: false, annex: false, city: null }
         : null;
     const turn = state.turn!;
+    let nextTurn: TurnInfo = {
+        ...turn,
+        mainActionDone: true,
+        builtHexes: build ? [...turn.builtHexes, hex] : turn.builtHexes,
+    };
+    // 退掉的船不该留着"这次已经走了几格"的记录：编号会分给以后的新船，不能让新船一上来就少走
+    if (paidShip !== null) {
+        const walk = { ...(nextTurn.shipWalk ?? {}) };
+        delete walk[paidShip];
+        nextTurn = {
+            ...nextTurn,
+            shipWalk: walk,
+            shipPower: (nextTurn.shipPower ?? []).filter((s) => s !== paidShip),
+            shipDone: (nextTurn.shipDone ?? []).filter((s) => s !== paidShip),
+        };
+    }
     return {
         state: {
             ...state,
             hexes: { ...state.hexes, [hex]: { ...h, terrain, structure } }, // 只改造不建时，自己的时间旅行板块还留着
             players: state.players.map((q) => (q.seat === seat ? player : q)),
             pending,
-            turn: { ...turn, mainActionDone: true, builtHexes: build ? [...turn.builtHexes, hex] : turn.builtHexes },
+            turn: nextTurn,
         },
         events,
     };

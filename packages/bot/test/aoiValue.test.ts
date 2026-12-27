@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { applyMove, createGame, getLegalMoves, validateMove } from "@aoi/engine/aoi";
 import { describe, expect, it } from "vitest";
 import {
-    MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, encodeAoiValue, encodeAoiValueAllSeats,
-    evaluateAoiValueHybrid, evaluateAoiValueRelative, fastForwardToActionsPhase, lastRoundCleanupAoiValue, nnBaseV1,
+    MAX_AOI_VALUE_RERANK, PURE_AOI_VALUE_BLEND, SERVER_AI_NN_BASE, aoiValueBlendWeight, encodeAoiValue, encodeAoiValueAllSeats,
+    evaluateAoiValueHybrid, evaluateAoiValueRelative, fastForwardToActionsPhase, isWastedShipMove, lastRoundCleanupAoiValue, nnBaseV1,
     nnV1, playGame, predictAoiValue, projectPassedToNextRound, randomFrom, randomPlayer, scoresNow,
     settlePendingOpponentLeeches, toAoiValueBoard, type AoiValueBoard,
 } from "../src/index.js";
@@ -51,7 +51,10 @@ describe("AoI-Value 三层适配与融合评估", () => {
         expect(result.error).toBeUndefined();
         expect(result.scores).not.toBeNull();
         expect(result.scores!).toHaveLength(4);
-        expect(result.scores!.every((s) => Number.isFinite(s) && s > 20)).toBe(true);
+        // 跑通就算过：随机玩家现在不造船厂也能做"船只移动"（每轮会吃掉一个主行动），
+        // 个别座位打完可能不到起始的 20 分，所以这里只要求分数正常、至少有人打出分
+        expect(result.scores!.every((s) => Number.isFinite(s))).toBe(true);
+        expect(result.scores!.some((s) => s > 20)).toBe(true);
     }, 45_000);
 
     it("扩展 + DIY 4 人局：条件掩码与降权融合安全生效，全流程无 NaN / 越界报错", () => {
@@ -359,5 +362,54 @@ describe("AoI-Value 三层适配与融合评估", () => {
         const w = aoiValueBlendWeight(patched);
         expect(w).toBeGreaterThan(0.4);
         expect(w).toBeLessThan(0.45);
+    });
+
+    it("船扩补丁：自动拦截 0 船空开与无位拿船、停在对手建筑上结算不倒挂、SERVER_AI_NN_BASE 能完整完赛", () => {
+        let state = createGame(
+            { playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: true },
+            "aoi-value-ships-patch",
+        );
+        const rng = randomFrom(123);
+        while (state.phase !== "actions") {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            state = applyMove(state, seat, SERVER_AI_NN_BASE.pick(state, seat, getLegalMoves(state, seat), rng)).state;
+        }
+        const seat = state.turn!.seat;
+        const opp = (seat + 1) % 3;
+        // 0 船在版图：4 种启动船只移动的走法全部被判为白做
+        const zeroShips = {
+            ...state,
+            players: state.players.map((p) => (p.seat === seat ? { ...p, shipPos: {}, ships: 3 } : p)),
+        };
+        expect(isWastedShipMove(zeroShips, seat, { t: "shipMoveStart" })).toBe(true);
+        expect(isWastedShipMove(zeroShips, seat, { t: "powerAction", id: "shipMove4" })).toBe(true);
+        expect(isWastedShipMove(zeroShips, seat, { t: "bookAction", id: "shipMove2", books: { banking: 1 } })).toBe(true);
+        expect(isWastedShipMove(zeroShips, seat, { t: "specialAction", source: "innovation:tradeFleet" })).toBe(true);
+
+        // 供应堆 0 船（3 艘全在河上）：只拿 1 艘帆船的行动全部被判为白做
+        const fullShips = {
+            ...state,
+            players: state.players.map((p) => (p.seat === seat ? { ...p, shipPos: { 0: "D9", 1: "D10", 2: "C9" }, ships: 0 } : p)),
+        };
+        expect(isWastedShipMove(fullShips, seat, { t: "powerAction", id: "ship4" })).toBe(true);
+        expect(isWastedShipMove(fullShips, seat, { t: "specialAction", source: "innovation:dockyard" })).toBe(true);
+
+        // 船停在对手小建筑（E9 工坊）上时，点 shipMoveEnd 结算成贸易标记后的融合估值不倒挂（不会为了逃避结算来回烧碗 III 能量）
+        const standing = {
+            ...state,
+            hexes: {
+                ...state.hexes,
+                E9: { ...state.hexes.E9, structure: { owner: opp, type: "workshop" as const, city: null, neutral: false, annex: false }, marks: [] },
+            },
+            players: state.players.map((p) => (p.seat === seat
+                ? { ...p, sailing: 2, power: [0, 0, 5] as [number, number, number], shipPos: { 0: "E9", 1: "D9" }, ships: 1, marks: 10, boxes: 2 }
+                : p)),
+            turn: { ...state.turn!, mainActionDone: true, shipMoveActive: true, shipWalk: { 0: 1 }, shipDone: [0] },
+        };
+        const shipBlend = { ...PURE_AOI_VALUE_BLEND, shipPatch: true };
+        const valBeforeEnd = evaluateAoiValueHybrid(standing, seat, undefined, undefined, shipBlend);
+        const settled = applyMove(standing, seat, { t: "shipMoveEnd" }).state;
+        const valAfterEnd = evaluateAoiValueHybrid(settled, seat, undefined, undefined, shipBlend);
+        expect(valAfterEnd).toBeGreaterThanOrEqual(valBeforeEnd);
     });
 });

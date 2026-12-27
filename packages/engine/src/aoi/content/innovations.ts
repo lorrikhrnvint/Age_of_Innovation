@@ -15,8 +15,31 @@ export const INNOVATION_IDS: readonly InnovationId[] = [
 /** 过去与未来扩展的 3 块创新板块（只有一个版本，开不开"DIY 平衡"都一样）。开了扩展才和基础的一起洗 */
 export const EXPANSION_INNOVATION_IDS: readonly InnovationId[] = ["ponteVecchio", "metropolis", "constitution"];
 
-/** 所有创新板块（基础 + 扩展） */
-export const ALL_INNOVATION_IDS: readonly InnovationId[] = [...INNOVATION_IDS, ...EXPANSION_INNOVATION_IDS];
+/**
+ * 船扩 DIY 新增的创新板块（编号从 22 起，官方 1~21 已占）。80 版起是这 5 块：
+ * 22 船坞、23 地标、24 贸易联盟、25 贸易船队、26 小额豁免。
+ * 规则照基础创新板块：开局洗进展示区、研发付书、每人最多 3 块、没建宫殿多付 5 金币
+ */
+export const SHIP_INNOVATION_IDS: readonly InnovationId[] = [
+    "dockyard", "landmark", "tradeLeague", "tradeFleet", "smallExemption",
+];
+
+/** 80 版起从船扩里删掉的 5 块（原来的 26~30：前哨、水路运输、科学交流、灯塔、迁都）：只给老存档重放用。
+ *  26 号已经改给小额豁免了，这几块只按 id 认得，不再占号 */
+export const SHIP_INNOVATION_IDS_OLD: readonly InnovationId[] = [
+    "outpost", "waterTransport", "scienceExchange", "lighthouse", "relocation",
+];
+
+/** 79 版及更早的局里船扩洗的那 9 块（22~30） */
+export const SHIP_INNOVATION_IDS_LEGACY: readonly InnovationId[] = [
+    "dockyard", "landmark", "tradeLeague", "tradeFleet",
+    ...SHIP_INNOVATION_IDS_OLD,
+];
+
+/** 所有创新板块（基础 + 船扩新增 + 扩展） */
+export const ALL_INNOVATION_IDS: readonly InnovationId[] = [
+    ...INNOVATION_IDS, ...SHIP_INNOVATION_IDS, ...SHIP_INNOVATION_IDS_OLD, ...EXPANSION_INNOVATION_IDS,
+];
 
 // ---------- 展示区 ----------
 
@@ -59,8 +82,14 @@ export function layInnovations(order: readonly InnovationId[], playerCount: numb
  *  - building：一共几座建筑
  *  - largestGroup：最大一组有几座建筑（分组和上面一样）（过去与未来扩展"大都会"）
  *  - power：自己所有建筑的能量值加起来（附楼 +1）（过去与未来扩展"宪法"）
+ *  - landmark（船扩 23 地标）：大学 / 要塞（palace）/ 船厂 / 纪念碑 一共几座（中立的也算）
+ *  - marks（船扩 24 贸易联盟）：自己放在版图上的贸易标记一共几个
+ *  - edge（船扩 26 前哨）：建在版图边缘（邻居不足 6 格）的格子上的建筑几座（一格两座都算）
+ *  - span（船扩 27 水路运输）：自己最远的两座建筑之间要走几格（相邻算 1 格，不管地形）
  */
-export type InnovationCount = "school" | "workshop" | "cityTile" | "topTwoLevels" | "bridge" | "group" | "building" | "largestGroup" | "power";
+export type InnovationCount =
+    | "school" | "workshop" | "cityTile" | "topTwoLevels" | "bridge" | "group" | "building" | "largestGroup" | "power"
+    | "landmark" | "marks" | "edge" | "span" | "exemptMarks";
 
 /** 一种创新板块的效果。没有的项不写 */
 export interface InnovationDef {
@@ -79,8 +108,19 @@ export interface InnovationDef {
      *  - tracks：航行轨、改造轨各免费前进 1 格，照常拿奖励
      *  - powerTokens：碗 III 里加 tokens 个能量指示物
      *  - whiteBridge：免费建一座白桥（不占自己 3 座桥的名额）（过去与未来扩展"老桥"）
+     *  - scienceSwap：任选两门没到 12 级的学科对调数值（船扩 28 科学交流）
+     *  - fleet：航行轨 +1 级、多 2 艘帆船（船位上限也 +2）、再挑一格放一个码头（船扩 25 贸易船队）
+     *  - relocateCapital：拿到后自己的要塞所在的城市只要 3 格，拿城市板块再 +2 分（船扩 30 迁都）
      */
-    bonusExtra?: "competency" | "levelsEach" | "levelsPerShape" | "tracks" | "powerTokens" | "whiteBridge";
+    bonusExtra?: "competency" | "levelsEach" | "levelsPerShape" | "tracks" | "powerTokens" | "whiteBridge"
+        | "scienceSwap" | "fleet" | "relocateCapital";
+    /** 拿到时给几个中立附楼（船扩 29 灯塔：2 个） */
+    annexes?: number;
+    /**
+     * 拿到时免费放一座建筑到"任意一格自家家园地形"上（不用可达范围、不用改造）：
+     * 船扩 29 灯塔的白色灯塔（neutral：中立建筑，不从规划板上拿）
+     */
+    place?: { structure: StructureType; neutral?: boolean };
     /** powerTokens 加几个能量指示物（宫殿：DIY 版 3 个，基础版 2 个） */
     tokens?: number;
     /** levelsEach 每门学科前进几级（机械神：DIY 版 2 级，基础版扭转乾坤 1 级） */
@@ -92,8 +132,16 @@ export interface InnovationDef {
     points?: { count: InnovationCount; each?: number; tiers?: [number, number][] };
     /** pass 时：数自己地图上有几座 building，每座 each 分，或者按分档得分（写法和 points 一样） */
     pass?: { building: StructureType; each?: number; tiers?: [number, number][] };
-    /** 特殊行动（每轮一次，不用付东西）：获得这些 / 一次带这么多把免费铲子的改造并建造 */
-    special?: { gain?: ResourceBundle; spades?: number };
+    /** pass 时：自己在学科版图上的常驻学者每名几分（船扩 28 科学交流：每名 1 分） */
+    passScholars?: number;
+    /** 特殊行动（每轮一次，不用付东西）：获得这些 / 一次带这么多把免费铲子的改造并建造 / 拿几艘帆船 */
+    special?: {
+        gain?: ResourceBundle; spades?: number; ships?: number;
+        /** 船扩 25 贸易船队：特殊行动是"船只移动"（每轮一次） */
+        shipMove?: boolean;
+        /** 船扩 30 迁都：特殊行动是"把自己的要塞和工坊换个位置"（每轮一次） */
+        swapBuilding?: boolean;
+    };
     /**
      * 老桥（过去与未来扩展）：组城时自己的每座桥算能量值 1（不算座数）；
      * 每组成一座城市，城里的每座桥（至少一头是这座城市的建筑，另一头是空地也算）：coins 金币、任选一门学科前进 levels 级
@@ -124,6 +172,18 @@ export const INNOVATIONS: Record<InnovationId, InnovationDef> = {
     ponteVecchio: { id: "ponteVecchio", bonusExtra: "whiteBridge", bridgeCity: { coins: 2, levels: 2 } },
     metropolis: { id: "metropolis", points: { count: "largestGroup", tiers: [[8, 24], [7, 18], [6, 12]] } },
     constitution: { id: "constitution", points: { count: "power", each: 1 } },
+    // 船扩 DIY 新增（编号 22 ~ 26，官方 1~21 已占；原来的 26~30 已删，见下面那段）
+    dockyard: { id: "dockyard", neutral: "shipyard", special: { ships: 1 } },
+    landmark: { id: "landmark", points: { count: "landmark", each: 6 } },
+    tradeLeague: { id: "tradeLeague", points: { count: "marks", tiers: [[12, 24], [9, 18], [6, 12]] } },
+    smallExemption: { id: "smallExemption", points: { count: "exemptMarks", each: 3 } },
+    // 80 版起从船扩里删掉的 5 块：新局不再洗进来，只留给 79 版及更早的存档重放
+    outpost: { id: "outpost", points: { count: "edge", tiers: [[7, 24], [5, 18], [3, 12]] } },
+    waterTransport: { id: "waterTransport", points: { count: "span", tiers: [[12, 24], [10, 18], [8, 12]] } },
+    scienceExchange: { id: "scienceExchange", bonusExtra: "scienceSwap", passScholars: 1 },
+    lighthouse: { id: "lighthouse", place: { structure: "tower", neutral: true }, annexes: 2, income: { power: 2, coins: 2 } },
+    tradeFleet: { id: "tradeFleet", bonusExtra: "fleet", special: { shipMove: true } },
+    relocation: { id: "relocation", bonusExtra: "relocateCapital", special: { swapBuilding: true } },
 };
 
 /**

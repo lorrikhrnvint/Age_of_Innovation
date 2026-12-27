@@ -53,7 +53,7 @@ export function longTermParts(state: GameState, seat: Seat, w: PhaseWeights): Lo
     const special = roundSpecialSources(state, seat)
         .reduce((sum, s) => sum + (thisRound === 1 && !used.has(s) ? 1 : 0) + future, 0);
 
-    const passPerRound = competencyPassVp(p) + palacePassVp(state, seat) + innovationPassVp(state, seat);
+    const passPerRound = competencyPassVp(state, seat) + palacePassVp(state, seat) + innovationPassVp(state, seat);
     const passVp = passPerRound * (thisRound + future);
 
     // 科学奖励：这一轮的还没发（行动阶段、收入阶段）就从这一轮算起

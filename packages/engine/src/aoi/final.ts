@@ -12,6 +12,7 @@ import { flightFrom, groupHexes, reachFrom, tunnelFrom } from "./map.js";
 import { sacrificePower } from "./power.js";
 import { chronoPenalty } from "./chrono.js";
 import { chronoHexesOf, geometryOf, sailingValue, structuresOf } from "./reach.js";
+import { expansionOf } from "./rules.js";
 import { rankPoints } from "./scoring.js";
 import { buildingsOn } from "./stack.js";
 import type { Applied } from "./turn.js";
@@ -68,8 +69,8 @@ export function finalScores(state: GameState): FinalScore[] {
             science: science[i],
             // 开了"无视资源"的电脑从来不花钱，剩下的资源不算分
             resources: p.free?.resources === true ? 0 : Math.floor(resourceValue(p) / COINS_PER_VP),
-            // 开了过去与未来扩展才有这一项：版图上每个还放着自己学者的时间旅行板块扣 5 分
-            ...(state.options.expansion === true ? { chrono: -chronoPenalty(state, p.seat) } : {}),
+            // 开了过去与未来扩展（或开船扩自动带上扩展）才有这一项：版图上每个还放着自己学者的时间旅行板块扣 5 分
+            ...(expansionOf(state) ? { chrono: -chronoPenalty(state, p.seat) } : {}),
         };
         const total = Object.values(breakdown).reduce((sum, v) => sum + v, 0);
         return { seat: p.seat, total, breakdown };

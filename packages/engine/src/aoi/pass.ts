@@ -12,9 +12,10 @@ import { innovationPassVp } from "./innovation.js";
 import { palacePassVp } from "./palace.js";
 import { sacrificePower } from "./power.js";
 import { structuresOf } from "./reach.js";
+import { isCoastal } from "./ships.js";
 import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { BonusTileId, BuildingType, Decision, GameEvent, GameState, PlayerState, RuleError, Seat } from "./types.js";
+import type { BonusTileId, BuildingType, Decision, GameEvent, GameState, PlayerState, RuleError, Seat, StructureType } from "./types.js";
 
 export function validatePass(state: GameState, seat: Seat, bonusTile: BonusTileId | null): RuleError | null {
     const error = checkMainAction(state, seat);
@@ -33,16 +34,41 @@ function countBuildings(state: GameState, seat: Seat, types: BuildingType[]): nu
 }
 
 /**
+ * 版图上自己的贸易标记有几个（别人建筑上的那些小剪影，格子的 marks 数组里自己的）
+ */
+export function tradeMarksOnBoard(state: GameState, seat: Seat): number {
+    return Object.values(state.hexes).reduce(
+        (sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0,
+    );
+}
+
+/** 沿河（临河地形格）上自己的宫殿 / 大学 / 船厂 / 纪念碑有几座，中立的（白色）也算，拆过的格子两座都算 */
+export function coastalBigBuildings(state: GameState, seat: Seat): number {
+    const big: StructureType[] = ["palace", "university", "shipyard", "monument"];
+    let count = 0;
+    for (const [hex, h] of Object.entries(state.hexes)) {
+        if (!isCoastal(state, hex)) continue;
+        count += structuresOn(h).filter((s) => s.owner === seat && big.some((t) => t === s.type)).length;
+    }
+    return count;
+}
+
+/**
  * 能力板块的 pass 奖励一共几分：
  *  - lowestScience：最低的那门学科有几级就得几分
  *  - cityTiles：每个城市板块 2 分
+ *  - bigBuildings：沿河的宫殿 / 大学 / 船厂 / 纪念碑（白色的也算）每座 2 分（船扩「大建得分」）
+ *  - tradeMarks：1 分，再加上版图上自己每 3 个贸易标记 2 分（船扩「贸易跳过分」）
  */
-export function competencyPassVp(p: PlayerState): number {
+export function competencyPassVp(state: GameState, seat: Seat): number {
+    const p = state.players[seat];
     let vp = 0;
     for (const c of p.competencies) {
         const pass = COMPETENCIES[c].pass;
         if (pass === "lowestScience") vp += Math.min(...DISCIPLINES.map((d) => p.science[d]));
         if (pass === "cityTiles") vp += 2 * p.cityTiles.length;
+        if (pass === "bigBuildings") vp += 2 * coastalBigBuildings(state, seat);
+        if (pass === "tradeMarks") vp += 1 + 2 * Math.floor(tradeMarksOnBoard(state, seat) / 3);
     }
     return vp;
 }
@@ -73,7 +99,15 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
         player = { ...player, vp: player.vp + bridgeVp * bridges };
         events.push({ type: "resources", seat, delta: { vp: bridgeVp * bridges }, reason: "pass" });
     }
-    const fromCompetencies = competencyPassVp(p);
+    // 回合奖励板块"跳过信仰+船"（船扩）：版图上自己每 3 个贸易标记，任选学科前进 1 级
+    const perMarks = p.bonusTile === null ? undefined : bonusTileDef(p.bonusTile, state.options).passTradeMarks;
+    if (perMarks !== undefined) {
+        const levels = Math.floor(tradeMarksOnBoard(state, seat) / perMarks.per) * perMarks.levels;
+        for (let i = 0; i < levels; i++) {
+            pending.push({ id: `pass-${state.version}-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
+        }
+    }
+    const fromCompetencies = competencyPassVp(state, seat);
     if (fromCompetencies > 0) {
         player = { ...player, vp: player.vp + fromCompetencies };
         events.push({ type: "resources", seat, delta: { vp: fromCompetencies }, reason: "competencyPass" });

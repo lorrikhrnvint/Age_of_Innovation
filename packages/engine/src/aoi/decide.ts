@@ -6,6 +6,10 @@ import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
+import { applyDock, validateDock } from "./docks.js";
+import { applyShipPayBox, applyShipPlace, applyTradeBox, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
+import { applyBookPay, applyScienceDrop, validateBookPay, validateScienceDrop } from "./shipSkills.js";
+import { applyClearShipMoveX, validateClearShipMoveX } from "./shipyard.js";
 import {
     applyLibellasTile, applySwapTower, applyUpgradeWorkshop, validateLibellasTile, validateSwapTower, validateUpgradeWorkshop,
 } from "./faction.js";
@@ -15,13 +19,14 @@ import { applyLeech, validateLeech } from "./leech.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { applyNeutralBuilding, validateNeutralBuilding } from "./neutral.js";
+import { applyScienceSwap, applySwapBuilding, validateScienceSwap, validateSwapBuilding } from "./innovation.js";
 import { applyPlaceBuilding, validatePlaceBuilding } from "./palace.js";
 import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
-    applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, continueSetup, nextSetupPiece,
-    validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet,
+    applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -134,9 +139,20 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
     switch (choice.kind) {
         case "pickSet": return validatePickSet(state, seat, choice.set);
         case "draftPick": return validateDraftPick(state, seat, choice.item);
+        case "shipSkill": return validateShipSkillPick(state, seat, choice.tile);
         case "initialWorkshop": return validateInitialWorkshop(state, seat, choice.hex, setupStructure(choice));
         case "bookColor": return validateBookColor(state, seat, choice.books);
+        case "bookPay": return validateBookPay(state, seat, choice.books);
+        case "scienceDrop": return validateScienceDrop(state, seat, choice.discipline);
+        case "scienceSwap":
+            if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
+            return validateScienceSwap(state, seat, choice.a, choice.b);
+        case "swapBuilding":
+            if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
+            return validateSwapBuilding(state, seat, choice.a, choice.b);
         case "leech": return validateLeech(state, seat);
+        case "tradeBox": return validateTradeBox(state, seat, choice.accept);
+        case "shipPayBox": return validateShipPayBox(state, seat, choice.accept);
         case "palaceTile": return validatePalaceTile(state, seat, choice.tile);
         case "scienceLevels":
             if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
@@ -170,6 +186,9 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
         case "libellasTile": return validateLibellasTile(state, seat, choice.tile);
         case "futuristSetup": return validateFuturistSetup(state, seat, choice.income, choice.profit30, choice.profit40);
         case "faction": return validateFactionChoice(state, seat, choice.value);
+        case "dock": return validateDock(state, seat, choice.hex);
+        case "shipPlace": return validateShipPlace(state, seat, choice.hex);
+        case "clearShipMoveX": return validateClearShipMoveX(state, seat, choice.source);
         case "palace": return validatePalaceChoice(state, seat, choice.value);
         default: {
             const unhandled: never = choice;
@@ -183,6 +202,10 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
     switch (choice.kind) {
         case "pickSet": return { state: applyPickSet(state, seat, choice.set), events: [] };
         case "draftPick": return { state: applyDraftPick(state, seat, choice.item), events: [] };
+        case "shipSkill": {
+            // 船扩：选船厂技能板块（开局阶段，不算拿板块的事件，日志里由前端写"选了 XX"）
+            return { state: applyShipSkillPick(state, seat, choice.tile), events: [] };
+        }
         case "initialWorkshop": {
             const structure = setupStructure(choice);
             if (structure === "tower") {
@@ -195,7 +218,13 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
             };
         }
         case "bookColor": return applyBookColor(state, seat, choice.books);
+        case "bookPay": return applyBookPay(state, seat, choice.books);
+        case "scienceDrop": return applyScienceDrop(state, seat, choice.discipline);
+        case "scienceSwap": return "skip" in choice ? applySkip(state) : applyScienceSwap(state, seat, choice.a, choice.b);
+        case "swapBuilding": return "skip" in choice ? applySkip(state) : applySwapBuilding(state, seat, choice.a, choice.b);
         case "leech": return applyLeech(state, seat, choice.accept);
+        case "tradeBox": return applyTradeBox(state, seat, choice.accept);
+        case "shipPayBox": return applyShipPayBox(state, seat, choice.accept);
         case "palaceTile": return applyPalaceTile(state, seat, choice.tile);
         case "scienceLevels": return "skip" in choice ? applySkip(state) : applyScienceLevels(state, seat, choice.discipline);
         case "scienceKey": return applyScienceKey(state, seat, choice.useKey);
@@ -222,6 +251,9 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
                 events: [{ type: "futuristSetup", seat, income: choice.income, profit30: choice.profit30, profit40: choice.profit40 }],
             };
         case "faction": return applyFactionChoice(state, seat, choice.value);
+        case "dock": return applyDock(state, seat, choice.hex);
+        case "shipPlace": return applyShipPlace(state, seat, choice.hex);
+        case "clearShipMoveX": return applyClearShipMoveX(state, seat, choice.source);
         case "palace": return applyPalaceChoice(state, seat, choice.value);
         default: {
             const unhandled: never = choice;
@@ -355,7 +387,7 @@ export function validateSpades(
         if (d.flown === true) return "invalid-choice";
         const flightError = validateFlight(state, seat, hex);
         if (flightError !== null) return flightError;
-    } else if (!lastBuild && !anywhere && !isInReach(state, seat, hex, d.reach ?? 0)) { // reach：蜥蜴 pyc 那一次范围 +N，平常是 0
+    } else if (!lastBuild && !anywhere && !isInReach(state, seat, hex, d.reach ?? 0) && !shipReachSet(state, seat).has(hex)) { // reach：蜥蜴 pyc 那一次范围 +N，平常是 0；帆船直接相邻的陆地格也算可达
         return "not-in-reach";
     }
     const tools = tunnel ? { tools: tunnelTools(state, seat) } : {};

@@ -8,7 +8,7 @@ function player(overrides: Partial<PlayerState> = {}): PlayerState {
         books: { banking: 0, law: 2, engineering: 0, medicine: 0 },
         power: [0, 2, 10], bridges: 3, sailing: 0, terraforming: 0,
         science: { banking: 0, law: 0, engineering: 0, medicine: 0 }, keys: 0,
-        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1 },
+        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1 },
         palaceTile: null, innovations: [], competencies: [], cityTiles: [], bonusTile: null,
         specialsUsed: [], annexes: 0, unlocks: 0, passed: false,
         ...overrides,

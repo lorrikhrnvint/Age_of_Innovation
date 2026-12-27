@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
-    applyDecide, applyPowerAction, validateDecide, validatePowerAction, type PowerActionId,
+    applyDecide, applyPowerAction, applyShipMove, applyShipMoveEnd, applyShipPlace, bridgeOptions, dockRiverHexes,
+    geometryOf, shipTargets, validateDecide, validatePowerAction, type PowerActionId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer } from "./fixtures.ts";
 
@@ -84,8 +85,7 @@ describe("能量行动：铲子和建桥", () => {
     });
 });
 
-describe("能量行动：不能做的情况", () => {
-    it("这一格本轮已经有人用过了：action-taken", () => {
+describe("能量行动：不能做的情况", () => {    it("这一格本轮已经有人用过了：action-taken", () => {
         const used = { ...game, board: { ...game.board, powerActionsUsed: ["coins7" as const] } };
         expect(validatePowerAction(used, plains, "coins7")).toBe("action-taken");
         expect(validatePowerAction(used, plains, "tools2")).toBeNull();
@@ -103,5 +103,85 @@ describe("能量行动：不能做的情况", () => {
     it("没有这个能量行动：bad-move", () => {
         expect(check("fly" as PowerActionId)).toBe("bad-move");
         expect(check("toString" as PowerActionId)).toBe("bad-move");
+    });
+});
+
+// 船扩：主版图下面新加的 3 块公共行动，花 4 能量，规则和上面 6 格一样（一格一轮一次、用过盖叉）
+describe("船扩：主版图下面的 3 个公共行动", () => {
+    it("4 能量建桥：排一个可以跨陆地的建桥决策，能架在两个陆地格之间", () => {
+        expect(check("bridge4")).toBeNull();
+        const { state } = applyPowerAction(game, plains, "bridge4");
+        expect(state.pending).toEqual([{ id: `bridge-${game.version}`, seat: plains, kind: "bridge", overLand: true }]);
+        expect(state.players[plains].power).toEqual([4, 5, 3]);
+        expect(state.board.powerActionsUsed).toEqual(["bridge4"]);
+        // 只能跨河的普通桥在平原玩家这里一处都没有；放开陆地以后才有
+        const river = bridgeOptions(game, plains);
+        const land = bridgeOptions(game, plains, true)
+            .find((o) => !river.some((n) => n.a === o.a && n.b === o.b));
+        expect(land).toBeDefined();
+        const id = state.pending[0].id;
+        expect(validateDecide(state, plains, id, { kind: "bridge", a: land!.a, b: land!.b })).toBeNull();
+        const { state: after } = applyDecide(state, plains, { kind: "bridge", a: land!.a, b: land!.b });
+        expect(after.bridges).toHaveLength(game.bridges.length + 1);
+        expect(after.players[plains].bridges).toBe(game.players[plains].bridges - 1);
+    });
+    it("4 能量获得 1 艘帆船：排一个选河格下水的决策，船从供应堆挪到河里", () => {
+        const seat = base.players.find((p) => p.dock !== undefined)!.seat;
+        const s = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 3 });
+        expect(validatePowerAction(s, seat, "ship4")).toBeNull();
+        const { state } = applyPowerAction(s, seat, "ship4");
+        const d = state.pending[0];
+        expect(d.kind).toBe("shipPlace");
+        if (d.kind !== "shipPlace") return;
+        expect(d.options).toEqual(dockRiverHexes(s, seat));
+        const { state: after } = applyShipPlace(state, seat, d.options[0]);
+        expect(after.players[seat].ships).toBe(2);
+        expect(Object.values(after.players[seat].shipPos ?? {})).toContain(d.options[0]);
+    });
+    it("没有码头：这一格照样能点，4 能量照花、拿不到船（白白浪费 4 点魔力）", () => {
+        const seat = base.players.find((p) => p.dock !== undefined)!.seat;
+        const s = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 3, dock: undefined, docks: [] });
+        expect(validatePowerAction(s, seat, "ship4")).toBeNull();
+        const { state, events } = applyPowerAction(s, seat, "ship4");
+        expect(state.pending).toEqual([]);
+        expect(state.players[seat].power).toEqual([4, 5, 3]);
+        expect(state.players[seat].ships).toBe(3);
+        expect(state.turn!.mainActionDone).toBe(true);
+        expect(state.board.powerActionsUsed).toEqual(["ship4"]);
+        expect(events).toEqual([{ type: "resources", seat, delta: { power: -4 }, reason: "powerAction" }]);
+    });
+    it("供应堆里一艘帆船都没有：能量照花，拿不到船", () => {
+        const seat = base.players.find((p) => p.dock !== undefined)!.seat;
+        const s = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 0 });
+        const { state, events } = applyPowerAction(s, seat, "ship4");
+        expect(state.pending).toEqual([]);
+        expect(state.players[seat].power).toEqual([4, 5, 3]);
+        expect(events).toEqual([{ type: "resources", seat, delta: { power: -4 }, reason: "powerAction" }]);
+    });
+    it("4 能量船只移动：直接开始这一次（占主行动，之后一艘一艘点着走）", () => {
+        expect(check("shipMove4")).toBeNull();
+        const { state } = applyPowerAction(game, plains, "shipMove4");
+        expect(state.turn).toMatchObject({ seat: plains, mainActionDone: true, shipMoveActive: true, shipWalk: {}, shipDone: [] });
+        expect(state.players[plains].power).toEqual([4, 5, 3]);
+        expect(state.board.powerActionsUsed).toEqual(["shipMove4"]);
+    });
+    it("4 能量船只移动不算船厂那块八边形：挪完船以后 specialsUsed 里没有 shipyard", () => {
+        const { state } = applyPowerAction(game, plains, "shipMove4");
+        expect(state.turn!.shipMoveNoCross).toBe(true);
+        // 船上地图：挑一格河流格把 0 号船放上去（地图几何里 river 为真的那几格，不在 hexes 里），再挪一格
+        const p = state.players[plains];
+        const river = Object.entries(geometryOf(state).byId).find(([, h]) => h.river === true)![0];
+        const seated = {
+            ...state,
+            players: state.players.map((q) => (q.seat === plains ? { ...q, ships: 0, shipPos: { 0: river }, sailing: 2 } : q)),
+        };
+        const target = shipTargets(seated, plains, 0)[0]!;
+        const moved = applyShipMove(seated, plains, 0, target.hex);
+        expect(moved.state.players[plains].specialsUsed).not.toContain("shipyard");
+        // 结束这次移动以后，船厂那块八边形这一轮还能用
+        const ended = applyShipMoveEnd(moved.state, plains);
+        expect(ended.state.turn!.shipMoveNoCross).toBeUndefined();
+        expect(ended.state.players[plains].specialsUsed).not.toContain("shipyard");
+        expect(p.ships).toBeGreaterThan(0);
     });
 });

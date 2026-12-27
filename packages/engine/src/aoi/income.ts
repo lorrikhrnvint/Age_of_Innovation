@@ -9,6 +9,7 @@ import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
 import { structuresOn } from "./stack.js";
+import { shipDecisions, shipSkillIncome } from "./shipSkills.js";
 import { CONTRACT_VERSION, type Bridge, type BuildingType, type GameState, type PlayerState, type ResourceBundle, type Seat, type SetupOptions, type StructureType } from "./types.js";
 
 const BUILDING_TYPES: readonly BuildingType[] = ["workshop", "guild", "school", "university", "palace"];
@@ -66,7 +67,9 @@ export function incomeOf(
     return total;
 }
 
-const STRUCTURE_ORDER: readonly StructureType[] = ["workshop", "guild", "school", "university", "palace", "tower", "monument"];
+const STRUCTURE_ORDER: readonly StructureType[] = [
+    "workshop", "guild", "school", "university", "palace", "shipyard", "tower", "monument",
+];
 
 /** seat 自己的每座桥（白桥也算）两头格子上有哪几种建筑（不管是谁的，每种只算一次），按固定的顺序 */
 export function bridgeEndTypes(hexes: GameState["hexes"], bridges: readonly Bridge[], seat: Seat): StructureType[] {
@@ -130,6 +133,19 @@ export function collectIncome(state: GameState): GameState {
         const palaceLevels = palaceIncomeLevels(p, state.options);
         if (palaceLevels > 0) {
             pending.push({ id: `income-${state.round}-${p.seat}-palace`, seat: p.seat, kind: "scienceLevels", levels: palaceLevels });
+        }
+        // 船扩的回合奖励板块（跳过信仰+船、船只+移动）：收入 1 艘帆船，照通常规则下水
+        const bonusShips = p.bonusTile === null ? 0 : bonusTileDef(p.bonusTile, state.options).incomeShips ?? 0;
+        if (bonusShips > 0) {
+            pending.push(...shipDecisions({ ...state, players }, p.seat, bonusShips, `income-${state.round}-${p.seat}-bonusShip`));
+        }
+        // 船厂技能板块（船扩）：05 每轮收入拿 2 艘帆船（下水），09 拿 1 本任选颜色的书
+        const skill = shipSkillIncome(p);
+        if (skill.books > 0) {
+            pending.push({ id: `income-${state.round}-${p.seat}-shipSkill`, seat: p.seat, kind: "bookColor", count: skill.books });
+        }
+        if (skill.ships > 0) {
+            pending.push(...shipDecisions({ ...state, players }, p.seat, skill.ships, `income-${state.round}-${p.seat}-ship`));
         }
         players[seat] = player;
     }

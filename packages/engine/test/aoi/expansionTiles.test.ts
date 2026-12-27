@@ -1,8 +1,8 @@
 // 过去与未来扩展 M6-3：简单的新板块（回合奖励、书本行动、能力、宫殿）
 import { describe, it, expect } from "vitest";
 import {
-    ALL_PALACE_TILE_IDS, BOOK_ACTION_IDS, BONUS_TILE_IDS, EXPANSION_BOOK_ACTION_IDS, EXPANSION_COMPETENCY_IDS,
-    EXPANSION_PALACE_TILE_IDS, PALACE_TILE_IDS,
+    ALL_PALACE_TILE_IDS, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, EXPANSION_BOOK_ACTION_IDS, EXPANSION_COMPETENCY_IDS,
+    EXPANSION_PALACE_TILE_IDS, PALACE_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_COMPETENCY_IDS,
     advanceScience, applyBookAction, applyCompetency, applyMove, applyPass, collectIncome, createGame,
     factionCityRewards, getLegalMoves, incomeOf, largestArea, palaceBonus, palacePassVp, reachRange, sailingValue,
     validateMove,
@@ -18,10 +18,10 @@ const ready = (overrides: Partial<GameState["players"][number]> = {}, s: GameSta
 
 describe("开局：扩展的板块进随机池", () => {
     const opts = (expansion: boolean, setupMode: SetupMode) => ({ playerCount: 3, mapId: "aoi-base", setupMode, ...(expansion ? { expansion } : {}) });
-    it("没开扩展：书本行动、宫殿板块都是基础的", () => {
+    it("没开扩展：书本行动、宫殿板块都不含过去与未来扩展的（船扩那 3 个书本行动照常在池子里）", () => {
         for (let i = 0; i < 20; i++) {
             const g = createGame(opts(false, { kind: "sets" }), `m63-${i}`);
-            for (const id of g.board.bookActions) expect(BOOK_ACTION_IDS).toContain(id);
+            for (const id of g.board.bookActions) expect([...BOOK_ACTION_IDS, ...SHIP_BOOK_ACTION_IDS]).toContain(id);
             for (const id of g.board.palaceTilesAvailable) expect(PALACE_TILE_IDS).toContain(id);
         }
     });
@@ -43,10 +43,11 @@ describe("开局：扩展的板块进随机池", () => {
         for (const id of EXPANSION_PALACE_TILE_IDS) expect(palaces).toContain(id);
         expect(ALL_PALACE_TILE_IDS).toHaveLength(20);
     });
-    it("能力板块：扩展的 5 种都做好了，开了扩展是 17 种里拿掉 5 种", () => {
+    it("能力板块：扩展的 5 种都做好了；开了扩展是 12 + 5 + 船扩 7 种里用 16 种（展示区 12 + 额外底版 4），剩下 8 种不用", () => {
         expect(EXPANSION_COMPETENCY_IDS).toHaveLength(5);
         const g = createGame(opts(true, { kind: "sets" }), "m63");
-        expect(g.board.competenciesOut).toHaveLength(5);
+        expect(g.board.extraCompetencySlots).toHaveLength(4);
+        expect(g.board.competenciesOut).toHaveLength(COMPETENCY_IDS.length + EXPANSION_COMPETENCY_IDS.length + SHIP_COMPETENCY_IDS.length - 16);
     });
     it("没开扩展：BONUS_TILE_IDS 还是 10 种", () => {
         expect(BONUS_TILE_IDS).toHaveLength(10);

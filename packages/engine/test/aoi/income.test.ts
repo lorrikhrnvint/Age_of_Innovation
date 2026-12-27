@@ -11,14 +11,14 @@ function player(overrides: Partial<PlayerState> = {}): PlayerState {
         books: { banking: 0, law: 0, engineering: 0, medicine: 0 },
         power: [5, 7, 0], bridges: 3, sailing: 0, terraforming: 0,
         science: { banking: 0, law: 0, engineering: 0, medicine: 0 }, keys: 0,
-        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1 },
+        buildingsLeft: { workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1 },
         palaceTile: null, innovations: [], competencies: [], cityTiles: [], bonusTile: null,
         specialsUsed: [], annexes: 0, unlocks: 0, passed: false,
         ...overrides,
     };
 }
 const left = (workshop: number, guild = 4, school = 3, university = 1, palace = 1) =>
-    ({ workshop, guild, school, university, palace });
+    ({ workshop, guild, school, university, palace, shipyard: 1 });
 
 describe("incomeOf：规划板", () => {
     it("什么都没建：只有固定的 1 工具", () => {

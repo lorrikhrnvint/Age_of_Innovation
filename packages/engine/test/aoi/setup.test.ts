@@ -98,6 +98,11 @@ function pickAll(game: GameState, picks: number[]): GameState {
         expect(validatePickSet(state, seat, setId)).toBeNull();
         state = applyPickSet(state, seat, setId);
     }
+    // 船扩：选完组合先按行动顺序各挑一块船厂技能板块（这里一律挑第 1 个），挑完才轮到放初始工坊
+    while (state.pending[0]?.kind === "shipSkill") {
+        const d = state.pending[0];
+        state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+    }
     return state;
 }
 
@@ -160,7 +165,7 @@ describe("所有人选完组合：建立玩家", () => {
     });
     it("其他初始值：3 座桥、建筑都在规划板上", () => {
         expect(p1.bridges).toBe(3);
-        expect(p1.buildingsLeft).toEqual({ workshop: 9, guild: 4, school: 3, university: 1, palace: 1 });
+        expect(p1.buildingsLeft).toEqual({ workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1 });
         expect(p1.sailing).toBe(0);
     });
     it("下一个决策：行动顺序第一个人放初始工坊", () => {
@@ -186,6 +191,12 @@ function placeAll(game: GameState): GameState {
     let state = game;
     const used: Record<number, number> = {};
     while (state.phase === "setup") {
+        // 船扩：先按行动顺序各挑一块船厂技能板块，测试里一律挑第一个
+        if (state.pending[0]?.kind === "shipSkill") {
+            const d = state.pending[0];
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+            continue;
+        }
         const seat = state.pending[0].seat;
         const k = used[seat] ?? 0;
         used[seat] = k + 1;
@@ -244,7 +255,8 @@ describe("开局结束", () => {
     it("荒地的玩家要选 1 本书的颜色", () => {
         const done = placeAll(pickAll(fixedGame(), [0, 1, 2]));
         const seat = pickSetOrder(done)[0]; // 选了荒地的人
-        expect(done.pending).toEqual([{ id: `setup-book-${seat}`, seat, kind: "bookColor", count: 1 }]);
+        // 船扩：最前面还有"自己挑一座临河建筑放码头"的决策（排在前面的那一批），这里只看开局要选的书
+        expect(done.pending.filter((d) => d.kind !== "dock")).toEqual([{ id: `setup-book-${seat}`, seat, kind: "bookColor", count: 1 }]);
     });
     it("蜥蜴选 2 次学科、沙漠用 1 把铲子，按行动顺序排队", () => {
         // 第 1、2、3 个选的人分别拿湖泊+蜥蜴、沙漠+鼹鼠、平原+哲学家
@@ -255,9 +267,9 @@ describe("开局结束", () => {
             { id: `setup-level-${lizard}-1`, seat: lizard, kind: "scienceLevels", levels: 1 },
             { id: `setup-spade-${desert}`, seat: desert, kind: "spades", spades: 1, canBuild: false },
         ];
-        // 两个人谁先谁后取决于行动顺序
+        // 两个人谁先谁后取决于行动顺序（码头标记的决策排在前面，这里不看）
         const lizardFirst = done.turnOrder.indexOf(lizard) < done.turnOrder.indexOf(desert);
-        expect(done.pending).toEqual(lizardFirst ? expected : [expected[2], expected[0], expected[1]]);
+        expect(done.pending.filter((d) => d.kind !== "dock")).toEqual(lizardFirst ? expected : [expected[2], expected[0], expected[1]]);
     });
     it("湖泊的航行从 1 开始", () => {
         const done = placeAll(pickAll(fixedGame(), [3, 4, 5]));
@@ -267,17 +279,19 @@ describe("开局结束", () => {
 
 // ---------- 方式二：轮抽 ----------
 
-const NOTHING_PICKED = { planning: null, faction: null, bonusTile: null, palaceTile: null };
+const NOTHING_PICKED = { planning: null, faction: null, bonusTile: null, palaceTile: null, shipSkill: null };
 
 describe("轮抽开局：createGame", () => {
     const game = createGame(DRAFT_OPTIONS, "seed-1");
     const pool = game.board.draft!;
 
-    it("4 类分开摆：规划板 6 块；派系、宫殿板块各 人数+1 个，回合奖励板块 人数+3 个，都不重复", () => {
+    it("5 类分开摆：规划板 6 块；派系、宫殿板块各 人数+1 个，回合奖励板块 人数+3 个；船厂技能板块就是这局翻开的 5 块，都不重复", () => {
         expect(new Set(pool.planning).size).toBe(6);
         expect(new Set(pool.faction).size).toBe(4);
         expect(new Set(pool.bonusTile).size).toBe(6);
         expect(new Set(pool.palaceTile).size).toBe(4);
+        expect(pool.shipSkill).toEqual(game.board.shipSkills);
+        expect(new Set(pool.shipSkill).size).toBe(5);
     });
     it("规划板随机拿掉 1 块（7 种地形摆 6 种）：同一个种子一样，换种子拿掉的会不一样", () => {
         const banned = (seed: string) => PLANNING_IDS.filter((id) => !createGame(DRAFT_OPTIONS, seed).board.draft!.planning.includes(id));
@@ -299,17 +313,17 @@ describe("轮抽开局：createGame", () => {
         expect(game.board.bonusTiles).toEqual([]);
         expect(game.board.palaceTilesAvailable).toEqual([]);
     });
-    it("蛇形顺序：每人 4 次，1-2-3-3-2-1-1-2-3-3-2-1", () => {
+    it("蛇形顺序：每人 5 次（船厂技能板块也算一类），1-2-3-3-2-1-1-2-3-3-2-1-1-2-3", () => {
         const [a, b, c] = game.turnOrder;
-        expect(draftOrder(game)).toEqual([a, b, c, c, b, a, a, b, c, c, b, a]);
+        expect(draftOrder(game)).toEqual([a, b, c, c, b, a, a, b, c, c, b, a, a, b, c]);
     });
     it("固定组合开局时没有轮抽顺序", () => {
         expect(draftOrder(createGame(OPTIONS, "seed-1"))).toEqual([]);
     });
-    it("第一个决策：起始玩家先拿，4 类的东西都能拿", () => {
+    it("第一个决策：起始玩家先拿，5 类的东西都能拿", () => {
         const d = game.pending[0];
         expect(d.seat).toBe(game.turnOrder[0]);
-        expect(d.kind === "draftPick" ? d.options.length : 0).toBe(6 + 4 + 6 + 4);
+        expect(d.kind === "draftPick" ? d.options.length : 0).toBe(6 + 4 + 6 + 4 + pool.shipSkill.length);
     });
 });
 
@@ -329,7 +343,7 @@ describe("轮抽开局：拿东西", () => {
         const after = applyDraftPick(game, a, planning);
         const options = draftOptions(after.board.draft!, a);
         expect(options.some((o) => o.category === "planning")).toBe(false);
-        expect(options).toHaveLength(4 + 6 + 4);
+        expect(options).toHaveLength(4 + 6 + 4 + 5);
     });
     it("各种拿不了的情况", () => {
         expect(validateDraftPick(game, b, planning)).toBe("not-your-decision");
@@ -360,12 +374,13 @@ describe("轮抽开局：拿完之后", () => {
     const done = draftAll(createGame(DRAFT_OPTIONS, "seed-1"));
     const picks = done.board.draft!.picks;
 
-    it("每人 4 类各拿到 1 个", () => {
+    it("每人 5 类各拿到 1 个（船厂技能板块也一起抽）", () => {
         for (const p of picks) {
             expect(p.planning).not.toBeNull();
             expect(p.faction).not.toBeNull();
             expect(p.bonusTile).not.toBeNull();
             expect(p.palaceTile).not.toBeNull();
+            expect(p.shipSkill).not.toBeNull();
         }
     });
     it("按拿到的东西建立玩家；宫殿板块已经在手上，宫殿还没建", () => {
@@ -384,8 +399,9 @@ describe("轮抽开局：拿完之后", () => {
         expect(done.board.bonusTiles.every((t) => t.coins === 1)).toBe(true);
         expect(done.board.bonusTiles.some((t) => taken.includes(t.id))).toBe(false);
     });
-    it("下一步放初始工坊；放完后和固定组合一样进入第 1 轮", () => {
-        expect(done.pending).toEqual([{ id: "initialWorkshop-0", seat: done.turnOrder[0], kind: "initialWorkshop" }]);
+    it("船厂技能板块在轮抽里就挑到手了，所以下一步直接放初始工坊；放完后和固定组合一样进入第 1 轮", () => {
+        for (const p of done.players) expect(p.shipSkill).toBe(picks[p.seat].shipSkill);
+        expect(done.pending[0].kind).toBe("initialWorkshop");
         const end = placeAll(done);
         expect(end.round).toBe(1);
         expect(end.phase).toBe("income");

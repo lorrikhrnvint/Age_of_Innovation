@@ -4,14 +4,14 @@
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import {
     DISCIPLINES, FACTION_IDS, POWER_ACTION_COST,
-    advanceScience, applyMove, applyPickSet, canPlaceSetupWorkshop, clearFactions, createGame, factionActions, factionDef, factionModule,
+    advance, advanceScience, applyMove, applyPickSet, canPlaceSetupWorkshop, clearFactions, createGame, factionActions, factionDef, factionModule,
     gainResources, geometryOf, getLegalMoves, initialWorkshopOrder, innovationCost, invariantErrors, leechAmounts, neighbors,
     pickRandomMove, powerActionCost, reachRange, registerFaction, registeredFactions, sailingValue, setupPlacementOrder, trackCost,
     updateCities, upgradeCost, validateMove,
     type BuildingType, type Decision, type Discipline, type FactionDef, type FactionId, type FactionModule, type GameEvent,
     type GameState, type HexId, type Json, type Move, type PlayerState, type Seat, type SetupMode,
 } from "../../src/aoi/index.ts";
-import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
+import { readyGame, seatOf, settleDocks, turnOf, withPlayer, withStructure } from "./fixtures.ts";
 
 // ---------- 小工具 ----------
 
@@ -39,12 +39,19 @@ function picked(factions: FactionId[]): GameState {
     const sets = base.board.setupSets.map((s, i) => (i < 3 ? { ...s, planning: plannings[i], faction: factions[i] } : s));
     let state: GameState = { ...base, board: { ...base.board, setupSets: sets } };
     for (const id of [0, 1, 2]) state = applyPickSet(state, state.pending[0].seat, id);
+    // 船扩：选完组合先各挑一块船厂技能板块（这里一律挑第 1 个），挑完才轮到摆建筑
+    while (state.pending[0]?.kind === "shipSkill") {
+        const d = state.pending[0];
+        state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+    }
     return state;
 }
 
 /** 开局摆放的下一步：放在第一块空地上 */
 function placeNext(state: GameState): { state: GameState; events: GameEvent[]; decision: Decision } {
     const d = state.pending[0];
+    // 船扩：先各挑一块船厂技能板块（测试里一律挑第一个），再往下放建筑
+    if (d.kind === "shipSkill") return { ...applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }), decision: d };
     const choice = d.kind === "initialWorkshop"
         ? { kind: "initialWorkshop" as const, hex: firstFreeHome(state, d.seat), ...(canPlaceSetupWorkshop(state, d.seat) ? {} : { tower: true }) }
         : { kind: "placeBuilding" as const, hex: firstFreeHome(state, d.seat) };
@@ -60,7 +67,8 @@ function placeAll(start: GameState): { state: GameState; placed: { seat: Seat; s
         for (const e of step.events) if (e.type === "built") placed.push({ seat: e.seat, structure: e.structure, id: step.decision.id });
         state = step.state;
     }
-    return { state, placed };
+    // 船扩：放完建筑以后还要各自挑一座临河建筑压码头（测试里都挑第一个），挑完才进第 1 轮
+    return { state: advance(settleDocks(state)), placed };
 }
 
 const seatWith = (state: GameState, faction: FactionId): Seat => state.players.findIndex((p) => p.faction === faction);
@@ -625,6 +633,13 @@ describe("roundStart：每轮开始、发收入之前", () => {
         let state = s;
         let events: GameEvent[] = [];
         while (state.phase === "setup") ({ state, events } = placeNext(state));
+        // 船扩：开局还要各自挑一座临河建筑压码头（测试里都挑第一个），挑完才发第 1 轮收入
+        while (state.pending[0]?.kind === "dock") {
+            const d = state.pending[0];
+            const step = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "dock", hex: d.options[0] } });
+            state = step.state;
+            events = [...events, ...step.events];
+        }
         expect(calls).toEqual([{ round: 1, coins: before }]);
         expect(extOf(state, seat, "rounds")).toBe(1);
         const mine = events.findIndex((e) => e.type === "faction");

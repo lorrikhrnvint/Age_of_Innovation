@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-    COMPETENCY_IDS, applyCompetency, applyDecide, applyMove, applyUpgrade, competencyOptions, competencyPosition, createGame,
+    ALL_COMPETENCY_IDS, COMPETENCY_IDS, SHIP_COMPETENCY_IDS, applyCompetency, applyDecide, applyMove, applyUpgrade, competencyOptions, competencyPosition, createGame,
     refreshCompetencyDecisions, validateCompetency, validateDecide, validateMove, type Decision, type GameEvent, type GameState,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -13,10 +13,16 @@ const grid = base.board.competencyGrid;
 describe("开局摆放", () => {
     it("12 种能力板块各占一格：4 门学科各一列，每列 3 格", () => {
         expect(Object.values(grid).every((column) => column.length === 3)).toBe(true);
-        expect(Object.values(grid).flat().sort()).toEqual([...COMPETENCY_IDS].sort());
+        expect(Object.values(grid).flat()).toHaveLength(12);
+        expect(new Set(Object.values(grid).flat()).size).toBe(12);
     });
-    it("每种 4 张", () => {
-        expect(Object.values(base.board.competenciesLeft)).toEqual(Array(12).fill(4));
+    it("每种 3 张（3 人局）：展示区 12 种和底下额外底版上的 4 种都是 3 张", () => {
+        const shown = Object.values(base.board.competencyGrid).flat();
+        for (const id of shown) expect(base.board.competenciesLeft[id]).toBe(3);
+        const extra = (base.board.extraCompetencySlots ?? []).map((s) => s.tile);
+        for (const id of extra) expect(base.board.competenciesLeft[id]).toBe(3);
+        // 这局上桌的一共 16 种
+        expect(Object.values(base.board.competenciesLeft).filter((n) => n === 3)).toHaveLength(16);
     });
     it("同一个 seed 摆法一样，换一个 seed 摆法不一样", () => {
         const options = { playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" as const } };
@@ -29,14 +35,17 @@ describe("开局摆放", () => {
 });
 
 describe("能拿哪些", () => {
-    it("一开始 12 种都能拿，按展示区一列一列排", () => {
-        expect(competencyOptions(base, plains)).toEqual([...grid.banking, ...grid.law, ...grid.engineering, ...grid.medicine]);
+    it("一开始 16 种都能拿：先按展示区一列一列排，再是额外底版上的 4 种", () => {
+        expect(competencyOptions(base, plains)).toEqual([
+            ...grid.banking, ...grid.law, ...grid.engineering, ...grid.medicine,
+            ...(base.board.extraCompetencySlots ?? []).map((s) => s.tile),
+        ]);
     });
     it("自己已经有的不能再拿；被拿光的也不能拿", () => {
         const owned = withPlayer(base, plains, { competencies: [grid.banking[0]] });
         const empty = { ...owned, board: { ...owned.board, competenciesLeft: { ...owned.board.competenciesLeft, [grid.law[1]]: 0 } } };
         const options = competencyOptions(empty, plains);
-        expect(options).toHaveLength(10);
+        expect(options).toHaveLength(14);
         expect(options).not.toContain(grid.banking[0]);
         expect(options).not.toContain(grid.law[1]);
     });
@@ -60,7 +69,7 @@ describe("升级成学校、大学：排进选能力板块的决策", () => {
         expect(applyUpgrade(g, plains, "C6", "palace").state.pending.map((d) => d.kind)).toEqual(["palaceTile"]);
     });
     it("一张都拿不了：不排决策", () => {
-        const none = withPlayer(g, plains, { competencies: [...COMPETENCY_IDS] });
+        const none = withPlayer(g, plains, { competencies: [...ALL_COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS] });
         expect(applyUpgrade(none, plains, "C6", "school").state.pending).toEqual([]);
     });
 });
@@ -99,7 +108,7 @@ describe("选能力板块", () => {
     it("板块归这位玩家，那一叠少一张，决策移出队列", () => {
         const after = take("law", 0);
         expect(after.players[plains].competencies).toEqual([grid.law[0]]);
-        expect(after.board.competenciesLeft[grid.law[0]]).toBe(3);
+        expect(after.board.competenciesLeft[grid.law[0]]).toBe(2);
         expect(after.pending).toEqual([]);
     });
     it("事件：拿板块、拿书、学科前进", () => {

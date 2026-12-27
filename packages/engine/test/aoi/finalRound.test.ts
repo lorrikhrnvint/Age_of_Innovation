@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-    FINAL_ROUND_SCORES, FINAL_ROUND_SCORE_IDS, LAST_ROUND, MAPS, ROUND_SCORE_TILES,
+    FINAL_ROUND_SCORE_CONFLICTS, FINAL_ROUND_SCORES, FINAL_ROUND_SCORE_IDS, LAST_ROUND, MAPS, ROUND_SCORE_TILES,
     actionPoints, createGame, isBorder, parseMap, pickFinalRoundScore, scoreActions,
     type FinalRoundScoreId, type GameEvent, type GameState, type RoundScoreId,
 } from "../../src/aoi/index.ts";
@@ -18,12 +18,14 @@ function inRound(state: GameState, round: number, tile: RoundScoreId, final: Fin
 }
 
 describe("终局回合计分板块", () => {
-    it("4 块：行会 3 分、版图边缘的工坊 3 分、学校 4 分、工坊 2 分", () => {
-        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(4);
+    it("4 + 2 块：原来的四块，加船扩的贸易标记 2 分、大建筑 5 分", () => {
+        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(6);
         expect(FINAL_ROUND_SCORES.guild).toEqual({ id: "guild", action: "guild", vp: 3 });
         expect(FINAL_ROUND_SCORES.borderWorkshop).toEqual({ id: "borderWorkshop", action: "borderWorkshop", vp: 3 });
         expect(FINAL_ROUND_SCORES.school).toEqual({ id: "school", action: "school", vp: 4 });
         expect(FINAL_ROUND_SCORES.workshop).toEqual({ id: "workshop", action: "workshop", vp: 2 });
+        expect(FINAL_ROUND_SCORES.tradeMark).toEqual({ id: "tradeMark", action: "tradeMark", vp: 2 });
+        expect(FINAL_ROUND_SCORES.bigBuilding).toEqual({ id: "bigBuilding", action: "bigBuilding", vp: 5 });
     });
     it("第 6 轮是工坊板块：两块工坊的都跳过", () => {
         expect(pickFinalRoundScore(["workshop", "borderWorkshop", "guild", "school"], "workshopLaw")).toBe("guild");
@@ -31,16 +33,15 @@ describe("终局回合计分板块", () => {
     it("第 6 轮是行会板块：跳过行会", () => {
         expect(pickFinalRoundScore(["guild", "school", "workshop", "borderWorkshop"], "guildMedicine")).toBe("school");
     });
-    it("第 6 轮和建筑无关：直接用第一块", () => {
-        expect(pickFinalRoundScore(["borderWorkshop", "guild", "school", "workshop"], "levelMedicine")).toBe("borderWorkshop");
+    it("第 6 轮是殖民板块：贸易标记那块也得跳过", () => {
+        expect(pickFinalRoundScore(["tradeMark", "bigBuilding"], "coloniseMedicine")).toBe("bigBuilding");
     });
-    it("开 50 局：终局板块从来不和第 6 轮的板块是同一种建筑", () => {
-        const building = (action: string) => (action === "borderWorkshop" ? "workshop" : action);
-        for (let i = 0; i < 50; i++) {
+    it("开 200 局：终局板块从来不会和第 6 轮的左半边算到同一种行动", () => {
+        for (let i = 0; i < 200; i++) {
             const s = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" } }, `final-${i}`);
             const round6 = ROUND_SCORE_TILES[s.board.roundScores[LAST_ROUND - 1]].action;
-            const final = FINAL_ROUND_SCORES[s.board.finalRoundScore].action;
-            expect(building(final)).not.toBe(building(round6));
+            const final = s.board.finalRoundScore;
+            expect(FINAL_ROUND_SCORE_CONFLICTS[final]).not.toContain(round6);
         }
     });
 });
@@ -80,5 +81,28 @@ describe("第 6 轮的行动得分", () => {
         const s = inRound(game, 5, "trackEngineering", "workshop");
         const { events } = actionPoints(s, [built("C6")]);
         expect(events).toEqual([]);
+    });
+    it("船扩那两块：贸易标记 2 分、建大建筑 5 分（宫殿 / 大学 / 船厂都算）", () => {
+        const trade: GameEvent = { type: "shipTraded", seat: plains, hex: "C6" };
+        const s1 = inRound(game, LAST_ROUND, "trackEngineering", "tradeMark");
+        const one = actionPoints(s1, [trade]);
+        expect(one.state.players[plains].vp).toBe(s1.players[plains].vp + 2);
+        expect(one.events).toEqual([{ type: "resources", seat: plains, delta: { vp: 2 }, reason: "finalRoundScore" }]);
+        // 殖民那条不算"放置贸易标记"
+        expect(actionPoints(s1, [{ type: "shipReturned", seat: plains, ship: 0, forBuild: true }]).events).toEqual([]);
+
+        const s2 = inRound(game, LAST_ROUND, "trackEngineering", "bigBuilding");
+        for (const e of [
+            { type: "built", seat: plains, hex: "C6", structure: "palace" },
+            { type: "built", seat: plains, hex: "C6", structure: "university" },
+            { type: "built", seat: plains, hex: "C6", structure: "shipyard" },
+            { type: "upgraded", seat: plains, hex: "C6", from: "guild", to: "shipyard" },
+        ] as GameEvent[]) {
+            expect(actionPoints(s2, [e]).events).toEqual([
+                { type: "resources", seat: plains, delta: { vp: 5 }, reason: "finalRoundScore" },
+            ]);
+        }
+        // 建工坊不算大建筑
+        expect(actionPoints(s2, [built("C6")]).events).toEqual([]);
     });
 });

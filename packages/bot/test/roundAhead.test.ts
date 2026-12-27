@@ -72,7 +72,10 @@ describe("以后几轮能拿的分", () => {
             + DECAY * 5 * chances(state, seat, "bigBuilding")
             + DECAY ** 2 * 3 * chances(state, seat, "track")
             + DECAY ** 3 * (1 * chances(state, seat, "level") + 0); // 第 6 轮还要加终局回合计分板块，下面单独算
-        const final = { guild: ["guild", 3], borderWorkshop: ["borderWorkshop", 3], school: ["school", 4], workshop: ["workshop", 2] } as const;
+        const final = {
+            guild: ["guild", 3], borderWorkshop: ["borderWorkshop", 3], school: ["school", 4], workshop: ["workshop", 2],
+            tradeMark: ["tradeMark", 2], bigBuilding: ["bigBuilding", 5],
+        } as const;
         const [action, vp] = final[state.board.finalRoundScore as keyof typeof final];
         expect(futureRoundVp(state, seat)).toBeCloseTo(want + DECAY ** 3 * vp * chances(state, seat, action), 10);
     });
@@ -85,11 +88,15 @@ describe("以后几轮能拿的分", () => {
     });
 
     it("下一轮升学校得分：手上的行会升成学校，这份分就少了", () => {
+        // 这一条要看的是"能升的行会少一座、以后几轮里学校那份分就少了"，
+        // 所以学校计分板块要落在算进"以后几轮"的那几轮里（第 2 轮正在打，从第 3 轮起才算）。
+        // 学校板块放在第 2 轮的话那是正在打的这一轮，升不升学校都不进这份分，比不出来
+        const GUILD_ROUNDS: RoundScoreId[] = ["workshopLaw", "guildLaw", "schoolBanking", "bigMedicine", "trackEngineering", "levelMedicine"];
         let state: GameState | null = null;
         let seat = 0;
         let upgrade = null;
         for (let seed = 1; seed < 40 && upgrade === null; seed++) {
-            const s = withRounds(stateAt(2, seed, 2), ROUNDS);
+            const s = withRounds(stateAt(2, seed, 2), GUILD_ROUNDS);
             const st = s.turn!.seat;
             const rich = withPlayer(s, st, { coins: 30, tools: 30 });
             const m = getLegalMoves(rich, st).find((x) => x.t === "upgrade" && x.to === "school");

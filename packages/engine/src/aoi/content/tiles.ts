@@ -15,8 +15,23 @@ export const BOOK_ACTION_IDS: readonly BookActionId[] = [
 /** 过去与未来扩展的书本行动。开了扩展才和基础的一起洗，翻开 3 个 */
 export const EXPANSION_BOOK_ACTION_IDS: readonly BookActionId[] = ["scholar1", "workshopVp", "freeWorkshop"];
 
-/** 所有书本行动（基础 + 扩展），给格式检查用 */
-export const ALL_BOOK_ACTION_IDS: readonly BookActionId[] = [...BOOK_ACTION_IDS, ...EXPANSION_BOOK_ACTION_IDS];
+/** 船扩的书本行动（69 版起）：和别的书本行动一起洗，照常翻开 3 个 */
+export const SHIP_BOOK_ACTION_IDS: readonly BookActionId[] = ["shipMove2", "tradeMarkVp", "shipPlusAnnex"];
+
+/**
+ * 洗书本行动时的互斥：tradeMarkVp（2 书：每个贸易标记 1 分）不能和"按建筑得分"的两块
+ * （guildVp 每个行会 2 分、workshopVp 每座工坊 1 分）同时出现在这一局——按玩家口述写进代码里
+ */
+export const BOOK_ACTION_CONFLICTS: Partial<Record<BookActionId, readonly BookActionId[]>> = {
+    tradeMarkVp: ["guildVp", "workshopVp"],
+    guildVp: ["tradeMarkVp"],
+    workshopVp: ["tradeMarkVp"],
+};
+
+/** 所有书本行动（基础 + 扩展 + 船扩），给格式检查用 */
+export const ALL_BOOK_ACTION_IDS: readonly BookActionId[] = [
+    ...BOOK_ACTION_IDS, ...EXPANSION_BOOK_ACTION_IDS, ...SHIP_BOOK_ACTION_IDS,
+];
 
 /** 一个书本行动直接拿到的东西。没有的项不写 */
 export interface BookActionDef {
@@ -26,6 +41,14 @@ export interface BookActionDef {
     perGuild?: ResourceBundle;
     /** 自己地图上每座工坊另拿这些 */
     perWorkshop?: ResourceBundle;
+    /** 版图上自己每放一个贸易标记另拿这些（船扩 tradeMarkVp） */
+    perMark?: ResourceBundle;
+    /** 拿几艘帆船（船扩 shipPlusAnnex）：有码头就紧接着放下水 */
+    ships?: number;
+    /** 拿几个附楼（船扩 shipPlusAnnex） */
+    annexes?: number;
+    /** 版图上自己的每艘帆船各能走几格（船扩 shipMove2）：固定这么多步，不看航行等级、不能付能量多走 */
+    shipsMove?: number;
 }
 
 /** 官方规则书。编号里的数字是官方的数值（coins6 在 DIY 版是 7 金币，编号不变） */
@@ -40,6 +63,10 @@ export const BOOK_ACTIONS: Record<BookActionId, BookActionDef> = {
     scholar1: { gain: { scholars: 1 } },
     workshopVp: { perWorkshop: { vp: 1 } },
     freeWorkshop: {},
+    // 船扩
+    shipMove2: { shipsMove: 2 },       // 1 书：每艘帆船固定走最多 2 步
+    tradeMarkVp: { perMark: { vp: 1 } }, // 2 书：每个贸易标记 1 分
+    shipPlusAnnex: { ships: 1, annexes: 1 }, // 3 书：1 艘帆船 + 1 个附楼
 };
 
 /** DIY 平衡版和官方不一样的书本行动（照开局工具）：2 本书换 7 金币；行会得分先得 1 分 */

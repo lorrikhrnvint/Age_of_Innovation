@@ -1,7 +1,7 @@
 // 过去与未来扩展 M6-4：三块创新板块（老桥、大都会、宪法）和白桥
 import { describe, it, expect } from "vitest";
 import {
-    EXPANSION_INNOVATION_IDS, INNOVATION_IDS,
+    EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS,
     applyMove, applyPass, bridgeSpots, createGame, factionCityRewards, findCityCandidate, geometryOf, getLegalMoves,
     innovationBonus, innovationCount, isAdjacent, neighbors, updateCities, validateMove,
     type Bridge, type GameState, type HexId, type Move,
@@ -34,9 +34,11 @@ const { a: A, b: B, c: C, d: D } = findBridgeGroup();
 
 describe("开局：扩展的创新板块进随机池", () => {
     const opts = (expansion: boolean) => ({ playerCount: 5, mapId: "aoi-base", setupMode: { kind: "sets" as const }, ...(expansion ? { expansion } : {}) });
-    it("没开扩展：只有基础的 18 种", () => {
+    it("没开扩展：基础的 18 种 + 船扩新增的 9 种", () => {
         for (let i = 0; i < 20; i++) {
-            for (const s of createGame(opts(false), `m64-${i}`).board.innovationDisplay) expect(INNOVATION_IDS).toContain(s.tile);
+            for (const s of createGame(opts(false), `m64-${i}`).board.innovationDisplay) {
+                expect([...INNOVATION_IDS, ...SHIP_INNOVATION_IDS]).toContain(s.tile);
+            }
         }
     });
     it("开了扩展：21 种一起洗，扩展的 3 种有时摆出来", () => {

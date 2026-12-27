@@ -2,7 +2,7 @@
 // 规则本身（邻接、可达范围）全部调用引擎函数，这里只负责换算成屏幕坐标。
 import type { CSSProperties } from "react";
 import {
-    MAPS, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, terrainDistance, validateFlight, validateTunnel,
+    MAPS, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, shipReachSet, terrainDistance, validateFlight, validateTunnel,
     type GameState, type HexId, type MapGeometry, type Seat,
 } from "@aoi/engine/aoi";
 
@@ -165,7 +165,9 @@ export function reachableEmpty(geo: MapGeometry, state: GameState, seat: Seat): 
     const empty = (id: HexId) => state.hexes[id] !== undefined && occupiedError(state, seat, id) === null;
     const spades = (id: HexId) => terrainDistance(state.hexes[id].terrain, p.homeTerrain);
     const own = chronoHexesOf(state, seat).filter(empty);
-    const reach = [...new Set([...hexesInReach(geo, reachOrigins(state, seat), reachRange(p), ownBridges), ...own])].filter(empty);
+    // 船扩：自己的帆船紧挨着的地形格也在可达范围里（引擎的 shipReachSet，只认相邻那 6 格里非河流的几格）
+    const byShip = [...shipReachSet(state, seat)];
+    const reach = [...new Set([...hexesInReach(geo, reachOrigins(state, seat), reachRange(p), ownBridges), ...own, ...byShip])].filter(empty);
     const flight = Object.keys(state.hexes)
         .filter((id) => empty(id) && !reach.includes(id) && validateFlight(state, seat, id) === null);
     const tunnel = Object.keys(state.hexes)

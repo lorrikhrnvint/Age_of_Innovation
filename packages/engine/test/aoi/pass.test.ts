@@ -52,12 +52,18 @@ describe("pass：换回合奖励板块", () => {
 });
 
 describe("pass 奖励", () => {
-    it("bigBuildingsPass：每座大学、宫殿 4 分", () => {
+    it("bigBuildingsPass：每座大学、宫殿、船厂 4 分（白色船厂也算）", () => {
         let s = withPlayer(game, plains, { bonusTile: "bigBuildingsPass" });
         s = withStructure(withStructure(s, "C6", plains, "palace"), "E1", plains, "university");
+        s = withStructure(s, "D7", plains, "shipyard");
+        // 白色（中立）船厂：还是自己造的，只是中立
+        s = {
+            ...s,
+            hexes: { ...s.hexes, E5: { ...s.hexes.E5, structure: { owner: plains, type: "shipyard", neutral: true, annex: false, city: null } } },
+        };
         const { state, events } = applyPass(s, plains, "riverWorkshop");
-        expect(state.players[plains].vp).toBe(game.players[plains].vp + 8);
-        expect(events[0]).toEqual({ type: "resources", seat: plains, delta: { vp: 8 }, reason: "pass" });
+        expect(state.players[plains].vp).toBe(game.players[plains].vp + 16);
+        expect(events[0]).toEqual({ type: "resources", seat: plains, delta: { vp: 16 }, reason: "pass" });
         expect(state.board.bonusTiles.at(-1)).toEqual({ id: "bigBuildingsPass", coins: 0 });
     });
     it("schoolsPass：每座学校选一门学科前进 1 级（一座一个决策）", () => {

@@ -24,7 +24,7 @@ const wantsItem = (w: Want, o: DraftItem): boolean =>
 export function draftGame(wants: Want[], options: Partial<SetupOptions> = {}, seed = "community"): GameState {
     const communityFactions = wants.map((w) => w.faction).filter((id) => id.startsWith("c-") || id.startsWith("u-"));
     let state = createGame({
-        playerCount: wants.length, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: true }, communityFactions, ...options,
+        playerCount: wants.length, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: true }, communityFactions, ships: false, ...options,
     }, seed);
     while (state.pending[0]?.kind === "draftPick") {
         const d = state.pending[0];
@@ -42,7 +42,7 @@ export function draftGame(wants: Want[], options: Partial<SetupOptions> = {}, se
  * palaceTiles 写了就把场上的宫殿板块换成这几块
  */
 export function setsGame(factions: FactionId[], options: Partial<SetupOptions> = {}, palaceTiles?: PalaceTileId[], seed = "community"): GameState {
-    const made = createGame({ playerCount: factions.length, mapId: "aoi-base", setupMode: { kind: "sets" }, ...options }, seed);
+    const made = createGame({ playerCount: factions.length, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: false, ...options }, seed);
     let state: GameState = {
         ...made,
         board: {
@@ -87,6 +87,14 @@ export function placeAll(start: GameState): { state: GameState; placed: Placed[]
     let events: GameEvent[] = [];
     const placed: Placed[] = [];
     while (state.phase === "setup") {
+        // 船扩（这包的测试都关着船扩，走不到这两支）和开局码头：挑了才能接着摆建筑，这里一律挑第一个
+        const pending = state.pending[0];
+        if (pending !== undefined && (pending.kind === "shipSkill" || pending.kind === "dock")) {
+            const moves = getLegalMoves(state, pending.seat);
+            if (moves.length === 0) throw new Error(`开局挑 ${pending.kind} 时没有能选的`);
+            state = applyMove(state, pending.seat, moves[0]).state;
+            continue;
+        }
         const step = placeNext(state);
         for (const e of step.events) if (e.type === "built") placed.push({ seat: e.seat, structure: e.structure, hex: e.hex, id: step.id });
         ({ state, events } = step);

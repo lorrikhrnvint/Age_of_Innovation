@@ -42,6 +42,7 @@ const STANDARD_INCOME: Record<BuildingType, ResourceBundle[]> = {
     school: [{ scholars: 1 }, { scholars: 1 }, { scholars: 1 }],
     university: [{ scholars: 1 }], // 旁边的三格六边形不是收入：有大学的城市只要 3 座建筑（M1-2 的组城判定已处理）
     palace: [{}], // 宫殿的收入印在宫殿板块上，不在规划板上
+    shipyard: [{}], // 船扩：规划板上没有船厂这一格，升出船厂也不给收入（面板上的能力另算）
 };
 
 /** 先填好最常见的值，再用 overrides 覆盖不一样的地方 */

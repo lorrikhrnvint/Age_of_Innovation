@@ -1,13 +1,18 @@
 // 主行动"能量行动"：花碗 III 里的能量，做行动板上的 6 个能量行动之一。
 // 行动格大家共用，每一格每轮只能用一次（用过的盖一个 X，下一轮开始时拿掉）。
 // 只要能量够就能做，拿到的效果可以放弃：学者拿完了就拿不到，铲子、建桥的决策可以选放弃。
+// 船扩另外在主版图下面加了 3 个公共行动，花 4 能量：建一座桥（可以架在陆地上）、获得 1 艘帆船、做一次船只移动。
+// 它们和上面 6 个一格一轮一次，盖 X 的规则完全一样。
 // 魔术师：少花 1 能量，另外得分（M3-5）；DIY 版还有特殊行动，可以做一格已经有人做过的（机械人 DIY 也有，见 hasOccupiedSpecial）。
-import { POWER_ACTION_COST } from "./constants.js";
+import { POWER_ACTION_COST, SHIP_POWER_ACTIONS } from "./constants.js";
+import { publicActionCoins } from "./content/competencies.js";
 import { modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { addBundles, gainResources, payResources } from "./resources.js";
+import { shipsOf } from "./rules.js";
+import { shipDecisions } from "./shipSkills.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { Decision, GameEvent, GameState, PowerActionId, ResourceBundle, RuleError, Seat } from "./types.js";
+import type { Decision, GameEvent, GameState, PowerActionId, ResourceBundle, RuleError, Seat, TurnInfo } from "./types.js";
 
 /** 有没有"做一个这轮已经有人做过的行动"的派系特殊行动：魔术师（DIY，能量行动）、机械人（DIY，书本行动和能量行动） */
 export function hasOccupiedSpecial(state: GameState, seat: Seat, kind: "power" | "book"): boolean {
@@ -56,6 +61,8 @@ export function validatePowerAction(state: GameState, seat: Seat, id: PowerActio
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
     if (!Object.hasOwn(POWER_ACTION_COST, id)) return "bad-move"; // 不用 in：in 会把 "toString" 这种也算进去
+    // 4 能量建桥 / 获得 1 艘帆船 / 做一次船只移动是船扩加的三格：没开船扩的局这一条上只有基础的 7 格
+    if (SHIP_POWER_ACTIONS.includes(id) && !shipsOf(state)) return "bad-move";
     const taken = state.board.powerActionsUsed.includes(id);
     if (occupied) {
         const error = occupiedSpecialError(state, seat, "power", taken);
@@ -79,7 +86,11 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
     let gain = POWER_ACTION_GAIN[id] ?? {};
     if (id === "scholar" && p.scholarsInSupply === 0) gain = {}; // 7 个学者都拿出来了：行动照做，学者拿不到
     const price: ResourceBundle = pay === "coins" ? { coins: cost } : { power: cost };
-    const { player } = gainResources(payResources(p, price)!, gain); // 开了"无视资源"的电脑不用付
+    const gained = gainResources(payResources(p, price)!, gain); // 开了"无视资源"的电脑不用付
+    let player = gained.player;
+    // 船扩能力板块「公共行动金币」：每做一次公共行动（能量行动，含 3 个 4 能量行动）立刻得 2 金币
+    const actionCoins = publicActionCoins(p);
+    if (actionCoins > 0) player = { ...player, coins: player.coins + actionCoins };
 
     const pending: Decision[] = [...state.pending];
     if (id === "spade1" || id === "spade2") {
@@ -87,6 +98,20 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
         pending.push({ id: `spades-${state.version}`, seat, kind: "spades", spades, canBuild: true });
     }
     if (id === "bridge") pending.push({ id: `bridge-${state.version}`, seat, kind: "bridge" });
+    // 4 能量建桥：和上面的桥一样，只是这种桥可以跨过陆地格
+    if (id === "bridge4") pending.push({ id: `bridge-${state.version}`, seat, kind: "bridge", overLand: true });
+    // 4 能量获得 1 艘帆船：和"4 箱换 1 船"一样，在"选哪个河格下水"的决策里真正落到地图上。
+    // 船只能摆到自己码头标记相邻的河流格（shipDecisions 统一管：供应堆没船、没码头、没空船位都排不出来）。
+    // 排不出来也允许做：4 能量照花、这一格照盖 X，船一艘也拿不到（用户的口径）
+    if (id === "ship4") {
+        const withGain: GameState = { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)) };
+        pending.push(...shipDecisions(withGain, seat, 1, `ship-${state.version}`));
+    }
+
+    // 4 能量做一次船只移动：和船厂面板最下面那块八边形一样，直接开始（之后一艘一艘点着走）。
+    // 但这是公共行动板上的一格，不是船厂那块八边形：挪船时不记"shipyard"那个叉（shipMoveNoCross）
+    let turn: TurnInfo = { ...state.turn!, mainActionDone: true };
+    if (id === "shipMove4") turn = { ...turn, shipMoveActive: true, shipWalk: {}, shipPower: [], shipDone: [], shipMoveNoCross: true };
 
     // 付能量：花的和得的写在一条事件里（一直是这样）。付金币：花的金币单独一条，
     // 不然"7 金币"这一格花 4 得 7 会并成"+3 金币"，看不出付了多少
@@ -94,6 +119,7 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
         ? [{ type: "resources", seat, delta: { coins: -cost }, reason: "powerAction" }]
         : [{ type: "resources", seat, delta: addBundles({ power: -cost }, gain), reason: "powerAction" }];
     if (pay === "coins" && Object.keys(gain).length > 0) events.push({ type: "resources", seat, delta: gain, reason: "powerAction" });
+    if (actionCoins > 0) events.push({ type: "resources", seat, delta: { coins: actionCoins }, reason: "competency" });
     if (vp > 0) events.push({ type: "resources", seat, delta: { vp }, reason: "faction" });
     return {
         state: {
@@ -103,7 +129,7 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
                 : q)),
             board: { ...state.board, powerActionsUsed: occupied ? state.board.powerActionsUsed : [...state.board.powerActionsUsed, id] },
             pending,
-            turn: { ...state.turn!, mainActionDone: true },
+            turn,
         },
         events,
     };

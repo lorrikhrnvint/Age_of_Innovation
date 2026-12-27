@@ -1,7 +1,7 @@
 // 过去与未来扩展 M6-1：扩展开关、扩展的内容进随机池、解锁（Lock Breaker）
 import { describe, it, expect } from "vitest";
 import {
-    ALL_COMPETENCY_IDS, COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, UNLOCKS_TOTAL,
+    ALL_COMPETENCY_IDS, COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, UNLOCKS_TOTAL,
     applyCityTile, applyCompetency, applyMove, createGame, getLegalMoves, unlocksLeft, validateMove,
     type Decision, type GameState, type Move,
 } from "../../src/aoi/index.ts";
@@ -10,10 +10,15 @@ import { readyGame, seatOf, turnOf, withPlayer } from "./fixtures.ts";
 const options = (expansion?: boolean) => ({ playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" as const }, expansion });
 
 describe("扩展开关：开局摆放", () => {
-    it("没开扩展：能力板块还是基础的 12 种，没有拿掉的；没有扩展的城市板块", () => {
+    it("没开扩展：基础 12 种 + 船扩 7 种一起洗，展示区摆 12 种、额外底版摆 4 种；没有扩展的城市板块", () => {
         const g = createGame(options(), "m61");
-        expect(Object.values(g.board.competencyGrid).flat().sort()).toEqual([...COMPETENCY_IDS].sort());
-        expect(g.board.competenciesOut).toEqual([]);
+        const grid = Object.values(g.board.competencyGrid).flat();
+        expect(grid).toHaveLength(12);
+        expect(new Set(grid).size).toBe(12);
+        const extra = (g.board.extraCompetencySlots ?? []).map((s) => s.tile);
+        expect(extra).toHaveLength(4);
+        expect([...grid, ...extra, ...g.board.competenciesOut].sort()).toEqual([...COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS].sort());
+        expect(g.board.competenciesOut).toHaveLength(COMPETENCY_IDS.length + SHIP_COMPETENCY_IDS.length - 16);
         expect(Object.keys(g.board.cityTilesLeft)).not.toContain("unlock");
     });
     it("没开扩展：同一个种子开出来的局，和不写这个开关完全一样", () => {
@@ -21,13 +26,17 @@ describe("扩展开关：开局摆放", () => {
         const { options: _b, ...off } = createGame(options(false), "m61");
         expect(off).toEqual(without);
     });
-    it("开了扩展：基础 + 扩展的能力板块一起洗，展示区摆 12 种，剩下的记进 competenciesOut", () => {
+    it("开了扩展：基础 + 扩展 + 船扩的能力板块一起洗，展示区摆 12 种、额外底版摆 4 种，剩下的 8 种记进 competenciesOut", () => {
         const g = createGame(options(true), "m61");
         const grid = Object.values(g.board.competencyGrid).flat();
         expect(grid).toHaveLength(12);
-        expect([...grid, ...g.board.competenciesOut].sort()).toEqual([...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS].sort());
+        const extra = (g.board.extraCompetencySlots ?? []).map((s) => s.tile);
+        expect(extra).toHaveLength(4);
+        expect([...grid, ...extra, ...g.board.competenciesOut].sort())
+            .toEqual([...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS].sort());
+        expect(g.board.competenciesOut).toHaveLength(8);
         for (const id of g.board.competenciesOut) expect(g.board.competenciesLeft[id]).toBe(0);
-        for (const id of grid) expect(g.board.competenciesLeft[id]).toBe(4);
+        for (const id of [...grid, ...extra]) expect(g.board.competenciesLeft[id]).toBe(3);
     });
     it("开了扩展：扩展的城市板块 3 张", () => {
         expect(createGame(options(true), "m61").board.cityTilesLeft.unlock).toBe(3);

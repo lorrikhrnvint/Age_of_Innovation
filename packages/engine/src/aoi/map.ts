@@ -24,7 +24,9 @@ export function parseMap(def: MapDef): MapGeometry {
     });
     const byId: Record<HexId, HexInfo> = {};
     for (const h of hexes) byId[h.id] = h;
-    return { id: def.id, name: def.name, rowCount: def.rows.length, hexes, byId };
+    // 运河（82 版）：地图定义里写的那几对河流格，原样带进 MapGeometry
+    const canals: [HexId, HexId][] = (def.canals ?? []).map(([a, b]) => [a, b]);
+    return { id: def.id, name: def.name, rowCount: def.rows.length, hexes, byId, canals };
 }
 
 /** 开局时 GameState.hexes 的初始值：每个陆地格，地形照地图，没有建筑 */

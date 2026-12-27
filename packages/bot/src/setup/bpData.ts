@@ -46,7 +46,7 @@ export const BP_BONUS_TILE: Readonly<Record<string, BonusTileId>> = {
     "河D分+临时航": "riverWorkshop",      // 1 号：河边建工坊得分，航行 +1
     "插P分+P收入": "scholarSend",         // 2 号：派学者得分，收入 1 学者
     "TP分+3魔收入": "guildBuild",         // 3 号：建行会得分，收入 3 能量
-    "大建分+1工收入": "bigBuildingsPass",  // 4 号：pass 时大学、宫殿得分，收入 1 工具
+    "大建分+1工收入": "bigBuildingsPass",  // 4 号：pass 时大学、宫殿、船厂得分（船扩新牌面），收入 1 工具
     "铲行动+1书收入": "spadeAction",       // 5 号
     "桥行动+1书收入": "bridgeAction",      // 6 号
     "信仰行动+2工收入": "levelAction",     // 7 号：特殊行动学科前进 1 级，收入 2 工具

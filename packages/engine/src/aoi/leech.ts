@@ -85,7 +85,7 @@ export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { sea
  *  - 别的：能拿几点、付几分改成现在的
  * 碗的余量和分数只会越拿越少，所以拿决策里现在的点数接着往下算就行
  */
-function settleLeeches(state: GameState, seat: Seat): Applied {
+export function settleLeeches(state: GameState, seat: Seat): Applied {
     const events: GameEvent[] = [];
     let player = state.players[seat];
     let pending = state.pending;

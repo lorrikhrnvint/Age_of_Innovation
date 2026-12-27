@@ -2,7 +2,8 @@
 // 这些图只在你自己电脑上有（不提交、不发布）。整个桌面都靠它们画，
 // 某张图加载失败时，Table 顶上会出现"缺少素材"的提示，告诉你运行哪个脚本。
 import {
-    DIY_BONUS_TILES, DIY_BOOK_ACTIONS, DIY_COMPETENCIES, DIY_EXPANSION_FACTIONS, DIY_PALACE_TILES, DIY_PALACE_TILE_INCOME, factionModule, factionVersion,
+    DIY_BONUS_TILES, DIY_BOOK_ACTIONS, DIY_COMPETENCIES, DIY_EXPANSION_FACTIONS, DIY_PALACE_TILES, DIY_PALACE_TILE_INCOME,
+    SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_OLD, factionModule, factionVersion,
     type BonusTileId, type BookActionId, type CompetencyId, type FactionId, type PalaceTileId, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { create } from "zustand";
@@ -32,8 +33,11 @@ export function setAssetUrl(kind: AssetKind, id: string, url: string, fallback?:
     if (fallback !== undefined) FALLBACK_URL.set(url, fallback);
 }
 
-/** 过去与未来扩展的创新板块只有一个版本，图放在 innovation 里 */
-const EXPANSION_INNOVATION_ART: readonly string[] = ["ponteVecchio", "metropolis", "constitution"];
+/** 过去与未来扩展与船扩的创新板块只有一个版本，图放在 innovation 里 */
+const EXPANSION_INNOVATION_ART: readonly string[] = [
+    "ponteVecchio", "metropolis", "constitution",
+    ...SHIP_INNOVATION_IDS, ...SHIP_INNOVATION_IDS_OLD,
+];
 
 /** 创新板块的图：开了"DIY 平衡"用 DIY 版（innovationDiy），没开用基础版（innovation）；扩展的 3 块都用 innovation */
 export function innovationArt(options: { diyBalance?: boolean }, tile?: string): "innovation" | "innovationDiy" {

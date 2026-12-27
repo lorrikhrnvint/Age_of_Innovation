@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -204,6 +205,7 @@ MAX_SIZE: dict[str, tuple[int, int]] = {
     "brand": (840, 700),
     "planningCard": (300, 440),
     "token": (400, 400),
+    "shipSkill": (686, 1418),
 }
 
 
@@ -327,6 +329,10 @@ CITY_SHEET_CENTERS = {
 }
 CITY_SHEET_R = 51
 
+# 船扩的两块城市板块：外面给的成品图（六边形已经切好、透明底），城片09 = 5 分 航行 +1，城片10 = 3 分 2 艘帆船
+SHIPS_DIR = ROOT / "素材" / "船扩内容"
+CITY_SHIP_EXPANSION = {"sailing": "城片09.png", "ships": "城片10.png"}
+
 
 def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) -> None:
     """从 素材/城市.png 裁 7 块：按六边形切下最上面那块，去掉木桌、下面叠着的几块和影子"""
@@ -344,6 +350,16 @@ def make_city_tiles_from_sheet(save: Callable[[str, str, Image.Image], None]) ->
 
 
 def make_city_tiles(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    # 船扩的两块城市板块是成品图（已经切好的六边形、透明底）：城片09 = 5 分 航行 +1、城片10 = 3 分 2 艘帆船
+    for tile_id, name in CITY_SHIP_EXPANSION.items():
+        direct = SHIPS_DIR / name
+        src = direct if direct.is_file() else find(name)
+        if src is None:
+            if SHIPS_DIR.is_dir():
+                missing.append(f"cityTile/{tile_id}（文件名以 {name} 结尾）")
+            continue
+        with Image.open(src) as img:
+            save("cityTile", tile_id, img.convert("RGBA"))
     # 有 素材/城市.png 就用它（7 种都有，而且是新版的图）；没有才用 Images 里的扫描图拼
     if CITY_SHEET.exists():
         make_city_tiles_from_sheet(save)
@@ -916,6 +932,165 @@ def read_diy_palace_page() -> Image.Image | None:
     return jpegs[7].convert("RGBA")
 
 
+def recolor_shipyard_river(img: Image.Image) -> Image.Image:
+    """把船扩面板里船坞那一栏的近黑深蓝底 (#001E29) 换成和地图河流一致的青蓝河水底色，
+    避免深色棋子（尤其是沼泽黑色船坞）叠在黑底上看不清。保留栏内所有图标与描边抗锯齿。"""
+    out = img.convert("RGBA")
+    w, h = out.size
+    x0, y0 = round(206 * w / 827), round(1057 * h / 2102)
+    x1, y1 = round(402 * w / 827), round(1753 * h / 2102)
+    rw, rh = x1 - x0, y1 - y0
+    if rw <= 0 or rh <= 0:
+        return out
+
+    px = out.load()
+    # 第一遍：定位原底色 #001E29 = RGB(0, 30, 41) 的像素，并用连通域过滤掉数字 4/6 描边里的零星深蓝噪点
+    cand = [[False] * rw for _ in range(rh)]
+    for dy in range(rh):
+        y = y0 + dy
+        row = cand[dy]
+        for dx in range(rw):
+            r, g, b, a = px[x0 + dx, y]
+            if a > 200 and r <= 14 and 20 <= g <= 44 and 30 <= b <= 56 and (b - r) >= 26 and (g - r) >= 16:
+                row[dx] = True
+
+    bg = [[False] * rw for _ in range(rh)]
+    seen = [[False] * rw for _ in range(rh)]
+    for sy in range(rh):
+        for sx in range(rw):
+            if not cand[sy][sx] or seen[sy][sx]:
+                continue
+            comp: list[tuple[int, int]] = []
+            stack = [(sx, sy)]
+            seen[sy][sx] = True
+            while stack:
+                cx, cy = stack.pop()
+                comp.append((cx, cy))
+                for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                    if 0 <= nx < rw and 0 <= ny < rh and cand[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = True
+                        stack.append((nx, ny))
+            if len(comp) >= 30:
+                for cx, cy in comp:
+                    bg[cy][cx] = True
+
+    # 第二遍：替换底色并在 2px 边缘做线性去底换色（避免图标白边/黑边留下深蓝锯齿）
+    for dy in range(rh):
+        y = y0 + dy
+        for dx in range(rw):
+            x = x0 + dx
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            is_bg = bg[dy][dx]
+            if not is_bg:
+                near = False
+                for ny in range(max(0, dy - 2), min(rh, dy + 3)):
+                    nrow = bg[ny]
+                    for nx in range(max(0, dx - 2), min(rw, dx + 3)):
+                        if nrow[nx]:
+                            near = True
+                            break
+                    if near:
+                        break
+                if not near:
+                    continue
+
+            # 地图河流中位色约为 RGB(74, 149, 156) (#4A959C)：河心略亮、两岸略深，带轻微水波纹
+            u = abs(2.0 * dx / rw - 1.0)
+            wave = math.sin(dy * 0.045 + math.sin(dx * 0.05) * 1.4) * 3.0 + math.sin(dy * 0.11 - dx * 0.03) * 1.5
+            tr = 80.0 - 18.0 * u * u + wave
+            tg = 160.0 - 28.0 * u * u + wave * 1.1
+            tb = 166.0 - 25.0 * u * u + wave
+
+            if is_bg:
+                px[x, y] = (max(0, min(255, round(tr))), max(0, min(255, round(tg))), max(0, min(255, round(tb))), a)
+            elif g > r and b > g and r < 245:
+                w_bg = min(1.0 - r / 255.0, (g - r) / 28.0, (b - r) / 38.0)
+                if w_bg > 0.02:
+                    nr = max(0, min(255, round(r + w_bg * tr)))
+                    ng = max(0, min(255, round(g + w_bg * (tg - 30.0))))
+                    nb = max(0, min(255, round(b + w_bg * (tb - 41.0))))
+                    px[x, y] = (nr, ng, nb, a)
+    return out
+
+
+def make_ships_expansion(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
+    """从 素材/船扩内容/ 生成船扩的全部面板、船厂技能、创新、能力、奖励、计分与公共行动图（目录不存在时跳过）"""
+    if not SHIPS_DIR.is_dir():
+        return
+    made_png = OUT / "board"
+    made_png.mkdir(parents=True, exist_ok=True)
+    panel_src = SHIPS_DIR / "船扩面板.png"
+    if panel_src.is_file():
+        with Image.open(panel_src) as img:
+            recolor_shipyard_river(img).save(made_png / "shipsPanel.png", "PNG", optimize=True)
+    else:
+        missing.append("board/shipsPanel.png（素材/船扩内容/船扩面板.png）")
+
+    webp_items: list[tuple[str, str, str]] = [
+        ("board", "extraCompetency", "创新板块能力版块面板下方额外版块槽.png"),
+        ("bookAction", "shipMove2", "新的书本行动/1Beachshipmoving2.png"),
+        ("bookAction", "tradeMarkVp", "新的书本行动/2Beachtrademark1vp.png"),
+        ("bookAction", "shipPlusAnnex", "新的书本行动/3Bship+sidebuilding.png"),
+        ("innovation", "dockyard", "新的创新板块/船坞.png"),
+        ("innovation", "landmark", "新的创新板块/地标.png"),
+        ("innovation", "tradeLeague", "新的创新板块/贸易联盟.png"),
+        ("innovation", "tradeFleet", "新的创新板块/贸易船队.png"),
+        ("innovation", "smallExemption", "新的创新板块/小额豁免.png"),
+        ("competency", "shipColonise", "新的能力板块/colonise3vp.png"),
+        ("competency", "shipPassBig", "新的能力板块/PASS_eachbigbuilding2vp.png"),
+        ("competency", "shipSpecial", "新的能力板块/specialmove_ship.png"),
+        ("competency", "shipGoodsPort", "新的能力板块/ship+3Goods+Port.png"),
+        ("competency", "shipPublicCoins", "新的能力板块/Publicmove_2c.png"),
+        ("competency", "shipTradeScore", "新的能力板块/trade2vp.png"),
+        ("competency", "shipPassTrade", "新的能力板块/PASS_trademarkvp.png"),
+        ("bonus", "tradeMarkScholar", "新的跳过板块/PASS3贸1信.png"),
+        ("bonus", "competencyBook", "新的跳过板块/每FAV1书.png"),
+        ("bonus", "guildTools", "新的跳过板块/每TP1工人+3pw.png"),
+        ("bonus", "tradeMarkScore", "新的跳过板块/每贸1vp.png"),
+        ("bonus", "coloniseScore", "新的跳过板块/每殖3vp.png"),
+        ("bonus", "cityShip", "新的跳过板块/图层 2.png"),
+        ("bonus", "shipMoveBonus", "新的跳过板块/走船1船.png"),
+        ("bonus", "bigBuildingsPass", "要替换的板块/PASS每个大建4vp(替换原有的每个大建4vp).png"),
+        ("roundScore", "coloniseMedicine", "新的大轮次计分板块/4医学1船：每次殖民3分(新增轮次计分板块).png"),
+        ("roundScore", "cityLaw", "新的大轮次计分板块/4法律学1船：每次起城5分(新增轮次计分板块).png"),
+        ("roundScore", "tradeMarkEngineering", "新的大轮次计分板块/6工程学1航行等级：每次贸易2分(新增轮次计分板块).png"),
+        ("roundScore", "tradeMarkBanking", "新的大轮次计分板块/6经济学1航行等级：每次贸易2分(新增轮次计分板块).png"),
+        ("roundScore", "bigMedicine", "要替换的板块/2医学1工具：替换原大建计分板块.png"),
+        ("roundScore", "bigBanking", "要替换的板块/2经济学1工具：替换原大建计分板块.png"),
+        ("finalRound", "bigBuilding", "新的大轮次计分板块/每次大建5分(新增最终轮次计分板块).png"),
+        ("finalRound", "tradeMark", "新的大轮次计分板块/每次贸易2分(新增最终轮次计分板块).png"),
+    ]
+    for i in range(1, 11):
+        code = f"{i:02d}"
+        webp_items.append(("shipSkill", code, f"船厂技能板块/{code}sy.png"))
+
+    for kind, asset_id, rel in webp_items:
+        p = SHIPS_DIR / rel
+        if not p.is_file():
+            missing.append(f"{kind}/{asset_id}（素材/船扩内容/{rel}）")
+            continue
+        with Image.open(p) as img:
+            save(kind, asset_id, img.convert("RGBA"))
+
+    extra_bar = SHIPS_DIR / "新的额外公共按钮.png"
+    if extra_bar.is_file():
+        with Image.open(extra_bar) as img:
+            bar = img.convert("RGBA")
+            # 整条额外公共行动板件（原图 2302 × 427）不走 powerAction 单格 380px 缩略图上限，保持清晰度
+            pa_dir = OUT / "powerAction"
+            pa_dir.mkdir(parents=True, exist_ok=True)
+            bar_copy = bar.copy()
+            bar_copy.thumbnail((2302, 427), Image.Resampling.LANCZOS)
+            bar_copy.save(pa_dir / "extraPublic.webp", "WEBP", quality=86, method=6)
+            sx = bar.width / 2302.0
+            for action_id, (x0, x1) in [("bridge4", (76, 675)), ("ship4", (818, 1382)), ("shipMove4", (1525, 2232))]:
+                save("powerAction", action_id, crop_trim(bar, (round(x0 * sx), 0, round(x1 * sx), bar.height)))
+    else:
+        missing.append("powerAction/extraPublic（素材/船扩内容/新的额外公共按钮.png）")
+
+
 def make_diy_palaces(save: Callable[[str, str, Image.Image], None], missing: list[str]) -> None:
     sheet = read_diy_palace_page()
     if sheet is None:
@@ -973,6 +1148,7 @@ def main() -> int:
     make_expansion(save, missing)
     make_diy_tiles(save, missing)
     make_diy_palaces(save, missing)
+    make_ships_expansion(save, missing)
 
     print(f"生成了 {made} 张图，放在 {OUT.relative_to(ROOT)}")
     for m in missing:

@@ -4,7 +4,7 @@
 //  - 奥马尔（DIY）建大学时的"塔和行会对调"：决策 swapTower
 // 别的派系能力写在用到它的地方：圣者在 round.ts（科学奖励），魔术师在 powerActions.ts，
 // 哲学家、通灵者的特殊行动在 specialActions.ts。
-import { competencyOptions, competencyPosition } from "./competency.js";
+import { bonusTileBook, competencyOptions, competencyPosition } from "./competency.js";
 import { BUILDINGS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { innovationDef } from "./content/innovations.js";
@@ -112,9 +112,10 @@ export function factionTriggers(state: GameState, events: GameEvent[], beforePha
             next = city.state;
             out.push(...city.events);
         }
-        // 贵族（过去与未来扩展）：升级出宫殿或大学；放下中立宫殿、中立大学（创新板块给的）也算
+        // 贵族（过去与未来扩展）：升级出宫殿、大学或船厂（DIY 船扩：船厂和宫殿、大学一样算大建筑）；
+        // 放下中立宫殿、中立大学、中立船厂（创新板块给的）也算。没开船扩的局没有船厂，这条判定也就碰不到
         const big = e.type === "upgraded" ? e.to : e.type === "built" ? e.structure : null;
-        if ((big === "palace" || big === "university") && def.bigBuilding !== undefined) {
+        if ((big === "palace" || big === "university" || big === "shipyard") && def.bigBuilding !== undefined) {
             gain(e.seat, def.bigBuilding.gain, id);
             const spades = def.bigBuilding.spades[next.options.playerCount] ?? 0;
             // 排在最后：先选宫殿板块 / 能力板块、拿完它们的奖励，再用这次免费铲子
@@ -278,8 +279,10 @@ export function applyLibellasTile(state: GameState, seat: Seat, tile: LibellasTi
     const advanced = advanceScience(taken, seat, d.discipline, 1);
     const gain = addBundles({ books: { [d.discipline]: 1 } }, def.gain);
     const { player } = gainResources(advanced.state.players[seat], gain);
+    const withPlayer: GameState = { ...advanced.state, players: advanced.state.players.map((p) => (p.seat === seat ? player : p)) };
+    const extraBook = bonusTileBook(withPlayer, seat, `${tile}-${state.version}-bonusBook`);
     return {
-        state: { ...advanced.state, players: advanced.state.players.map((p) => (p.seat === seat ? player : p)) },
+        state: extraBook.state,
         events: [
             { type: "tileTaken", seat, tile, kind: "libellas" },
             ...advanced.events,
