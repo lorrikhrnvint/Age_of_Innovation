@@ -119,7 +119,7 @@ export function MyTurn({ state, me, name, hexName, send, sendSeq, legal, menu, o
                     <span className="prompt-hint">
                         {reach.finished
                             ? "这艘船这次走完了，选别的船"
-                            : `还能免费走 ${reach.free} 格${reach.power > 0 ? `；再往前每多走 1 格付 1 点能量（现在还有 ${reach.power} 点，浅白的格子就是），付得起就可以一直走，直到你停下` : "（没有能量了，只能免费用）"}：点地图上发光的格子，或者点下面`}
+                            : `还能免费走 ${reach.free} 格${reach.power > 0 ? "；可额外付 1 点能量多走 1 格（浅白格子，每艘船至多一次）" : reach.paid ? "（这艘船已额外付过 1 点能量，不能再付）" : "（没有能量可付，只能免费走）"}：点地图上发光的格子，或者点下面`}
                     </span>
                 </p>
                 <span className="prompt-buttons">
@@ -334,8 +334,8 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                     {ships.map((s) => {
                         const reach = shipReach(state, me, s.ship);
                         const tips = reach.finished
-                            ? "这艘船这次已经走完了（额度走完又没有能量了，或者已经停在别人的建筑上）"
-                            : "选这艘船，再选挪到哪一格（地图上浅黄的格子免费、浅白的每多走 1 格付 1 点能量）";
+                            ? "这艘船这次已经走完了（额度与额外能量步数已用完，或者已经停在别人的建筑上）"
+                            : "选这艘船，再选挪到哪一格（地图上浅黄的格子免费、浅白的可额外付 1 点能量多走 1 格，每艘船至多一次）";
                         return (
                             <button
                                 key={s.ship} type="button" className="btn btn-small"

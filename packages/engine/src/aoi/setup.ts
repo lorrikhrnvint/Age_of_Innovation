@@ -217,13 +217,15 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 没开船扩的局没有这一块：展示区摆 12 种，剩下的（开着扩展时 5 种）算"这局没有"
     const extraCompetencySlots = contractVersion >= 74 && ships ? layExtraCompetencies(competencyOrder) : [];
     const competenciesOut = competencyOrder.slice(COMPETENCY_SLOTS + extraCompetencySlots.length);
-    // 船扩能力板块每叠张数（84 版起按规则书：当前人数减 1，即 2 人 1 张、3 人 2 张、4 人 3 张、5 人 4 张；没开船扩照旧 4 张）。
-    // 71~83 版老存档按当时逻辑（2/3/4/4）重放，70 版及更早照旧 4 张
-    const copies = contractVersion >= 84
+    // 船扩能力板块每叠张数（85 版起全部 16 种：2~3 人 2 张、4 人 3 张、5 人 4 张；没开船扩照旧 4 张）。
+    // 84 版老存档为人数减 1（2 人 1 张），71~83 版老存档为（2/3/4/4），70 版及更早照旧 4 张
+    const copies = contractVersion >= 85
         ? (ships ? competencyCopies(n) : COMPETENCY_COPIES)
-        : contractVersion >= 71
-            ? (n === 2 ? 2 : n === 3 ? 3 : COMPETENCY_COPIES)
-            : COMPETENCY_COPIES;
+        : contractVersion === 84
+            ? (ships ? Math.min(COMPETENCY_COPIES, Math.max(1, n - 1)) : COMPETENCY_COPIES)
+            : contractVersion >= 71
+                ? (n === 2 ? 2 : n === 3 ? 3 : COMPETENCY_COPIES)
+                : COMPETENCY_COPIES;
     // 创新板块最后洗：放在别的东西后面，同一个种子开出来的局别的地方都和以前一样
     // 船扩的这几块从 68 版起一起洗：68~80 版是 22~30 那 9 块，81 版起换成 22~25 + 26 小额豁免（原来 26~30 那 5 块从船扩删掉）。
     // 重放老存档时按当时的池子洗，摆出来的和当时一样

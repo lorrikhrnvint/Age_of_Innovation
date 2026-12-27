@@ -82,6 +82,8 @@ export interface CodexGroup {
     id?: string;
     /** 小类页签上的短名字（不写就用 title） */
     tabLabel?: string;
+    /** 卡片网格一行几张（不写用所在分类的 cols） */
+    cols?: number;
     title: string | null;
     items: CodexItem[];
     /** 只在这几套里出现（扩展的组件）；不写就是每套都有 */
@@ -451,16 +453,16 @@ export const CATEGORIES: CodexCategory[] = [
         editions: ["ships"],
         shape: { kind: "contain", ratio: 663 / 404 },
         groups: [
-            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块（10 块）", items: shipSkillItems },
-            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26（5 块）", items: shipInnovations },
-            { id: "competency", tabLabel: "能力板块", title: "能力板块（7 种）", items: shipCompetencies },
-            { id: "book", tabLabel: "书本行动", title: "书本行动（3 个）", items: shipBookActions },
-            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块（5 块）", items: shipRoundScores },
-            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块（1 块）", items: shipFinalRounds },
-            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（6 张，可选）", items: shipSecondFinals },
-            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块（7 块）", items: shipBonusItems },
-            { id: "city", tabLabel: "城市板块", title: "城市板块（2 种）", items: shipCities },
-            { id: "power", tabLabel: "公共行动", title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
+            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块", cols: 6, items: shipSkillItems },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26", cols: 4, items: shipInnovations },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块", cols: 6, items: shipCompetencies },
+            { id: "book", tabLabel: "书本行动", title: "书本行动", cols: 4, items: shipBookActions },
+            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块", cols: 4, items: shipRoundScores },
+            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块", cols: 4, items: shipFinalRounds },
+            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（可选）", cols: 6, items: shipSecondFinals },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块", cols: 10, items: shipBonusItems },
+            { id: "city", tabLabel: "城市板块", title: "城市板块", cols: 7, items: shipCities },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（各 4 能量）", cols: 4, items: shipPowerActions },
         ],
     },
 ];

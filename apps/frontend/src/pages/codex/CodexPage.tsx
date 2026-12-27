@@ -127,7 +127,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                     ))
                 ) : (
                     shownGroups.map((g, k) => (
-                        <CardGroup key={g.id ?? k} category={current} title={groups.length > 1 ? g.title : null} items={g.items} edition={edition} onOpen={open} />
+                        <CardGroup key={g.id ?? k} category={current} cols={g.cols} title={groups.length > 1 ? g.title : null} items={g.items} edition={edition} onOpen={open} />
                     ))
                 )}
             </div>
@@ -156,13 +156,13 @@ function EditionSwitch({ edition, only, onPick }: {
     );
 }
 
-function CardGroup({ category, title, items, edition, onOpen }: {
-    category: CodexCategory; title: string | null; items: CodexItem[]; edition: CodexEdition; onOpen: (c: CodexCategory, i: CodexItem) => void;
+function CardGroup({ category, cols, title, items, edition, onOpen }: {
+    category: CodexCategory; cols?: number; title: string | null; items: CodexItem[]; edition: CodexEdition; onOpen: (c: CodexCategory, i: CodexItem) => void;
 }) {
     return (
         <section className="codex-group">
             {title && <h3>{title} · {items.length}</h3>}
-            <div className="codex-grid" style={{ ["--cols" as string]: category.cols }}>
+            <div className="codex-grid" style={{ ["--cols" as string]: cols ?? category.cols }}>
                 {items.map((i) => {
                     const v = viewOf(i, edition);
                     return (

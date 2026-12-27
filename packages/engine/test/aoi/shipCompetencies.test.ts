@@ -57,11 +57,14 @@ describe("抽取池与张数", () => {
         for (const id of SHIP_COMPETENCY_IDS) expect(seen).toContain(id);
     });
 
-    it("船扩每种张数按人数减 1：2 人 1 张、3 人 2 张、4 人 3 张、5 人 4 张", () => {
-        for (const [players, copies] of [[2, 1], [3, 2], [4, 3], [5, 4]] as const) {
+    it("船扩全部 16 种能力板块张数：2~3 人 2 张、4 人 3 张、5 人 4 张", () => {
+        for (const [players, copies] of [[2, 2], [3, 2], [4, 3], [5, 4]] as const) {
             const g = createGame({ playerCount: players, mapId: "aoi-base", setupMode: { kind: "sets" } }, "ship-copies");
             for (const id of Object.values(g.board.competencyGrid).flat()) {
                 expect(g.board.competenciesLeft[id]).toBe(copies);
+            }
+            for (const slot of g.board.extraCompetencySlots ?? []) {
+                expect(g.board.competenciesLeft[slot.tile]).toBe(copies);
             }
         }
     });

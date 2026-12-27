@@ -166,12 +166,11 @@ export const EXTRA_COMPETENCY_REWARD: { levels: number; books: number } = { leve
 export const COMPETENCY_COPIES = 4;
 
 /**
- * 船扩能力板块每叠张数（84 版起按船扩规则书：当前游戏人数减 1）：
- * 2 人局 1 张、3 人局 2 张、4 人局 3 张、5 人局 4 张。
+ * 船扩能力板块每叠张数（85 版起全部 16 种：2~3 人局 2 张、4 人局 3 张、5 人局 4 张）。
  * 没开船扩时仍按基础规则每叠 4 张（COMPETENCY_COPIES）。
  */
 export function competencyCopies(players: number): number {
-    return Math.min(COMPETENCY_COPIES, Math.max(1, players - 1));
+    return Math.min(COMPETENCY_COPIES, Math.max(2, players - 1));
 }
 
 /** 一共 6 轮。第 6 轮 pass 时不再拿新的回合奖励板块。来源：规则书"游戏流程" */

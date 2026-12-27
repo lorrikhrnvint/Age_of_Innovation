@@ -16,9 +16,20 @@ export type AssetKind =
 /** 不在 game-assets 里的图：种类/编号 → 地址（setAssetUrl 登记的） */
 const OTHER_URL = new Map<string, string>();
 
+/** 更新过尺寸或分离过船扩版本的贴图种类：带上版本号避免浏览器沿用旧缓存 */
+const ASSET_VER: Partial<Record<AssetKind, string>> = {
+    bonus: "20261227b",
+    bonusShip: "20261227b",
+    roundScore: "20261227b",
+    roundScoreShip: "20261227b",
+};
+
 /** public 文件夹里的文件，网页上从根路径 / 开始就能访问到 */
 export function assetUrl(kind: AssetKind, id: string | number): string {
-    return OTHER_URL.get(`${kind}/${id}`) ?? `/game-assets/${kind}/${id}.webp`;
+    const custom = OTHER_URL.get(`${kind}/${id}`);
+    if (custom !== undefined) return custom;
+    const v = ASSET_VER[kind];
+    return v === undefined ? `/game-assets/${kind}/${id}.webp` : `/game-assets/${kind}/${id}.webp?v=${v}`;
 }
 
 /** 替补图（fallback）：这个地址的图取不到时改用哪张（setAssetUrl 登记的） */
