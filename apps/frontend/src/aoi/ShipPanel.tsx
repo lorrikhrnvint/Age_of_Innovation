@@ -210,7 +210,8 @@ function shipSkillActionState(p: PlayerState | undefined, ctx: PlayCtx) {
     const def = shipSkillDef(p);
     if (p === undefined || def === undefined || p.shipSkill === undefined) return null;
     const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
-    const error = ctx.check?.(move) ?? "bad-move";
+    // 注意不能写 ctx.check?.(move) ?? "bad-move"：validateMove 返回 null 表示可执行，?? 会把 null 误判成 "bad-move"
+    const error: RuleError | null = ctx.check ? ctx.check(move) : "bad-move";
     const built = p.buildingsLeft.shipyard === 0;
     const used = (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
     const unlock = used

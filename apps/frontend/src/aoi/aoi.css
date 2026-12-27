@@ -887,14 +887,14 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 /* 收入、当前拥有上下叠成一栏 */
 .pboard-stack { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
 .pboard-stack > .pboard-zone { padding: 7px 8px; }
-/* 收入强制单行展示：标题和各项收入排在同一行，项特别多时可横向滑动不折行 */
-.pboard-income { flex: none; flex-direction: row; align-items: center; gap: 5px; padding: 6px 7px !important; overflow: hidden; }
-.pboard-income .pboard-zone-title { flex: none; white-space: nowrap; }
+/* 收入高度自适应：默认单行展示基础五项（工具/金币/学者/能量/书），书后面有额外收入时自动换到下一行 */
+.pboard-income { flex: none; flex-direction: row; align-items: flex-start; gap: 5px; padding: 6px 7px !important; height: auto; overflow: visible; }
+.pboard-income .pboard-zone-title { flex: none; white-space: nowrap; line-height: 16px; }
+.income-lines { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
 .income-row {
-    display: flex; flex-wrap: nowrap; align-items: center; gap: 5px;
-    min-width: 0; overflow-x: auto; scrollbar-width: none;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px;
+    min-width: 0;
 }
-.income-row::-webkit-scrollbar { display: none; }
 .income-row span { flex: none; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
 .income-row b { font: 700 12px/1 var(--sans); color: var(--text); }
 .income-row em { font: 700 11px/1 var(--sans); font-style: normal; color: var(--text-2); }
@@ -1745,7 +1745,6 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 }
 .table-mobile .pboard-supply .pboard-zone-title { flex: none; margin-right: 2px; }
 .table-mobile .pboard-zone { overflow: visible; }
-.table-mobile .pboard-income { overflow: hidden; }
 /* 屏幕宽一点（平板竖屏、手机横屏）：收入 + 当前拥有占主体，供应区压缩在右侧 */
 @media (min-width: 600px) {
     .table-mobile .pboard, .table-mobile .pboard:has(.supply-special) { grid-template-columns: minmax(0, 1fr) minmax(112px, 148px); }
