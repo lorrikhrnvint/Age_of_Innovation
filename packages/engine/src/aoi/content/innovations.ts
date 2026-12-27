@@ -151,7 +151,7 @@ export interface InnovationDef {
 
 export const INNOVATIONS: Record<InnovationId, InnovationDef> = {
     palace: { id: "palace", neutral: "palace", bonusExtra: "powerTokens", tokens: 3, income: { power: 6 } },
-    colleges: { id: "colleges", points: { count: "school", each: 5 } },
+    colleges: { id: "colleges", points: { count: "school", each: 6 } },
     workshop: { id: "workshop", neutral: "workshop", bonus: { tools: 1 }, income: { tools: 3 } },
     libraries: { id: "libraries", points: { count: "topTwoLevels", each: 1 } },
     steel: { id: "steel", points: { count: "bridge", each: 6 } },
@@ -192,6 +192,7 @@ export const INNOVATIONS: Record<InnovationId, InnovationDef> = {
  */
 export const INNOVATIONS_BASE: Partial<Record<InnovationId, InnovationDef>> = {
     palace: { id: "palace", neutral: "palace", bonusExtra: "powerTokens", tokens: 2, income: { power: 4 } },
+    colleges: { id: "colleges", points: { count: "school", each: 5 } },
     workshop: { id: "workshop", neutral: "workshop", income: { tools: 3 } },
     steel: { id: "steel", points: { count: "bridge", tiers: [[3, 18], [2, 12], [1, 8]] } },
     university: { id: "university", neutral: "university", income: { vp: 2 } },

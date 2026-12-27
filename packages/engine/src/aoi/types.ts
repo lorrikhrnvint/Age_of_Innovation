@@ -112,7 +112,7 @@ export type PalaceTileId = number; // 宫殿板块 1~17（过去与未来扩展�
 /** 18 种创新板块。效果见 content/innovations.ts。顺序和图片编号 85~102 一样 */
 export type InnovationId =
     | "palace"         // 宫殿：放一座中立宫殿，碗 III 加 3 个能量指示物；收入 6 能量
-    | "colleges"       // 高等学院：每座学校 5 分
+    | "colleges"       // 高等学院：每座学校 6 分
     | "workshop"       // 工坊：放一座中立工坊，1 工具；收入 3 工具
     | "libraries"      // 图书馆：最高的两门学科加起来有几级就得几分
     | "steel"          // 炼钢厂：连着自己建筑的桥每座 6 分

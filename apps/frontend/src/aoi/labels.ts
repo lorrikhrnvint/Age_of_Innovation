@@ -308,7 +308,7 @@ export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyT
  */
 export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string }> = {
     palace: { name: "宫殿", text: "立即：放一座中立宫殿（不拿宫殿板块），碗 III 里加 3 个能量指示物；收入 6 能量" },
-    colleges: { name: "高等学院", text: "立即：每座学校 5 分" },
+    colleges: { name: "高等学院", text: "立即：每座学校 6 分" },
     workshop: { name: "工坊", text: "立即：放一座中立工坊，1 工具；收入 3 工具" },
     libraries: { name: "图书馆", text: "立即：等级最高的两门学科加起来有几级就得几分" },
     steel: { name: "炼钢厂", text: "立即：连着自己建筑的桥每座 6 分" },
