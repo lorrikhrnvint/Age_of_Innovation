@@ -38,13 +38,13 @@ export async function listMyFeedback(): Promise<MyFeedbackView[]> {
     return res.feedbacks;
 }
 
-/** 玩家查询自己有几条反馈状态更新还没看过 */
+/** 玩家查询自己有几条反馈有状态或管理员留言更新还没看过 */
 export async function fetchMyFeedbackUnseen(): Promise<number> {
     const res = await api<FeedbackUnseen>("GET", "/api/feedback/mine/unseen");
     return res.count;
 }
 
-/** 玩家把反馈状态更新标成已看，返回剩余未看条数 */
+/** 玩家把反馈更新标成已看，返回剩余未看条数 */
 export async function markMyFeedbackSeen(ids?: string[]): Promise<number> {
     const res = await api<FeedbackUnseen>("POST", "/api/feedback/mine/seen", ids === undefined ? {} : { ids });
     return res.count;
@@ -71,7 +71,19 @@ export async function listAllFeedback(): Promise<FeedbackView[]> {
     return res.feedbacks;
 }
 
-/** 管理员更新反馈状态与管理员备注 */
+/** 管理员查询有几条新反馈还没看过 */
+export async function fetchAdminFeedbackUnseen(): Promise<number> {
+    const res = await api<FeedbackUnseen>("GET", "/api/admin/feedback/unseen");
+    return res.count;
+}
+
+/** 管理员把反馈表里的新反馈标成已看，返回剩余未看条数 */
+export async function markAdminFeedbackSeen(ids?: string[]): Promise<number> {
+    const res = await api<FeedbackUnseen>("POST", "/api/admin/feedback/seen", ids === undefined ? {} : { ids });
+    return res.count;
+}
+
+/** 管理员更新反馈状态与管理员备注留言 */
 export async function updateFeedback(id: string, status: FeedbackStatus, adminNote: string): Promise<FeedbackView> {
     const res = await api<FeedbackSubmitted>("POST", `/api/admin/feedback/${encodeURIComponent(id)}`, { status, adminNote });
     return res.feedback;

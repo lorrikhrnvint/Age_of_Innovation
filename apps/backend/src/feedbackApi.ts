@@ -1,13 +1,15 @@
 // 玩家反馈接口与管理员反馈表接口：
 //
 //   POST /api/feedback                  提交一条反馈（登录用户与未登录游客均可提交；登录时优先采用账户邮箱/昵称）
-//   GET  /api/feedback/mine             我提交的反馈列表（含状态与是否有状态更新未读标记，不含管理员内部备注；需登录）
-//   GET  /api/feedback/mine/unseen      我有几条反馈的状态有更新还没看过（红点提醒用；需登录）
-//   POST /api/feedback/mine/seen        将我的反馈状态更新标成已看：{ ids? }；回还剩几条未看（需登录）
+//   GET  /api/feedback/mine             我提交的反馈列表（含状态、管理员备注留言与未读更新标记；需登录）
+//   GET  /api/feedback/mine/unseen      我有几条反馈的状态或管理员留言有更新还没看过（红点提醒用；需登录）
+//   POST /api/feedback/mine/seen        将我的反馈更新标成已看：{ ids? }；回还剩几条未看（需登录）
 //   GET  /api/feedback/:id/image        获取自己提交的反馈附带的图片（本人或管理员可读；需登录）
-//   GET  /api/admin/feedback            反馈表：所有反馈列表（不含图片二进制，仅管理员）
+//   GET  /api/admin/feedback            反馈表：所有反馈列表（不含图片二进制，含管理员未读标记，仅管理员）
+//   GET  /api/admin/feedback/unseen     管理员有几条新反馈还没看过（红点提醒用；仅管理员）
+//   POST /api/admin/feedback/seen       将反馈表中的新反馈标成已看：{ ids? }；回还剩几条未看（仅管理员）
 //   GET  /api/admin/feedback/:id/image  获取某条反馈附带的图片（仅管理员）
-//   POST /api/admin/feedback/:id        修改反馈状态（已收到/已处理/已挂起）与管理员备注（仅管理员）
+//   POST /api/admin/feedback/:id        修改反馈状态（已收到/已处理/已挂起）与管理员备注留言（仅管理员）
 import express, { type Application, type Request, type Response } from "express";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, sessionToken, siteGuard } from "./accounts/accountApi.js";
@@ -47,11 +49,13 @@ export interface FeedbackView {
     imageMime: string;
     status: FeedbackStatus;
     adminNote: string;
+    /** 管理员还没看过的新反馈标记（仅管理员反馈表列表带，别处为 false） */
+    adminUnseen: boolean;
     createdAt: string;
     updatedAt: string;
 }
 
-/** 玩家看到的自己的反馈（不含管理员内部备注，附带状态更新未读标记） */
+/** 玩家看到的自己的反馈（含管理员备注留言与未读更新标记） */
 export interface MyFeedbackView {
     id: string;
     source: string;
@@ -59,6 +63,7 @@ export interface MyFeedbackView {
     hasImage: boolean;
     imageMime: string;
     status: FeedbackStatus;
+    adminNote: string;
     unseen: boolean;
     createdAt: string;
     updatedAt: string;
@@ -148,7 +153,7 @@ export function feedbackRoutes(app: Application, opts: FeedbackApiOptions = {}) 
     const limiter = opts.limiter ?? new RateLimiter();
 
     const me = (res: Response) => res.locals.account as Account;
-    const view = (row: FeedbackRow): FeedbackView => ({
+    const view = (row: FeedbackRow, inbox = false): FeedbackView => ({
         id: row.id,
         accountId: row.accountId,
         source: row.source,
@@ -159,6 +164,7 @@ export function feedbackRoutes(app: Application, opts: FeedbackApiOptions = {}) 
         imageMime: row.imageMime,
         status: row.status,
         adminNote: row.adminNote,
+        adminUnseen: inbox ? row.adminUnseen : false,
         createdAt: iso(row.createdAt),
         updatedAt: iso(row.updatedAt),
     });
@@ -169,6 +175,7 @@ export function feedbackRoutes(app: Application, opts: FeedbackApiOptions = {}) 
         hasImage: row.hasImage,
         imageMime: row.imageMime,
         status: row.status,
+        adminNote: row.adminNote,
         unseen: row.userUnseen,
         createdAt: iso(row.createdAt),
         updatedAt: iso(row.updatedAt),
@@ -259,7 +266,23 @@ export function feedbackRoutes(app: Application, opts: FeedbackApiOptions = {}) 
     });
 
     api.get("/api/admin/feedback", (_req, res) => {
-        const body: FeedbackList = { feedbacks: store.listAll().map(view) };
+        const body: FeedbackList = { feedbacks: store.listAll().map((row) => view(row, true)) };
+        res.json(body);
+    });
+
+    api.get("/api/admin/feedback/unseen", (_req, res) => {
+        const body: FeedbackUnseen = { count: store.adminUnseenCount() };
+        res.json(body);
+    });
+
+    api.post("/api/admin/feedback/seen", (req, res) => {
+        const raw: unknown = req.body?.ids;
+        if (raw !== undefined) {
+            if (!Array.isArray(raw) || raw.length > FEEDBACK_SEEN_MAX || raw.some((x) => typeof x !== "string" || x === "")) {
+                return fail(res, 400, "ids 格式不对");
+            }
+        }
+        const body: FeedbackUnseen = { count: store.markAdminSeen(raw as string[] | undefined) };
         res.json(body);
     });
 

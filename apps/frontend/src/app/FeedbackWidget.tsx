@@ -6,7 +6,7 @@ import { ApiError, useAccount } from "./account.ts";
 import {
     FEEDBACK_CONTENT_MAX, FEEDBACK_IMAGE_MAX_BYTES, submitFeedback,
 } from "./feedbackApi.ts";
-import { useFeedbackNews } from "./feedbackNews.ts";
+import { refreshAdminFeedbackNews, useAdminFeedbackNews, useFeedbackNews } from "./feedbackNews.ts";
 import { useProfile } from "./profile.ts";
 import { navigate, parseRoute } from "./router.ts";
 
@@ -201,6 +201,8 @@ async function prepareImageDataUrl(file: File): Promise<{ dataUrl: string; name:
 export function FeedbackWidget() {
     const account = useAccount((s) => s.account);
     const feedbackNews = useFeedbackNews((s) => (account !== null ? s.count : 0));
+    const adminFeedbackNews = useAdminFeedbackNews((s) => (account?.admin ? s.count : 0));
+    const fabNews = feedbackNews + adminFeedbackNews;
     const [pos, setPos] = useState<Pos>(loadInitialPos);
     const [dragging, setDragging] = useState(false);
     const [topDialog, setTopDialog] = useState<HTMLDialogElement | null>(() => findTopOpenDialog());
@@ -424,6 +426,7 @@ export function FeedbackWidget() {
             setContent("");
             setImage(null);
             if (fileInputRef.current) fileInputRef.current.value = "";
+            if (account?.admin) void refreshAdminFeedbackNews();
         } catch (err) {
             setError(err instanceof ApiError ? err.message : "提交失败，请稍后再试");
         } finally {
@@ -432,14 +435,18 @@ export function FeedbackWidget() {
     };
 
     const contentLen = [...content].length;
+    const fabNewsHint = [
+        feedbackNews > 0 ? `我的反馈有 ${feedbackNews} 条更新` : "",
+        adminFeedbackNews > 0 ? `反馈表有 ${adminFeedbackNews} 条新反馈` : "",
+    ].filter(Boolean).join("；");
 
     const fabButton = (
         <button
             type="button"
             className={dragging ? "fb-fab is-dragging" : "fb-fab"}
             style={{ left: `${pos.x}px`, top: `${pos.y}px` }}
-            aria-label={feedbackNews > 0 ? `提交反馈（有 ${feedbackNews} 条状态更新）` : "提交反馈"}
-            title={feedbackNews > 0 ? `反馈（有 ${feedbackNews} 条状态更新；点击打开，按住可拖动）` : "反馈（点击打开，按住可拖动）"}
+            aria-label={fabNews > 0 ? `提交反馈（${fabNewsHint}）` : "提交反馈"}
+            title={fabNews > 0 ? `反馈（${fabNewsHint}；点击打开，按住可拖动）` : "反馈（点击打开，按住可拖动）"}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -447,7 +454,7 @@ export function FeedbackWidget() {
             onClick={(e) => e.stopPropagation()}
         >
             <span className="fb-fab-ring" aria-hidden>F</span>
-            {feedbackNews > 0 && <span className="fb-fab-dot" aria-hidden>{feedbackNews > 9 ? "9+" : feedbackNews}</span>}
+            {fabNews > 0 && <span className="fb-fab-dot" aria-hidden>{fabNews > 9 ? "9+" : fabNews}</span>}
         </button>
     );
 
@@ -493,7 +500,19 @@ export function FeedbackWidget() {
                                         navigate({ name: "myFeedback" });
                                     }}
                                 >
-                                    我的反馈{feedbackNews > 0 ? `（${feedbackNews} 条更新）` : " →"}
+                                    我的反馈{feedbackNews > 0 ? <span className="fb-mine-badge">{feedbackNews > 99 ? "99+" : feedbackNews}</span> : " →"}
+                                </button>
+                            )}
+                            {account?.admin && (
+                                <button
+                                    type="button"
+                                    className={adminFeedbackNews > 0 ? "fb-mine-link has-news" : "fb-mine-link"}
+                                    onClick={() => {
+                                        closeForm();
+                                        navigate({ name: "feedback" });
+                                    }}
+                                >
+                                    反馈表{adminFeedbackNews > 0 ? <span className="fb-mine-badge">{adminFeedbackNews > 99 ? "99+" : adminFeedbackNews}</span> : " →"}
                                 </button>
                             )}
                             <button type="button" className="fb-close" aria-label="关闭" onClick={closeForm}>×</button>
@@ -503,7 +522,7 @@ export function FeedbackWidget() {
                     {sent ? (
                         <div className="fb-done">
                             <p className="fb-done-title">反馈已提交，感谢你的反馈！</p>
-                            <p className="fb-done-sub">管理员会在后台反馈表中查看并跟进处理{account !== null ? "，状态更新时会在「我的反馈」提示你" : ""}。</p>
+                            <p className="fb-done-sub">管理员会在后台反馈表中查看并跟进处理{account !== null ? "，状态更新或有管理员留言时会在「我的反馈」提示你" : ""}。</p>
                             <div className="fb-actions">
                                 {account !== null && (
                                     <button type="button" className="ui-btn" onClick={() => { closeForm(); navigate({ name: "myFeedback" }); }}>

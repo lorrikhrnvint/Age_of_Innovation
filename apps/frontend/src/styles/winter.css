@@ -864,6 +864,17 @@ html[data-theme="winter"] .fb-admin-card {
 html[data-theme="winter"] .fb-admin-content {
     background: rgba(235, 243, 251, .75);
 }
+html[data-theme="winter"] .fb-admin-reply {
+    background: rgba(254, 243, 199, .62);
+    border-color: rgba(217, 119, 6, .30);
+    border-left-color: #D97706;
+}
+html[data-theme="winter"] .fb-admin-reply strong {
+    color: #B45309;
+}
+html[data-theme="winter"] .fb-admin-reply p {
+    color: #451A03;
+}
 html[data-theme="winter"] .fb-status-received {
     color: #FFFFFF;
     background: #1B6EC2;
