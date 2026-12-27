@@ -544,7 +544,7 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, rebuild: rebuild === true, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces,
     }));
 }
 

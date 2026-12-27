@@ -405,7 +405,7 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
 export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat): Set<HexId> {
     const d = state.pending[0];
     const targets = new Set<HexId>();
-    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "upgradeWorkshop", "faction", "palace", "dock", "shipPlace"].includes(d.kind)) return targets;
+    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "travelMark", "upgradeWorkshop", "faction", "palace", "dock", "shipPlace"].includes(d.kind)) return targets;
     // 船扩：帆船下水只能放在码头旁边的河流格上，而河流格不在 state.hexes 里（hexChoices 第一句拿不到格子就返回空），
     // 走下面的循环永远亮不起来，所以这里直接照着决策给的选项点亮框
     if (d.kind === "shipPlace") {

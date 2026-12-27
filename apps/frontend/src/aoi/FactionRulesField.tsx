@@ -132,7 +132,7 @@ export function communityPalacePicks(rules: Pick<FactionRules, "diyPalaces" | "d
 
 export function rulesToOptions(
     rules: FactionRules,
-): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "communityFactions" | "communityPalaces" | "excludedFactions" | "customFactions"> {
+): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "rebuild" | "communityFactions" | "communityPalaces" | "excludedFactions" | "customFactions"> {
     const community = communityPicks(rules);
     const palaces = communityPalacePicks(rules);
     const excluded = excludedPicks(rules);
