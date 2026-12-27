@@ -114,15 +114,15 @@ describe("GameRoom", () => {
         await expect(alice.request("start", { setupMode: "sets" })).rejects.toMatchObject({ reason: "already-started" });
     });
 
-    it("开局可以选用派系强化包、DIY 平衡版；不选就是官方版。DIY 平衡一个开关管两项（派系和创新板块、别的板块）", async () => {
+    it("开局默认常开派系强化包；DIY 平衡一个开关管两项（派系和创新板块、别的板块）", async () => {
         const first = await roomWith("Alice", "Bob");
         await first.clients[0].request("start", { setupMode: "sets", enhanced: true, diyBalance: true });
         const on = (await first.clients[0].request("sync")).state!.options;
         expect([on.enhanced, on.diyBalance, on.diyTiles]).toEqual([true, true, true]);
         const second = await roomWith("Carol", "Dave");
-        await second.clients[0].request("start", { setupMode: "sets" });
+        await second.clients[0].request("start", { setupMode: "sets", enhanced: false });
         const off = (await second.clients[0].request("sync")).state!.options;
-        expect([off.enhanced, off.diyBalance, off.diyTiles]).toEqual([false, false, false]);
+        expect([off.enhanced, off.diyBalance, off.diyTiles]).toEqual([true, false, false]);
     });
 
     it("DIY@洛瑞、DIY@pyc 两个开关：板块共用；开了 pyc 才逐个派系写 diyFactions；两个都开时照房主选的", async () => {

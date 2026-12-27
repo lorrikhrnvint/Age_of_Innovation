@@ -11,7 +11,7 @@ import { EDITIONS, setCodexEdition, useCodexEdition, type CodexEdition } from ".
 /**
  * #/codex/分类/组件：组件图鉴。上面是分类页签和搜索，下面是卡片网格；
  * 网址里带了组件就打开它的大图。卡片和大图的样式照开局工具（codex.css）。
- * 标题右边切换"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"：卡片换成那一套的说明和图，
+ * 标题右边切换"官方基础 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"：卡片换成那一套的说明和图，
  * "官方扩展"另外多出扩展的组件，"船扩"只看船扩的全部配件（船扩不是官方扩展，单独占一条）
  */
 export function CodexPage({ category, item }: { category: string | null; item: string | null }) {
@@ -136,7 +136,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     );
 }
 
-/** 官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间 */
+/** 官方基础 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间 */
 function EditionSwitch({ edition, only, onPick }: {
     edition: CodexEdition; only?: CodexEdition[]; onPick?: (e: CodexEdition) => void;
 }) {

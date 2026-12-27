@@ -391,7 +391,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const bots = this.botOptions();
             const options: SetupOptions = {
                 playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
-                enhanced: msg.enhanced === true, diyBalance: diy, diyTiles: diy, expansion, ships,
+                enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
                 ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
                 ...(diyFactions !== undefined ? { diyFactions } : {}),
                 ...(bots.length > 0 ? { bots } : {}),

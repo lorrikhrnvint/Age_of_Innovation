@@ -1,7 +1,7 @@
 // 组件图鉴的内容：每一类有哪些组件、叫什么、效果是什么、用哪张图。
 // 名字和效果都从引擎的内容表、labels.ts、describe.ts 来，不另记一份：引擎改了规则，图鉴跟着变。
 // 加一类：在 CATEGORIES 里加一项（图要先由 tools/assets/make_game_assets.py 生成到 game-assets/ 下）
-// 上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
+// 上面那排"官方基础 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
@@ -24,7 +24,7 @@ import {
     EXPANSION_PALACES, EXPANSION_TOKENS, FUTURIST_TILES, LIBELLAS_TILES,
 } from "./expansion.ts";
 
-/** 同一个组件在某一套里的样子（派系：强化包 / DIY@洛瑞 / DIY@pyc；板块：两套 DIY 用同一份）。没写的那几套用组件本身的 */
+/** 同一个组件在某一套里的样子（派系：DIY@洛瑞 / DIY@pyc；板块：两套 DIY 用同一份）。没写的那几套用组件本身的 */
 export interface CodexVersion {
     /** 这个版本的名字跟组件名不一样时填（创新板块两版有几块名字不同） */
     name?: string;
@@ -108,8 +108,8 @@ function factionLines(id: FactionId, rules: FactionRules) {
     return factionAbilityLines(id, { playerCount: 4, ...rules });
 }
 
-/** 只开"DIY@pyc"时的开局设置（和开局时写的一样）：pyc 改过的派系用 pyc 版 */
-const PYC_RULES: FactionRules = { diyBalance: true, diyTiles: true, diyFactions: diyFactionsOf({ luorui: false, pyc: true }) };
+/** 只开"DIY@pyc"时的开局设置（和开局时写的一样）：pyc 改过的派系用 pyc 版，其余含强化包 */
+const PYC_RULES: FactionRules = { enhanced: true, diyBalance: true, diyTiles: true, diyFactions: diyFactionsOf({ luorui: false, pyc: true }) };
 
 /** "DIY@pyc"那一套里这个派系的样子；这一套没改（或者还没做到）的派系没有，显示官方的 */
 function pycVersion(id: string): { pyc?: CodexVersion } {
@@ -123,12 +123,11 @@ function bothDiy(version: CodexVersion): { diy: CodexVersion; pyc: CodexVersion 
 }
 
 const factions: CodexItem[] = FACTION_IDS.map((id) => {
-    const official = factionLines(id, { enhanced: false, diyBalance: false });
+    const official = factionLines(id, { enhanced: true, diyBalance: false });
     return {
-        id, name: factionName(id), note: official.join("；"), lines: official, img: assetUrl("faction", id),
+        id, name: factionName(id), note: official.join("；"), lines: official, img: assetUrl(factionArt({ enhanced: true }, id), id),
         versions: {
-            enhanced: { img: assetUrl(factionArt({ enhanced: true }, id), id), lines: factionLines(id, { enhanced: true, diyBalance: false }) },
-            diy: { img: assetUrl("factionDiy", id), lines: factionLines(id, { enhanced: false, diyBalance: true }) },
+            diy: { img: assetUrl("factionDiy", id), lines: factionLines(id, { enhanced: true, diyBalance: true }) },
             ...pycVersion(id),
         },
     };

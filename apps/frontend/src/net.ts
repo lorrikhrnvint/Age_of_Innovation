@@ -538,7 +538,8 @@ export async function startGame(
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
 ) {
-    const { enhanced, diyBalance, diyPyc, expansion, ships } = rules;
+    const { diyBalance, diyPyc, expansion, ships } = rules;
+    const enhanced = true;
     const secondFinalScore = ships && rules.secondFinalScore === true;
     // 只在两个 DIY 开关都开时才有得选；记在浏览器里的选择可能有别的派系、旧的编号，只发两套都改了的那几个
     const diyPicks = diyBalance && diyPyc

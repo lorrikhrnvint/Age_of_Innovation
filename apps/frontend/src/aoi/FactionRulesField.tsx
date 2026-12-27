@@ -1,4 +1,4 @@
-// 开局设置里的开关：过去与未来扩展；派系强化包、DIY@洛瑞、DIY@pyc；自选官方派系；民间派系（都默认关）。本地试玩和联机房间的开局设置都用这一块
+// 开局设置里的开关：过去与未来扩展；DIY@洛瑞、DIY@pyc；自选官方派系；民间派系（默认关；派系强化包默认常开）。本地试玩和联机房间的开局设置都用这一块
 import { useEffect } from "react";
 import {
     diyBothFactionIds, diyFactionIds, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, palaceModule, registeredFactions, registeredPalaces,
@@ -11,7 +11,7 @@ import { DIY_SET_NAME, describeBundle, factionAbilityLines, palaceTitle } from "
 import { factionName, palaceName } from "./labels.ts";
 
 /** 能开能关的那几项 */
-type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "secondFinalScore" | "officialPick" | "community" | "diyPalaces";
+type SwitchKey = "diyBalance" | "diyPyc" | "expansion" | "ships" | "secondFinalScore" | "officialPick" | "community" | "diyPalaces";
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
 export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {
@@ -38,7 +38,7 @@ export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance"
 };
 
 export const OFFICIAL_RULES: FactionRules = {
-    enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false, secondFinalScore: false,
+    enhanced: true, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false, secondFinalScore: false,
     community: false, communityOff: [], customOn: [], officialPick: false, officialOff: [],
     diyPalaces: false, diyPalacesOff: [],
 };
@@ -142,7 +142,7 @@ export function rulesToOptions(
     const diyFactions = diyFactionsOf({ luorui: rules.diyBalance, pyc: rules.diyPyc, picks: rules.diyPicks })
         ?? (rules.ships && !rules.diyBalance ? {} : undefined);
     return {
-        enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy,
+        enhanced: true, diyBalance: diy, diyTiles: diy,
         // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）
         expansion: rules.expansion || rules.ships, ships: rules.ships,
         ...(rules.ships && rules.secondFinalScore ? { secondFinalScore: true } : {}),
@@ -225,7 +225,7 @@ function pycText(): string {
     const names = (ids: OfficialFactionId[]) => ids.map((id) => factionName(id)).join("、");
     return `照《DIY官方种族修改202612》，一共改 12 个派系，派系板换成这一套的图。现在做好了 ${done.length} 个：${names(done)}（能力看组件图鉴的“${DIY_SET_NAME.pyc}”那一套，或者开局选派系时把鼠标停在派系板上）`
         + (todo.length > 0 ? `；还没做的 ${todo.length} 个先按官方版算：${names(todo)}` : "")
-        + "。这一套没改的派系用官方版（开了强化包就是强化包版）";
+        + "。这一套没改的派系用官方版（默认含派系强化包）";
 }
 
 /** 两个 DIY 开关共用的板块、两个一起开时的规矩：不是开关，只在"开局设置说明"里各占一条 */
@@ -242,14 +242,9 @@ const DIY_NOTES: { name: string; text: string }[] = [
 
 const SWITCHES: Switch[] = [
     {
-        key: "enhanced",
-        name: "派系强化包",
-        text: "魔术师做能量行动 2、3 人局得 1 分，4、5 人局得 2 分；航海家在河边建工坊多 1 金币；鼹鼠挖隧道得 2 + 人数分",
-    },
-    {
         key: "diyBalance",
         name: DIY_SET_NAME.luorui,
-        text: "照开局工具（以前叫“DIY 平衡”）：除了发明家、哲学家，基础的 10 个派系都改了（开局资源、能力），派系板换成这一套的图；过去与未来扩展的机械人（书本行动付几本书得几分、学科前进几级，派系特殊行动做有人做过的书本行动或能量行动）、城市规划师（开局多 1 本书，组城时也可以改成把学校降成行会并得 1 分）也用这一版。和强化包一起开时，两边都改了的以 DIY 为准",
+        text: "照开局工具（以前叫“DIY 平衡”）：除了发明家、哲学家，基础的 10 个派系都改了（开局资源、能力），派系板换成这一套的图；过去与未来扩展的机械人（书本行动付几本书得几分、学科前进几级，派系特殊行动做有人做过的书本行动或能量行动）、城市规划师（开局多 1 本书，组城时也可以改成把学校降成行会并得 1 分）也用这一版",
     },
     {
         key: "diyPyc",
@@ -270,7 +265,7 @@ export function rulesHelp(): HelpSection[] {
     const palaces = registeredPalaces();
     return [
         { title: "扩展", items: [SHIPS, SECOND_FINAL_SCORE, EXPANSION] },
-        { title: "派系规则", note: "三个都不开，就是官方规则书和基础版创新板块", items: [...SWITCHES, ...DIY_NOTES] },
+        { title: "派系规则", note: "都不开时使用官方规则（默认含派系强化包）和基础版创新板块", items: [...SWITCHES, ...DIY_NOTES] },
         { title: "官方派系", items: [OFFICIAL_PICK] },
         ...(community.length === 0 ? [] : [{
             title: "民间派系",

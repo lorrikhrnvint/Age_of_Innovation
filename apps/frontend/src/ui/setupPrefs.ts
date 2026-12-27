@@ -47,7 +47,7 @@ function load(): SetupPrefs {
         mode: oneOf(raw.mode, ["sets", "draft", "draftAll"] as const, d.mode),
         reverse: raw.reverse === true,
         rules: {
-            enhanced: rules.enhanced === true, diyBalance: rules.diyBalance === true,
+            enhanced: true, diyBalance: rules.diyBalance === true,
             // 船扩绑在扩展上：存着"开着船扩、没开扩展"这种组合时，读出来把扩展补上（开关显示才不会自相矛盾）
             expansion: rules.expansion === true || rules.ships === true, ships: rules.ships === true,
             secondFinalScore: rules.ships === true && rules.secondFinalScore === true,
