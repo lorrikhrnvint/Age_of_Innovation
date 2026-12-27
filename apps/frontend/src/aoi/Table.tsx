@@ -453,47 +453,48 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const shipsOn = shipsOf(state);
     const stage = (
         <main className={shipsOn ? "stage stage-ships" : "stage"}>
-            <div className="map-wrap">
-                <MapBoard
-                    geo={geo} state={state} name={name}
-                    reach={showReach ? reach : []}
-                    targets={targets}
-                    selected={selected ?? menu.hex}
-                    onHexClick={onHexClick}
-                    shipPick={shipPick}
-                    shipHits={shipHits}
-                    shipPlaceTargets={myDecision?.kind === "shipPlace"}
-                    onShipClick={(ship) => {
-                        // 还没开始这次行动：点船就顺便开始（占主行动、面板下方盖叉）
-                        const start = legal.find((m) => m.t === "shipMoveStart");
-                        if (start !== undefined) send?.(start);
-                        setMenu({ ...NO_MENU, kind: "ship", ship });
-                        setSelected(null);
-                    }}
-                />
-                {/* 回合轨和行动格叠在地图贴图对应的位置上 */}
-                <RoundTrack state={state} />
-                <NeutralSlot state={state} />
-                <ActionRow
-                    state={state} actor={canAct && !passing ? actor : null} hexName={namer.hex} send={send}
-                    sendSeq={seq}
-                />
-                {selected !== null && (
-                    <HexPanel
-                        geo={geo} state={state} hex={selected} name={name}
-                        viewed={viewedPlayer ? viewed : me}
-                        actor={actor} send={send}
-                        onClose={() => setSelected(null)}
+            {/* 船扩：航运面板摆在地图左侧（与地图＋下方 3 个新增能量行动整体等高） */}
+            {shipsOn && <ShipPanel p={viewedPlayer} ownerName={viewedPlayer ? name(viewedPlayer.seat) : undefined} />}
+            <div className="map-col">
+                <div className="map-wrap">
+                    <MapBoard
+                        geo={geo} state={state} name={name}
+                        reach={showReach ? reach : []}
+                        targets={targets}
+                        selected={selected ?? menu.hex}
+                        onHexClick={onHexClick}
+                        shipPick={shipPick}
+                        shipHits={shipHits}
+                        shipPlaceTargets={myDecision?.kind === "shipPlace"}
+                        onShipClick={(ship) => {
+                            // 还没开始这次行动：点船就顺便开始（占主行动、面板下方盖叉）
+                            const start = legal.find((m) => m.t === "shipMoveStart");
+                            if (start !== undefined) send?.(start);
+                            setMenu({ ...NO_MENU, kind: "ship", ship });
+                            setSelected(null);
+                        }}
                     />
+                    {/* 回合轨和行动格叠在地图贴图对应的位置上 */}
+                    <RoundTrack state={state} />
+                    <NeutralSlot state={state} />
+                    <ActionRow
+                        state={state} actor={canAct && !passing ? actor : null} hexName={namer.hex} send={send}
+                        sendSeq={seq}
+                    />
+                    {selected !== null && (
+                        <HexPanel
+                            geo={geo} state={state} hex={selected} name={name}
+                            viewed={viewedPlayer ? viewed : me}
+                            actor={actor} send={send}
+                            onClose={() => setSelected(null)}
+                        />
+                    )}
+                </div>
+                {/* 船扩：3 个新增 4 能量行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
+                {shipsOn && (
+                    <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
                 )}
             </div>
-            {/* 船扩：航运面板放大放到地图和右侧学科栏中间，3 个新增 4 能量行动缩到和基础能量行动一样大放在航运面板下面，总高与地图对齐 */}
-            {shipsOn && (
-                <div className="ship-dock-col">
-                    <ShipPanel p={viewedPlayer} ownerName={viewedPlayer ? name(viewedPlayer.seat) : undefined} />
-                    <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
-                </div>
-            )}
         </main>
     );
 

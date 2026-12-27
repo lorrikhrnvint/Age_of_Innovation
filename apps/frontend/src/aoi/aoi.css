@@ -328,9 +328,12 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .log ul li::before { content: "– "; }
 @keyframes log-in { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
 
-/* ---------- 中间：地图 +（船扩）航运列 ----------
-   地图（连下面一排行动格）宽高比 1.538：按格子能放下的最大尺寸摆，不滚动。
-   船扩时航运面板 + 3 个新增 4 能量行动并排摆在地图右侧（地图和学科栏之间），总高度和地图一样高 */
+/* ---------- 中间：（船扩）航运面板在左 + 地图（含下方靠右对齐的 3 个新增 4 能量行动） ----------
+   基础局地图宽高比 1.538：按格子能放下的最大尺寸摆，不滚动。
+   船扩局：
+     - 地图高 Hm = 0.9058 * H，下方 3 个新增 4 能量行动高 He = 0.092 * Hm = 0.0833 * H（与地图底部 6 个基础能量行动等高），缝 0.0109 * H → 右列总高 = H
+     - 航运面板摆在地图左侧、与右列整体等高 H，宽 Ws = (827/2102) * H = 0.3934 * H
+     - 总宽高比 = 0.3934 + 0.9058 * 1.538 = 1.7865 */
 .stage {
     grid-area: stage; min-width: 0; min-height: 0;
     display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px;
@@ -339,26 +342,26 @@ body:has(.aoi-root.table) { overflow: hidden; }
     --stage-h: min(100cqh, calc(100cqw / var(--map-ratio)));
 }
 .stage.stage-ships {
-    /* 3 个新增 4 能量行动条（2302:427）按基础能量行动同高（0.092 * H）算出的宽度 = 0.496 * H */
-    --ship-col-ratio: 0.496;
-    --stage-h: min(100cqh, calc((100cqw - 10px) / (var(--map-ratio) + var(--ship-col-ratio))));
+    --stage-ships-ratio: 1.7865;
+    --stage-h: min(100cqh, calc((100cqw - 10px) / var(--stage-ships-ratio)));
 }
-.ship-dock-col {
+.map-col {
     flex: none;
-    height: var(--stage-h);
-    width: calc(var(--stage-h) * var(--ship-col-ratio));
-    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-    gap: calc(var(--stage-h) * 0.014);
+    display: flex; flex-direction: column; align-items: flex-end;
+    gap: 0;
 }
-/* 桌面端与平板/横屏下透明穿透，保持 .ships-panel 直接受 .ship-dock-col 布局控制；竖屏手机端转为两栏卡片 */
+.stage.stage-ships .map-col {
+    gap: calc(var(--stage-h) * 0.0109);
+}
+/* 桌面端与平板/横屏下透明穿透，保持 .ships-panel 直接参与 .stage 横排；竖屏手机端转为两栏卡片 */
 .ships-dock-card { display: contents; }
 .ships-mobile-meta { display: none; }
-/* 船厂面板：放大摆在地图和学科栏中间，和下面 3 个新增能量行动加起来和地图等高。
+/* 船厂面板：摆在地图左侧、高度与地图＋下方新增能量行动总高一致。
    自身当尺寸容器，里面的小牌字号用 cqh 写，面板放大缩小时字跟着一起变 */
 .ships-panel { position: relative; height: 100%; min-height: 0; flex: none; aspect-ratio: 827 / 2102; border-radius: 10px; overflow: hidden; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); container-type: size; }
-.ship-dock-col .ships-panel {
-    height: calc(var(--stage-h) * 0.894);
-    width: calc(var(--stage-h) * 0.894 * 827 / 2102);
+.stage.stage-ships .ships-panel {
+    height: var(--stage-h);
+    width: calc(var(--stage-h) * 827 / 2102);
 }
 .ships-panel-img { display: block; width: 100%; height: 100%; object-fit: fill; }
 .ships-panel-missing { display: none; }
@@ -485,6 +488,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
 /* 4 箱那一格拆成左右两半（左：拿 1 艘帆船；右：拿掉船只移动上的叉） */
 .ship-hot-half { border-radius: 7px; }
 .map-wrap { position: relative; flex: none; width: calc(var(--stage-h) * var(--map-ratio)); }
+.stage.stage-ships .map-wrap { width: calc(var(--stage-h) * 0.9058 * var(--map-ratio)); }
 .mapboard { display: block; width: 100%; height: auto; border-radius: 10px; filter: drop-shadow(0 18px 36px rgba(0, 0, 0, .55)); }
 .hex-cell { cursor: pointer; }
 .hex-cell:hover image { filter: brightness(1.15) saturate(1.1); }
@@ -603,12 +607,12 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .track-step:focus-visible { outline: none; }
 .slot-x { position: absolute; width: 40%; right: 7%; top: 50%; transform: translateY(-50%); }
 
-/* 船扩：航运面板下面那一排 3 个新增 4 能量行动（ExtraActions.tsx），高度与地图底部的 6 个基础能量行动对齐（0.092 * H） */
+/* 船扩：地图下方靠右对齐的 3 个新增 4 能量行动（ExtraActions.tsx），高度与地图底部的 6 个基础能量行动一致（0.092 * Hm = 0.0833 * H） */
 .extrarow {
     flex: none;
-    height: calc(var(--stage-h) * 0.092);
-    width: calc(var(--stage-h) * 0.092 * 2302 / 427);
-    display: flex; align-items: center; justify-content: center;
+    height: calc(var(--stage-h) * 0.0833);
+    width: calc(var(--stage-h) * 0.0833 * 2302 / 427);
+    display: flex; align-items: center; justify-content: flex-end;
 }
 /* 一条板件图；宽度跟着图片比例走（2302 : 427），三个透明热区按百分比盖在上面 */
 .extrarow .extra-board { position: relative; width: 100%; height: 100%; display: flex; align-items: center; }
@@ -1612,19 +1616,20 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 
 /* 地图：撑满屏宽，按宽度缩放（桌面上是按格子大小算的，这里没有固定高度） */
 .table-mobile .stage { display: flex; flex-direction: column; gap: 8px; container-type: normal; }
-.table-mobile .map-wrap { width: 100%; height: auto; aspect-ratio: auto; }
-/* 竖屏手机版（< 640px）：3 个新增 4 能量行动紧贴地图下方（与地图底部 6 个基础能量行动呼应），
+.table-mobile .map-col { order: -1; width: 100%; align-items: flex-end; gap: 6px; }
+.table-mobile .map-wrap,
+.table-mobile .stage.stage-ships .map-wrap { width: 100%; height: auto; aspect-ratio: auto; }
+/* 竖屏手机版（< 640px）：地图在上、3 个新增 4 能量行动紧贴地图下方靠右对齐，
    下方航运面板与右侧信息/快捷操作栏组成两栏卡片，避免细长面板占满整屏且解决触屏无悬停提示的问题 */
-.table-mobile .ship-dock-col { width: 100%; height: auto; gap: 8px; justify-content: flex-start; }
-.table-mobile .ship-dock-col .extrarow {
-    order: -1; width: min(520px, 100%); height: auto; aspect-ratio: 2302 / 427; margin: 0 auto;
+.table-mobile .extrarow {
+    width: min(420px, 100%); height: auto; aspect-ratio: 2302 / 427; margin-left: auto;
 }
 .table-mobile .ships-dock-card {
     display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 10px;
     width: 100%; padding: 8px;
     background: var(--glass); border: 1px solid var(--line); border-radius: var(--radius);
 }
-.table-mobile .ship-dock-col .ships-panel {
+.table-mobile .stage.stage-ships .ships-panel {
     --m-ship-w: clamp(142px, 46vw, 216px);
     width: var(--m-ship-w);
     height: calc(var(--m-ship-w) * 2102 / 827);
@@ -1650,32 +1655,28 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .ship-move-hot:not(:disabled) {
     box-shadow: inset 0 0 0 2px rgba(255, 241, 208, .55);
 }
-/* 平板竖屏 / 手机横屏（>= 640px）：地图与航运面板+3个新增能量行动恢复左右并排、等高对齐（同桌面端比例） */
+/* 平板竖屏 / 手机横屏（>= 640px）：恢复航运面板在左、地图与下方靠右 3 个新增能量行动在右（同桌面端比例） */
 @media (min-width: 640px) {
     .table-mobile .stage.stage-ships {
         flex-direction: row; align-items: flex-start; justify-content: center; gap: 8px;
         container-type: inline-size;
-        --stage-h: calc((100cqw - 8px) / (var(--map-ratio) + var(--ship-col-ratio)));
+        --stage-h: calc((100cqw - 8px) / var(--stage-ships-ratio));
     }
-    .table-mobile .stage.stage-ships .map-wrap { width: calc(var(--stage-h) * var(--map-ratio)); }
-    .table-mobile .stage.stage-ships .ship-dock-col {
-        width: calc(var(--stage-h) * var(--ship-col-ratio));
-        height: var(--stage-h);
-        justify-content: space-between;
-        gap: calc(var(--stage-h) * 0.014);
+    .table-mobile .stage.stage-ships .map-col {
+        order: 0; width: auto; gap: calc(var(--stage-h) * 0.0109);
     }
+    .table-mobile .stage.stage-ships .map-wrap { width: calc(var(--stage-h) * 0.9058 * var(--map-ratio)); }
     .table-mobile .stage.stage-ships .ships-dock-card { display: contents; }
     .table-mobile .stage.stage-ships .ships-mobile-meta { display: none; }
     .table-mobile .stage.stage-ships .ships-panel {
-        height: calc(var(--stage-h) * 0.894);
-        width: calc(var(--stage-h) * 0.894 * 827 / 2102);
+        height: var(--stage-h);
+        width: calc(var(--stage-h) * 827 / 2102);
     }
     .table-mobile .stage.stage-ships .extrarow {
-        order: 0;
-        height: calc(var(--stage-h) * 0.092);
-        width: calc(var(--stage-h) * 0.092 * 2302 / 427);
+        height: calc(var(--stage-h) * 0.0833);
+        width: calc(var(--stage-h) * 0.0833 * 2302 / 427);
         aspect-ratio: auto;
-        margin: 0;
+        margin-left: auto;
     }
 }
 @media (max-height: 500px) {
