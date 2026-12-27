@@ -11,7 +11,7 @@ import { DIY_SET_NAME, describeBundle, factionAbilityLines, palaceTitle } from "
 import { factionName, palaceName } from "./labels.ts";
 
 /** 能开能关的那几项 */
-type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "officialPick" | "community" | "diyPalaces";
+type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "rebuild" | "officialPick" | "community" | "diyPalaces";
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
 export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {

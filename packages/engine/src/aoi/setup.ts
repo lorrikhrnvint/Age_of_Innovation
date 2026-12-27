@@ -27,7 +27,7 @@ import { isFuturistSetup } from "./futurist.js";
 import { initialHexes, parseMap } from "./map.js";
 import { addBundles, gainResources } from "./resources.js";
 import { randomInt, seedFromString, shuffle } from "./rng.js";
-import { expansionEnabled, shipsEnabled, shipsOf } from "./rules.js";
+import { expansionEnabled, rebuildEnabled, shipsEnabled, shipsOf } from "./rules.js";
 import { neutralFaction, startingScholarSpaces } from "./twoPlayer.js";
 import { drawShipSkills, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_IDS } from "./shipSkills.js";
 import {
@@ -215,8 +215,11 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 重放老存档时按当时的池子洗，摆出来的和当时一样
     const shipInnovationPool = contractVersion >= 81 ? SHIP_INNOVATION_IDS : SHIP_INNOVATION_IDS_LEGACY;
     const innovationPool = expansion ? [...INNOVATION_IDS, ...EXPANSION_INNOVATION_IDS] : [...INNOVATION_IDS];
+    // 拆城与重建（自制）：开了这一项才把 27~35 这 9 块并进池子；
+    // 没开的时候池子和以前一模一样（take 的取值不变，同一个种子开出来的局不会变）
+    const pooled = contractVersion >= 68 && ships ? [...innovationPool, ...shipInnovationPool] : innovationPool;
     const innovationDisplay = layInnovations(
-        take(contractVersion >= 68 && ships ? [...innovationPool, ...shipInnovationPool] : innovationPool), n,
+        take(rebuildEnabled(options) ? [...pooled, ...REBUILD_INNOVATION_IDS] : pooled), n,
     );
     // 双人局再抽一块区域计分板块，摆好中立派系（twoPlayer.ts）。放在最后抽，3~5 人局开出来的和以前一样
     const neutral = n === 2 ? neutralFaction(take(AREA_SCORE_TILES)[0], roundScores) : null;

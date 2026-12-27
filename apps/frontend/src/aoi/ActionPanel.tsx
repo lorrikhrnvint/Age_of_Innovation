@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, swapTowerOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -11,7 +11,7 @@ import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
 import { PowerIcon } from "./icons.tsx";
-import { DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
+import { CITY_TILE_LABEL, DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
 interface Props {

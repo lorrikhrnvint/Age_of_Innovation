@@ -285,8 +285,9 @@ describe("一直生效的效果", () => {
         const seat = seatOf(game, "plains");
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "05" })?.income).toEqual({ ships: 2 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "09" })?.income).toEqual({ books: 1 });
-        // 10 号牌面也印着"收入阶段拿 1 本任意颜色的书"，和 09 一样
-        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.income).toEqual({ books: 1 });
+        // 10 号牌面按服务器这套：建好船厂拿"任选学科前进 1 级"，收入阶段不再给书（09 给书）
+        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.income).toBeUndefined();
+        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.oneTime).toEqual({ levels: 1 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "01" })?.income).toBeUndefined();
     });
     it("03：每次贸易多拿 1 箱（取的就是这个值）", () => {
