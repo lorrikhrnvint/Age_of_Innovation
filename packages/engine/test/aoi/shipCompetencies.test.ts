@@ -131,8 +131,8 @@ describe("用船抵费以后：-1 分换 1 个箱子（交易点）", () => {
         expect(after.players[seat].boxes).toBe(15);
     });
 
-    it("71 版以前的老存档：不排这个决策（保证老对局重放不串）", () => {
-        const old: GameState = { ...turnOf({ ...base, pending: [] }, seat), contractVersion: 70 };
+    it("72 版以前的老存档：不排这个决策（保证老对局重放不串）", () => {
+        const old: GameState = { ...turnOf({ ...base, pending: [] }, seat), contractVersion: 71 };
         const s = withPlayer(old, seat, { shipPos: { 0: riverNear }, ships: 2 });
         const terrain = s.players[seat].homeTerrain;
         const ready: GameState = { ...s, hexes: { ...s.hexes, [coastal]: { ...s.hexes[coastal], terrain, structure: null } } };

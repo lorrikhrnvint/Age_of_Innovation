@@ -1,6 +1,6 @@
 import "./aoi.css";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { decisionRun, getLegalMoves, shipReach, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
+import { decisionRun, getLegalMoves, shipReach, shipsOf, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
 import { HEX_KINDS, NO_MENU, innovationTiles, menuTargets, type MenuState } from "./actionMenu.ts";
 import { ActionPanel, StatusLine } from "./ActionPanel.tsx";
 import { ActionRow } from "./ActionRow.tsx";
@@ -25,8 +25,10 @@ import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } fr
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
+import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
+import { TableThemeButton } from "../app/WinterTheme.tsx";
 
 /** 右边公共版图的几页 */
 type PublicTab = "science" | "display" | "supply";
@@ -314,6 +316,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         seat: myTurn && !passing ? actor : null,
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
+        pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
         occupiedPower: myTurn && !passing && actor !== null ? powerPlans(state, actor).filter((p) => p.move.occupied === true) : [],
         // 机械人（DIY）：有人做过、现在付得起的书本行动（legal 里写了 occupied 的）
         occupiedBooks: myTurn && !passing ? [...new Set(legal.flatMap((m) => (m.t === "bookAction" && m.occupied === true ? [m.id] : [])))] : [],
@@ -348,6 +351,11 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
 
     const onHexClick = (id: HexId) => {
+        // 帆船下水：点亮框的河流格就直接把这艘船放下去
+        if (myDecision?.kind === "shipPlace" && myDecision.options.includes(id) && send) {
+            send({ t: "decide", id: myDecision.id, choice: { kind: "shipPlace", hex: id } });
+            return;
+        }
         // 免费升行会：点一个亮框的工坊就做
         if (bookPick !== null && bookHexes.includes(id) && send) {
             send({ ...bookPick, hex: id });
@@ -370,9 +378,10 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                 return;
             }
         }
-        // 派系行动（民间派系）：这一格只对着一种选法就直接做；有几种的照下面，列出来再选
-        if (menu.kind === "faction" && menuHexes.includes(id) && send && actor !== null) {
-            const here = hexChoices(state, actor, id).filter((c) => c.move.t === "factionAction" && c.error === null);
+        // 派系行动（民间派系）与宫殿行动（DIY 宫殿）：这一格只对着一种选法就直接做；有几种的照下面，列出来再选
+        if ((menu.kind === "faction" || menu.kind === "palace") && menuHexes.includes(id) && send && actor !== null) {
+            const targetType = menu.kind === "faction" ? "factionAction" : "palaceAction";
+            const here = hexChoices(state, actor, id).filter((c) => c.move.t === targetType && c.error === null);
             if (here.length === 1) {
                 send(here[0].move);
                 return;
@@ -388,11 +397,11 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                 return;
             }
         }
-        // 行动列表正在选格子：点亮框格子就是选它；点别的格子照常打开格子卡片
+        // 行动列表正在选格子：点亮框格子就是选它；点别的陆地格照常打开格子卡片（河流格不在 state.hexes 里，不打开）
         if (menuHexes.includes(id)) {
             setMenu({ ...NO_MENU, kind: menu.kind, hex: id });
             setSelected(null);
-        } else {
+        } else if (state.hexes[id] !== undefined) {
             setSelected(id === selected ? null : id);
         }
     };
@@ -404,12 +413,11 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             <StatusLine state={state} actor={actor} name={name} send={send} last={log ? lastTurnText(log, state, namer) : null} />
             <div className="topbar-tools">
                 {tools}
-                {(more || lobbyLink) && (
-                    <span className="topbar-more">
-                        {more}
-                        {lobbyLink && <a className="btn btn-quiet" href="#/">回首页</a>}
-                    </span>
-                )}
+                <span className="topbar-more">
+                    <TableThemeButton />
+                    {more}
+                    {lobbyLink && <a className="btn btn-quiet" href="#/">回首页</a>}
+                </span>
             </div>
         </header>
     );
@@ -442,45 +450,51 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
+    const shipsOn = shipsOf(state);
     const stage = (
-        <main className="stage">
-            <div className="map-wrap">
-                <MapBoard
-                    geo={geo} state={state} name={name}
-                    reach={showReach ? reach : []}
-                    targets={targets}
-                    selected={selected ?? menu.hex}
-                    onHexClick={onHexClick}
-                    shipPick={shipPick}
-                    shipHits={shipHits}
-                    shipPlaceTargets={d !== undefined && d.kind === "shipPlace"}
-                    onShipClick={(ship) => {
-                        // 还没开始这次行动：点船就顺便开始（占主行动、面板下方盖叉）
-                        const start = legal.find((m) => m.t === "shipMoveStart");
-                        if (start !== undefined) send?.(start);
-                        setMenu({ ...NO_MENU, kind: "ship", ship });
-                        setSelected(null);
-                    }}
-                />
-                {/* 回合轨和行动格叠在地图贴图对应的位置上 */}
-                <RoundTrack state={state} />
-                <NeutralSlot state={state} />
-                <ActionRow
-                    state={state} actor={canAct && !passing ? actor : null} hexName={namer.hex} send={send}
-                    sendSeq={seq}
-                />
-                {selected !== null && (
-                    <HexPanel
-                        geo={geo} state={state} hex={selected} name={name}
-                        viewed={viewedPlayer ? viewed : me}
-                        actor={actor} send={send}
-                        onClose={() => setSelected(null)}
+        <main className={shipsOn ? "stage stage-ships" : "stage"}>
+            {/* 船扩：航运面板摆在地图左侧（与地图＋下方 3 个新增能量行动整体等高） */}
+            {shipsOn && <ShipPanel p={viewedPlayer} ownerName={viewedPlayer ? name(viewedPlayer.seat) : undefined} />}
+            <div className="map-col">
+                <div className="map-wrap">
+                    <MapBoard
+                        geo={geo} state={state} name={name}
+                        reach={showReach ? reach : []}
+                        targets={targets}
+                        selected={selected ?? menu.hex}
+                        onHexClick={onHexClick}
+                        shipPick={shipPick}
+                        shipHits={shipHits}
+                        shipPlaceTargets={myDecision?.kind === "shipPlace"}
+                        onShipClick={(ship) => {
+                            // 还没开始这次行动：点船就顺便开始（占主行动、面板下方盖叉）
+                            const start = legal.find((m) => m.t === "shipMoveStart");
+                            if (start !== undefined) send?.(start);
+                            setMenu({ ...NO_MENU, kind: "ship", ship });
+                            setSelected(null);
+                        }}
                     />
+                    {/* 回合轨和行动格叠在地图贴图对应的位置上 */}
+                    <RoundTrack state={state} />
+                    <NeutralSlot state={state} />
+                    <ActionRow
+                        state={state} actor={canAct && !passing ? actor : null} hexName={namer.hex} send={send}
+                        sendSeq={seq}
+                    />
+                    {selected !== null && (
+                        <HexPanel
+                            geo={geo} state={state} hex={selected} name={name}
+                            viewed={viewedPlayer ? viewed : me}
+                            actor={actor} send={send}
+                            onClose={() => setSelected(null)}
+                        />
+                    )}
+                </div>
+                {/* 船扩：3 个新增 4 能量行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
+                {shipsOn && (
+                    <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
                 )}
             </div>
-            {/* 船扩：主版图下面那一排新的公共行动（4 能量一块，和版图上的能动格一个规则）。没开船扩的局没有这一条 */}
-            {state.options.ships !== false
-                && <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />}
         </main>
     );
 
@@ -513,7 +527,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     {/* 船扩：能力板块展示板下面还贴着一块额外底版（4 格），紧挨着放 */}
                     <ExtraCompetencyBoard
                         state={state} name={name}
-                        choosing={myDecision?.kind === "competency" ? { id: myDecision.id, options: myDecision.options } : null}
+                        choosing={myDecision?.kind === "competency" ? { id: myDecision.id, options: myDecision.options, extra: myDecision.extra, plain: myDecision.plain } : null}
                         send={send}
                     />
                 </div>

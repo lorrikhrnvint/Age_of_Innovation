@@ -156,7 +156,7 @@ describe("玩家反馈与管理员反馈表", () => {
         expect((await call("POST", "/api/admin/feedback/f-notexists0", { status: "resolved", adminNote: "" }, as.boss)).status).toBe(404);
     });
 
-    it("玩家可查看「我的反馈」、拉取本人截图，并在管理员更新反馈状态时收到未读提示且打开后清零", async () => {
+    it("玩家可在「我的反馈」看到管理员备注留言，状态或备注更新时收到未读提醒且打开后清零", async () => {
         const { as, call } = await serve();
 
         // 未登录不可访问我的反馈
@@ -171,28 +171,38 @@ describe("玩家反馈与管理员反馈表", () => {
         }, as.player)).data as unknown as FeedbackSubmitted).feedback;
         await call("POST", "/api/feedback", { source: "首页", content: "别人的反馈" }, as.other);
 
-        // 刚提交时未读更新为 0；我的反馈只看得到自己的、不含管理员内部备注
+        // 刚提交时未读更新为 0；我的反馈只看得到自己的，且包含 adminNote 字段
         expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(0);
         const mine0 = ((await call("GET", "/api/feedback/mine", undefined, as.player)).data as unknown as MyFeedbackList).feedbacks;
         expect(mine0).toHaveLength(1);
-        expect(mine0[0]).toMatchObject({ id: f1.id, status: "received", unseen: false, hasImage: true });
-        expect("adminNote" in mine0[0]).toBe(false);
+        expect(mine0[0]).toMatchObject({ id: f1.id, status: "received", adminNote: "", unseen: false, hasImage: true });
 
         // 本人可读自己的附图，别人读不到（404）
         expect((await call("GET", `/api/feedback/${f1.id}/image`, undefined, as.player)).status).toBe(200);
         expect((await call("GET", `/api/feedback/${f1.id}/image`, undefined, as.other)).status).toBe(404);
 
-        // 管理员仅改内部备注、不改状态：不触发玩家未读提醒
-        await call("POST", `/api/admin/feedback/${f1.id}`, { status: "received", adminNote: "内部排查中" }, as.boss);
+        // 管理员仅添加备注留言、不改状态：玩家同样收到未读提醒，且能在「我的反馈」看到该留言
+        await call("POST", `/api/admin/feedback/${f1.id}`, { status: "received", adminNote: "正在排查手机端缩放卡顿" }, as.boss);
+        expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(1);
+        const mineNote = ((await call("GET", "/api/feedback/mine", undefined, as.player)).data as unknown as MyFeedbackList).feedbacks;
+        expect(mineNote[0]).toMatchObject({ id: f1.id, status: "received", adminNote: "正在排查手机端缩放卡顿", unseen: true });
+
+        // 玩家打开「我的反馈」标为已读后，未读数清零
+        const seen0 = await call("POST", "/api/feedback/mine/seen", { ids: [f1.id] }, as.player);
+        expect(seen0.status).toBe(200);
+        expect((seen0.data as unknown as FeedbackUnseen).count).toBe(0);
+
+        // 管理员原样保存（状态和备注均未变）：不重复打扰玩家
+        await call("POST", `/api/admin/feedback/${f1.id}`, { status: "received", adminNote: "正在排查手机端缩放卡顿" }, as.boss);
         expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(0);
 
-        // 管理员把状态改为「已挂起」：玩家收到 1 条状态更新提醒
+        // 管理员把状态改为「已挂起」并更新备注：玩家再次收到 1 条未读提醒
         await call("POST", `/api/admin/feedback/${f1.id}`, { status: "pending", adminNote: "等下版本优化" }, as.boss);
         expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(1);
         const mine1 = ((await call("GET", "/api/feedback/mine", undefined, as.player)).data as unknown as MyFeedbackList).feedbacks;
-        expect(mine1[0]).toMatchObject({ id: f1.id, status: "pending", unseen: true });
+        expect(mine1[0]).toMatchObject({ id: f1.id, status: "pending", adminNote: "等下版本优化", unseen: true });
 
-        // 玩家打开「我的反馈」标为已读后，未读数清零
+        // 玩家标为已读后清零
         const seen = await call("POST", "/api/feedback/mine/seen", { ids: [f1.id] }, as.player);
         expect(seen.status).toBe(200);
         expect((seen.data as unknown as FeedbackUnseen).count).toBe(0);
@@ -201,5 +211,45 @@ describe("玩家反馈与管理员反馈表", () => {
         // 管理员后续再改成「已处理」：玩家再次收到提醒
         await call("POST", `/api/admin/feedback/${f1.id}`, { status: "resolved", adminNote: "已修复上线" }, as.boss);
         expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(1);
+        const mine2 = ((await call("GET", "/api/feedback/mine", undefined, as.player)).data as unknown as MyFeedbackList).feedbacks;
+        expect(mine2[0]).toMatchObject({ id: f1.id, status: "resolved", adminNote: "已修复上线", unseen: true });
+    });
+
+    it("管理员反馈表对新提交的反馈有未读计数与标记，查看或处理后清零，且权限受控", async () => {
+        const { as, call } = await serve();
+
+        // 普通玩家与游客无权查询或清除管理员未读数
+        expect((await call("GET", "/api/admin/feedback/unseen", undefined, as.guest)).status).toBe(401);
+        expect((await call("GET", "/api/admin/feedback/unseen", undefined, as.player)).status).toBe(403);
+        expect((await call("POST", "/api/admin/feedback/seen", {}, as.player)).status).toBe(403);
+
+        // 初始未读为 0
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(0);
+
+        // 登录玩家与游客各提交一条反馈：提交响应不暴露 adminUnseen（为 false），管理员未读变为 2
+        const f1 = ((await call("POST", "/api/feedback", { source: "首页", content: "第一条反馈" }, as.player)).data as unknown as FeedbackSubmitted).feedback;
+        const f2 = ((await call("POST", "/api/feedback", { source: "规则速查", content: "第二条游客反馈" }, as.guest)).data as unknown as FeedbackSubmitted).feedback;
+        expect(f1.adminUnseen).toBe(false);
+        expect(f2.adminUnseen).toBe(false);
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(2);
+
+        // 管理员拉取反馈表，两条均带 adminUnseen: true
+        const list0 = ((await call("GET", "/api/admin/feedback", undefined, as.boss)).data as unknown as FeedbackList).feedbacks;
+        expect(list0.find((x) => x.id === f1.id)?.adminUnseen).toBe(true);
+        expect(list0.find((x) => x.id === f2.id)?.adminUnseen).toBe(true);
+
+        // 管理员直接处理其中一条，该条自动标为已看，剩余未读为 1
+        await call("POST", `/api/admin/feedback/${f1.id}`, { status: "pending", adminNote: "收到，记录跟进" }, as.boss);
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(1);
+
+        // 管理员打开反馈表按 id 标为已看后，未读清零
+        const seen = await call("POST", "/api/admin/feedback/seen", { ids: [f2.id] }, as.boss);
+        expect(seen.status).toBe(200);
+        expect((seen.data as unknown as FeedbackUnseen).count).toBe(0);
+        const list1 = ((await call("GET", "/api/admin/feedback", undefined, as.boss)).data as unknown as FeedbackList).feedbacks;
+        expect(list1.every((x) => !x.adminUnseen)).toBe(true);
+
+        // 非法 ids 校验
+        expect((await call("POST", "/api/admin/feedback/seen", { ids: [""] }, as.boss)).status).toBe(400);
     });
 });

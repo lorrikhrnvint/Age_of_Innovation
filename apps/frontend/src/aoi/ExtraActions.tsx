@@ -1,5 +1,5 @@
 import {
-    canGetShip, dockRiverHexes, POWER_ACTION_COST, powerActionCost, shipSlots,
+    canGetShip, dockRiverHexes, POWER_ACTION_COST, powerActionCost, shipSlots, validateMove,
     type GameState, type Move, type PowerActionId, type Seat,
 } from "@aoi/engine/aoi";
 import type { CSSProperties } from "react";
@@ -36,9 +36,11 @@ interface Props {
  */
 export function ExtraActions({ state, actor, send, sendSeq }: Props) {
     const plans = actor !== null ? powerPlans(state, actor) : [];
-    /** 这个公共行动现在能做的那种做法（先付能量；不做"派系特殊行动"和"用金币付"那两种） */
+    /** 这个公共行动现在能做的做法：优先不带派系特殊行动的能量付法，其次魔术师/机械人重复踩格（occupied），最后通灵者 pyc 金币付法 */
     const plan = (id: PowerActionId) => plans.find((p) => p.move.id === id && p.move.pay === undefined && p.move.occupied !== true)
-        ?? plans.find((p) => p.move.id === id && p.move.pay === undefined);
+        ?? plans.find((p) => p.move.id === id && p.move.pay === undefined)
+        ?? plans.find((p) => p.move.id === id && p.move.pay === "coins" && p.move.occupied !== true)
+        ?? plans.find((p) => p.move.id === id && p.move.pay === "coins");
     /** 花几个能量（魔术师少 1 个） */
     const cost = (id: PowerActionId) => (actor === null ? POWER_ACTION_COST[id] : powerActionCost(state, actor, id).power);
     /**
@@ -85,11 +87,20 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                 <Art kind="powerAction" id="extraPublic" alt="额外公共行动：花 4 点能量建一座桥 / 获得 1 艘帆船 / 做一次船只移动" />
                 {EXTRA_POWER_ACTIONS.map((id) => {
                     const used = state.board.powerActionsUsed.includes(id);
-                    const p = used ? undefined : plan(id);
-                    const ok = p !== undefined && (send !== undefined || sendSeq !== undefined);
+                    const p = plan(id);
+                    const unlockMove: Move = { t: "unlock", space: { kind: "power", id } };
+                    const canUnlock = used && p === undefined && actor !== null && send !== undefined && validateMove(state, actor, unlockMove) === null;
+                    const ok = (p !== undefined && (send !== undefined || sendSeq !== undefined)) || canUnlock;
                     // 碗 III 不够、先牺牲几次能量就够：和版图上的能量行动一样，右上角标"−n"
                     const times = p?.times ?? 0;
                     const slot = EXTRA_SLOT[id];
+                    const title = canUnlock
+                        ? `${POWER_ACTION_LABEL[id]}（本轮已用：点一下花 1 个解锁拿掉叉）`
+                        : p?.move.occupied === true
+                            ? `${hint(id)}\n（派系特殊行动：这一格已经有人做过也能做）`
+                            : p?.move.pay === "coins"
+                                ? `付 ${cost(id)} 金币：${POWER_ACTION_LABEL[id]}`
+                                : hint(id);
                     return (
                         <button
                             key={id}
@@ -97,16 +108,20 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                             className={"extra-slot" + (ok ? " extra-ready" : "")}
                             disabled={!ok}
                             aria-label={POWER_ACTION_LABEL[id]}
-                            title={hint(id)}
+                            title={title}
                             style={{ left: `${slot.left}%`, width: `${slot.width}%`, "--x": `${slot.x}%` } as CSSProperties}
                             onClick={() => {
+                                if (canUnlock) {
+                                    send?.(unlockMove);
+                                    return;
+                                }
                                 if (p === undefined) return;
                                 if (p.times > 0) sendSeq?.(p.plan);
                                 else send?.(p.move);
                             }}
                         >
                             {used && <Art kind="marker" id="x" alt="本轮已用" className="extra-x" />}
-                            {ok && times > 0 && <span className="slot-badge">{`−${times}`}</span>}
+                            {ok && p !== undefined && times > 0 && <span className="slot-badge">{`−${times}`}</span>}
                         </button>
                     );
                 })}

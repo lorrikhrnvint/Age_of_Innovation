@@ -2,7 +2,8 @@
 // 这些图只在你自己电脑上有（不提交、不发布）。整个桌面都靠它们画，
 // 某张图加载失败时，Table 顶上会出现"缺少素材"的提示，告诉你运行哪个脚本。
 import {
-    DIY_BONUS_TILES, DIY_BOOK_ACTIONS, DIY_COMPETENCIES, DIY_EXPANSION_FACTIONS, DIY_PALACE_TILES, DIY_PALACE_TILE_INCOME, factionModule, factionVersion,
+    DIY_BONUS_TILES, DIY_BOOK_ACTIONS, DIY_COMPETENCIES, DIY_EXPANSION_FACTIONS, DIY_PALACE_TILES, DIY_PALACE_TILE_INCOME,
+    SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_OLD, factionModule, factionVersion,
     type BonusTileId, type BookActionId, type CompetencyId, type FactionId, type PalaceTileId, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { create } from "zustand";
@@ -32,8 +33,11 @@ export function setAssetUrl(kind: AssetKind, id: string, url: string, fallback?:
     if (fallback !== undefined) FALLBACK_URL.set(url, fallback);
 }
 
-/** 过去与未来扩展的创新板块只有一个版本，图放在 innovation 里 */
-const EXPANSION_INNOVATION_ART: readonly string[] = ["ponteVecchio", "metropolis", "constitution"];
+/** 过去与未来扩展与船扩的创新板块只有一个版本，图放在 innovation 里 */
+const EXPANSION_INNOVATION_ART: readonly string[] = [
+    "ponteVecchio", "metropolis", "constitution",
+    ...SHIP_INNOVATION_IDS, ...SHIP_INNOVATION_IDS_OLD,
+];
 
 /** 拆城与重建扩展（自制）的 9 块：只有 DIY 版一张图，统一放 innovationDiy */
 const REBUILD_INNOVATION_ART: readonly string[] = [

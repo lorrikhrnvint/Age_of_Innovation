@@ -2,14 +2,13 @@ import { CITY_MIN_BUILDINGS, CITY_MIN_POWER, DISCIPLINES, STRUCTURE_POWER } from
 import { ALL_CITY_TILE_IDS, CITY_TILES } from "./content/cityTiles.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
-import { canGetShip, dockRiverHexes } from "./docks.js";
 import { modified } from "./extension.js";
 import { activePalace } from "./palace.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
-import { shipyardCity } from "./shipSkills.js";
+import { shipDecisions, shipyardCity } from "./shipSkills.js";
 import { structuresOn } from "./stack.js";
 import { advanceTrackFree } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
@@ -83,7 +82,7 @@ function isCityGroup(
     const within = bridgesWithin(bridges, group).length;
     const shipyardCity = ext?.shipyardCity === true && structures.some((s) => s.type === "shipyard");
     const power = structures.reduce((sum, s) => sum + (shipyardCity && s.type === "shipyard"
-        ? Math.max(structurePower(s, ext?.state), SHIPYARD_CITY_POWER)
+        ? structurePower(s, ext?.state) + (SHIPYARD_CITY_POWER - STRUCTURE_POWER.shipyard)
         : structurePower(s, ext?.state)), 0) + bridgePower * within;
     const count = structures.reduce((sum, s) => sum + structureCount(s), 0) + (ext?.bridgeCount ?? 0) * within;
     let required = minBuildings;
@@ -163,7 +162,10 @@ export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
             return group !== null
                 && isCityGroup(
                     state.hexes, group, cityMinPower(state, p), bridges, cityBridgePower(state, seat), cityMinBuildings(state, p),
-                    { state, bridgeCount: cityBridgeCount(state, seat), capital: p.innovations.includes("relocation") },
+                    {
+                        state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(p),
+                        capital: p.innovations.includes("relocation"),
+                    },
                 );
         });
 }
@@ -292,21 +294,20 @@ export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): A
         ...player, keys: player.keys + 1, cityTiles: [...player.cityTiles, tile], vp: player.vp + capitalVp,
     };
 
+    const players = state.players.map((q) => (q.seat === seat ? after : q));
     const extra: Decision[] = [];
     if (def.spades !== undefined) extra.push({ id: `${d.id}-spades`, seat, kind: "spades", spades: def.spades, canBuild: true });
     if (bookChoices > 0) extra.push({ id: `${d.id}-books`, seat, kind: "bookColor", count: bookChoices });
     // 帆船：一艘一艘下水，每艘都要挑一个码头旁边的河格。供应堆里不够、没有码头、码头旁边没有河格，
     // 就不排这个决策（规则允许照拿板块，只是拿不到那几艘船）
     if (def.ships !== undefined) {
-        const rivers = dockRiverHexes(state, seat);
-        const count = canGetShip(state, seat) && rivers.length > 0 ? Math.min(def.ships, after.ships ?? 0) : 0;
-        for (let i = 0; i < count; i++) extra.push({ id: `${d.id}-ship${i}`, seat, kind: "shipPlace", options: rivers });
+        extra.push(...shipDecisions({ ...state, players }, seat, def.ships, `${d.id}-ship`));
     }
 
     const left = state.board.cityTilesLeft;
     let next: GameState = {
         ...state,
-        players: state.players.map((q) => (q.seat === seat ? after : q)),
+        players,
         cities: state.cities.map((c) => (c.id === d.cityId ? { ...c, tile } : c)),
         board: { ...state.board, cityTilesLeft: { ...left, [tile]: (left[tile] ?? 0) - 1 } },
         pending: [...extra, ...state.pending.slice(1)],

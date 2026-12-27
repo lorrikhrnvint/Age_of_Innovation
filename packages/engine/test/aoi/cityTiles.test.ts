@@ -156,8 +156,8 @@ describe("选城市板块：船扩的两块", () => {
         expect(state.players[plains].keys).toBe(s.players[plains].keys + 1);
         expect(state.pending.map((d) => d.kind)).toEqual(["shipPlace", "shipPlace"]);
         expect(state.pending).toEqual([
-            { id: "city-0-ship0", seat: plains, kind: "shipPlace", options: rivers },
-            { id: "city-0-ship1", seat: plains, kind: "shipPlace", options: rivers },
+            { id: "city-0-ship-0", seat: plains, kind: "shipPlace", options: rivers },
+            { id: "city-0-ship-1", seat: plains, kind: "shipPlace", options: rivers },
         ]);
         const one = applyShipPlace(state, plains, rivers[0]).state;
         const two = applyShipPlace(one, plains, rivers[0]).state;

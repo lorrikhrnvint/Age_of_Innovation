@@ -30,14 +30,13 @@ describe("船厂兑换：6 项都能列出来、能付箱子", () => {
         const third = getLegalMoves(state, seat).filter((m) => m.t === "shipExchange" && m.option === 3);
         expect(third).toEqual([{ t: "shipExchange", option: 3 }]);
     });
-    it("80 版及更早的老存档照旧写 pick（clearX 拿掉船厂那个叉），81 版不认 pick", () => {
+    it("81 版及更早的老存档照旧写 pick（clearX 拿掉船厂那个叉），82 版不认 pick", () => {
         const { state, seat } = start(15, { specialsUsed: ["shipyard"] });
-        const old = { ...state, contractVersion: 80 };
+        const old = { ...state, contractVersion: 81 };
         expect(validateMove(old, seat, { t: "shipExchange", option: 3, pick: "clearX" })).toBeNull();
         const cleared = applyMove(old, seat, { t: "shipExchange", option: 3, pick: "clearX" }).state;
         expect(cleared.players[seat].specialsUsed).toEqual([]);
-        expect(cleared.turn!.shipMoveReopened).toBe(true);
-        // 81 版同一个写法不认：拿哪一处叉要另排决策
+        // 82 版同一个写法不认：拿哪一处叉要另排决策
         expect(validateMove(state, seat, { t: "shipExchange", option: 3, pick: "clearX" })).toBe("bad-move");
     });
     it("箱子不够就不列出来（也不会多付）", () => {
@@ -52,10 +51,12 @@ describe("船厂兑换：6 项都能列出来、能付箱子", () => {
         const after = { ...state, pending: [] };
         expect(validateMove(after, seat, { t: "shipExchange", option: 1 })).toBe("limit-reached");
     });
-    it("做过主行动以后就不能再兑换了（回合开始时才能换）", () => {
-        const { state, seat } = start();
+    it("做过主行动以后就不能再兑换了（含第 3 项清叉，都只能在主行动前换）", () => {
+        const { state, seat } = start(15, { specialsUsed: ["shipyard"] });
         const after = { ...state, turn: { seat, mainActionDone: true, builtHexes: [] } };
         expect(validateMove(after, seat, { t: "shipExchange", option: 1 })).toBe("main-action-done");
+        expect(validateMove(after, seat, { t: "shipExchange", option: 3 })).toBe("main-action-done");
+        expect(getLegalMoves(after, seat).filter((m) => m.t === "shipExchange")).toEqual([]);
     });
 });
 
@@ -72,15 +73,18 @@ describe("船厂兑换：各项的效果", () => {
         expect(state.pending[0].kind).toBe("scienceLevels");
         expect(state.players[seat].boxes).toBe(12);
     });
-    it("5 箱 → 1 本书（选颜色）+ 1 把铲子（用铲子的决策），并且这回合只能改造并建造", () => {
+    it("5 箱 → 1 本书（选颜色）+ 1 把可顺带建工坊的铲子，并直接耗掉本回合主行动", () => {
         const { state, seat } = exchange(4);
         const kinds = state.pending.map((d) => d.kind).sort();
         expect(kinds).toEqual(["bookColor", "spades"]);
-        expect(state.turn!.mustTerraform).toBe(true);
+        const spadeDecision = state.pending.find((d) => d.kind === "spades");
+        expect(spadeDecision).toMatchObject({ kind: "spades", spades: 1, canBuild: true });
+        expect(state.turn!.mainActionDone).toBe(true);
         expect(state.players[seat].boxes).toBe(10);
-        // 别的主行动都被挡掉
+        // 本回合主行动已经用完：别的主行动都被挡掉，用完铲子即可直接结束回合
         const after = { ...state, pending: [] };
-        expect(validateMove(after, seat, { t: "sendScholar", discipline: "law", space: 0 })).toBe("must-terraform");
+        expect(validateMove(after, seat, { t: "sendScholar", discipline: "law", space: 0 })).toBe("main-action-done");
+        expect(validateMove(after, seat, { t: "endTurn" })).toBeNull();
     });
     it("6 箱 → 1 学者 + 6 金币", () => {
         const { state, seat } = exchange(5, 15, { scholars: 0, coins: 0 });
@@ -101,10 +105,11 @@ describe("船厂兑换：各项的效果", () => {
         expect(question.kind).toBe("clearShipMoveX");
         expect(question.kind === "clearShipMoveX" && question.options)
             .toEqual(["shipyard", "bonus:shipMoveBonus", "innovation:tradeFleet"]);
-        // 挑其中一处：只拿掉那一处的叉，另外两处照旧
+        // 挑其中一处：只拿掉那一处的叉，另外两处照旧，本回合主行动还没做就能接着用它
         const cleared = applyMove(state, seat, { t: "decide", id: question.id, choice: { kind: "clearShipMoveX", source: "innovation:tradeFleet" } }).state;
         expect(cleared.players[seat].specialsUsed).toEqual(["shipyard", "bonus:shipMoveBonus"]);
-        expect(cleared.turn!.shipMoveReopened).toBe(true);
+        expect(cleared.turn!.mainActionDone).toBe(false);
+        expect(validateMove(cleared, seat, { t: "specialAction", source: "innovation:tradeFleet" })).toBeNull();
     });
     it("12 箱 → 一块能力板块（选板块的决策）", () => {
         const { state, seat } = exchange(6);
@@ -117,9 +122,9 @@ describe("船厂兑换：各项的效果", () => {
     });
 });
 
-/** 座位 0 的初始工坊在 C6：换成行会，轮到 0，手上有 4 工具 6 金币 */
+/** 座位 0 在临河格 C7 放一座行会，轮到 0，手上有 4 工具 6 金币 */
 function guildReady(overrides: Partial<GameState["players"][number]> = {}): GameState {
-    const base = withStructure(readyGame(), "C6", 0, "guild");
+    const base = withStructure(readyGame(), "C7", 0, "guild");
     const p = base.players[0];
     const withMoney = withPlayer(base, 0, {
         tools: 4, coins: 6,
@@ -129,16 +134,20 @@ function guildReady(overrides: Partial<GameState["players"][number]> = {}): Game
     return turnOf(withMoney, 0);
 }
 
-describe("船厂建筑（船扩）：行会 4 工具 6 金币升成船厂", () => {
+describe("船厂建筑（船扩）：临河行会 4 工具 6 金币升成船厂", () => {
     it("升好以后地图上是船厂、行会放回规划板、船厂这一格用完", () => {
         const state = guildReady();
-        expect(validateMove(state, 0, { t: "upgrade", hex: "C6", to: "shipyard" })).toBeNull();
-        const next = applyMove(state, 0, { t: "upgrade", hex: "C6", to: "shipyard" }).state;
-        expect(next.hexes.C6.structure?.type).toBe("shipyard");
+        expect(validateMove(state, 0, { t: "upgrade", hex: "C7", to: "shipyard" })).toBeNull();
+        const next = applyMove(state, 0, { t: "upgrade", hex: "C7", to: "shipyard" }).state;
+        expect(next.hexes.C7.structure?.type).toBe("shipyard");
         expect(next.players[0].tools).toBe(0);
         expect(next.players[0].coins).toBe(0);
         expect(next.players[0].buildingsLeft.shipyard).toBe(0);
         expect(next.players[0].buildingsLeft.guild).toBe(4); // 行会放回规划板
+    });
+    it("非沿河（内陆）的行会不能升成船厂", () => {
+        const inlandGuild = turnOf(withPlayer(withStructure(readyGame(), "C6", 0, "guild"), 0, { tools: 4, coins: 6 }), 0);
+        expect(validateMove(inlandGuild, 0, { t: "upgrade", hex: "C6", to: "shipyard" })).toBe("cannot-upgrade");
     });
     it("船厂算 3 点能量值（组城、吸能用）", () => {
         expect(STRUCTURE_POWER.shipyard).toBe(3);
@@ -146,19 +155,19 @@ describe("船厂建筑（船扩）：行会 4 工具 6 金币升成船厂", () =
     });
     it("每人只有 1 座：已经升过一座就不能再升", () => {
         const state = guildReady({ buildingsLeft: { ...guildReady().players[0].buildingsLeft, shipyard: 0 } });
-        expect(validateMove(state, 0, { t: "upgrade", hex: "C6", to: "shipyard" })).toBe("limit-reached");
+        expect(validateMove(state, 0, { t: "upgrade", hex: "C7", to: "shipyard" })).toBe("limit-reached");
     });
     it("只有行会能升船厂（工坊不行），钱不够也不行", () => {
-        const workshop = turnOf(withPlayer(withStructure(readyGame(), "C6", 0, "workshop"), 0, { tools: 4, coins: 6 }), 0);
-        expect(validateMove(workshop, 0, { t: "upgrade", hex: "C6", to: "shipyard" })).toBe("cannot-upgrade");
+        const workshop = turnOf(withPlayer(withStructure(readyGame(), "C7", 0, "workshop"), 0, { tools: 4, coins: 6 }), 0);
+        expect(validateMove(workshop, 0, { t: "upgrade", hex: "C7", to: "shipyard" })).toBe("cannot-upgrade");
         const poor = guildReady({ tools: 3 });
-        expect(validateMove(poor, 0, { t: "upgrade", hex: "C6", to: "shipyard" })).toBe("insufficient-resources");
+        expect(validateMove(poor, 0, { t: "upgrade", hex: "C7", to: "shipyard" })).toBe("insufficient-resources");
     });
     it("船厂不给收入，也不能再升成别的", () => {
         const state = guildReady();
-        const built = applyMove(state, 0, { t: "upgrade", hex: "C6", to: "shipyard" }).state;
+        const built = applyMove(state, 0, { t: "upgrade", hex: "C7", to: "shipyard" }).state;
         const after = turnOf(built, 0);
-        const targets = getLegalMoves(after, 0).filter((m) => m.t === "upgrade" && m.hex === "C6");
+        const targets = getLegalMoves(after, 0).filter((m) => m.t === "upgrade" && m.hex === "C7");
         expect(targets).toEqual([]);
     });
 });

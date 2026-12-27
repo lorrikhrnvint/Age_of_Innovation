@@ -5,11 +5,39 @@
 // 谁和这一格相邻，按建造、升级那一刻的桥算：同一回合后来才建的桥不算（endturn.ts 把当时的桥传进来）。
 import { structurePower } from "./city.js";
 import { gainPower, leechOffer } from "./power.js";
-import { isAdjacent } from "./map.js";
+import { isAdjacent, neighbors } from "./map.js";
+import { palaceModified } from "./palaceExtension.js";
 import { geometryOf } from "./reach.js";
 import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
-import type { Bridge, Decision, GameEvent, GameState, HexId, RuleError, Seat } from "./types.js";
+import type { Bridge, Decision, GameEvent, GameState, HexId, MapGeometry, PlayerState, RuleError, Seat } from "./types.js";
+
+/** 这位玩家的吸能参数（默认：距离 1、扣分减免 0） */
+function leechParamsOf(state: GameState, p: PlayerState): { range: number; discount: number } {
+    return palaceModified("leechParams", p, { range: 1, discount: 0 }, { state, player: p });
+}
+
+/** 从 hex 出发，走不超过 range 步（共享边和桥都算 1 步）能到的所有格子集合（不含 hex 本身） */
+function hexesWithinSteps(geo: MapGeometry, bridges: readonly Bridge[], hex: HexId, range: number): Set<HexId> {
+    const visited = new Set<HexId>([hex]);
+    let frontier: HexId[] = [hex];
+    for (let step = 0; step < range && frontier.length > 0; step++) {
+        const next: HexId[] = [];
+        for (const cur of frontier) {
+            const adj = neighbors(geo, cur);
+            for (const n of adj) {
+                if (!visited.has(n)) { visited.add(n); next.push(n); }
+            }
+            for (const br of bridges) {
+                const other = br.a === cur ? br.b : br.b === cur ? br.a : null;
+                if (other !== null && !visited.has(other)) { visited.add(other); next.push(other); }
+            }
+        }
+        frontier = next;
+    }
+    visited.delete(hex);
+    return visited;
+}
 
 /**
  * builder 在 hex 建了东西：其他每位玩家和 hex 相邻的建筑，能量值加起来是多少。
@@ -19,11 +47,22 @@ import type { Bridge, Decision, GameEvent, GameState, HexId, RuleError, Seat } f
 export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { seat: Seat; power: number }[] {
     const geo = geometryOf(state);
     const totals = new Map<Seat, number>();
+    const rangeCache = new Map<number, Set<HexId>>();
+    const inRange = (range: number, id: HexId): boolean => {
+        if (range <= 1) return isAdjacent(geo, state.bridges, id, hex);
+        let set = rangeCache.get(range);
+        if (set === undefined) {
+            set = hexesWithinSteps(geo, state.bridges, hex, range);
+            rangeCache.set(range, set);
+        }
+        return set.has(id);
+    };
     for (const [id, h] of Object.entries(state.hexes)) {
         // 这一格算一块地：拆过的格子（改造家）两座的能量值加起来，不分成两块
         for (const s of structuresOn(h)) {
             if (s.owner === builder || id === hex) continue;
-            if (!isAdjacent(geo, state.bridges, id, hex)) continue;
+            const range = leechParamsOf(state, state.players[s.owner]).range;
+            if (!inRange(range, id)) continue;
             totals.set(s.owner, (totals.get(s.owner) ?? 0) + structurePower(s, state));
         }
     }
@@ -46,7 +85,7 @@ export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { sea
  *  - 别的：能拿几点、付几分改成现在的
  * 碗的余量和分数只会越拿越少，所以拿决策里现在的点数接着往下算就行
  */
-function settleLeeches(state: GameState, seat: Seat): Applied {
+export function settleLeeches(state: GameState, seat: Seat): Applied {
     const events: GameEvent[] = [];
     let player = state.players[seat];
     let pending = state.pending;
@@ -55,7 +94,7 @@ function settleLeeches(state: GameState, seat: Seat): Applied {
         const kept: Decision[] = [];
         for (const d of pending) {
             if (d.kind !== "leech" || d.seat !== seat) { kept.push(d); continue; }
-            const offer = leechOffer(d.power, player.power, player.vp);
+            const offer = leechOffer(d.power, player.power, player.vp, leechParamsOf(state, player).discount);
             if (offer === null) continue;
             if (offer.vpCost === 0) {
                 player = { ...player, power: gainPower(player.power, offer.power).bowls };
@@ -86,7 +125,7 @@ export function leechDecisions(
     // 谁相邻按 bridges 算；能量碗、分数还是现在的
     for (const { seat, power: offered } of leechAmounts({ ...state, bridges }, builder, hex)) {
         const p = next.players[seat];
-        const offer = leechOffer(offered, p.power, p.vp);
+        const offer = leechOffer(offered, p.power, p.vp, leechParamsOf(next, p).discount);
         if (offer === null) continue;
         if (offer.vpCost === 0) {
             const gained = { ...p, power: gainPower(p.power, offer.power).bowls };
@@ -140,7 +179,7 @@ export function applyLeech(state: GameState, seat: Seat, accept: boolean): Appli
     }
     const p = state.players[seat];
     // 照现在的碗和分数再算一遍（正常情况下和决策里写的一样）
-    const offer = leechOffer(d.power, p.power, p.vp) ?? { power: 0, vpCost: 0 };
+    const offer = leechOffer(d.power, p.power, p.vp, leechParamsOf(state, p).discount) ?? { power: 0, vpCost: 0 };
     const taken = { ...p, power: gainPower(p.power, offer.power).bowls, vp: p.vp - offer.vpCost };
     const settled = settleLeeches({ ...state, players: state.players.map((q) => (q.seat === seat ? taken : q)), pending: rest }, seat);
     return {

@@ -19,7 +19,7 @@ const pageImg = (book: RuleBook, n: number) => `${BASE}/${book.id}/${String(n).p
 /** books.json 只读一次，换页签不用再读 */
 let cached: Promise<RuleBook[]> | null = null;
 function loadBooks(): Promise<RuleBook[]> {
-    cached ??= fetch(`${BASE}/books.json`).then((r) => {
+    cached ??= fetch(`${BASE}/books.json`, { cache: "no-cache" }).then((r) => {
         if (!r.ok) throw new Error(String(r.status));
         return r.json() as Promise<RuleBook[]>;
     });

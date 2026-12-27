@@ -18,10 +18,11 @@
 //    换掉工坊的 1 工具、2 金币（改造要的铲子工具照付）：terraformAndBuild 的 shipPay（shipNextTo 找那艘船）。
 import { BOX_MAX, MARKS_TOTAL, SHIPS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
-import { geometryOf, sailingValue } from "./reach.js";
+import { settleLeeches } from "./leech.js";
+import { geometryOf, sailingLevel } from "./reach.js";
 import { spendPower } from "./power.js";
 import { shipsOf } from "./rules.js";
-import { shipUseBooks, tradeBoxes } from "./shipSkills.js";
+import { shipUseScience, tradeBoxes } from "./shipSkills.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
     GameEvent, GameState, HexId, MapGeometry, PlayerState, RuleError, Seat, StructureType, TurnInfo,
@@ -158,7 +159,7 @@ export function shipNextTo(state: GameState, seat: Seat, hex: HexId): number | n
  * 那些是"够得着的建筑范围"，这里按规则只认轨道等级），付 1 点能量再多 1 格
  */
 export function shipSteps(p: PlayerState, extraPower: boolean): number {
-    return Math.max(0, p.sailing) + (extraPower ? 1 : 0);
+    return Math.max(0, sailingLevel(p)) + (extraPower ? 1 : 0);
 }
 
 /** 从一个河流格出发，只走河流格，最多 steps 步能到的河流格（含步数）。运河接上了以后也走这里 */
@@ -259,16 +260,16 @@ function shipMoveGate(state: GameState, seat: Seat, moving: boolean): RuleError 
     // 船只移动是船扩的内容：没开船扩的局一次也开不了（不然会白占一个主行动）
     if (!shipsOf(state)) return "bad-move";
     const p = state.players[seat];
+    if (p.passed) return "main-action-done";
     const turn = state.turn!;
     if (!moving && p.specialsUsed.includes(SHIP_MOVE_SOURCE)) return "action-taken";
-    // 已经在挪船了：船扩书本行动 1 开的那次不能再开一次船厂这块；八边形这块自己还没挪过任何船时
-    // （4 箱拿掉叉以后）可以重新开一次，挪过了就不能重开——重开会把走过的格数清掉，等于多挪一遍
+    // 已经在挪船了：船扩书本行动 1 开的那次不能再开一次船厂这块；挪过了就不能重开
     if (!moving && turn.shipMoveActive === true) {
         const moved = Object.keys(turn.shipWalk ?? {}).length > 0 || (turn.shipDone ?? []).length > 0;
         if (moved || turn.shipMoveSteps !== undefined || turn.shipMoveNoCross === true) return "action-taken";
     }
-    // 这个回合的主行动已经用掉就不能再开；例外：这一轮用 4 箱拿掉过叉（shipMoveReopened）
-    if (turn.shipMoveActive !== true && turn.mainActionDone && turn.shipMoveReopened !== true) return "main-action-done";
+    // 这个回合的主行动已经用掉就不能再开
+    if (turn.shipMoveActive !== true && turn.mainActionDone) return "main-action-done";
     return null;
 }
 
@@ -467,10 +468,10 @@ export function applyShipMoveEnd(state: GameState, seat: Seat): Applied {
             });
         }
     }
-    // 船厂技能板块（船扩）：10 每用 1 艘船多拿 1 本书（这次贸易了几座建筑就几本，一次选颜色）
-    const bookCount = traded * shipUseBooks(p);
-    if (bookCount > 0) {
-        pending.unshift({ id: `trade-${state.version}-${seat}-books`, seat, kind: "bookColor", count: bookCount });
+    // 船厂技能板块（船扩）：10 每用 1 艘船任选学科前进 1 级（这次贸易了几座建筑就前进几次）
+    const levelCount = traded * shipUseScience(p);
+    for (let i = levelCount - 1; i >= 0; i--) {
+        pending.unshift({ id: `trade-${state.version}-${seat}-level-${i}`, seat, kind: "scienceLevels", levels: 1 });
     }
     return {
         state: {
@@ -488,10 +489,22 @@ export function applyShipMoveEnd(state: GameState, seat: Seat): Applied {
 
 // ---------- 被贸易的建筑：所有者可以 -1 分换 1 箱 ----------
 
-export function validateTradeBox(state: GameState, seat: Seat): RuleError | null {
+function pruneBoxDecisions(state: GameState, seat: Seat): GameState {
+    const vp = state.players[seat].vp;
+    const filtered = state.pending.filter((d) => {
+        if (d.seat !== seat) return true;
+        if (d.kind === "tradeBox") return vp >= d.vp;
+        if (d.kind === "shipPayBox") return vp >= 1;
+        return true;
+    });
+    return filtered.length === state.pending.length ? state : { ...state, pending: filtered };
+}
+
+export function validateTradeBox(state: GameState, seat: Seat, accept = false): RuleError | null {
     const d = state.pending[0];
     if (d === undefined || d.kind !== "tradeBox") return "wrong-phase";
     if (d.seat !== seat) return "not-your-decision";
+    if (accept && state.players[seat].vp < d.vp) return "insufficient-resources";
     return null;
 }
 
@@ -505,22 +518,25 @@ export function applyTradeBox(state: GameState, seat: Seat, accept: boolean): Ap
         return { state: { ...state, pending: rest }, events: [{ type: "tradeBox", seat, hex: d.hex, accepted: false }] };
     }
     const boxes = Math.min((p.boxes ?? 0) + d.boxes, BOX_MAX);
+    const updated: GameState = {
+        ...state,
+        pending: rest,
+        players: state.players.map((x) => (x.seat === seat ? { ...x, boxes, vp: x.vp - d.vp } : x)),
+    };
+    const settled = settleLeeches(pruneBoxDecisions(updated, seat), seat);
     return {
-        state: {
-            ...state,
-            pending: rest,
-            players: state.players.map((x) => (x.seat === seat ? { ...x, boxes, vp: x.vp - d.vp } : x)),
-        },
-        events: [{ type: "tradeBox", seat, hex: d.hex, accepted: true }],
+        state: settled.state,
+        events: [{ type: "tradeBox", seat, hex: d.hex, accepted: true }, ...settled.events],
     };
 }
 
 // ---------- 用船抵掉工坊花费以后：可以 -1 分换 1 交易点（1 箱） ----------
 
-export function validateShipPayBox(state: GameState, seat: Seat): RuleError | null {
+export function validateShipPayBox(state: GameState, seat: Seat, accept = false): RuleError | null {
     const d = state.pending[0];
     if (d === undefined || d.kind !== "shipPayBox") return "wrong-phase";
     if (d.seat !== seat) return "not-your-decision";
+    if (accept && state.players[seat].vp < 1) return "insufficient-resources";
     return null;
 }
 
@@ -534,13 +550,15 @@ export function applyShipPayBox(state: GameState, seat: Seat, accept: boolean): 
         return { state: { ...state, pending: rest }, events: [{ type: "shipPayBox", seat, hex: d.hex, accepted: false }] };
     }
     const boxes = Math.min((p.boxes ?? 0) + 1, BOX_MAX);
+    const updated: GameState = {
+        ...state,
+        pending: rest,
+        players: state.players.map((x) => (x.seat === seat ? { ...x, boxes, vp: x.vp - 1 } : x)),
+    };
+    const settled = settleLeeches(pruneBoxDecisions(updated, seat), seat);
     return {
-        state: {
-            ...state,
-            pending: rest,
-            players: state.players.map((x) => (x.seat === seat ? { ...x, boxes, vp: x.vp - 1 } : x)),
-        },
-        events: [{ type: "shipPayBox", seat, hex: d.hex, accepted: true }],
+        state: settled.state,
+        events: [{ type: "shipPayBox", seat, hex: d.hex, accepted: true }, ...settled.events],
     };
 }
 

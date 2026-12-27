@@ -141,8 +141,13 @@ export function createNeuralSetupPicker(
         //    - setup 阶段：DraftNet（或 BP 胜率表兜底）全权接管
         //    - actions 阶段（建宫殿选 palaceTile）：仅在标准 4 人主配置 (α=1.0) 且有 DraftNet 时接管；
         //      非主配置（如 2 人局或 DIY 改版宫殿板）交回回合搜索 applyMove + evaluate 按实际面板效果挑最优
+        const rawDraftPicks = filterDecides(moves, "draftPick");
+        // DraftNet 只在基础 4 类（规划板/派系/奖励板块/宫殿板块）上训练过；船扩轮抽多出的 shipSkill 留到 4 类都拿完后再挑
+        const coreDraftPicks = rawDraftPicks.filter(
+            (m) => m.choice.kind === "draftPick" && m.choice.item.category !== "shipSkill",
+        );
         const draftMoves = [
-            ...filterDecides(moves, "draftPick"),
+            ...(coreDraftPicks.length > 0 ? coreDraftPicks : rawDraftPicks),
             ...filterDecides(moves, "pickSet"),
             ...filterDecides(moves, "palaceTile"),
         ];

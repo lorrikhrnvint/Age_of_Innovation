@@ -370,6 +370,7 @@ function GameRow({ game: g, mine, onChanged }: { game: AdminGameSummary; mine: M
                     {diySetsOf(g.options).map((set) => <span key={set} className="ui-tag">{DIY_SET_NAME[set]}</span>)}
                     {g.options.enhanced && <span className="ui-tag">强化</span>}
                     {(g.options.communityFactions?.length ?? 0) > 0 && <span className="ui-tag">民间派系</span>}
+                    {(g.options.communityPalaces?.length ?? 0) > 0 && <span className="ui-tag">DIY 宫殿</span>}
                 </span>
             </td>
             <td className="g-progress"><Progress game={g} /></td>

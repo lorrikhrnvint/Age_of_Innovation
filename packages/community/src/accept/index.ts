@@ -169,7 +169,7 @@ const OPENING_STEPS = 400;
 function playOpening(id: FactionId, other: FactionId, options: AcceptOptions): string | null {
     const community = [id, other].filter((f) => factionModule(f) !== undefined);
     const setup: SetupOptions = {
-        mapId: "aoi-base", ...options.options, expansion: true, playerCount: 2,
+        mapId: "aoi-base", ships: false, ...options.options, expansion: true, playerCount: 2,
         setupMode: { kind: "draft", order: "snake", all: true }, communityFactions: community,
     };
     const seed = `${options.seed ?? "accept"}-opening-${other}`;
@@ -232,7 +232,7 @@ export function acceptFaction(id: FactionId, options: AcceptOptions = {}): Accep
     for (const playerCount of playerCounts) {
         for (const mode of modes) {
             for (let round = 0; round < rounds; round++, tick()) {
-                const setup: SetupOptions = { mapId: "aoi-base", ...options.options, playerCount, setupMode: mode, communityFactions: [id] };
+                const setup: SetupOptions = { mapId: "aoi-base", ships: false, ...options.options, playerCount, setupMode: mode, communityFactions: [id] };
                 const name = `${playerCount} 人、${modeName(mode)}`;
                 // 换种子，直到这个派系被摆出来
                 let seed = "";

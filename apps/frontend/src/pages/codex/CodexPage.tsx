@@ -48,6 +48,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     const pickEdition = (e: CodexEdition) => {
         setCodexEdition(e);
         if (e === "ships") navigate({ name: "codex", category: "ships", item: null }, true);
+        else if (category === "ships") navigate({ name: "codex", category: null, item: null }, true);
     };
     // 大图：在整类里找（包括这一套里看不到的扩展组件），分享出去的链接换了一套也能打开
     const openCategory = item === null ? null : current;

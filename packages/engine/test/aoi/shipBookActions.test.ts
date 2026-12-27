@@ -204,8 +204,8 @@ describe("开局：三个新书本行动进池子，且互斥按规则生效", (
         expansion, setupMode: { kind: "sets" as const },
     });
 
-    it("69 版：开了扩展的池子 12 个（含这 3 个），每局照常翻开 3 个", () => {
-        const g = createGame(setup(true), "book-69");
+    it("70 版：开了扩展的池子 12 个（含这 3 个），每局照常翻开 3 个", () => {
+        const g = createGame(setup(true), "book-70");
         expect(g.board.bookActions).toHaveLength(3);
         for (const id of g.board.bookActions) expect(ALL_BOOK_ACTION_IDS).toContain(id);
     });
@@ -220,8 +220,8 @@ describe("开局：三个新书本行动进池子，且互斥按规则生效", (
         }
     });
 
-    it("68 版（老存档重放）：池子里没有这三个", () => {
-        const g = createGame(setup(true), "book-68", 68);
+    it("69 版（老存档重放）：池子里没有这三个", () => {
+        const g = createGame(setup(true), "book-69", 69);
         for (const id of SHIP_BOOK_ACTION_IDS) expect(g.board.bookActions).not.toContain(id);
     });
 });

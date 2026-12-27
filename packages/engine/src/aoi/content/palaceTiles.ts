@@ -4,6 +4,7 @@
 // PALACE_TILES、PALACE_TILE_INCOME 是官方规则书的版本。开了"DIY 平衡"（SetupOptions.diyTiles）时，
 // DIY_PALACE_TILES、DIY_PALACE_TILE_INCOME 里写了的项盖掉官方的（照开局工具里宫殿大图下面的修改说明）。
 // 引擎里用 palaceTileDef、palaceTileIncome 拿这局实际用的那一份。
+import { palaceModule } from "../palaceExtension.js";
 import type { BuildingType, PalaceTileId, ResourceBundle } from "../types.js";
 import type { ScoreAction } from "./roundScores.js";
 import type { TileRules } from "./tiles.js";
@@ -162,13 +163,17 @@ export const DIY_PALACE_TILES: Partial<Record<PalaceTileId, Partial<PalaceTileDe
     15: { bonusSpades: 3 },
 };
 
-/** 这一局 id 号宫殿板块实际用的效果：开了"DIY 平衡"（diyTiles）时盖上 DIY 版改过的项 */
+/** 这一局 id 号宫殿板块实际用的效果：优先查登记的宫殿模块；开了"DIY 平衡"（diyTiles）时盖上 DIY 版改过的项 */
 export function palaceTileDef(id: PalaceTileId, rules: TileRules = {}): PalaceTileDef {
+    const registered = palaceModule(id)?.def;
+    if (registered !== undefined) return registered;
     const diy = rules.diyTiles === true ? DIY_PALACE_TILES[id] : undefined;
     return diy === undefined ? PALACE_TILES[id] : { ...PALACE_TILES[id], ...diy };
 }
 
 /** 这一局 id 号宫殿板块实际用的收入 */
 export function palaceTileIncome(id: PalaceTileId, rules: TileRules = {}): ResourceBundle {
+    const registered = palaceModule(id)?.income;
+    if (registered !== undefined) return registered;
     return (rules.diyTiles === true ? DIY_PALACE_TILE_INCOME[id] : undefined) ?? PALACE_TILE_INCOME[id];
 }

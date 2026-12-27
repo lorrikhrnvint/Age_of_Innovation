@@ -8,6 +8,7 @@ import { geometryOf } from "./reach.js";
 import { palaceBonus } from "./palace.js";
 import { negateBundle, payResources } from "./resources.js";
 import { shipsOf } from "./rules.js";
+import { isCoastal } from "./ships.js";
 import { isStacked } from "./stack.js";
 import { shipSkillOnShipyard } from "./shipSkills.js";
 import { checkMainAction, type Applied } from "./turn.js";
@@ -42,8 +43,8 @@ export function validateUpgrade(state: GameState, seat: Seat, hex: HexId, to: Up
     // 拆过的格子（改造家）永久不能升级：两座都在这一格上
     if (state.hexes[hex] !== undefined && isStacked(state.hexes[hex])) return "cannot-upgrade";
     const p = state.players[seat];
-    // 船厂是船扩的建筑：没开船扩的局升不上去
-    if (to === "shipyard" && !shipsOf(state)) return "cannot-upgrade";
+    // 船厂是船扩的建筑，且规则书规定只有沿河的行会才能升级为船厂（非沿河行会不能升船厂）
+    if (to === "shipyard" && (!shipsOf(state) || !isCoastal(state, hex))) return "cannot-upgrade";
     // 能不能这样升：中立建筑不能升，只能沿着升级路线升；登记的派系（M7-1）可以改
     const allowed = modified("canUpgrade", p, !s.neutral && s.type === UPGRADE_FROM[to], { state, player: p, hex, from: s.type, to });
     if (!allowed) return "cannot-upgrade";
@@ -92,9 +93,9 @@ export function applyUpgrade(state: GameState, seat: Seat, hex: HexId, to: Upgra
         { type: "resources", seat, delta: negateBundle(cost), reason: "upgrade" },
     ];
     if (to !== "palace") {
-        // 船扩：建好船厂的那一瞬间发一次船厂技能板块上的"1x"奖励（航行轨前进 + 别的东西）
+        // 船扩：建好船厂的那一瞬间发一次船厂技能板块上的"1x"奖励（一次性帆船必须放在与该船厂相邻的河格）
         if (to === "shipyard") {
-            const skill = shipSkillOnShipyard(upgraded, seat);
+            const skill = shipSkillOnShipyard(upgraded, seat, hex);
             return { state: skill.state, events: [...events, ...skill.events] };
         }
         return { state: upgraded, events };

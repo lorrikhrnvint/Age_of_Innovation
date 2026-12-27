@@ -1,5 +1,5 @@
 // 能拿来对打的电脑，按名字登记。以后每做出一个新版本就在这里加一行，旧的留着当对手
-import { pickRandomMove } from "@aoi/engine/aoi";
+import { pickRandomMove, shipsOf } from "@aoi/engine/aoi";
 import {
     DEFAULT_AOI_VALUE_BLEND, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, createAoiValuePlayer,
     evaluateAoiValueRelative, getDefaultAoiValueModels, type AoiValueBlendParams,
@@ -243,8 +243,20 @@ export const SERVER_AI_PLUS: Player = turnAheadPlusV1;
 export const SERVER_AI_PRO: Player = turnAheadProV1;
 /** 线上房间里的 NN 用哪一个。speed.ts --ai nn 量它 */
 export const SERVER_AI_NN: Player = nnV1;
+/** 线上房间与本地试玩的 NN-Base（baseLambda=1）：开了船扩的局自动切到船扩补丁版，未开船扩的局 100% 保持原版 nnBase */
+function withAutoShipsPatch(basePlayer: Player, shipsPlayer: Player): Player {
+    return {
+        name: basePlayer.name,
+        description: basePlayer.description,
+        placesOwnSetup: basePlayer.placesOwnSetup,
+        pick(state, seat, moves, random) {
+            return (shipsOf(state) ? shipsPlayer : basePlayer).pick(state, seat, moves, random);
+        },
+    };
+}
+
 /** 线上房间里的 NN-Base（baseLambda=1）用哪一个。speed.ts --ai nnBase 量它 */
-export const SERVER_AI_NN_BASE: Player = nnBaseV1;
+export const SERVER_AI_NN_BASE: Player = withAutoShipsPatch(nnBaseV1, nnBaseShipsV1);
 
 /** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
@@ -266,9 +278,9 @@ export function serverAiNn(table: BpTable | null): Player {
     return table === null ? SERVER_AI_NN : nnBp(table);
 }
 
-/** 线上房间里的 NN-Base（baseLambda=1，原汁原味 AoI-Value 直接搜回合 + DraftNet/PlacementNet 开局与落位） */
+/** 线上房间里的 NN-Base（baseLambda=1，原汁原味 AoI-Value 直接搜回合 + DraftNet/PlacementNet 开局与落位；船扩局自动启用船扩补丁） */
 export function serverAiNnBase(table: BpTable | null): Player {
-    return table === null ? SERVER_AI_NN_BASE : nnBaseBp(table);
+    return table === null ? SERVER_AI_NN_BASE : withAutoShipsPatch(nnBaseBp(table), nnBaseShipsBp(table));
 }
 
 const registry = new Map<string, Player>([

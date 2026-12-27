@@ -36,14 +36,14 @@ function mine(over: Parameters<typeof withPlayer>[2] = {}): GameState {
     return withPlayer(board, seat, { dock: coastal, docks: [coastal], ships: 2, ...over });
 }
 
-describe("洗牌池：77 版起才洗这 7 块", () => {
+describe("洗牌池：78 版起才洗这 7 块", () => {
     const draft = { kind: "draft", order: "snake", all: true } as const;
-    it("77 版：基础的 10 块 + 船扩的 7 块", () => {
+    it("78 版：基础的 10 块 + 船扩的 7 块", () => {
         const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draft }, "ship-bonus");
         expect(g.board.draft!.bonusTile).toEqual([...BONUS_TILE_IDS, ...SHIP_BONUS_TILE_IDS]);
     });
-    it("76 版的老存档重放：还是只有基础的 10 块", () => {
-        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draft }, "ship-bonus", 76);
+    it("77 版的老存档重放：还是只有基础的 10 块", () => {
+        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draft }, "ship-bonus", 77);
         expect(g.board.draft!.bonusTile).toEqual(BONUS_TILE_IDS);
     });
 });

@@ -293,6 +293,7 @@ export function StatsPage() {
                                         [DIY_SET_NAME.pyc, (g: AdminGameSummary) => diySetsOf(g.options).includes("pyc")],
                                         ["派系强化包", (g: AdminGameSummary) => g.options.enhanced === true],
                                         ["民间派系", (g: AdminGameSummary) => (g.options.communityFactions?.length ?? 0) > 0],
+                                        ["DIY 宫殿", (g: AdminGameSummary) => (g.options.communityPalaces?.length ?? 0) > 0],
                                     ].map(([label, test]) => {
                                         const n = s.games.filter(test as (g: AdminGameSummary) => boolean).length;
                                         return { label: label as string, value: n, text: `${n}（${pct(n, s.games.length)}）` };

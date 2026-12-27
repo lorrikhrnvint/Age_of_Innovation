@@ -294,6 +294,29 @@ describe("GameRoom", () => {
         expect(replay(store.load(code)!).state.players.map((p) => p.faction)).toEqual(state.players.map((p) => p.faction));
     }, 120_000);
 
+    it("DIY 宫殿：勾选名单进宫殿池，未知编号被拒；房间完整打完一局并可无损重放", async () => {
+        const bad = await roomWith("Alice", "Bob");
+        await expect(bad.clients[0].request("start", { setupMode: "draftAll", communityPalaces: [999] })).rejects.toMatchObject({ reason: "unknown-palace" });
+
+        const { room, clients } = await roomWith("Alice", "Bob", "Carol");
+        const code = room.roomId;
+        await clients[0].request("start", { setupMode: "draftAll", communityPalaces: [21, 30, 38, 40, 41] });
+        const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
+        const random = randomFrom(19);
+        let state = (await clients[0].request("sync")).state!;
+        expect(state.options.communityPalaces).toEqual([21, 30, 38, 40, 41]);
+        const takeDiyPalace = (m: Move) => m.t === "decide" && m.choice.kind === "draftPick" && m.choice.item.category === "palaceTile" && m.choice.item.id >= 21;
+        for (let i = 0; state.phase !== "ended"; i++) {
+            const seat = actingSeat(state);
+            const moves = getLegalMoves(state, seat);
+            await bySeat.get(seat)!.request("move", { move: moves.find(takeDiyPalace) ?? pick(state, moves, random), version: state.version });
+            state = (await clients[0].request("sync")).state!;
+            expect(i).toBeLessThan(5000);
+        }
+        expect(state.players.some((p) => p.palaceTile !== null && p.palaceTile >= 21)).toBe(true);
+        expect(replay(store.load(code)!).state.finalScores).toEqual(state.finalScores);
+    }, 120_000);
+
     // ---------- 自制派系（M7-2）：记录存在服务器的数据库里，编号 u-… ----------
 
     /** 往服务器的数据库里存一个自制派系（相当于在派系工坊里点了保存），返回它的编号和规整过的记录 */
@@ -1634,8 +1657,8 @@ describe("GameRoom", () => {
         });
     });
 
-    describe("NN 与 NN-Base 电脑（AoI-Value 融合版 / 原味基线版 + 自主摆初始工坊 + 2~4 人大/小地图）", () => {
-        it("拦截 5 人局；支持 2~4 人大/小地图下 NN / NN-Base 添加、互切、自主摆放初始工坊及存档重建", async () => {
+    describe("NN 与 NN-Base 电脑（AoI-Value 融合版 / 原味基线版 + 自主摆初始工坊 + 2~5 人大/小地图）", () => {
+        it("支持 2~5 人大/小地图下 NN / NN-Base 添加、互切、自主摆放初始工坊及存档重建", async () => {
             // 2 人小地图：NN-Base 可直接开局并完成开局阶段
             const { clients: [alice2p] } = await roomWith("Alice");
             await alice2p.request("addBot", { nnBase: true });
@@ -1668,7 +1691,10 @@ describe("GameRoom", () => {
             await alice.request("setBot", { seat: 3, ai: true, plus: false, nn: false, nnBase: true });
             expect([botAt(3).nickname, botAt(3).nn, botAt(3).nnBase]).toEqual(["NN-Base 2", false, true]);
 
-            await expect(alice.request("addBot", { nnBase: true })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
+            // 支持加到 5 人，移走后再按 4 人开局验证存档重建
+            await alice.request("addBot", { nnBase: true });
+            expect([botAt(4).nickname, botAt(4).nn, botAt(4).nnBase]).toEqual(["NN-Base 3", false, true]);
+            await alice.request("removeBot", { seat: 4 });
 
             // 4 人基础地图正常开局：NN 与 NN-Base 电脑均自主选组并自主摆放初始工坊，无需房主代摆
             await alice.request("start", { setupMode: "sets", mapId: "aoi-base", enhanced: true });
@@ -1708,19 +1734,20 @@ describe("GameRoom", () => {
             ]);
         }, 30_000);
 
-        it("前端「自动替我走」(autoPlay) 支持按所选 AI（random / ai / plus / nn / nnBase）替当前座位走棋，5 人局拦截 nn / nnBase，2~4 人大/小地图放行", async () => {
-            // 1. 5 人局：plus 可替玩家走，nn / nnBase 被拦截
+        it("前端「自动替我走」(autoPlay) 支持按所选 AI（random / ai / plus / nn / nnBase）替当前座位走棋，2~5 人大/小地图均放行", async () => {
+            // 1. 5 人局：nn / nnBase / plus 均可替玩家走
             const { clients: [alice5p, bob5p, carol5p, dave5p, eve5p] } = await roomWith("Alice", "Bob", "Carol", "Dave", "Eve");
             await alice5p.request("start", { setupMode: "sets", mapId: "aoi-base", enhanced: true });
-            const s5 = (await alice5p.request("sync")).state!;
+            let s5 = (await alice5p.request("sync")).state!;
             const clients5p = [alice5p, bob5p, carol5p, dave5p, eve5p];
             const firstActor5p = clients5p[actingSeat(s5)];
             const other5p = clients5p[(actingSeat(s5) + 1) % 5];
             await expect(other5p.request("autoPlay", { kind: "plus", version: s5.version })).rejects.toMatchObject({ reason: "not-your-turn" });
-            await expect(firstActor5p.request("autoPlay", { kind: "nn", version: s5.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
-            await expect(firstActor5p.request("autoPlay", { kind: "nnBase", version: s5.version })).rejects.toMatchObject({ reason: "nn-4p-base-only" });
-            const rPlus = await firstActor5p.request("autoPlay", { kind: "plus", version: s5.version });
-            expect(rPlus).toEqual({ version: s5.version + 1 });
+            expect(await firstActor5p.request("autoPlay", { kind: "nnBase", version: s5.version })).toEqual({ version: s5.version + 1 });
+            s5 = (await alice5p.request("sync")).state!;
+            expect(await clients5p[actingSeat(s5)].request("autoPlay", { kind: "nn", version: s5.version })).toEqual({ version: s5.version + 1 });
+            s5 = (await alice5p.request("sync")).state!;
+            expect(await clients5p[actingSeat(s5)].request("autoPlay", { kind: "plus", version: s5.version })).toEqual({ version: s5.version + 1 });
 
             // 2. 2 人小地图局：nnBase 同样可替当前座位走棋
             const { clients: [alice2s, bob2s] } = await roomWith("Alice", "Bob");

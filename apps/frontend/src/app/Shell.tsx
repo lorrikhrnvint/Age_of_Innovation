@@ -6,8 +6,9 @@ import { NICKNAME_MAX, askName, askNameOnFirstVisit, closeNameDialog, setNicknam
 import { href, navigate, useRoute } from "./router.ts";
 import { logout, openAccountDialog, useAccount, type AccountView } from "./account.ts";
 import { AccountDialog } from "./AccountDialog.tsx";
-import { useFeedbackNews } from "./feedbackNews.ts";
+import { useAdminFeedbackNews, useFeedbackNews } from "./feedbackNews.ts";
 import { useProposalNews } from "./proposalNews.ts";
+import { ShellThemeSwitch, WinterSnow } from "./WinterTheme.tsx";
 
 /**
  * 除了游戏桌面以外的页面都套在这个外壳里：上面一条导航栏（品牌、几页、右边是名字），下面是页面内容。
@@ -25,10 +26,12 @@ export function Shell({ children, wide = false, bleed = false }: { children: Rea
     return (
         <div className="site">
             <div className="site-bg" aria-hidden />
+            <WinterSnow />
             <header className="site-nav">
                 <a className="site-brand" href={href({ name: "home" })}>
                     <span className="site-brand-mark" aria-hidden />
                     大创造时代
+                    <span className="site-winter-pill" aria-hidden>❅ 初雪晴空</span>
                 </a>
                 <nav className="site-links" aria-label="页面">
                     {NAV_ITEMS.map((item) => {
@@ -43,6 +46,7 @@ export function Shell({ children, wide = false, bleed = false }: { children: Rea
                     })}
                 </nav>
                 <div className="site-nav-right">
+                    <ShellThemeSwitch />
                     {/* 人在房间里、却在看别的页面（比如开局前去翻图鉴）：一键回去 */}
                     {room && !(route.name === "room" && route.code === room.roomId) && (
                         <a className="site-room-chip" href={href({ name: "room", code: room.roomId })}>
@@ -80,11 +84,14 @@ function AccountMenu({ account }: { account: AccountView }) {
     const box = useRef<HTMLDivElement>(null);
     /** 提案箱里还没看过的投稿有几份（只有管理员有数，别人一直是 0） */
     const proposalNews = useProposalNews((s) => (account.admin ? s.count : 0));
-    /** 我的反馈里有几条状态更新还没看过 */
+    /** 我的反馈里有几条状态或管理员留言更新还没看过 */
     const feedbackNews = useFeedbackNews((s) => s.count);
-    const totalNews = proposalNews + feedbackNews;
+    /** 管理员反馈表里有几条新反馈还没看过（只有管理员有数） */
+    const adminFeedbackNews = useAdminFeedbackNews((s) => (account.admin ? s.count : 0));
+    const totalNews = proposalNews + feedbackNews + adminFeedbackNews;
     const badgeTitle = [
-        feedbackNews > 0 ? `我的反馈有 ${feedbackNews} 条状态更新` : "",
+        feedbackNews > 0 ? `我的反馈有 ${feedbackNews} 条更新` : "",
+        adminFeedbackNews > 0 ? `反馈表有 ${adminFeedbackNews} 条新反馈` : "",
         proposalNews > 0 ? `提案箱里有 ${proposalNews} 份还没看过的投稿` : "",
     ].filter(Boolean).join("；");
     // 点菜单外面就关上
@@ -106,10 +113,23 @@ function AccountMenu({ account }: { account: AccountView }) {
                 <div className="site-account-menu" role="menu">
                     <div className="site-account-email">{account.email}</div>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "games" }); }}>我的对局</button>
-                    <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "myFeedback" }); }}>我的反馈{feedbackNews > 0 ? `（${feedbackNews}）` : ""}</button>
+                    <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "myFeedback" }); }}>
+                        <span>我的反馈</span>
+                        {feedbackNews > 0 && <b className="site-badge">{feedbackNews > 99 ? "99+" : feedbackNews}</b>}
+                    </button>
                     {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "users" }); }}>管理账户</button>}
-                    {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "proposals" }); }}>提案箱{proposalNews > 0 ? `（${proposalNews}）` : ""}</button>}
-                    {account.admin && <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "feedback" }); }}>反馈表</button>}
+                    {account.admin && (
+                        <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "proposals" }); }}>
+                            <span>提案箱</span>
+                            {proposalNews > 0 && <b className="site-badge">{proposalNews > 99 ? "99+" : proposalNews}</b>}
+                        </button>
+                    )}
+                    {account.admin && (
+                        <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "feedback" }); }}>
+                            <span>反馈表</span>
+                            {adminFeedbackNews > 0 && <b className="site-badge">{adminFeedbackNews > 99 ? "99+" : adminFeedbackNews}</b>}
+                        </button>
+                    )}
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); navigate({ name: "account" }); }}>账户设置</button>
                     <button type="button" role="menuitem" onClick={() => { setOpen(false); void logout(); }}>退出登录</button>
                 </div>

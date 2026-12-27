@@ -5,7 +5,7 @@
 //  3) 4 箱 → 拿掉一处"船只移动"上的叉（81 版起不再给帆船：船厂面板下方那块八边形、回合奖励板块
 //     "船只+移动"、25 号创新板块三处，挑一处；另排一个"清哪一处"的决策）
 //  4) 5 箱 → 1 把铲子 + 1 本任选学科的书（另排"选书颜色""用铲子"两个决策）；
-//     选了这一项，这一回合的主行动只能是"改造并建造"
+//     使用这把铲子直接算作本回合的"改造并建造"主行动（可付工具补铲、可建工坊）
 //  5) 6 箱 → 1 学者 + 6 金币
 //  6) 12 箱 → 1 块能力板块（另排"选能力板块"的决策）
 import { BOX_MAX } from "./constants.js";
@@ -38,9 +38,9 @@ export function shipOptionReady(option: ShipOption): boolean {
     return option >= 1 && option <= 6;
 }
 
-/** 81 版起第 3 项（4 箱）只拿叉、不再给帆船 */
+/** 82 版起第 3 项（4 箱）只拿叉、不再给帆船 */
 export function clearXOnly(state: GameState): boolean {
-    return (state.contractVersion ?? 100) >= 81;
+    return (state.contractVersion ?? 100) >= 82;
 }
 
 /**
@@ -84,12 +84,9 @@ export function validateShipExchange(state: GameState, seat: Seat, option: ShipO
     if (!shipsOf(state)) return "bad-move";
     const def = SHIP_EXCHANGES[option];
     if (def === undefined) return "bad-move";
-    // 回合开始时、做主行动之前：轮到这个人、没有待处理的决策、主行动还没做。
-    // 例外（4 箱拿掉船只移动上的叉）：这个做法本来就是给"这一轮已经做过船只移动"的人用的，
-    // 那时主行动已经用掉了，所以只放开"主行动已经做过"这一条
-    const clearX = option === 3 && (pick === "clearX" || (clearXOnly(state) && shipMoveXSources(state, seat).length > 0));
+    // 回合开始时、做主行动之前：轮到这个人、没有待处理的决策、主行动还没做（规则书：所有交易点兑换都在执行主要行动之前）
     const error = checkMainAction(state, seat);
-    if (error !== null && !(clearX && error === "main-action-done")) return error;
+    if (error !== null) return error;
     if (state.turn!.shipExchangeUsed === true) return "limit-reached";
     if (!shipOptionReady(option)) return "not-implemented";
     const p = state.players[seat];
@@ -153,9 +150,9 @@ export function applyShipExchange(state: GameState, seat: Seat, option: ShipOpti
             }
             break;
         case 4: {
-            // 1 把铲子 + 1 本任选学科的书：书另排选颜色；铲子只改造、不建工坊（建工坊还是走主行动）
+            // 1 把铲子 + 1 本任选学科的书：书另排选颜色；使用这把铲子直接算作本回合的"改造并建造"主行动（可补铲、可建工坊）
             decisions.push({ id: id("books"), seat, kind: "bookColor", count: 1 });
-            decisions.push({ id: id("spade"), seat, kind: "spades", spades: 1, canBuild: false });
+            decisions.push({ id: id("spade"), seat, kind: "spades", spades: 1, canBuild: true });
             break;
         }
         case 5: {
@@ -179,9 +176,7 @@ export function applyShipExchange(state: GameState, seat: Seat, option: ShipOpti
             turn: {
                 ...state.turn!,
                 shipExchangeUsed: true,
-                ...(option === 4 ? { mustTerraform: true } : {}),
-                // 4 箱拿掉叉：主行动已经用掉也能再做一次船只移动（81 版起等玩家在决策里挑完哪一处才放开）
-                ...(option === 3 && !clearXOnly(state) && pick === "clearX" ? { shipMoveReopened: true } : {}),
+                ...(option === 4 ? { mainActionDone: true } : {}),
             },
         },
         events,
@@ -193,6 +188,10 @@ export function applyShipExchange(state: GameState, seat: Seat, option: ShipOpti
  * 拿掉以后这一轮又能做一次那个特殊行动（主行动已经用掉也能做，见 shipMoveGate）
  */
 export function validateClearShipMoveX(state: GameState, seat: Seat, source: string): RuleError | null {
+    const d = state.pending[0];
+    if (d === undefined || d.kind !== "clearShipMoveX") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+    if (!d.options.includes(source)) return "invalid-choice";
     return shipMoveXSources(state, seat).includes(source) ? null : "bad-move";
 }
 
@@ -205,7 +204,6 @@ export function applyClearShipMoveX(state: GameState, seat: Seat, source: string
                 ? { ...p, specialsUsed: p.specialsUsed.filter((s) => s !== source) }
                 : q)),
             pending: state.pending.slice(1),
-            turn: { ...state.turn!, shipMoveReopened: true },
         },
         events: [],
     };

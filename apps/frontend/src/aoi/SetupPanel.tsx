@@ -40,8 +40,12 @@ export function TerrainWheel() {
 /** 固定组合开局显示 7 组；轮抽开局显示 4 类东西和每人已经拿到的 */
 /** 这局随机池里加了几个民间派系：写在"派系：官方规则"后面；一个都没加就什么都不写 */
 function communityNote(options: SetupOptions): string {
-    const n = options.communityFactions?.length ?? 0;
-    return n === 0 ? "" : `，随机池里加了 ${n} 个民间派系`;
+    const f = options.communityFactions?.length ?? 0;
+    const p = options.communityPalaces?.length ?? 0;
+    return [
+        f > 0 ? `，随机池里加了 ${f} 个民间派系` : "",
+        p > 0 ? `，宫殿池里加了 ${p} 个 DIY 宫殿` : "",
+    ].join("");
 }
 
 function SetupChoices({ state, actor, name, send }: Props) {
@@ -151,7 +155,7 @@ function SetupChoices({ state, actor, name, send }: Props) {
                     <DraftColumn category="shipSkill" count={pool.shipSkill.length}>
                         {pool.shipSkill.map((id) => (
                             <ItemButton key={id} item={{ category: "shipSkill", id }} can={can} pick={pick}>
-                                <ShipSkillArt id={id} className="draft-ship-skill" />
+                                <ShipSkillArt id={id} className="draft-ship-skill" title={SHIP_SKILLS[id].text} />
                             </ItemButton>
                         ))}
                     </DraftColumn>
@@ -174,7 +178,7 @@ function SetupChoices({ state, actor, name, send }: Props) {
                                 <td>{p.bonusTile ? <BonusChip id={p.bonusTile} options={state.options} /> : "—"}</td>
                                 <td>{p.palaceTile ? <PalaceChip id={p.palaceTile} options={state.options} /> : "—"}</td>
                                 {pool.shipSkill.length > 0
-                                    && <td>{p.shipSkill ? <ShipSkillArt id={p.shipSkill} className="draft-ship-skill tiny" /> : "—"}</td>}
+                                    && <td>{p.shipSkill ? <ShipSkillArt id={p.shipSkill} className="draft-ship-skill tiny" title={SHIP_SKILLS[p.shipSkill].text} /> : "—"}</td>}
                             </tr>
                         );
                     })}

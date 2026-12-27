@@ -6,6 +6,7 @@
 import { occupiedError } from "./chrono.js";
 import { ALL_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
+import { palaceModule } from "./palaceExtension.js";
 import { competencyOptions } from "./competency.js";
 import { factionCityRewards } from "./faction.js";
 import { gainResources } from "./resources.js";
@@ -73,10 +74,15 @@ export function palaceBonus(state: GameState, seat: Seat): Applied {
         after = city.state;
         events.push(...city.events);
     }
-    if (def.freeSailing === undefined) return { state: after, events };
-    // 宫殿板块 14：航行轨免费前进
-    const sailed = advanceTrackFree(after, seat, "sailing", def.freeSailing, `${id}-sailing`);
-    return { state: sailed.state, events: [...events, ...sailed.events] };
+    if (def.freeSailing !== undefined) {
+        // 宫殿板块 14：航行轨免费前进
+        const sailed = advanceTrackFree(after, seat, "sailing", def.freeSailing, `${id}-sailing`);
+        after = sailed.state;
+        events.push(...sailed.events);
+    }
+    const built = palaceModule(tile)?.onBuilt?.(after, seat, id);
+    if (built === undefined) return { state: after, events };
+    return { state: built.state, events: [...events, ...built.events] };
 }
 
 // ---------- 决策：从规划板上拿一座建筑，放到任意一个空的家园地形格上 ----------
@@ -153,11 +159,12 @@ export function palacePassVp(state: GameState, seat: Seat): number {
     const def = palaceTileDef(tile, state.options);
     // 宫殿板块 19（过去与未来扩展）：每个城市板块几分
     const cityVp = (def.passCityTileVp ?? 0) * state.players[seat].cityTiles.length;
+    const extraVp = palaceModule(tile)?.passVp?.(state, seat) ?? 0;
     const pass = def.pass;
-    if (pass === undefined) return cityVp;
+    if (pass === undefined) return cityVp + extraVp;
     // 拆过的格子（改造家）两座都算
     const count = Object.values(state.hexes)
         .flatMap((h) => structuresOn(h))
         .filter((s) => s.owner === seat && s.type === pass.building).length;
-    return cityVp + count * pass.vp;
+    return cityVp + extraVp + count * pass.vp;
 }

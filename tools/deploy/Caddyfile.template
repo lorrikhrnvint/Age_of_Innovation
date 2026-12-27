@@ -34,6 +34,7 @@ __DOMAIN__ {
 		# BP 模拟器是别人做的单文件网页：给它加沙箱（sandbox），让它读不到网站存在浏览器里的东西（比如登录令牌）。
 		# 直接打开、嵌在 BP 模拟器页里都管用。它只用到跑脚本和弹提示框
 		header /game-assets/bp-simulator.html Content-Security-Policy "sandbox allow-scripts allow-modals"
+		header /game-assets/rules/books.json Cache-Control "no-cache"
 		root * /srv/aoi/current/web
 		try_files {path} /index.html
 		file_server

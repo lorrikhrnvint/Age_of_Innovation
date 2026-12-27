@@ -19,8 +19,10 @@ export interface FeedbackRow {
     imageMime: string;
     status: FeedbackStatus;
     adminNote: string;
-    /** 管理员修改反馈状态后、玩家还没看过时为 true */
+    /** 管理员修改反馈状态或备注留言后、玩家还没看过时为 true */
     userUnseen: boolean;
+    /** 玩家提交新反馈后、管理员还没看过时为 true */
+    adminUnseen: boolean;
     createdAt: string;
     updatedAt: string;
 }
@@ -47,11 +49,12 @@ interface DbRow {
     status: string;
     admin_note: string;
     user_unseen: number;
+    admin_unseen: number;
     created_at: string;
     updated_at: string;
 }
 
-const COLUMNS = "id, account_id, source, email, nickname, content, (image_data IS NOT NULL AND length(image_data) > 0) AS has_image, image_mime, status, admin_note, user_unseen, created_at, updated_at";
+const COLUMNS = "id, account_id, source, email, nickname, content, (image_data IS NOT NULL AND length(image_data) > 0) AS has_image, image_mime, status, admin_note, user_unseen, admin_unseen, created_at, updated_at";
 
 const toStatus = (s: string): FeedbackStatus => (
     s === "resolved" || s === "pending" ? s : "received"
@@ -69,6 +72,7 @@ const toRow = (r: DbRow): FeedbackRow => ({
     status: toStatus(r.status),
     adminNote: r.admin_note,
     userUnseen: r.user_unseen === 1,
+    adminUnseen: r.admin_unseen === 1,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
 });
@@ -96,6 +100,7 @@ export class FeedbackStore {
                 status TEXT NOT NULL DEFAULT 'received',
                 admin_note TEXT NOT NULL DEFAULT '',
                 user_unseen INTEGER NOT NULL DEFAULT 0,
+                admin_unseen INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL DEFAULT (datetime('now')),
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
@@ -106,14 +111,19 @@ export class FeedbackStore {
         if (!columns.some((c) => c.name === "user_unseen")) {
             this.db.exec("ALTER TABLE feedbacks ADD COLUMN user_unseen INTEGER NOT NULL DEFAULT 0");
         }
+        if (!columns.some((c) => c.name === "admin_unseen")) {
+            this.db.exec("ALTER TABLE feedbacks ADD COLUMN admin_unseen INTEGER NOT NULL DEFAULT 0");
+            // 已有记录中还停在“已收到”的视为管理员未看过，打开一次反馈表即可清零
+            this.db.exec("UPDATE feedbacks SET admin_unseen = 1 WHERE status = 'received'");
+        }
     }
 
     create(input: CreateFeedbackInput): FeedbackRow {
         const id = newFeedbackId();
         const hasImg = input.imageData !== undefined && input.imageData !== null && input.imageData.byteLength > 0;
         this.db.prepare(
-            `INSERT INTO feedbacks (id, account_id, source, email, nickname, content, image_mime, image_data, status, admin_note)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', '')`,
+            `INSERT INTO feedbacks (id, account_id, source, email, nickname, content, image_mime, image_data, status, admin_note, admin_unseen)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', '', 1)`,
         ).run(
             id,
             input.accountId ?? "",
@@ -157,6 +167,21 @@ export class FeedbackStore {
         return this.unseenCountOf(accountId);
     }
 
+    adminUnseenCount(): number {
+        const row = this.db.prepare("SELECT COUNT(*) AS n FROM feedbacks WHERE admin_unseen = 1").get() as { n: number };
+        return row.n;
+    }
+
+    markAdminSeen(ids?: readonly string[]): number {
+        if (ids === undefined) {
+            this.db.prepare("UPDATE feedbacks SET admin_unseen = 0 WHERE admin_unseen = 1").run();
+        } else if (ids.length > 0) {
+            const stmt = this.db.prepare("UPDATE feedbacks SET admin_unseen = 0 WHERE id = ? AND admin_unseen = 1");
+            for (const id of ids) stmt.run(id);
+        }
+        return this.adminUnseenCount();
+    }
+
     imageOf(id: string): { mime: string; data: Uint8Array } | null {
         const row = this.db.prepare("SELECT image_mime, image_data FROM feedbacks WHERE id = ?").get(id) as
             | { image_mime: string; image_data: Uint8Array | null }
@@ -168,10 +193,11 @@ export class FeedbackStore {
     review(id: string, status: FeedbackStatus, adminNote: string): FeedbackRow | null {
         const before = this.byId(id);
         if (before === null) return null;
-        // 仅在反馈状态发生变化（且归属登录账户）时置为未读提醒，避免只改管理员内部备注时误打扰玩家
-        const notifyUser = before.accountId !== "" && before.status !== status ? 1 : (before.userUnseen ? 1 : 0);
+        // 反馈状态或管理员备注留言发生变化（且归属登录账户）时置为玩家未读提醒；管理员保存即视为管理员已看
+        const changedForUser = before.status !== status || before.adminNote !== adminNote;
+        const notifyUser = before.accountId !== "" && changedForUser ? 1 : (before.userUnseen ? 1 : 0);
         const result = this.db.prepare(
-            "UPDATE feedbacks SET status = ?, admin_note = ?, user_unseen = ?, updated_at = datetime('now') WHERE id = ?",
+            "UPDATE feedbacks SET status = ?, admin_note = ?, user_unseen = ?, admin_unseen = 0, updated_at = datetime('now') WHERE id = ?",
         ).run(status, adminNote, notifyUser, id);
         return result.changes > 0 ? this.byId(id) : null;
     }

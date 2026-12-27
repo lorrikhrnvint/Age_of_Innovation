@@ -66,13 +66,13 @@ describe("科学奖励", () => {
     it("银行每 1 级 1 金币：森林开局银行 2 级拿 2 金币", () => {
         expect(scienceBonusOf(withRoundTile(game, "schoolBanking"), forest)).toEqual({ gain: { coins: 2 }, spades: 0 });
     });
-    it("船扩 4 块：医学 9 级 2 艘帆船；工程 6 级 1 个解锁；银行 12 级 2 级航海", () => {
+    it("船扩 4 块：医学 9 级 2 艘帆船；工程 12 级 2 级航行；银行 6 级 1 个解锁", () => {
         expect(scienceBonusOf(withScience(withRoundTile(game, "coloniseMedicine"), plains, "medicine", 9), plains))
             .toEqual({ gain: {}, spades: 0, ships: 2 });
-        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkEngineering"), plains, "engineering", 6), plains))
-            .toEqual({ gain: { unlocks: 1 }, spades: 0 });
-        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkBanking"), plains, "banking", 12), plains))
+        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkEngineering"), plains, "engineering", 12), plains))
             .toEqual({ gain: {}, spades: 0, sailing: 2 });
+        expect(scienceBonusOf(withScience(withRoundTile(game, "tradeMarkBanking"), plains, "banking", 6), plains))
+            .toEqual({ gain: { unlocks: 1 }, spades: 0 });
     });
 });
 
@@ -131,17 +131,17 @@ describe("船扩 4 块：轮末发帆船 / 解锁 / 航海等级", () => {
         )).state;
         expect(city.pending.filter((d) => d.kind === "shipPlace").map((d) => d.seat)).toEqual([swamp]);
     });
-    it("银行每 6 级免费 1 级航海：照常拿新格子的奖励（第 1 格 2 分）", () => {
-        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkBanking")));
-        s = withScience(s, plains, "banking", 6);
+    it("工程每 6 级免费 1 级航海：照常拿新格子的奖励（第 1 格 2 分）", () => {
+        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkEngineering")));
+        s = withScience(s, plains, "engineering", 6);
         s = withPlayer(s, plains, { sailing: 0 });
         const { state } = endActions(s);
         expect(state.players[plains].sailing).toBe(1);
         expect(state.players[plains].vp).toBe(s.players[plains].vp + 2);
     });
-    it("工程每 6 级 1 个解锁标记：直接记到手上", () => {
-        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkEngineering")));
-        s = withScience(s, plains, "engineering", 6);
+    it("银行每 6 级 1 个解锁标记：直接记到手上", () => {
+        let s = withDocks(allPassed(withRoundTile(game, "tradeMarkBanking")));
+        s = withScience(s, plains, "banking", 6);
         s = withPlayer(s, plains, { unlocks: 0 });
         expect(endActions(s).state.players[plains].unlocks).toBe(1);
     });

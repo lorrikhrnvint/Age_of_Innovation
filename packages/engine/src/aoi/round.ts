@@ -4,6 +4,7 @@
 import { LAST_ROUND } from "./constants.js";
 import { ROUND_SCORE_TILES } from "./content/roundScores.js";
 import { roundStartHooks } from "./extension.js";
+import { palaceAfterScienceBonusHooks, palaceRoundStartHooks } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
 import { endGame } from "./final.js";
 import { futuristIncome } from "./futurist.js";
@@ -21,10 +22,11 @@ import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type P
  * 停下来的时候 turn 已经填好了，autoAdvance 靠这个知道"收入已经拿过了"。
  */
 export function startRound(original: GameState): Applied {
-    // 登记的派系（M7-1）：每轮开始、发收入之前先叫模块；一个都没登记时 hooked.state 就是 original
+    // 登记的派系（M7-1）、登记的宫殿：每轮开始、发收入之前先叫模块；没登记时原样返回
     const hooked = roundStartHooks(original);
-    const state = hooked.state;
-    const events: GameEvent[] = [{ type: "phase", round: state.round, phase: "income" }, ...hooked.events];
+    const palaceHooked = palaceRoundStartHooks(hooked.state);
+    const state = palaceHooked.state;
+    const events: GameEvent[] = [{ type: "phase", round: state.round, phase: "income" }, ...hooked.events, ...palaceHooked.events];
     // 双人局：第 6 轮开始时翻开区域计分板块
     const neutral = state.board.neutral;
     if (neutral !== null && state.round === LAST_ROUND) events.push({ type: "areaTileRevealed", area: neutral.area! });
@@ -119,20 +121,22 @@ export function endActions(state: GameState): Applied {
             pending.push(...shipDecisions({ ...state, players, pending }, seat, ships, `science-${state.round}-${seat}-ship`));
         }
     }
-    return {
-        state: {
-            ...state,
-            phase: "scienceBonus",
-            players: players.map((p): PlayerState => ({ ...p, specialsUsed: [] })),
-            pending,
-            board: {
-                ...state.board,
-                powerActionsUsed: [],
-                bookActionsUsed: [],
-                bonusTiles: state.board.bonusTiles.map((t) => ({ ...t, coins: t.coins + 1 })),
-            },
+    const ended: GameState = {
+        ...state,
+        phase: "scienceBonus",
+        players: players.map((p): PlayerState => ({ ...p, specialsUsed: [] })),
+        pending,
+        board: {
+            ...state.board,
+            powerActionsUsed: [],
+            bookActionsUsed: [],
+            bonusTiles: state.board.bonusTiles.map((t) => ({ ...t, coins: t.coins + 1 })),
         },
-        events,
+    };
+    const afterBonus = palaceAfterScienceBonusHooks(state, ended);
+    return {
+        state: afterBonus.state,
+        events: [...events, ...afterBonus.events],
     };
 }
 

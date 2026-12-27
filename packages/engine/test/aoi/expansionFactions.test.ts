@@ -96,18 +96,18 @@ describe("贵族：每升级出宫殿或大学", () => {
         expect(place("philosophers", "palace").state.pending).toEqual([]);
     });
     it("船扩：升级成船厂也算（船厂技能板块的 1x 奖励照发，之后才是免费铲子）", () => {
-        const s = withStructure(as("aristocrats"), "C6", plains, "guild");
-        expect(validateMove(s, plains, { t: "upgrade", hex: "C6", to: "shipyard" })).toBeNull();
-        const { state, events } = applyMove(s, plains, { t: "upgrade", hex: "C6", to: "shipyard" });
-        expect(state.hexes.C6.structure).toMatchObject({ type: "shipyard" });
+        const s = withStructure(as("aristocrats"), "C7", plains, "guild");
+        expect(validateMove(s, plains, { t: "upgrade", hex: "C7", to: "shipyard" })).toBeNull();
+        const { state, events } = applyMove(s, plains, { t: "upgrade", hex: "C7", to: "shipyard" });
+        expect(state.hexes.C7.structure).toMatchObject({ type: "shipyard" });
         expect(events).toContainEqual({ type: "resources", seat: plains, delta: { tools: 1 }, reason: "faction" });
         expect(state.pending.at(-1)).toMatchObject({ seat: plains, kind: "spades", spades: 3, canBuild: true });
     });
     it("船扩：2 人局建船厂只有 2 把铲子", () => {
         const two = readyGame([0, 1]);
         const seat = seatOf(two, "plains");
-        const s = withStructure(withPlayer(turnOf(two, seat), seat, { faction: "aristocrats", coins: 30, tools: 20 }), "C6", seat, "guild");
-        const { state, events } = applyMove(s, seat, { t: "upgrade", hex: "C6", to: "shipyard" });
+        const s = withStructure(withPlayer(turnOf(two, seat), seat, { faction: "aristocrats", coins: 30, tools: 20 }), "C7", seat, "guild");
+        const { state, events } = applyMove(s, seat, { t: "upgrade", hex: "C7", to: "shipyard" });
         expect(events).toContainEqual({ type: "resources", seat, delta: { tools: 1 }, reason: "faction" });
         expect(state.pending.at(-1)).toMatchObject({ kind: "spades", spades: 2 });
     });

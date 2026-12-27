@@ -55,11 +55,13 @@ function shipContentIn(state: GameState): string[] {
 }
 
 describe("开关本身", () => {
-    it("写了 false 就是关，写了 true 就是开，不写按开着算（老存档）", () => {
+    it("写了 false 就是关，写了 true 就是开，不写按开着算（51 版及更早的主干老存档恒关）", () => {
         expect(shipsEnabled({ ships: false })).toBe(false);
         expect(shipsEnabled({ ships: true })).toBe(true);
         expect(shipsEnabled({})).toBe(true);
-        expect(shipsEnabled({}, 78)).toBe(true);
+        expect(shipsEnabled({}, 79)).toBe(true);
+        expect(shipsEnabled({}, 51)).toBe(false);
+        expect(shipsEnabled({ ships: true }, 51)).toBe(false);
     });
     it("船扩开了，扩展一律跟着开（哪怕写了 expansion: false）", () => {
         const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: sets, ships: true, expansion: false }, "ships-on");
@@ -195,10 +197,16 @@ describe("ships: false：玩家与行动上也没有船扩", () => {
     });
 });
 
-describe("老存档：79 版以前没有 ships 这一项，船扩照旧全开", () => {
-    it("78 版重放：船厂技能板块、船扩的板块都还在", () => {
-        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draftAll }, "old-78", 78);
-        expect(g.contractVersion).toBe(78);
+describe("老存档：51 版及更早（主干无船扩）恒关，52~79 版船扩历史存档照旧开", () => {
+    it("51 版（main 分支 DIY 宫殿存档）重放：一处船扩内容都不出现", () => {
+        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draftAll, expansion: true }, "old-51", 51);
+        expect(g.contractVersion).toBe(51);
+        expect(shipsOf(g)).toBe(false);
+        expect(shipContentIn(g)).toEqual([]);
+    });
+    it("79 版重放：船厂技能板块、船扩的板块都还在", () => {
+        const g = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: draftAll }, "old-79", 79);
+        expect(g.contractVersion).toBe(79);
         expect(shipsOf(g)).toBe(true);
         expect(g.board.shipSkills!.length).toBeGreaterThan(0);
         expect(g.board.innovationDisplay.some((s) => (SHIP_INNOVATION_IDS as readonly string[]).includes(s.tile))).toBe(true);

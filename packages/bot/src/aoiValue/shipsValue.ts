@@ -13,8 +13,8 @@
 //  - 船厂：3 分（= 升级门槛 4 工具 6 金币的回报起点），每多剩一轮再加 0.8（越早造越值）
 //  - 船厂技能板块：1.5 分（只有造了船厂才用得上）
 import {
-    BOX_MAX, LAST_ROUND, MARKS_TOTAL, expansionOf, geometryOf, neighbors, shipsOnMap, shipsOf,
-    type GameState, type PlayerState, type Seat,
+    BOX_MAX, LAST_ROUND, MARKS_TOTAL, TRADE_BONUS, canGetShip, dockRiverHexes, expansionOf, geometryOf, neighbors, shipSlots, shipsOnMap, shipsOf, tradeBoxes,
+    type GameState, type Move, type PlayerState, type Seat,
 } from "@aoi/engine/aoi";
 
 /** 船扩每一项值多少分（改这里就能调整策略口味） */
@@ -89,27 +89,37 @@ export function shipAssetValue(state: GameState, seat: Seat): number {
     if (p === undefined) return 0;
     const onMap = shipsOnMap(p);
     const supply = p.ships ?? 0;
-    let value = V.ship * onMap.length + V.shipSupply * supply;
+    const markVal = markValuePerMark(state, p);
+    let boxesLeft = Math.max(0, BOX_MAX - Math.min(p.boxes ?? 0, BOX_MAX));
+    let value = V.shipSupply * supply;
     value += V.box * Math.min(p.boxes ?? 0, BOX_MAX);
-    value += markValuePerMark(state, p) * marksPlaced(p);
-    // 船停在别人的建筑上：这次行动结束就会换成标记（拿分、拿箱、船回供应堆），额外推一把
-    let standing = 0;
+    value += markVal * marksPlaced(p);
+    // 船停在别人的建筑上：按结算成贸易标记后的真实预期收益（供应船 + 标记 + 实际未溢出箱子 + 略打折的贸易分）估值，
+    // 既高于停在河里，又保证点 shipMoveEnd 真正结算后总估值不会倒挂下跌（杜绝贪心前瞻为逃避结算而在河里来回烧碗 III 能量）
     let nearTarget = 0;
     const geo = geometryOf(state);
     for (const s of onMap) {
-        const owner = state.hexes[s.hex]?.structure?.owner;
-        if (owner !== null && owner !== undefined && owner !== seat) {
-            standing += 1;
+        const structure = state.hexes[s.hex]?.structure;
+        if (structure !== null && structure !== undefined && structure.owner !== seat) {
+            const bonus = TRADE_BONUS[structure.type];
+            const rawBoxes = bonus.boxes + tradeBoxes(p);
+            const gainedBoxes = Math.min(boxesLeft, rawBoxes);
+            boxesLeft -= gainedBoxes;
+            value += V.shipSupply + markVal + V.box * gainedBoxes + 0.85 * bonus.vp;
             continue;
         }
-        // 第三层：船还在河里，但紧挨着别人的建筑——下一步就能开上去贸易，位置本身有价值
-        const touch = neighbors(geo, s.hex).some((n) => {
-            const o = state.hexes[n]?.structure?.owner;
-            return o !== null && o !== undefined && o !== seat;
-        });
-        if (touch) nearTarget += 1;
+        value += V.ship;
+        // 第三层：船还在河里，但紧挨着还能放自己标记的别人建筑——下一步就能开上去贸易，位置本身有价值
+        if ((p.marks ?? 0) > 0) {
+            const touch = neighbors(geo, s.hex).some((n) => {
+                const h = state.hexes[n];
+                const o = h?.structure?.owner;
+                return o !== null && o !== undefined && o !== seat && !(h?.marks ?? []).includes(seat);
+            });
+            if (touch) nearTarget += 1;
+        }
     }
-    value += V.standing * standing + V.nearTarget * nearTarget;
+    value += V.nearTarget * nearTarget;
     if (hasShipyard(state, seat)) {
         const roundsLeft = Math.max(0, LAST_ROUND - state.round + 1);
         value += V.shipyard + V.shipyardPerRound * roundsLeft;
@@ -120,12 +130,38 @@ export function shipAssetValue(state: GameState, seat: Seat): number {
 
 /**
  * 第一层：这个船动作是不是"肯定白做"——
- * 地图上一艘自己的船都没有时点「船只移动」只会白扔这个回合的主行动（实测 NN-Base 每局白扔 5~6 次）。
+ *  1. 地图上一艘自己的船都没有时点任何「船只移动」（船厂八边形、4 能量、1 书行动、奖励板、25 号创新板）只会白扔主行动/资源；
+ *  2. 无法下水任何新船（无码头、无临河格、供应堆 0 船或船位已满）时点「只拿 1 艘帆船」的行动同样白花主行动/4 能量。
  */
-export function isWastedShipMove(state: GameState, seat: Seat, t: string): boolean {
+export function isWastedShipMove(state: GameState, seat: Seat, moveOrType: Move | string): boolean {
     if (!shipsOf(state)) return false;
-    if (t !== "shipMoveStart") return false;
-    return shipsOnMap(state.players[seat]).length === 0;
+    const p = state.players[seat];
+    if (p === undefined) return false;
+    const onMap = shipsOnMap(p).length;
+    if (typeof moveOrType === "string") {
+        return moveOrType === "shipMoveStart" && onMap === 0;
+    }
+    const m = moveOrType;
+    const isMoveShips = m.t === "shipMoveStart"
+        || (m.t === "powerAction" && m.id === "shipMove4")
+        || (m.t === "bookAction" && m.id === "shipMove2")
+        || (m.t === "specialAction" && (m.source === "bonus:shipMoveBonus" || m.source === "innovation:tradeFleet"));
+    if (isMoveShips) return onMap === 0;
+
+    const isPureGainShip = (m.t === "powerAction" && m.id === "ship4")
+        || (m.t === "specialAction" && (
+            m.source === "competency:shipSpecial"
+            || m.source === "innovation:dockyard"
+            || m.source === "bonus:tradeMarkScore"
+        ));
+    if (isPureGainShip) {
+        const canPlace = canGetShip(state, seat)
+            && dockRiverHexes(state, seat).length > 0
+            && (p.ships ?? 0) > 0
+            && onMap < shipSlots(p);
+        return !canPlace;
+    }
+    return false;
 }
 
 // ---------- 过去与未来扩展：网络同样看不见的那几项 ----------

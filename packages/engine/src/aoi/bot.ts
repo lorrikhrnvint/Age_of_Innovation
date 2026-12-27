@@ -57,6 +57,16 @@ export interface BotTuning {
  *      - 升级：只挑挨着别人建筑最多的那些建筑升级（都不挨着就随便挑）。免费升行会的书本行动也一样
  * random 是 [0, 1) 的随机数，不传就用 Math.random；测试里传一个带种子的，每次挑的都一样
  */
+/** 船只移动进行中：优先直接踩到对手建筑贸易，其次把免费步数走完，走完就结束船只移动 */
+function pickShipMoveStep(state: GameState, moves: Move[], any: (list: Move[]) => Move): Move | null {
+    const shipMoves = moves.filter((m): m is Extract<Move, { t: "shipMove" }> => m.t === "shipMove");
+    const trades = shipMoves.filter((m) => state.hexes[m.to]?.structure != null);
+    if (trades.length > 0) return any(trades);
+    const freeSteps = shipMoves.filter((m) => m.power !== true);
+    if (freeSteps.length > 0) return any(freeSteps);
+    return moves.find((m) => m.t === "shipMoveEnd") ?? null;
+}
+
 export function pickRandomMove(state: GameState, moves: Move[], random: () => number = Math.random, tuning: BotTuning = {}): Move {
     const any = (list: Move[]) => list[Math.floor(random() * list.length)];
     // 开了开关的电脑另有一套挑法；没开的（还有本地试玩的"随机走"）和以前一模一样
@@ -68,6 +78,10 @@ export function pickRandomMove(state: GameState, moves: Move[], random: () => nu
         const pool = useful.length > 0 ? useful : moves;
         const withBuild = pool.filter((m) => m.t === "decide" && m.choice.kind === "spades" && "build" in m.choice && m.choice.build);
         return any(better(finishSpades(withBuild.length > 0 ? withBuild : pool)));
+    }
+    if (state.turn?.shipMoveActive === true) {
+        const step = pickShipMoveStep(state, moves, any);
+        if (step !== null) return step;
     }
     const end = moves.find((m) => m.t === "endTurn");
     if (end) return end;
@@ -129,6 +143,10 @@ function pickWithSwitches(state: GameState, seat: Seat, moves: Move[], random: (
         const pool = useful.length > 0 ? useful : moves;
         const withBuild = pool.filter((m) => m.t === "decide" && m.choice.kind === "spades" && "build" in m.choice && m.choice.build);
         return any(better(preferNearOthers(finishSpades(withBuild.length > 0 ? withBuild : pool))));
+    }
+    if (state.turn?.shipMoveActive === true) {
+        const step = pickShipMoveStep(state, moves, any);
+        if (step !== null) return step;
     }
     const end = moves.find((m) => m.t === "endTurn");
     if (end) return end;

@@ -1,10 +1,10 @@
 import {
     BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
-    type BuildingType, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
+    type BuildingType, type CompetencyId, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatedNumber, usePrevious } from "./anim.tsx";
-import { PlayContext, SpecialHot, SpecialHotSvg, UsedX, UsedXSvg, specialUsed } from "./specials.tsx";
+import { PalaceActionHotSvg, PlayContext, SpecialHot, SpecialHotSvg, UsedX, UsedXSvg, specialUsed } from "./specials.tsx";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { assetUrl, bonusArt, competencyArt, factionArt, innovationArt, palaceArt, reportMissing } from "./assets.ts";
 import { CUSTOM_BOARD } from "./customFactions.ts";
@@ -12,7 +12,6 @@ import { describeBundle, factionTitle, factionVersionTag, innovationTitle, palac
 import { AnyBookIcon, BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon } from "./icons.tsx";
 import { BOOK_NAME, CITY_TILE_LABEL, LIBELLAS_TILE_LABEL, competencyLabel, STRUCTURE_NAME, TERRAIN_NAME, bonusTileLabel, factionName, reasonText } from "./labels.ts";
 import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, ScholarIcon, pieceSprite } from "./pieces.tsx";
-import { ShipPanel } from "./ShipPanel.tsx";
 
 // 规划板的图是 1400 × 734 像素，7 块规划板的排法一样。下面的坐标都是在图上量的，
 // 叠在图上的 SVG 用同样的坐标系（viewBox），所以图怎么缩放，棋子都摆在对的地方。
@@ -49,13 +48,23 @@ const TERRAFORMING_X = 521;
 const TERRAFORMING_Y = [226, 166, 106];
 
 /**
- * 轨道上 level 级的标记摆在哪一格（y）。格子从下往上数：最下面一格是这块规划板的起点。
- * 湖泊的航行轨从 1 级开始（最下面那格印的船是 1），所以 level 要减去起点再查表
+ * 轨道上 level 级的标记摆在哪（x, y）。普通等级在规划板轨道上；
+ * 超过规划板上限时（如航铲宫殿 4 级航行 / 3 级改造），放在宫殿板块右侧对应格子上
  */
-function trackY(p: PlayerState, track: "sailing" | "terraforming", level: number): number | undefined {
+function trackPos(p: PlayerState, track: "sailing" | "terraforming", level: number): { x: number; y: number } | undefined {
     const ys = track === "sailing" ? SAILING_Y : TERRAFORMING_Y;
     const start = track === "sailing" ? PLANNING_DISPLAYS[p.planning].startSailing : 0;
-    return ys[level - start];
+    const y = ys[level - start];
+    if (y !== undefined) return { x: track === "sailing" ? SAILING_X : TERRAFORMING_X, y };
+    if (p.palaceTile !== null && p.buildingsLeft.palace === 0) {
+        // 宫殿板块图（400 × 195）以 xMidYMid meet 居中摆在 PALACE_TILE 内
+        const aspect = 400 / 195;
+        const w = Math.min(PALACE_TILE.w, PALACE_TILE.h * aspect), h = w / aspect;
+        const x0 = PALACE_TILE.x + (PALACE_TILE.w - w) / 2, y0 = PALACE_TILE.y + (PALACE_TILE.h - h) / 2;
+        if (track === "sailing" && level === 4) return { x: x0 + w * 0.692, y: y0 + h * 0.195 };
+        if (track === "terraforming" && level === 3) return { x: x0 + w * 0.685, y: y0 + h * 0.61 };
+    }
+    return undefined;
 }
 /** 能量碗 I、II、III 的中心 */
 const BOWLS = [{ x: 858, y: 626 }, { x: 855, y: 440 }, { x: 1036, y: 530 }];
@@ -116,11 +125,8 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <strong>{name}</strong>{isMe && <em>你</em>}
                 <span>的规划板（{factionName(p.faction)}{factionVersionTag(p.faction, options)}，家园地形{TERRAIN_NAME[p.homeTerrain]}）</span>
             </p>
-            {/* 船扩面板 + 规划板：并排、严丝合缝等高（高度按"这一块还剩多宽"算，窗口 / 抽屉放大时一起放大）。
-                没开船扩（options.ships 写了 false）的局没有这块面板，规划板自己占满这一块（.pboard-pair.solo） */}
-            <div className={options.ships === false ? "pboard-pair solo" : "pboard-pair"}>
-                {/* 船厂面板：贴在每块规划板左边、和规划板一样高（点开哪位就跟着显示哪位） */}
-                {options.ships !== false && <ShipPanel p={p} />}
+            {/* 规划板独占这一块（船扩的航运面板放大摆在地图和右侧学科栏之间，见 Table.tsx） */}
+            <div className="pboard-pair solo">
                 <svg className="pboard-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={boardSummary(p)}>
                 <image href={bg} x={0} y={0} width={W} height={H} onError={() => reportMissing(bg)} />
 
@@ -131,6 +137,7 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         {specialUsed(p, palaceArt(options, p.palaceTile), p.palaceTile)
                             && <UsedXSvg kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />}
                         <SpecialHotSvg p={p} kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />
+                        <PalaceActionHotSvg p={p} kind={palaceArt(options, p.palaceTile)} id={p.palaceTile} box={PALACE_TILE} />
                     </g>
                 )}
 
@@ -159,15 +166,24 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                     <SpecialHotSvg p={p} kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />
                 </g>
 
-                {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上。能推进时，下一格亮亮圈，点一下就推进 */}
-                <g>
-                    <title>{`航行轨 ${p.sailing} 级`}</title>
-                    <Disc color={color} x={SAILING_X} y={trackY(p, "sailing", p.sailing) ?? SAILING_Y[SAILING_Y.length - 1]} r={19} />
-                </g>
-                <g>
-                    <title>{`改造轨 ${p.terraforming} 级：每铲 ${TOOLS_PER_SPADE[p.terraforming]} 个工具`}</title>
-                    <Disc color={color} x={TERRAFORMING_X} y={trackY(p, "terraforming", p.terraforming) ?? TERRAFORMING_Y[TERRAFORMING_Y.length - 1]} r={19} />
-                </g>
+                {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上；超过上限的（如航铲宫殿满级）放在宫殿板块上 */}
+                {(() => {
+                    const sp = trackPos(p, "sailing", p.sailing) ?? { x: SAILING_X, y: SAILING_Y[SAILING_Y.length - 1] };
+                    const tp = trackPos(p, "terraforming", p.terraforming) ?? { x: TERRAFORMING_X, y: TERRAFORMING_Y[TERRAFORMING_Y.length - 1] };
+                    const tps = TOOLS_PER_SPADE[Math.min(p.terraforming, TOOLS_PER_SPADE.length - 1)];
+                    return (
+                        <>
+                            <g>
+                                <title>{`航行轨 ${p.sailing} 级`}</title>
+                                <Disc color={color} x={sp.x} y={sp.y} r={19} />
+                            </g>
+                            <g>
+                                <title>{`改造轨 ${p.terraforming} 级：每铲 ${tps} 个工具${p.terraforming >= 3 ? "（1 工具换 1 铲额外 +2 金币）" : ""}`}</title>
+                                <Disc color={color} x={tp.x} y={tp.y} r={19} />
+                            </g>
+                        </>
+                    );
+                })()}
                 <TrackStep p={p} color={color} track="sailing" />
                 <TrackStep p={p} color={color} track="terraforming" />
 
@@ -212,14 +228,14 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <Owned p={p} color={color} options={options} />
             </div>
 
-            {/* 供应区：还没拿到的学者、还没建的桥、蜻蜓人还没拿的专属能力板块 */}
+            {/* 供应区：还没拿到的学者、还没建的桥、帆船、贸易标记、蜻蜓人还没拿的专属能力板块 */}
             <div className="pboard-zone pboard-supply" aria-label="供应区">
                 <h4 className="pboard-zone-title">供应区</h4>
                 <span className="pboard-pile" title={`供应区里的学者：${p.scholarsInSupply} 个（还没拿到）`} aria-label={`供应区里的学者 ${p.scholarsInSupply} 个`}>
-                    {Array.from({ length: p.scholarsInSupply }, (_, i) => <ScholarIcon key={i} color={color} size={22} />)}
+                    {Array.from({ length: p.scholarsInSupply }, (_, i) => <ScholarIcon key={i} color={color} size={18} />)}
                 </span>
                 <span className="pboard-pile" title={`还没建的桥：${p.bridges} 座`} aria-label={`还没建的桥 ${p.bridges} 座`}>
-                    {Array.from({ length: p.bridges }, (_, i) => <BridgeIcon key={i} color={color} size={34} />)}
+                    {Array.from({ length: p.bridges }, (_, i) => <BridgeIcon key={i} color={color} size={26} />)}
                 </span>
                 {/* 船扩：还没下水的帆船（开局 3 艘，和学者、桥梁一起放在供应区） */}
                 {(p.ships ?? 0) > 0 && (
@@ -285,10 +301,10 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
         <div className="pboard-zone pboard-income" aria-label="收入" title={title}>
             <h4 className="pboard-zone-title">收入</h4>
             <div className="income-row">
-                <span title="工具"><ToolIcon size={16} /><b className="num">+{income.tools ?? 0}</b></span>
-                <span title="金币"><CoinIcon size={16} /><b className="num">+{income.coins ?? 0}</b></span>
-                <span title="学者"><ScholarIcon color={color} size={16} /><b className="num">+{income.scholars ?? 0}</b></span>
-                <span title="能量"><PowerIcon size={16} /><b className="num">+{income.power ?? 0}</b></span>
+                <span title="工具"><ToolIcon size={15} /><b className="num">+{income.tools ?? 0}</b></span>
+                <span title="金币"><CoinIcon size={15} /><b className="num">+{income.coins ?? 0}</b></span>
+                <span title="学者"><ScholarIcon color={color} size={15} /><b className="num">+{income.scholars ?? 0}</b></span>
+                <span title="能量"><PowerIcon size={15} /><b className="num">+{income.power ?? 0}</b></span>
                 {books.map((d) => (
                     <span key={d} title={`${BOOK_NAME[d]}书`}><BookIcon color={d} /><b className="num">+{income.books![d]}</b></span>
                 ))}
@@ -358,13 +374,18 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
                     ))}
                 </div>
             </div>
-            {(p.competencies.length > 0 || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
+            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
                 <ul className="owned-tiles" aria-label="能力板块、城市板块和附楼">
                     {p.competencies.map((c) => (
                         <li key={c} className="special-host owned-comp">
                             <Art kind={competencyArt(options, c)} id={c} alt={`能力板块：${competencyLabel(c, options).text}`} />
                             {specialUsed(p, competencyArt(options, c), c) && <UsedX kind={competencyArt(options, c)} id={c} />}
                             <SpecialHot p={p} kind={competencyArt(options, c)} id={c} />
+                        </li>
+                    ))}
+                    {Array.isArray(p.ext?.coveredCompetencies) && (p.ext.coveredCompetencies as CompetencyId[]).map((c) => (
+                        <li key={`cov-${c}`} className="owned-comp" style={{ opacity: 0.42, filter: "grayscale(0.75)" }} title={`已被盖FAV宫殿覆盖（失去收入与持续效果，但仍不可再次拿取）：${competencyLabel(c, options).text}`}>
+                            <Art kind={competencyArt(options, c)} id={c} alt={`已覆盖的能力板块：${competencyLabel(c, options).text}`} />
                         </li>
                     ))}
                     {p.cityTiles.map((c, k) => (
@@ -401,14 +422,14 @@ function TrackStep({ p, color, track }: { p: PlayerState; color: string; track: 
     const send = ctx.send;
     const level = track === "sailing" ? p.sailing : p.terraforming;
     const move = ctx.legal.find((m) => m.t === "advanceTrack" && m.track === track);
-    const y = trackY(p, track, level + 1);
-    if (send === undefined || ctx.seat !== p.seat || move === undefined || y === undefined) return null;
+    const pos = trackPos(p, track, level + 1);
+    if (send === undefined || ctx.seat !== p.seat || move === undefined || pos === undefined) return null;
     const display = PLANNING_DISPLAYS[p.planning];
     const cost = describeBundle(track === "sailing" ? display.sailingCost : display.terraformingCost);
-    const x = track === "sailing" ? SAILING_X : TERRAFORMING_X;
+    const nextTps = TOOLS_PER_SPADE[Math.min(level + 1, TOOLS_PER_SPADE.length - 1)];
     const title = track === "sailing"
         ? `推进航行轨到 ${level + 1} 级：付 ${cost}`
-        : `推进改造轨到 ${level + 1} 级（每铲 ${TOOLS_PER_SPADE[level + 1]} 个工具）：付 ${cost}`;
+        : `推进改造轨到 ${level + 1} 级（每铲 ${nextTps} 个工具）：付 ${cost}`;
     const run = () => send(move);
     return (
         <g
@@ -416,8 +437,8 @@ function TrackStep({ p, color, track }: { p: PlayerState; color: string; track: 
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(); } }}
         >
             <title>{title}</title>
-            <g className="track-step-ghost"><Disc color={color} x={x} y={y} r={19} /></g>
-            <circle cx={x} cy={y} r={27} />
+            <g className="track-step-ghost"><Disc color={color} x={pos.x} y={pos.y} r={19} /></g>
+            <circle cx={pos.x} cy={pos.y} r={27} />
         </g>
     );
 }

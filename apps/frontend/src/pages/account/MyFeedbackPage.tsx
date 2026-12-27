@@ -18,8 +18,8 @@ type FilterTab = "all" | FeedbackStatus;
 
 /**
  * #/feedback：玩家「我的反馈」页。
- * 展示自己提交的全部反馈及其处理状态（已收到 / 已处理 / 已挂起）；
- * 管理员更新状态后未看过的条目高亮显示“状态已更新”，打开页面后自动通知服务器清除红点。
+ * 展示自己提交的全部反馈、处理状态（已收到 / 已处理 / 已挂起）与管理员备注留言；
+ * 管理员更新状态或备注留言后未看过的条目高亮显示“有更新”，打开页面后自动通知服务器清除红点。
  */
 export function MyFeedbackPage() {
     const account = useAccount((s) => s.account);
@@ -37,7 +37,7 @@ export function MyFeedbackPage() {
             const all = await listMyFeedback();
             setList(all);
             setError(null);
-            // 打开本页后将本次看到的“状态已更新”标成已读，清掉全局红点；本次停留仍保留高亮标签便于识别
+            // 打开本页后将本次看到的“有更新”标成已读，清掉全局红点；本次停留仍保留高亮标签便于识别
             const unseenIds = all.filter((f) => f.unseen).map((f) => f.id);
             if (unseenIds.length > 0) {
                 void markMyFeedbackSeen(unseenIds).then(setFeedbackNews).catch(() => {});
@@ -85,7 +85,7 @@ export function MyFeedbackPage() {
                     <p className="muted">
                         {list === null
                             ? "你通过悬浮反馈按钮（F）提交的意见与问题记录。"
-                            : `共 ${counts.all} 条：已收到 ${counts.received} · 已挂起 ${counts.pending} · 已处理 ${counts.resolved}${counts.unseen > 0 ? `（本次有 ${counts.unseen} 条状态已更新）` : ""}`}
+                            : `共 ${counts.all} 条：已收到 ${counts.received} · 已挂起 ${counts.pending} · 已处理 ${counts.resolved}${counts.unseen > 0 ? `（本次有 ${counts.unseen} 条有更新）` : ""}`}
                     </p>
                 </div>
                 <div className="games-head-actions fb-admin-head-actions">
@@ -178,12 +178,12 @@ function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: 
                     <span className={`fb-status-pill fb-status-${item.status}`}>
                         {FEEDBACK_STATUS_LABEL[item.status]}
                     </span>
-                    {item.unseen && <span className="fb-updated-pill">状态已更新</span>}
+                    {item.unseen && <span className="fb-updated-pill">有更新</span>}
                     <code>{item.id}</code>
                 </div>
                 <span className="fb-admin-time" title={item.createdAt}>
                     提交于 {shortTime(item.createdAt)}
-                    {item.updatedAt !== item.createdAt ? ` · 状态更新于 ${shortTime(item.updatedAt)}` : ""}
+                    {item.updatedAt !== item.createdAt ? ` · 更新于 ${shortTime(item.updatedAt)}` : ""}
                 </span>
             </div>
 
@@ -193,6 +193,13 @@ function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: 
             </div>
 
             <p className="fb-admin-content">{item.content}</p>
+
+            {item.adminNote !== "" && (
+                <div className="fb-admin-reply">
+                    <strong>管理员留言</strong>
+                    <p>{item.adminNote}</p>
+                </div>
+            )}
 
             {item.hasImage && (
                 <div className="fb-admin-img-box">

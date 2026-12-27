@@ -6,7 +6,7 @@
 //    第 1~5 轮同一门学科的科学奖励最多 2 块，最多走到 2 + 4 + 3 = 9 级，碰不到 12 级。
 //  - 区域计分板块：4 块里随机抽 1 块背面朝上放着，第 6 轮开始时翻开（round.ts）。
 //  - 终局计分时它和两个人一起排名区域和学科，自己不得分（final.ts）。
-import { DISCIPLINES, LAST_ROUND, NEUTRAL_SCHOLAR_SPACE, NEUTRAL_START_LEVEL } from "./constants.js";
+import { DISCIPLINES, LAST_ROUND, NEUTRAL_SCHOLAR_SPACE, NEUTRAL_START_LEVEL, SCIENCE_MAX } from "./constants.js";
 import { ROUND_SCORE_TILES } from "./content/roundScores.js";
 import type { Discipline, NeutralFaction, RoundScoreId, ScholarSpaceOwner } from "./types.js";
 
@@ -15,7 +15,7 @@ export function neutralFaction(area: number, roundScores: readonly RoundScoreId[
     const science = Object.fromEntries(DISCIPLINES.map((d) => [d, NEUTRAL_START_LEVEL])) as Record<Discipline, number>;
     for (const id of roundScores.slice(0, LAST_ROUND - 1)) {
         const { discipline, per } = ROUND_SCORE_TILES[id].science;
-        science[discipline] += per;
+        science[discipline] = Math.min(SCIENCE_MAX, science[discipline] + per);
     }
     return { area, science };
 }

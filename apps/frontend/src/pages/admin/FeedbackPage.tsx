@@ -5,9 +5,10 @@ import { Shell } from "../../app/Shell.tsx";
 import { ApiError, useAccount } from "../../app/account.ts";
 import {
     FEEDBACK_NOTE_MAX, FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL,
-    fetchFeedbackImageUrl, listAllFeedback, updateFeedback,
+    fetchFeedbackImageUrl, listAllFeedback, markAdminFeedbackSeen, updateFeedback,
     type FeedbackStatus, type FeedbackView,
 } from "../../app/feedbackApi.ts";
+import { setAdminFeedbackNews } from "../../app/feedbackNews.ts";
 import { NeedLogin } from "../games/NeedLogin.tsx";
 import { shortTime } from "../games/data.ts";
 
@@ -18,7 +19,8 @@ type FilterTab = "all" | FeedbackStatus;
 /**
  * #/admin/feedback：管理员反馈表页。
  * 展示玩家通过悬浮反馈球提交的全部反馈（来源、邮箱、昵称、反馈内容、附加图片），
- * 支持按状态筛选（全部 / 已收到 / 已处理 / 已挂起），修改反馈状态并保存管理员备注。
+ * 支持按状态筛选（全部 / 已收到 / 已处理 / 已挂起），修改反馈状态并保存管理员备注留言；
+ * 未看过的新反馈高亮显示“新反馈”，打开页面后自动通知服务器清除红点。
  */
 export function FeedbackPage() {
     const account = useAccount((s) => s.account);
@@ -36,6 +38,13 @@ export function FeedbackPage() {
             const all = await listAllFeedback();
             setList(all);
             setError(null);
+            // 打开本页后将本次看到的“新反馈”标成已读，清掉全局红点；本次停留仍保留高亮标签便于识别
+            const unseenIds = all.filter((f) => f.adminUnseen).map((f) => f.id);
+            if (unseenIds.length > 0) {
+                void markAdminFeedbackSeen(unseenIds).then(setAdminFeedbackNews).catch(() => {});
+            } else {
+                setAdminFeedbackNews(0);
+            }
         } catch (e) {
             setError(errorText(e));
         } finally {
@@ -56,10 +65,11 @@ export function FeedbackPage() {
     };
 
     const counts = useMemo(() => {
-        const c = { all: 0, received: 0, resolved: 0, pending: 0 };
+        const c = { all: 0, received: 0, resolved: 0, pending: 0, unseen: 0 };
         for (const item of list ?? []) {
             c.all++;
             c[item.status]++;
+            if (item.adminUnseen) c.unseen++;
         }
         return c;
     }, [list]);
@@ -90,7 +100,7 @@ export function FeedbackPage() {
                     <p className="muted">
                         {list === null
                             ? "玩家提交的意见与问题反馈。"
-                            : `共 ${counts.all} 条：已收到 ${counts.received} · 已挂起 ${counts.pending} · 已处理 ${counts.resolved}`}
+                            : `共 ${counts.all} 条：已收到 ${counts.received} · 已挂起 ${counts.pending} · 已处理 ${counts.resolved}${counts.unseen > 0 ? `（本次有 ${counts.unseen} 条新反馈）` : ""}`}
                     </p>
                 </div>
                 <div className="games-head-actions fb-admin-head-actions">
@@ -207,12 +217,17 @@ function FeedbackCard({
     };
 
     return (
-        <li className={item.status === "resolved" ? "fb-admin-card is-resolved" : "fb-admin-card"}>
+        <li className={[
+            "fb-admin-card",
+            item.status === "resolved" ? "is-resolved" : "",
+            item.adminUnseen ? "is-updated" : "",
+        ].filter(Boolean).join(" ")}>
             <div className="fb-admin-top">
                 <div className="fb-admin-who">
                     <span className={`fb-status-pill fb-status-${item.status}`}>
                         {FEEDBACK_STATUS_LABEL[item.status]}
                     </span>
+                    {item.adminUnseen && <span className="fb-updated-pill">新反馈</span>}
                     <b>{item.nickname || "未设置昵称"}</b>
                     <span className="fb-admin-email">{item.email || "未登录（无邮箱）"}</span>
                     <code>{item.id}</code>
@@ -262,7 +277,8 @@ function FeedbackCard({
                 <input
                     className="field-input fb-admin-note"
                     maxLength={FEEDBACK_NOTE_MAX}
-                    placeholder="管理员备注（仅管理员可见，最多 500 字）"
+                    placeholder="管理员备注留言（玩家在「我的反馈」可见，最多 500 字）"
+                    aria-label="管理员备注留言"
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     onKeyDown={(e) => { if (e.key === "Enter" && changed && !busy) void save(); }}

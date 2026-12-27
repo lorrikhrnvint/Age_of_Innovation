@@ -289,6 +289,73 @@ describe("MoveSchema：指令的格式检查", () => {
         for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
     });
 
+    it("DIY 宫殿：palaceAction、kind: \"palace\" 决策、coinSpades、DIY 宫殿板块 ID", () => {
+        const good: Move[] = [
+            { t: "palaceAction", action: "scholarAnnex", args: { hex: "E7", discipline: "law" } },
+            { t: "decide", id: "p-1", choice: { kind: "palace", value: { hex: "C6", coinSpades: 1 } } },
+            { t: "decide", id: "p-2", choice: { kind: "palace", value: null } },
+            { t: "decide", id: "p-3", choice: { kind: "palaceTile", tile: 21 } },
+            { t: "decide", id: "p-4", choice: { kind: "palaceTile", tile: 41 } },
+            { t: "specialAction", source: "palace:38" },
+            { t: "specialAction", source: "palace:41" },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: 1 },
+            { t: "decide", id: "sp", choice: { kind: "spades", hex: "E7", build: true, coinSpades: 2 } },
+        ];
+        for (const move of good) expect(MoveSchema.parse(move)).toEqual(move);
+        const bad: unknown[] = [
+            { t: "palaceAction" },
+            { t: "palaceAction", action: 7 },
+            { t: "palaceAction", action: "x".repeat(41) },
+            { t: "decide", id: "p-1", choice: { kind: "palace" } },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: -1 },
+            { t: "terraformAndBuild", hex: "E7", spades: 2, build: true, coinSpades: 8 },
+            { t: "decide", id: "sp", choice: { kind: "spades", hex: "E7", build: true, coinSpades: -1 } },
+        ];
+        for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
+    });
+
+    it("船扩（帆船与贸易 / 船员与船厂）：全部新指令、第 4/5 艘船移动与新决策", () => {
+        const good: Move[] = [
+            { t: "shipExchange", option: 1 },
+            { t: "shipExchange", option: 3 },
+            { t: "shipExchange", option: 3, pick: "clearX" },
+            { t: "shipExchange", option: 6 },
+            { t: "shipMoveStart" },
+            { t: "shipMove", ship: 0, to: "D9" },
+            { t: "shipMove", ship: 3, to: "D10", power: true },
+            { t: "shipMove", ship: 4, to: "E9" },
+            { t: "shipMoveEnd" },
+            { t: "terraformAndBuild", hex: "C10", spades: 2, build: true, shipPay: true, coinSpades: 1 },
+            { t: "upgrade", hex: "C7", to: "shipyard" },
+            { t: "powerAction", id: "bridge4" },
+            { t: "powerAction", id: "ship4" },
+            { t: "powerAction", id: "shipMove4" },
+            { t: "bookAction", id: "shipMove2", books: { banking: 1 } },
+            { t: "bookAction", id: "tradeMarkVp", books: { law: 2 } },
+            { t: "bookAction", id: "shipPlusAnnex", books: { engineering: 3 } },
+            { t: "developInnovation", tile: "tradeFleet", books: { banking: 2, law: 3 } },
+            { t: "developInnovation", tile: "smallExemption", books: { medicine: 5 } },
+            { t: "pass", bonusTile: "shipMoveBonus" },
+            { t: "decide", id: "d-1", choice: { kind: "dock", hex: "C7" } },
+            { t: "decide", id: "d-2", choice: { kind: "shipPlace", hex: "C8" } },
+            { t: "decide", id: "d-3", choice: { kind: "clearShipMoveX", source: "innovation:tradeFleet" } },
+            { t: "decide", id: "d-4", choice: { kind: "shipSkill", tile: "10" } },
+            { t: "decide", id: "d-5", choice: { kind: "bookPay", books: { banking: 1, law: 1 } } },
+            { t: "decide", id: "d-6", choice: { kind: "scienceDrop", discipline: "law" } },
+            { t: "decide", id: "d-7", choice: { kind: "tradeBox", accept: true } },
+            { t: "decide", id: "d-8", choice: { kind: "shipPayBox", accept: false } },
+            { t: "decide", id: "d-9", choice: { kind: "draftPick", item: { category: "shipSkill", id: "05" } } },
+        ];
+        for (const move of good) expect(MoveSchema.parse(move)).toEqual(move);
+        const bad: unknown[] = [
+            { t: "shipExchange", option: 7 },
+            { t: "shipMove", ship: -1, to: "D9" },
+            { t: "shipMove", ship: 10, to: "D9" },
+            { t: "decide", id: "d-4", choice: { kind: "shipSkill", tile: "11" } },
+        ];
+        for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
+    });
+
     it("多出来的字段会被去掉", () => {
 
         expect(MoveSchema.parse({ t: "endTurn", cheat: 999 })).toEqual({ t: "endTurn" });

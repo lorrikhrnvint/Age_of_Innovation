@@ -31,10 +31,19 @@ function randomFrom(seed: number): () => number {
 
 const FREE: Move["t"][] = ["convert", "sacrificePower"];
 
-/** 和 random.test.ts 同一个挑法：建造/升级优先，偶尔 pass，剩下的随便挑 */
+/** 和 random.test.ts 同一个挑法：建造/升级优先，偶尔 pass，开启船只移动后真去挪船贸易 */
 function pick(state: GameState, moves: Move[], random: () => number): Move {
     const any = (list: Move[]) => list[Math.floor(random() * list.length)];
     if (state.pending.length > 0) return any(moves);
+    if (state.turn?.shipMoveActive === true) {
+        const shipMoves = moves.filter((m): m is Extract<Move, { t: "shipMove" }> => m.t === "shipMove");
+        const trades = shipMoves.filter((m) => state.hexes[m.to]?.structure != null);
+        if (trades.length > 0) return any(trades);
+        const freeSteps = shipMoves.filter((m) => m.power !== true);
+        if (freeSteps.length > 0) return any(freeSteps);
+        const done = moves.find((m) => m.t === "shipMoveEnd");
+        if (done) return done;
+    }
     const end = moves.find((m) => m.t === "endTurn");
     if (end) return end;
     const passes = moves.filter((m) => m.t === "pass");
@@ -58,7 +67,11 @@ function shipErrors(state: GameState): string[] {
         if ((p.boxes ?? 0) < 0 || (p.boxes ?? 0) > BOX_MAX) out.push(`座位 ${p.seat} 的箱子 ${p.boxes} 超出 0~${BOX_MAX}`);
         const numbered = new Set<number>();
         for (const s of onMap) {
-            if (!isRiver(state, s.hex)) out.push(`座位 ${p.seat} 的 ${s.ship} 号船摆在非河格 ${s.hex}`);
+            const pendingTrade = state.turn?.shipMoveActive === true
+                && state.turn.seat === p.seat
+                && state.hexes[s.hex]?.structure != null
+                && state.hexes[s.hex]?.structure?.owner !== p.seat;
+            if (!isRiver(state, s.hex) && !pendingTrade) out.push(`座位 ${p.seat} 的 ${s.ship} 号船摆在非河格 ${s.hex}`);
             if (numbered.has(s.ship)) out.push(`座位 ${p.seat} 的 ${s.ship} 号船同时出现在两个格子上`);
             numbered.add(s.ship);
         }
@@ -106,7 +119,7 @@ describe("船扩多局自检", () => {
             expect(state.finalScores).toHaveLength(playerCount);
             for (const s of state.finalScores!) {
                 const b = s.breakdown;
-                expect(s.total).toBe(b.game + b.area + b.science + b.resources);
+                expect(s.total).toBe(b.game + b.area + b.science + b.resources + (b.chrono ?? 0));
                 expect(state.players[s.seat].vp).toBe(s.total);
             }
         });
