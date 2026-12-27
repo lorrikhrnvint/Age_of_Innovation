@@ -8,8 +8,8 @@
 //  - shipMoveBonus：特殊行动船只移动；收入 1 艘帆船
 import { describe, it, expect } from "vitest";
 import {
-    BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS, actionPoints, applyCompetency, applyPass, applySpecialAction, collectIncome,
-    createGame, geometryOf, neighbors, validateSpecialAction,
+    BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS, SHIP_MOVE_SOURCE, actionPoints, applyCompetency, applyPass, applyShipMove, applyShipMoveEnd,
+    applyShipMoveStart, applySpecialAction, collectIncome, createGame, geometryOf, neighbors, validateShipMoveStart, validateSpecialAction,
     type BonusTileOnBoard, type CompetencyId, type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -183,6 +183,27 @@ describe("船只+移动：特殊行动做一次船只移动", () => {
         expect(state.turn!.shipMoveActive).toBe(true);
         expect(state.turn!.mainActionDone).toBe(true);
         expect(state.players[seat].specialsUsed).toEqual(["bonus:shipMoveBonus"]);
+        // 实际移动帆船后也不能覆盖个人面板的船只移动
+        const nextRiver = neighbors(geo, riverNear).find((n) => geo.byId[n]?.river === true)!;
+        const moved = applyShipMove(withPlayer(state, seat, { sailing: 2 }), seat, 0, nextRiver).state;
+        const ended = applyShipMoveEnd(moved, seat).state;
+        expect(ended.players[seat].specialsUsed).toEqual(["bonus:shipMoveBonus"]);
+        expect(ended.players[seat].specialsUsed).not.toContain(SHIP_MOVE_SOURCE);
+        expect(validateShipMoveStart(turnOf(ended, seat), seat)).toBeNull();
+    });
+    it("反向亦互不冲突：先执行航运面板的船只移动，同一大轮下回合仍可执行 bonus:shipMoveBonus 且能正常挪船", () => {
+        const nextRiver = neighbors(geo, riverNear).find((n) => geo.byId[n]?.river === true)!;
+        const s = withPlayer(mine({ bonusTile: "shipMoveBonus" }), seat, { shipPos: { 0: riverNear }, ships: 1, sailing: 2 });
+        let st = applyShipMoveStart(s, seat).state;
+        st = applyShipMove(st, seat, 0, nextRiver).state;
+        st = applyShipMoveEnd(st, seat).state;
+        expect(st.players[seat].specialsUsed).toEqual([SHIP_MOVE_SOURCE]);
+        st = turnOf(st, seat);
+        expect(validateSpecialAction(st, seat, "bonus:shipMoveBonus")).toBeNull();
+        st = applySpecialAction(st, seat, "bonus:shipMoveBonus").state;
+        st = applyShipMove(st, seat, 0, riverNear).state;
+        st = applyShipMoveEnd(st, seat).state;
+        expect(st.players[seat].specialsUsed).toEqual([SHIP_MOVE_SOURCE, "bonus:shipMoveBonus"]);
     });
     it("版图上一艘船都没有：照样能点", () => {
         const s = withPlayer(mine({ bonusTile: "shipMoveBonus" }), seat, { shipPos: {}, ships: 1 });

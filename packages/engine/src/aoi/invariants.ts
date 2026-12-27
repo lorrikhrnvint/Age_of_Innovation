@@ -5,7 +5,7 @@ import { chronoLeft } from "./chrono.js";
 import {
     SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS, SHIP_INNOVATION_IDS,
 } from "./content/index.js";
-import { FINAL_ROUND_SCORE_IDS_SHIP_LEGACY, ROUND_SCORE_IDS_SHIP } from "./content/roundScores.js";
+import { FINAL_ROUND_SCORE_IDS_SHIP_LEGACY, ROUND_SCORE_IDS_SHIP_V84 } from "./content/roundScores.js";
 import { shipsOf } from "./rules.js";
 import { structuresOn } from "./stack.js";
 import { unlocksLeft } from "./unlock.js";
@@ -79,7 +79,7 @@ export function invariantErrors(state: GameState): string[] {
         check(!state.board.innovationDisplay.some((s) => SHIP_INNOVATION_IDS.includes(s.tile)), "没开船扩却摆出了船扩的创新板块");
         check(!state.board.bonusTiles.some((t) => SHIP_BONUS_TILE_IDS.includes(t.id)), "没开船扩却摆出了船扩的回合奖励板块");
         check(!state.board.bookActions.some((id) => SHIP_BOOK_ACTION_IDS.includes(id)), "没开船扩却摆出了船扩的书本行动");
-        check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
+        check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP_V84.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
         check(!FINAL_ROUND_SCORE_IDS_SHIP_LEGACY.includes(state.board.finalRoundScore), "没开船扩却摆出了船扩的终局板块");
         check(state.board.secondFinalScore === undefined || state.board.secondFinalScore === null, "没开船扩却摆出了船扩的第 2 终局计分板块");
         check((state.board.extraCompetencySlots ?? []).length === 0, "没开船扩却有额外能力底版");

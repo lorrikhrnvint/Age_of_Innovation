@@ -59,6 +59,7 @@ const DecisionChoice = z.union([
     z.object({
         kind: z.literal("spades"), hex: HexId, build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(),
         use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(), coinSpades: z.number().int().min(0).max(7).optional(),
+        shipPay: z.boolean().optional(),
     }),
     z.object({ kind: z.literal("spades"), skip: z.literal(true) }),
     z.object({ kind: z.literal("bridge"), a: HexId, b: HexId }),

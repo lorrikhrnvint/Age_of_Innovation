@@ -345,6 +345,8 @@ describe("MoveSchema：指令的格式检查", () => {
             { t: "decide", id: "d-7", choice: { kind: "tradeBox", accept: true } },
             { t: "decide", id: "d-8", choice: { kind: "shipPayBox", accept: false } },
             { t: "decide", id: "d-9", choice: { kind: "draftPick", item: { category: "shipSkill", id: "05" } } },
+            { t: "decide", id: "d-10", choice: { kind: "spades", hex: "C10", build: true, shipPay: true } },
+            { t: "decide", id: "d-11", choice: { kind: "spades", hex: "C10", build: true, shipPay: true, coinSpades: 1 } },
         ];
         for (const move of good) expect(MoveSchema.parse(move)).toEqual(move);
         const bad: unknown[] = [

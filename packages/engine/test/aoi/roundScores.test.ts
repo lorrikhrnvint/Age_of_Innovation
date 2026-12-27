@@ -16,16 +16,17 @@ function disciplineCounts(rounds: RoundScoreId[]): Record<string, number> {
 }
 
 describe("回合计分板块的数据", () => {
-    it("17 块（基础 12 + 船扩 5，含 6 经济学 1 解锁与 6 经济学 1 航行），编号和 id 一致", () => {
-        expect(ROUND_SCORE_IDS).toHaveLength(17);
+    it("16 块（基础 12 + 船扩规则书 4 块，不再抽 tradeMarkBankingSailing），编号和 id 一致", () => {
+        expect(ROUND_SCORE_IDS).toHaveLength(16);
+        expect(ROUND_SCORE_IDS).not.toContain("tradeMarkBankingSailing");
         for (const id of ROUND_SCORE_IDS) expect(ROUND_SCORE_TILES[id].id).toBe(id);
     });
-    it("每门学科的科学奖励张数：银行 5 块，其余三门各 4 块", () => {
+    it("每门学科的科学奖励都是 4 块", () => {
         for (const d of DISCIPLINES) {
-            expect(ROUND_SCORE_IDS.filter((id) => ROUND_SCORE_TILES[id].science.discipline === d)).toHaveLength(d === "banking" ? 5 : 4);
+            expect(ROUND_SCORE_IDS.filter((id) => ROUND_SCORE_TILES[id].science.discipline === d)).toHaveLength(4);
         }
     });
-    it("船扩那 5 块：左半边的行动、分数，右半边给的是帆船 / 解锁 / 航海等级", () => {
+    it("船扩那 4 块（含老存档保留的 tradeMarkBankingSailing）：左半边的行动、分数，右半边给的是帆船 / 解锁 / 航海等级", () => {
         expect(ROUND_SCORE_TILES.coloniseMedicine).toEqual({
             id: "coloniseMedicine", action: "colonise", vp: 3,
             science: { discipline: "medicine", per: 4, reward: {}, ships: 1 },

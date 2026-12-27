@@ -12,7 +12,7 @@ import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
 import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
     FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, FINAL_ROUND_SCORE_IDS_SHIP_LEGACY,
-    ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_LEGACY,
+    ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_V84,
     SECOND_FINAL_SCORE_IDS, pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
@@ -181,9 +181,9 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         bookActions.push(id);
     }
     // 回合计分板块照旧先抽一次（把主 rng 消耗掉，同一个种子里后面的终局板块、能力板块、创新板块都和以前一样）；
-    // 75~83 版船扩有 4 块，84 版起船扩为 5 块（同时保留 6 经济学 1 解锁与 6 经济学 1 航行）；重放老存档时照旧用当时的池子
+    // 75~83 版与 86 版起船扩为规则书 4 块（共 16 块），84~85 版曾额外包含 tradeMarkBankingSailing（5 块）；重放老存档时照旧用当时的池子
     const legacyRoundScores = pickRoundScores(take(ROUND_SCORE_IDS_BASE));
-    const shipRoundPool = contractVersion >= 84 ? ROUND_SCORE_IDS_SHIP : ROUND_SCORE_IDS_SHIP_LEGACY;
+    const shipRoundPool = contractVersion === 84 || contractVersion === 85 ? ROUND_SCORE_IDS_SHIP_V84 : ROUND_SCORE_IDS_SHIP;
     const roundScores = contractVersion >= 75
         ? pickRoundScores(shuffle([...ROUND_SCORE_IDS_BASE, ...(ships ? shipRoundPool : [])], seedFromString(`${seed}#roundScore`))[0])
         : legacyRoundScores;

@@ -103,14 +103,12 @@ export const ROUND_SCORE_TILES: Record<RoundScoreId, RoundScoreDef> = {
         id: "tradeMarkBanking", action: "tradeMark", vp: 2,
         science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
     },
-    // 左：每次放置贸易标记得 2 分；右：经济学每 6 级免费提升 1 级航行（照常拿新格子的奖励）
+    // 84~85 版曾额外放入池子的 6 经济学 1 航行（86 版起移出新局池子与图鉴，仅保留定义供老存档重放）
     tradeMarkBankingSailing: {
         id: "tradeMarkBankingSailing", action: "tradeMark", vp: 2,
         science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
     },
 };
-
-export const ROUND_SCORE_IDS = Object.keys(ROUND_SCORE_TILES) as RoundScoreId[];
 
 /** 基础那 12 块（74 版以前池子里的全部）：重放 73 版及更早的存档时照旧只洗这 12 块 */
 export const ROUND_SCORE_IDS_BASE: RoundScoreId[] = [
@@ -118,15 +116,21 @@ export const ROUND_SCORE_IDS_BASE: RoundScoreId[] = [
     "bigBanking", "spadeEngineering", "levelMedicine", "cityEngineering", "trackEngineering", "innovationLaw",
 ];
 
-/** 船扩 75~83 版的 4 块（给老存档重放用） */
-export const ROUND_SCORE_IDS_SHIP_LEGACY: RoundScoreId[] = [
+/** 船扩 75~83 版与 86 版起的 4 块规则书新板 */
+export const ROUND_SCORE_IDS_SHIP: RoundScoreId[] = [
     "coloniseMedicine", "tradeMarkEngineering", "cityLaw", "tradeMarkBanking",
 ];
 
-/** 船扩加的 5 块（84 版起同时包含 6 经济学 1 解锁与 6 经济学 1 航行）：和上面 12 块一起洗，每局从 17 块里挑 6 块 */
-export const ROUND_SCORE_IDS_SHIP: RoundScoreId[] = [
-    "coloniseMedicine", "tradeMarkEngineering", "cityLaw", "tradeMarkBanking", "tradeMarkBankingSailing",
+/** 船扩 75~83 版旧常量别名（与当前 4 块一致） */
+export const ROUND_SCORE_IDS_SHIP_LEGACY: RoundScoreId[] = ROUND_SCORE_IDS_SHIP;
+
+/** 船扩 84~85 版老存档用的 5 块（额外包含 tradeMarkBankingSailing） */
+export const ROUND_SCORE_IDS_SHIP_V84: RoundScoreId[] = [
+    ...ROUND_SCORE_IDS_SHIP, "tradeMarkBankingSailing",
 ];
+
+/** 当前正式使用的全部 16 块回合计分板块（基础 12 + 船扩 4） */
+export const ROUND_SCORE_IDS: RoundScoreId[] = [...ROUND_SCORE_IDS_BASE, ...ROUND_SCORE_IDS_SHIP];
 
 /** 船扩可选的 6 张第 2 终局计分板（第二大链，18 / 12 / 6 分） */
 export const SECOND_FINAL_SCORE_IDS: readonly SecondFinalScoreId[] = [

@@ -116,10 +116,14 @@ describe("4 魔力改 6 魔力能力板仅属于 DIY（不随船扩自动替换�
     });
 });
 
-describe("同时存在 6 经济学 1 解锁（tradeMarkBanking）与 6 经济学 1 航行（tradeMarkBankingSailing）", () => {
-    it("两块板都在船扩回合计分池里，且轮末科学奖励分别给解锁与航行等级", () => {
+describe("船扩回合计分板：移出 6 经济学 1 航行（tradeMarkBankingSailing），新局保留 6 经济学 1 解锁（tradeMarkBanking）", () => {
+    it("新局抽牌池不含 tradeMarkBankingSailing，但保留其定义供 84~85 版老存档重放", () => {
         expect(ROUND_SCORE_IDS_SHIP).toContain("tradeMarkBanking");
-        expect(ROUND_SCORE_IDS_SHIP).toContain("tradeMarkBankingSailing");
+        expect(ROUND_SCORE_IDS_SHIP).not.toContain("tradeMarkBankingSailing");
+        for (let i = 0; i < 60; i++) {
+            const g = createGame({ playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: true }, `no-tbs-${i}`);
+            expect(g.board.roundScores).not.toContain("tradeMarkBankingSailing");
+        }
 
         const g = startedShipGame(3);
         const s: GameState = {

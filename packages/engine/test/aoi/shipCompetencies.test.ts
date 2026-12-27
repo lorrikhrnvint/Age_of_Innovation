@@ -8,7 +8,7 @@
 //  - shipPassTrade：pass 时 1 分，再每 3 个贸易标记 2 分
 import { describe, it, expect } from "vitest";
 import {
-    applyBookAction, applyCompetency, applyDecide, applyPowerAction, applySpecialAction, applyTerraformAndBuild,
+    applyBookAction, applyCompetency, applyDecide, applyMove, applyPowerAction, applySpecialAction, applyTerraformAndBuild,
     competencyPassVp, createGame, geometryOf, getLegalMoves, neighbors, validateMove, validateSpecialAction, applyShipMoveEnd,
     type CompetencyId, type GameState, type HexId,
 } from "../../src/aoi/index.ts";
@@ -116,6 +116,34 @@ describe("殖民得分：用船抵掉工坊的建造费用", () => {
         expect(after.players[seat].vp).toBe(13); // shipColonise +3 分
         expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
         expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+    });
+
+    it("经由 applyMove 执行免费铲+造退船抵费：触发 -1 分换 1 箱、回合计分/奖励板殖民得分与工坊/河边工坊得分", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2,
+                competencies: ["shipColonise"], bonusTile: "coloniseScore",
+            }),
+            board: { ...base.board, roundScores: ["coloniseMedicine", ...base.board.roundScores.slice(1)] },
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "sp-1", seat, kind: "spades", spades: 1, canBuild: true }],
+        };
+        const move = { t: "decide" as const, id: "sp-1", choice: { kind: "spades" as const, hex: coastal, build: true, shipPay: true } };
+        expect(validateMove(s, seat, move)).toBeNull();
+        const { state: after, events } = applyMove(s, seat, move);
+        // shipColonise (+3) + coloniseMedicine (+3) + coloniseScore (+3) = +9 分
+        expect(after.players[seat].vp).toBe(19);
+        expect(events.some((e) => e.type === "built" && e.hex === coastal && e.structure === "workshop")).toBe(true);
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+        // 再确认选"失 1 分，拿 1 箱"生效
+        const payBoxMove = { t: "decide" as const, id: after.pending[0].id, choice: { kind: "shipPayBox" as const, accept: true } };
+        expect(validateMove(after, seat, payBoxMove)).toBeNull();
+        const boxed = applyMove(after, seat, payBoxMove).state;
+        expect(boxed.players[seat].vp).toBe(18);
+        expect(boxed.players[seat].boxes).toBe((after.players[seat].boxes ?? 0) + 1);
     });
 
     it("免费铲子多铲用完后在第一格建工坊（spades=0, firstHex）也支持退船抵费", () => {

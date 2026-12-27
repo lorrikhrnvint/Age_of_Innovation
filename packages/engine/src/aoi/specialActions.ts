@@ -307,7 +307,8 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         return {
             state: {
                 ...after,
-                turn: { ...after.turn!, mainActionDone: true, shipMoveActive: true, shipWalk: {}, shipPower: [], shipDone: [] },
+                // 这是回合奖励板块 / 创新板块 25 自己的船只移动，后续挪船不能把船厂面板的 SHIP_MOVE_SOURCE 也盖叉
+                turn: { ...after.turn!, mainActionDone: true, shipMoveActive: true, shipMoveNoCross: true, shipWalk: {}, shipPower: [], shipDone: [] },
             },
             events,
         };

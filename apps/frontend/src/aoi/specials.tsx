@@ -65,6 +65,7 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },
         actionGuildVpCoins: { x: 0.52, y: 0.53, d: 0.75 }, // 过去与未来扩展：行会得分
+        shipSpecial: { x: 0.492, y: 0.5, d: 0.68 }, // 船扩：帆船（免费获得 1 艘帆船）
     },
     // "DIY 平衡"版的「6 能量」（开局工具里的图）
     competencyDiy: { actionPower4: { x: 0.487, y: 0.492, d: 0.66 } },
