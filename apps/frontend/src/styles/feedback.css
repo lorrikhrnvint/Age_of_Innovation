@@ -126,8 +126,13 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
 }
 .fb-mine-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid rgba(92, 200, 240, .35);
@@ -144,6 +149,24 @@
     border-color: rgba(248, 113, 113, .65);
     background: rgba(239, 68, 68, .22);
     color: #FFD7D7;
+}
+.fb-mine-badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #EF4444;
+    color: #FFFFFF;
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+}
+.fb-account-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 .fb-close {
     width: 30px;
@@ -485,6 +508,28 @@
     color: var(--text);
     font-size: 13.5px;
     line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.fb-admin-reply {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(245, 196, 81, .10);
+    border: 1px solid rgba(245, 196, 81, .34);
+    border-left: 3px solid #F5C451;
+    display: grid;
+    gap: 4px;
+}
+.fb-admin-reply strong {
+    font-size: 12px;
+    font-weight: 700;
+    color: #F5C451;
+}
+.fb-admin-reply p {
+    margin: 0;
+    color: #FFE9C4;
+    font-size: 13.5px;
+    line-height: 1.6;
     white-space: pre-wrap;
     word-break: break-word;
 }

@@ -2,7 +2,9 @@ import { useEffect, type ReactNode } from "react";
 import { Shell } from "./app/Shell.tsx";
 import { href, navigate, useRoute } from "./app/router.ts";
 import { loadAccount, useAccount } from "./app/account.ts";
-import { setFeedbackNews, watchFeedbackNews } from "./app/feedbackNews.ts";
+import {
+    setAdminFeedbackNews, setFeedbackNews, watchAdminFeedbackNews, watchFeedbackNews,
+} from "./app/feedbackNews.ts";
 import { setProposalNews, watchProposalNews } from "./app/proposalNews.ts";
 import { FeedbackWidget } from "./app/FeedbackWidget.tsx";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
@@ -67,17 +69,23 @@ export function App() {
         if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users" && route.name !== "proposals" && route.name !== "feedback" && route.name !== "myFeedback") resumeAfterReload();
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-    // 提案箱的提醒（M7-6）：管理员登录着的时候，隔一会儿问一次有没有没看过的投稿；别的账户不问
+    // 提案箱与反馈表的管理员提醒：管理员登录着的时候，隔一会儿问一次有没有没看过的新投稿/新反馈；别的账户不问
     const isAdmin = useAccount((s) => s.account?.admin === true);
     useEffect(() => {
         if (!isAdmin) {
             setProposalNews(0);
+            setAdminFeedbackNews(0);
             return;
         }
-        return watchProposalNews();
+        const stopProposals = watchProposalNews();
+        const stopAdminFeedback = watchAdminFeedbackNews();
+        return () => {
+            stopProposals();
+            stopAdminFeedback();
+        };
     }, [isAdmin, accountId]);
 
-    // 我的反馈状态更新提醒：登录玩家隔一会儿问一次有没有状态更新；未登录不问
+    // 我的反馈更新提醒：登录玩家隔一会儿问一次有没有状态或管理员留言更新；未登录不问
     useEffect(() => {
         if (accountId === null) {
             setFeedbackNews(0);

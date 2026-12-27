@@ -61,11 +61,14 @@ function Settings({ account }: { account: AccountView }) {
                 </dl>
             </section>
             <section className="ui-panel account-card">
-                <h2>我的反馈{feedbackNews > 0 ? `（${feedbackNews} 条状态更新）` : ""}</h2>
-                <p className="muted">查看自己提交的反馈记录与处理进度（已收到 / 已挂起 / 已处理）。</p>
+                <h2 className="fb-account-heading">
+                    我的反馈
+                    {feedbackNews > 0 && <b className="site-badge">{feedbackNews > 99 ? "99+" : feedbackNews}</b>}
+                </h2>
+                <p className="muted">查看自己提交的反馈记录、处理进度（已收到 / 已挂起 / 已处理）与管理员备注留言。</p>
                 <div className="dialog-actions account-start">
                     <a className="ui-btn ui-btn-primary" href={href({ name: "myFeedback" })}>
-                        查看我的反馈{feedbackNews > 0 ? `（${feedbackNews}）` : ""}
+                        查看我的反馈{feedbackNews > 0 ? `（${feedbackNews} 条更新）` : ""}
                     </a>
                 </div>
             </section>
