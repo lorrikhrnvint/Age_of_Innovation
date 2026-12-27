@@ -5,7 +5,7 @@ import { href, navigate } from "../../app/router.ts";
 import { useMissingAssets } from "../../aoi/assets.ts";
 import { loadCustomFactions, useCustomFactions } from "../../aoi/customFactions.ts";
 import { openAccountDialog } from "../../app/account.ts";
-import { categoriesOf, groupsOf, itemsOf, viewOf, withCustomFactions, type CodexCategory, type CodexItem } from "./data.ts";
+import { CATEGORIES, categoriesOf, groupsOf, itemsOf, viewOf, withCustomFactions, type CodexCategory, type CodexItem } from "./data.ts";
 import { EDITIONS, setCodexEdition, useCodexEdition, type CodexEdition } from "./edition.ts";
 
 /**
@@ -25,6 +25,15 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     const swapped = useMissingAssets((s) => s.swapped);
     const all = useMemo(() => (swapped >= 0 ? withCustomFactions(entries) : []), [entries, swapped]);
     const categories = categoriesOf(edition, all);
+    // 直接点开 #/codex/rebuild（或 #/codex/ships）时，版本也跟到那一套：
+    // 不然浏览器里存的还是上次那套（比如"官方基础"），地址写着拆城与重建，列出来的却是基础的那一堆
+    useEffect(() => {
+        if (category === null) return;
+        const only = CATEGORIES.find((c) => c.id === category)?.editions;
+        if (only === undefined || only.includes(edition)) return;
+        if (only.includes("rebuild")) setCodexEdition("rebuild");
+        else if (only.includes("ships")) setCodexEdition("ships");
+    }, [category, edition]);
     const current = categories.find((c) => c.id === category) ?? categories[0];
     const [query, setQuery] = useState("");
     const q = query.trim();

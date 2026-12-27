@@ -517,6 +517,8 @@ const OWN_ONLY: CodexEdition[] = ["community"];
 export function categoriesOf(edition: CodexEdition, all: readonly CodexCategory[] = CATEGORIES): CodexCategory[] {
     // 船扩不是官方扩展：它在"版本"那一排里自己占一条（官方扩展和民间之间），点进去只看船扩的全部配件
     if (edition === "ships") return all.filter((c) => c.id === "ships");
+    // 拆城与重建也是单独一套：点进去只看本扩展的配件，不把基础/官方扩展那些分类一起列出来
+    if (edition === "rebuild") return all.filter((c) => c.id === "rebuild");
     return all.filter((c) => (!c.editions || c.editions.includes(edition)) && groupsOf(c, edition).length > 0);
 }
 
