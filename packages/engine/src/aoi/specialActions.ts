@@ -23,6 +23,7 @@ import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSkillAction } from "./shipSkills.js";
 import { swapBuildingOptions } from "./innovation.js";
+import { travelMarkDecision } from "./rebuild.js";
 import type {
     BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick,
 } from "./types.js";
@@ -252,6 +253,8 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         if (innovation.swapBuilding === true) {
             pending.push({ id, seat, kind: "swapBuilding", options: swapBuildingOptions(state, seat) });
         }
+        // 拆城扩创新板块 35 时间旅行：拿 1 个时间旅行标记，排一个放标记的决策（没有空陆地格时可以跳过）
+        if (innovation.travelMark === true) pending.push(travelMarkDecision(id, seat));
         // 船扩创新板块 25 贸易船队：特殊行动＝做一次船只移动。它只盖自己的叉（innovation:tradeFleet），
         // 不再往 specialsUsed 里塞船厂那块八边形的 "shipyard"——三处船只移动是三个按钮，互不阻挡（用户的口径）
     }

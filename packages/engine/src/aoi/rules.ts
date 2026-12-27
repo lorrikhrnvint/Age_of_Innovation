@@ -33,3 +33,17 @@ export function shipsOf(state: Pick<GameState, "options" | "contractVersion">): 
 export function expansionOf(state: Pick<GameState, "options" | "contractVersion">): boolean {
     return expansionEnabled(state.options, state.contractVersion ?? CONTRACT_VERSION);
 }
+
+/**
+ * 拆城与重建扩展（自制，82 版起）：只看 options.rebuild，写了 true 才开。
+ * 和船扩、过去与未来扩展都不相干（原来船扩的 26~30 这 5 块已经挪进这里）；
+ * 老存档里没有这一项，一律算关着，所以重放出来和当时一样
+ */
+export function rebuildEnabled(options: Pick<SetupOptions, "rebuild">): boolean {
+    return options.rebuild === true;
+}
+
+/** 局面上的拆城与重建扩展开没开 */
+export function rebuildOf(state: Pick<GameState, "options">): boolean {
+    return rebuildEnabled(state.options);
+}

@@ -5,7 +5,7 @@
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, REBUILD_INNOVATION_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceTileIncome,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
@@ -294,6 +294,15 @@ const shipInnovations: CodexItem[] = SHIP_INNOVATION_IDS.map((id) => {
     };
 });
 
+/** 拆城与重建的 9 块创新板块（编号 27~35）：只有 DIY 版一张图，放 innovationDiy */
+const rebuildInnovations: CodexItem[] = REBUILD_INNOVATION_IDS.map((id) => {
+    const label = innovationLabel(id, { diyBalance: false });
+    return {
+        id: `innovation-${id}`, name: label.name, note: label.text, lines: label.text.split("；"),
+        img: assetUrl("innovationDiy", id), ratio: 663 / 404,
+    };
+});
+
 const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
     id: `competency-${id}`, name: COMPETENCY_LABEL[id].short, note: COMPETENCY_LABEL[id].text,
     lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 260 / 251,
@@ -415,6 +424,14 @@ export const CATEGORIES: CodexCategory[] = [
             { title: "回合奖励板块（7 块）", items: shipBonusItems },
             { title: "城市板块（2 种）", items: shipCities },
             { title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
+        ],
+    },
+    {
+        // 拆城与重建（自制纸质扩展）单独一类：夹在官方扩展、船扩和民间之间
+        id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 4,
+        shape: { kind: "contain", ratio: 663 / 404 }, editions: ["rebuild"],
+        groups: [
+            { title: "创新板块 27~35（9 块）", items: rebuildInnovations, editions: ["rebuild"] },
         ],
     },
 ];

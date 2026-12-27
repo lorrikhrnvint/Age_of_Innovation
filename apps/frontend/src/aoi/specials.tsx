@@ -98,6 +98,8 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         dockyard: { x: 0.697, y: 0.453, d: 0.36 },
         tradeFleet: { x: 0.682, y: 0.506, d: 0.34 },
         relocation: { x: 0.263, y: 0.427, d: 0.36 },
+        // 拆城与重建 35：时间旅行板块左边那个大橙色八边形（特殊行动：拿 1 个时间旅行标记）
+        timeTravel: { x: 0.273, y: 0.435, d: 0.37 },
     },
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,

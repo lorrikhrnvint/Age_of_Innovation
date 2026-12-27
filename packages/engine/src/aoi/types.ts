@@ -168,7 +168,7 @@ export type PalaceTileId = number; // 宫殿板块 1~17（过去与未来扩展�
 /** 18 种创新板块。效果见 content/innovations.ts。顺序和图片编号 85~102 一样 */
 export type InnovationId =
     | "palace"         // 宫殿：放一座中立宫殿，碗 III 加 3 个能量指示物；收入 6 能量
-    | "colleges"       // 高等学院：每座学校 5 分
+    | "colleges"       // 高等学院：每座学校 6 分（DIY 版；基础版 5 分）
     | "workshop"       // 工坊：放一座中立工坊，1 工具；收入 3 工具
     | "libraries"      // 图书馆：最高的两门学科加起来有几级就得几分
     | "steel"          // 炼钢厂：连着自己建筑的桥每座 6 分
@@ -195,12 +195,16 @@ export type InnovationId =
     | "tradeLeague"     // 24 贸易联盟：贸易标记 6~8 / 9~11 / 12~15 个得 12 / 18 / 24 分
     | "tradeFleet"      // 25 贸易船队：航行 +1、2 艘自己的帆船（上限 +2）、1 个码头标记；特殊行动：船只移动
     | "smallExemption"  // 26 小额豁免：拿到时自己压在别人的工坊 / 行会 / 塔楼 / 学校上的贸易标记，每个 3 分
-    // ---- 船扩删掉的 5 块（原来的 26~30）：80 版起的局不再洗进来，只给 79 版及更早的存档重放用 ----
-    | "outpost"         // 原来 26 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
-    | "waterTransport"  // 27 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
-    | "scienceExchange" // 28 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
-    | "relocation"      // 30 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
-    | "lighthouse";     // 29 灯塔：免费放一座白色灯塔、2 个附楼；收入 2 能量、2 金币
+    // ---- 拆城与重建扩展（DIY，编号 27 ~ 35）。前 5 块是原来船扩删掉的 26~30，80 版起挪到这个扩展里 ----
+    | "outpost"         // 27 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
+    | "waterTransport"  // 28 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
+    | "scienceExchange" // 29 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
+    | "lighthouse"      // 30 灯塔：免费放一座白色灯塔，一次带 3 把免费铲子的改造并建造；收入 2 能量、2 金币
+    | "relocation"      // 31 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
+    | "tradeCooperation" // 32 经贸合作：自己的宫殿、大学每座 6 分，行会每座 3 分
+    | "threeLine"       // 33 三线建设：内陆（不沿海）的建筑 4 / 5 / 6+ 座得 12 / 18 / 24 分
+    | "cityBuild"       // 34 城市建设：1 个附楼、2 座白桥，再领一张自己城市板块的分数和资源（不拿钥匙、不算建城）
+    | "timeTravel";     // 35 时间旅行：特殊行动得 1 个时间旅行标记；在那格建工坊时 1 金币 + 1 本任选颜色的书
 /** 12 种能力板块（每种 4 张）。效果见 content/competencies.ts。顺序和图片编号 #1~#12 一样 */
 export type CompetencyId =
     | "incomeBookPower"   // #1 收入：1 本任选颜色的书、1 能量
@@ -419,6 +423,12 @@ export interface HexState {
      * 一栋建筑可以被其他玩家各放一个（自己不能放自己的），所以是数组，按放下去的先后排
      */
     marks?: Seat[];
+    /**
+     * 拆城与重建扩展（创新板块 35 时间旅行）：哪位玩家放的时间旅行标记。
+     * 放的人以后在这格建了工坊（含白色工坊），拿到时得 1 金币 + 1 本任选颜色的书，标记拿走。
+     * 建别的建筑不给。没有时不写这一项
+     */
+    travel?: Seat;
 }
 
 export interface Bridge {
@@ -788,6 +798,12 @@ export interface SetupOptions {
      *  - 写了 true：过去与未来扩展一定跟着开（规则见 rules.ts 的 shipsEnabled / expansionEnabled）
      */
     ships?: boolean;
+    /**
+     * 拆城与重建扩展（自制，纸质板件）：27~35 这 9 块创新板块（前哨、水路运输、科学交流、灯塔、迁都、
+     * 经贸合作、三线建设、城市建设、时间旅行）。开了才把这 9 块洗进创新展示区，不写或 false 不用。
+     * 和船扩没关系：船扩 80 版起不再洗这 5 块（只给 79 版及更早的存档重放）
+     */
+    rebuild?: boolean;
     /** 人机对战里开了开关的电脑（见 BotOption）。一个开关都没开的电脑不写在这里；都没有时不写这一项 */
     bots?: BotOption[];
     /**
@@ -975,6 +991,16 @@ export type Decision =
     // schoolVp：DIY 版也可以改成把自己的一座学校降成行会，得这么多分（回应还是 hex，填学校的格子）
     | (DecisionBase & { kind: "upgradeWorkshop"; schoolVp?: number })
     | (DecisionBase & { kind: "chrono" }) // 放一个时间旅行板块（过去与未来扩展）：没有能放的格子时可以跳过
+    /**
+     * 拆城与重建扩展（创新板块 35 时间旅行）：放一个时间旅行标记到任意一格空的陆地格上。
+     * 那格不能有建筑、别人的时间旅行板块或别人的标记；没有能放的格子时可以跳过
+     */
+    | (DecisionBase & { kind: "travelMark" })
+    /**
+     * 拆城与重建扩展（创新板块 34 城市建设）：挑一张自己已经拿到的城市板块，领它上面的分数和资源
+     * （不拿钥匙、不触发任何建城计分）。options 是自己手上有的那几种
+     */
+    | (DecisionBase & { kind: "cityTileCopy"; options: CityTileId[] })
     | (DecisionBase & { kind: "swapTower" }) // 奥马尔（DIY）建大学时：要不要把自己的一座塔和一座行会对调位置
     /**
      * count 份奖励，每一份从 options 两样里挑一样（可以一部分拿这样、一部分拿那样）。
@@ -1038,6 +1064,9 @@ export type DecisionChoice =
     | { kind: "upgradeWorkshop"; skip: true }
     | { kind: "chrono"; hex: HexId }
     | { kind: "chrono"; skip: true } // 版图上没有能放的格子（或者没有学者、板块用完了）时才能跳过
+    | { kind: "travelMark"; hex: HexId } // 拆城扩：时间旅行标记放到哪一格
+    | { kind: "travelMark"; skip: true } // 没有能放的格子时才能跳过
+    | { kind: "cityTileCopy"; tile: CityTileId } // 拆城扩：领哪一张自己城市板块的分数和资源
     | { kind: "faction"; value: Json }; // 登记进来的派系自己的决策：选了派系列出来的哪一项
 
 // ---------- 指令（客户端发给服务器的 move） ----------
@@ -1160,6 +1189,8 @@ export type GameEvent =
     | { type: "milestone"; seat: Seat; value: number }  // 未来人第一次到达或越过 30 / 40 分，拿利润板块
     | { type: "chronoPlaced"; seat: Seat; hex: HexId }  // 放了时间旅行板块（从供应区拿 1 个学者放在上面）
     | { type: "chronoResolved"; seat: Seat; hex: HexId }  // 在自己的时间旅行板块上建了建筑：板块拿走，学者回到手上
+    | { type: "travelMarkPlaced"; seat: Seat; hex: HexId }  // 拆城扩：时间旅行标记放到哪一格
+    | { type: "travelMarkResolved"; seat: Seat; hex: HexId }  // 拆城扩：在标记那一格建了工坊，标记拿走
     | { type: "shipMoved"; seat: Seat; ship: number; from: HexId; to: HexId }  // 船扩：挪了一艘帆船
     | { type: "shipTraded"; seat: Seat; hex: HexId }  // 船扩：船停在别人的建筑上，换成了本人的贸易标记
     /**
@@ -1220,5 +1251,7 @@ export type RuleError =
     | "nothing-to-undo" // 没有能撤销的步（只能撤销自己这一回合里走的）
     | "must-terraform"  // 本回合兑换了"5 箱换 1 铲 + 1 书"：主行动只能做"改造并建造"
     | "not-implemented" // 这一项还没做进引擎（船扩里先占位的按钮）
+    | "no-shipyard"     // 船扩：牌上的特殊行动要先建好船厂
+    | "no-ship-skill"   // 船扩：还没挑船厂技能板块
     | "invalid-choice"  // 选择无效	
     | "bad-move";   // 操作格式不对

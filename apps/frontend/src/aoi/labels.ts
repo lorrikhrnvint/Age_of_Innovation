@@ -153,6 +153,8 @@ export const RULE_ERROR_TEXT: Record<RuleError, string> = {
     "nothing-to-undo": "没有能撤销的：只能撤销自己这一回合里走的，结束回合以后就不能撤了",
     "must-terraform": "这回合兑换了“5 箱换 1 铲 + 1 书”：主行动只能做“改造并建造”",
     "not-implemented": "这一项还没做进引擎（船扩里先占位）",
+    "no-shipyard": "还没有船厂：先把沿河的行会升级成船厂（4 工具 6 金币）",
+    "no-ship-skill": "还没挑船厂技能板块",
     "invalid-choice": "选择无效",
     "bad-move": "操作格式不对",
 };
@@ -299,7 +301,7 @@ export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyT
  */
 export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string }> = {
     palace: { name: "宫殿", text: "立即：放一座中立宫殿（不拿宫殿板块），碗 III 里加 3 个能量指示物；收入 6 能量" },
-    colleges: { name: "高等学院", text: "立即：每座学校 5 分" },
+    colleges: { name: "高等学院", text: "立即：每座学校 6 分" },
     workshop: { name: "工坊", text: "立即：放一座中立工坊，1 工具；收入 3 工具" },
     libraries: { name: "图书馆", text: "立即：等级最高的两门学科加起来有几级就得几分" },
     steel: { name: "炼钢厂", text: "立即：连着自己建筑的桥每座 6 分" },
@@ -329,8 +331,13 @@ export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string
     outpost: { name: "前哨", text: "立即：建在版图边缘的建筑 3~4 / 5~6 / 7 座以上，得 12 / 18 / 24 分" },
     waterTransport: { name: "水路运输", text: "立即：自己最远的两座建筑之间要走 8~9 / 10~11 / 12 格以上，得 12 / 18 / 24 分（相邻一格算 1 步，河流格也照常算 1 步，走最省的那条）" },
     scienceExchange: { name: "科学交流", text: "立即：把两门不到 12 级的学科等级对调；pass 时：学科板上的常驻学者每名 1 分" },
-    lighthouse: { name: "灯塔", text: "立即：在任意一格自己的家园地形上免费放一座白色灯塔，另得 2 个附楼；收入 2 能量、2 金币" },
+    lighthouse: { name: "灯塔", text: "立即：在任意一格自己的家园地形上免费放一座白色灯塔，再做一次改造并建造（带 3 把免费铲子，可以分到几格用，盖工坊只能在第一铲那格选）；收入 2 能量、2 金币" },
     relocation: { name: "迁都", text: "持有者：自己要塞（含白色要塞）所在的城市只要 3 个地形格（魔力还是 7），拿城市板块时额外 +2 分；特殊行动：把自己的一座要塞和一座工坊换个位置（不触发别人蹭魔力）" },
+    // 拆城与重建扩展（自制，编号 27 ~ 35）新增的 4 块
+    tradeCooperation: { name: "经贸合作", text: "立即：自己的宫殿、大学每座 6 分，行会每座 3 分" },
+    threeLine: { name: "三线建设", text: "立即：自己的内陆建筑（不沿海）4 / 5 / 6 座以上，得 12 / 18 / 24 分" },
+    cityBuild: { name: "城市建设", text: "立即：1 个附楼、2 座白桥（不占自己 3 座桥的名额）；再挑一张自己已经拿到的城市板块，领它的分数和资源（不拿钥匙，也不触发任何关于建立城市的计分）" },
+    timeTravel: { name: "时间旅行", text: "特殊行动：拿 1 个时间旅行标记放到任意一格空的地形上；以后在这格建工坊（含白色工坊）时，得 1 金币和 1 本任选颜色的书" },
 };
 
 /** 基础版（没开"DIY 平衡"时用）和 DIY 版不一样的：名字照基础版扫描图上印的，效果照引擎的 INNOVATIONS_BASE */
@@ -349,8 +356,12 @@ export const INNOVATION_LABEL_BASE: Partial<Record<InnovationId, { name: string;
 };
 
 /** 创新板块的名字和效果：开了"DIY 平衡"用 DIY 版，没开用基础版 */
-export function innovationLabel(id: InnovationId, options: Pick<SetupOptions, "diyBalance">): { name: string; text: string } {
-    return options.diyBalance === true ? INNOVATION_LABEL[id] : (INNOVATION_LABEL_BASE[id] ?? INNOVATION_LABEL[id]);
+export function innovationLabel(id: InnovationId, options: Pick<SetupOptions, "diyBalance" | "diyFactions">): { name: string; text: string } {
+    if (options.diyBalance === true) return INNOVATION_LABEL[id];
+    const base = INNOVATION_LABEL_BASE[id] ?? INNOVATION_LABEL[id];
+    // 学院：只要碰过任何一个 DIY 包（含只开 DIY@pyc）就是每座学校 6 分；名字照基础版那块（图没换）
+    if (id === "colleges" && options.diyFactions !== undefined) return { name: base.name, text: INNOVATION_LABEL[id].text };
+    return base;
 }
 
 /** 宫殿板块 15 的三份奖励（顺序自己定，但一份做完才能开始下一份） */

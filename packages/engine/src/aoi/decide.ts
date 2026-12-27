@@ -3,6 +3,7 @@
 import { applyBridge, validateBridge } from "./bridge.js";
 import { payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
+import { applyCityTileCopy, applyTravelMark, validateCityTileCopy, validateTravelMark } from "./rebuild.js";
 import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
@@ -179,6 +180,8 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
             return validateSwapTower(state, seat, choice.tower, choice.guild);
         case "split": return validateSplit(state, seat, choice.first);
         case "chrono": return validateChrono(state, seat, "skip" in choice ? null : choice.hex);
+        case "travelMark": return validateTravelMark(state, seat, "skip" in choice ? null : choice.hex);
+        case "cityTileCopy": return validateCityTileCopy(state, seat, choice.tile);
         case "upgradeWorkshop":
             if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
             return validateUpgradeWorkshop(state, seat, choice.hex);
@@ -241,6 +244,8 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
         case "swapTower": return "skip" in choice ? applySkip(state) : applySwapTower(state, seat, choice.tower, choice.guild);
         case "split": return applySplit(state, seat, choice.first);
         case "chrono": return applyChrono(state, seat, "skip" in choice ? null : choice.hex);
+        case "travelMark": return applyTravelMark(state, seat, "skip" in choice ? null : choice.hex);
+        case "cityTileCopy": return applyCityTileCopy(state, seat, choice.tile);
         case "upgradeWorkshop": return "skip" in choice ? applySkip(state) : applyUpgradeWorkshop(state, seat, choice.hex);
         case "libellasTile": return applyLibellasTile(state, seat, choice.tile);
         case "futuristSetup":

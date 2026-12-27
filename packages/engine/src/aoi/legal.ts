@@ -15,6 +15,7 @@ import { riverCityOptions } from "./city.js";
 import { isStacked } from "./stack.js";
 import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
+import { travelMarkOptions } from "./rebuild.js";
 import { decisionGroup, focusDecision } from "./decide.js";
 import { factionActions, factionChoices } from "./extension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, setupPieceChoices } from "./setup.js";
@@ -174,6 +175,13 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 ...chronoOptions(state, d.seat).map((hex) => decide({ kind: "chrono", hex })),
                 decide({ kind: "chrono", skip: true }), // 有能放的格子时 validateMove 会把它筛掉
             ];
+        case "travelMark":
+            return [
+                ...travelMarkOptions(state, d.seat).map((hex) => decide({ kind: "travelMark", hex })),
+                decide({ kind: "travelMark", skip: true }), // 有能放的格子时 validateMove 会把它筛掉
+            ];
+        case "cityTileCopy":
+            return d.options.map((tile) => decide({ kind: "cityTileCopy", tile }));
         case "faction":
             return factionChoices(state, d).map((c) => decide({ kind: "faction", value: c.value }));
         case "dock":

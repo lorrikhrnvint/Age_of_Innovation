@@ -56,6 +56,8 @@ function what(d: Decision): string {
         case "upgradeWorkshop": return "免费升行会";
         case "libellasTile": return "选专属能力板块";
         case "chrono": return "放时间旅行板块";
+        case "travelMark": return "放时间旅行标记"; // 拆城与重建 35
+        case "cityTileCopy": return "挑一张城市板块再领一次"; // 拆城与重建 34
         case "leech": return `吸 ${d.power} 能量`;
         case "tradeBox": return "被贸易：-1 分换 1 箱";
         case "shipPayBox": return "用船抵费：-1 分换 1 箱";

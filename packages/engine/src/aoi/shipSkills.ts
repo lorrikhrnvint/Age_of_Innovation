@@ -187,9 +187,10 @@ export function validateShipSkillAction(state: GameState, seat: Seat): RuleError
     if (error !== null) return error;
     const p = state.players[seat];
     const def = shipSkillDef(p);
-    if (def === undefined) return "bad-move";  // 没选板块
+    // 没挑板块 / 船厂还没建：分开报，界面上才不会都落成同一句"引擎还没实现"
+    if (def === undefined) return "no-ship-skill";
     // 只有造了船厂才允许做这块牌上的特殊行动（船厂是第 6 种建筑，建好了规划板上就没有了）
-    if (p.buildingsLeft.shipyard !== 0) return "bad-move";
+    if (p.buildingsLeft.shipyard !== 0) return "no-shipyard";
     if ((p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE)) return "action-taken";
     // 09：手上书够不够（颜色等一下自己挑）；10：得有一门学科够降 4 级
     if (def.bookCost !== undefined && booksTotal(p) < def.bookCost.count) return "insufficient-resources";

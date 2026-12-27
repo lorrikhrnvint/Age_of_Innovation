@@ -11,7 +11,7 @@ import { DIY_SET_NAME, factionAbilityLines } from "./describe.ts";
 import { factionName } from "./labels.ts";
 
 /** 能开能关的那几项 */
-type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "officialPick" | "community";
+type SwitchKey = "enhanced" | "diyBalance" | "diyPyc" | "expansion" | "ships" | "rebuild" | "officialPick" | "community";
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
 export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {
@@ -21,6 +21,8 @@ export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance"
     diyPicks: Record<string, DiySet>;
     /** 民间派系：开了，勾选名单里勾着的派系和官方派系一起洗进随机池 */
     community: boolean;
+    /** 拆城与重建（自制扩展）：开了，27~35 这 9 块创新板块一起洗进展示区 */
+    rebuild: boolean;
     /** 民间派系的勾选名单（内置的和收录的）里去掉了哪几个。记的是"去掉的"：以后新加进来的派系默认是勾上的 */
     communityOff: string[];
     /** "未收录"那一栏（存在服务器上、还没收录的自制派系）里勾了哪几个。记的是"勾上的"：默认都不勾 */
@@ -32,7 +34,7 @@ export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance"
 };
 
 export const OFFICIAL_RULES: FactionRules = {
-    enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false,
+    enhanced: false, diyBalance: false, diyPyc: false, diyPicks: {}, expansion: false, ships: false, rebuild: false,
     community: false, communityOff: [], customOn: [], officialPick: false, officialOff: [],
 };
 
@@ -119,7 +121,7 @@ export function communityPicks(rules: Pick<FactionRules, "community" | "communit
  */
 export function rulesToOptions(
     rules: FactionRules,
-): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "communityFactions" | "excludedFactions" | "customFactions"> {
+): Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "rebuild" | "communityFactions" | "excludedFactions" | "customFactions"> {
     const community = communityPicks(rules);
     const excluded = excludedPicks(rules);
     const custom = customRecords(community.filter((id) => id.startsWith("u-")));
@@ -129,6 +131,8 @@ export function rulesToOptions(
         enhanced: rules.enhanced, diyBalance: diy, diyTiles: diy,
         // 船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开（引擎 rules.ts 也是这么算的，这里写明是为了存档和界面一致）
         expansion: rules.expansion || rules.ships, ships: rules.ships,
+        // 拆城与重建：自制的纸质扩展，独立开关，不和船扩、过去与未来扩展联动
+        ...(rules.rebuild ? { rebuild: true } : {}),
         ...(diyFactions !== undefined ? { diyFactions } : {}),
         ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
         ...(community.length > 0 ? { communityFactions: community } : {}),
@@ -178,6 +182,13 @@ const EXPANSION: Switch = {
     key: "expansion",
     name: "过去与未来扩展",
     text: "Future & Past。现在能用：解锁（主行动前花 1 个，拿掉一个行动格上的叉）；时间旅行（放一个板块占住格子、扩大可达范围，以后在上面建造拿回学者，终局每个扣 5 分）；新的回合奖励板块、书本行动、宫殿板块 18~20、城市板块、创新板块（老桥、大都会、宪法）；能力板块 17 种里随机拿掉 5 种；6 个新派系：贵族、机械人、城市规划师、河流守卫、蜻蜓人、未来人",
+};
+
+/** 拆城与重建：自制纸质扩展，独立开关，全部内容就是 9 块创新板块（编号 27~35） */
+const REBUILD: Switch = {
+    key: "rebuild",
+    name: "拆城与重建",
+    text: "自制扩展《拆城与重建》（纸质板件）：开了才把 9 块创新板块洗进创新展示区，编号 27~35——27 前哨、28 水路运输、29 科学交流、30 灯塔、31 迁都（这 5 块原来印在船扩里，80 版起从船扩删掉、挪到这里）、32 经贸合作、33 三线建设、34 城市建设、35 时间旅行。和船扩、过去与未来扩展都不相干，各开各的",
 };
 
 /**
@@ -237,7 +248,7 @@ export function rulesHelp(): HelpSection[] {
         return (own.length > 0 ? own : factionAbilityLines(id, { playerCount: 4 })).join("；") || "没有特别的能力";
     };
     return [
-        { title: "扩展", items: [SHIPS, EXPANSION] },
+        { title: "扩展", items: [REBUILD, SHIPS, EXPANSION] },
         { title: "派系规则", note: "三个都不开，就是官方规则书和基础版创新板块", items: [...SWITCHES, ...DIY_NOTES] },
         { title: "官方派系", items: [OFFICIAL_PICK] },
         ...(community.length === 0 ? [] : [{
@@ -305,6 +316,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
         <fieldset className="rules">
             <legend>扩展和派系规则</legend>
             <div className="switch-row">
+                {one(REBUILD)}
                 {one(SHIPS)}
                 {one(EXPANSION)}
                 {SWITCHES.map(one)}

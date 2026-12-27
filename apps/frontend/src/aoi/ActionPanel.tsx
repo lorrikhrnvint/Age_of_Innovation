@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, scaleBundle, scienceCap, swapTowerOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, scaleBundle, scienceCap, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -10,7 +10,7 @@ import type { MenuState } from "./actionMenu.ts";
 import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
-import { DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
+import { CITY_TILE_LABEL, DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
 interface Props {
@@ -357,6 +357,26 @@ function DecisionControls({ state, d, hexName, send }: {
                         : chronoLeft(state) === 0 ? "9 个时间旅行板块都放出去了，放不了" : "可达范围内没有空格子，放不了")
                         : hint("在地图上点一个亮框格子放时间旅行板块（供应区的 1 个学者放上去）")}
                     {none && option("skip", { kind: "chrono", skip: true }, "放不了，跳过")}
+                </span>
+            );
+        }
+        case "travelMark": {
+            // 拆城扩 35 时间旅行：放一个时间旅行标记。地图上没有空的陆地格才能跳过
+            const none = travelMarkOptions(state, d.seat).length === 0;
+            return (
+                <span className="prompt-buttons">
+                    {none ? hint("版图上没有空格子，放不了")
+                        : hint("在地图上点一个亮框格子放时间旅行标记（以后在这格建工坊得 1 金币、1 本书）")}
+                    {none && option("skip", { kind: "travelMark", skip: true }, "放不了，跳过")}
+                </span>
+            );
+        }
+        case "cityTileCopy": {
+            // 拆城扩 34 城市建设：挑一张自己已经拿到的城市板块，领它的分数和资源
+            return (
+                <span className="prompt-buttons">
+                    {hint("挑一张自己的城市板块，领它的分数和资源（不拿钥匙）")}
+                    {d.options.map((tile) => option(tile, { kind: "cityTileCopy", tile }, CITY_TILE_LABEL[tile], true))}
                 </span>
             );
         }

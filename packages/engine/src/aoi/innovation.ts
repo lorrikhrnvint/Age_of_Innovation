@@ -107,7 +107,7 @@ export function applyDevelopInnovation(state: GameState, seat: Seat, tile: Innov
 const SMALL_STRUCTURES: readonly StructureType[] = ["workshop", "guild", "school", "tower"];
 
 /** 一格在版图上算不算边缘：邻居不足 6 格（版图是锯齿边，最外圈的格子都少邻居） */
-function isEdgeHex(state: GameState, hex: HexId): boolean {
+export function isEdgeHex(state: GameState, hex: HexId): boolean {
     const geo = geometryOf(state);
     const h = geo.byId[hex];
     if (h === undefined) return false;
@@ -165,6 +165,8 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             );
         case "edge": // 船扩 26：建在版图边缘的格子上（一格两座都算）
             return own.reduce((sum, hex) => sum + (isEdgeHex(state, hex) ? structuresOn(state.hexes[hex]).length : 0), 0);
+        case "inland": // 拆城扩 33 三线建设：建在内陆（不沿海，6 个邻居都在版图内）的格子上（一格两座都算）
+            return own.reduce((sum, hex) => sum + (isEdgeHex(state, hex) ? 0 : structuresOn(state.hexes[hex]).length), 0);
         case "exemptMarks": // 船扩 26 小额豁免：自己压在"别人的工坊 / 行会 / 塔楼 / 学校"上的贸易标记
             // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）
             return Object.values(state.hexes).reduce((sum, h) => {
@@ -216,6 +218,12 @@ export function innovationPoints(state: GameState, seat: Seat, points: NonNullab
     return points.tiers!.find(([min]) => n >= min)?.[1] ?? 0;
 }
 
+/** 拆城扩 32 经贸合作：自己版图上每种建筑各几座，按表里写的分数加起来（中立的也算，拆过的格子两座都算） */
+export function structurePoints(state: GameState, seat: Seat, table: NonNullable<InnovationDef["pointsByStructure"]>): number {
+    const all = structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h]));
+    return all.reduce((sum, s) => sum + (table[s.type] ?? 0), 0);
+}
+
 /** seat 在学科版图上的常驻学者有几名：学者格上压着他的人（船扩 28 科学交流的 PASS 用） */
 export function residentScholars(state: GameState, seat: Seat): number {
     return DISCIPLINES.reduce(
@@ -242,7 +250,8 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
     const events: GameEvent[] = [];
     const next: Decision[] = [];
 
-    const vp = def.points === undefined ? 0 : innovationPoints(state, seat, def.points);
+    const vp = (def.points === undefined ? 0 : innovationPoints(state, seat, def.points))
+        + (def.pointsByStructure === undefined ? 0 : structurePoints(state, seat, def.pointsByStructure));
     const gain = addBundles(def.bonus ?? {}, { vp }); // 加起来是 0 的项会去掉
     if (Object.keys(gain).length > 0) {
         const gained = gainResources(player, gain);
@@ -255,6 +264,19 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
     }
     // 船扩 29 灯塔：2 个中立附楼（以后每次用一个主行动放出去）
     if (def.annexes !== undefined) player = { ...player, annexes: player.annexes + def.annexes };
+    // 拆城扩 30 灯塔：立刻一次"改造并建造"，带 3 把免费铲子（铲子可以分到几格用，盖不盖工坊还是只在第一格问）
+    if (def.buildSpades !== undefined && def.buildSpades > 0) {
+        next.push({ id: `${id}-build`, seat, kind: "spades", spades: def.buildSpades, canBuild: true });
+    }
+    // 拆城扩 34 城市建设：2 座白桥（不占自己 3 座桥的名额，和"老桥"那座一样）
+    for (let i = 0; i < (def.bridges ?? 0); i++) {
+        next.push({ id: `${id}-bridge-${i}`, seat, kind: "bridge", neutral: true });
+    }
+    // 拆城扩 34 城市建设：再挑一张自己已经拿到的城市板块，领它的分数和资源（不拿钥匙、不触发建城计分）
+    if (def.chooseCityTile === true) {
+        const options = [...new Set(player.cityTiles)];
+        if (options.length > 0) next.push({ id: `${id}-city`, seat, kind: "cityTileCopy", options });
+    }
     if (def.neutral !== undefined) next.push({ id: `${id}-neutral`, seat, kind: "neutralBuilding", structure: def.neutral });
     // 船扩 29 灯塔：免费放一座白色灯塔到任意一格自家家园地形上
     if (def.place !== undefined) {

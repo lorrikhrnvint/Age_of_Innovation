@@ -132,6 +132,10 @@ export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (i
         if (d.kind === "chrono") {
             return [choice(state, seat, "在这里放时间旅行板块（供应区的 1 个学者放上去）", { t: "decide", id: d.id, choice: { kind: "chrono", hex } })];
         }
+        if (d.kind === "travelMark") {
+            // 拆城扩 35 时间旅行：时间旅行标记放到这一格（validateMove 会筛掉不能放的）
+            return [choice(state, seat, "时间旅行标记放在这一格（以后在这格建工坊得 1 金币、1 本书）", { t: "decide", id: d.id, choice: { kind: "travelMark", hex } })];
+        }
         if (d.kind === "dock") {
             // 船扩：码头标记放到自己哪一座临河建筑下面
             if (!d.options.includes(hex)) return [];
@@ -348,7 +352,7 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
 export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat): Set<HexId> {
     const d = state.pending[0];
     const targets = new Set<HexId>();
-    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "upgradeWorkshop", "faction", "dock", "shipPlace"].includes(d.kind)) return targets;
+    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "travelMark", "upgradeWorkshop", "faction", "dock", "shipPlace"].includes(d.kind)) return targets;
     // 船扩：帆船下水只能放在码头旁边的河流格上，而河流格不在 state.hexes 里（hexChoices 第一句拿不到格子就返回空），
     // 走下面的循环永远亮不起来，所以这里直接照着决策给的选项点亮框
     if (d.kind === "shipPlace") {

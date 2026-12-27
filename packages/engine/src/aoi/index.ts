@@ -49,6 +49,7 @@ export * from "./unlock.js";
 export * from "./shipyard.js";
 export * from "./shipSkills.js";
 export * from "./bot.js";export * from "./chrono.js";
+export * from "./rebuild.js";
 export * from "./futurist.js";
 export * from "./milestone.js";
 export * from "./extension.js";

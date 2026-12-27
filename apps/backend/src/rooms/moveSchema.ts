@@ -102,6 +102,10 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("upgradeWorkshop"), skip: z.literal(true) }),
     z.object({ kind: z.literal("chrono"), hex: HexId }),
     z.object({ kind: z.literal("chrono"), skip: z.literal(true) }),
+    // 拆城与重建扩展：时间旅行标记放到哪一格、领哪一张自己城市板块的分数和资源
+    z.object({ kind: z.literal("travelMark"), hex: HexId }),
+    z.object({ kind: z.literal("travelMark"), skip: z.literal(true) }),
+    z.object({ kind: z.literal("cityTileCopy"), tile: z.enum(ALL_CITY_TILE_IDS) }),
     z.object({ kind: z.literal("faction"), value: SmallJson }),
     z.object({ kind: z.literal("dock"), hex: HexId }),
     z.object({ kind: z.literal("shipPlace"), hex: HexId }),

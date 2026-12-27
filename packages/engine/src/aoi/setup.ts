@@ -16,7 +16,7 @@ import {
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
-import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, layInnovations } from "./content/innovations.js";
+import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, REBUILD_INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, layInnovations } from "./content/innovations.js";
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { setupDockDecisions } from "./docks.js";
@@ -207,7 +207,12 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 船扩的这几块从 67 版起一起洗：67~79 版是 22~30 那 9 块，80 版起换成 22~25 + 26 小额豁免（原来 26~30 那 5 块从船扩删掉）。
     // 重放老存档时按当时的池子洗，摆出来的和当时一样
     const shipInnovationPool = contractVersion >= 80 ? SHIP_INNOVATION_IDS : SHIP_INNOVATION_IDS_LEGACY;
-    const innovationPool = expansion ? [...INNOVATION_IDS, ...EXPANSION_INNOVATION_IDS] : [...INNOVATION_IDS];
+    // 拆城与重建扩展（自制，82 版起）：开了 options.rebuild 才把 27~35 这 9 块一起洗；不写或 false 的局和以前一样
+    const innovationPool = [
+        ...INNOVATION_IDS,
+        ...(expansion ? EXPANSION_INNOVATION_IDS : []),
+        ...(options.rebuild === true ? REBUILD_INNOVATION_IDS : []),
+    ];
     const innovationDisplay = layInnovations(
         take(contractVersion >= 67 && ships ? [...innovationPool, ...shipInnovationPool] : innovationPool), n,
     );

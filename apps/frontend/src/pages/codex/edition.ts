@@ -4,7 +4,7 @@
 // 记在浏览器里（localStorage），下次打开图鉴还是上次选的那套
 import { create } from "zustand";
 
-export type CodexEdition = "base" | "enhanced" | "diy" | "pyc" | "expansion" | "ships" | "community";
+export type CodexEdition = "base" | "enhanced" | "diy" | "pyc" | "expansion" | "ships" | "rebuild" | "community";
 
 export const EDITIONS: { id: CodexEdition; label: string; note: string }[] = [
     { id: "base", label: "官方基础", note: "基础游戏，官方规则" },
@@ -13,6 +13,7 @@ export const EDITIONS: { id: CodexEdition; label: string; note: string }[] = [
     { id: "pyc", label: "DIY@pyc", note: "派系用 DIY@pyc 版（《DIY官方种族修改202612》；还没做完，没做到的显示官方版）；板块和“DIY@洛瑞”那一套是同一份；其余同官方基础" },
     { id: "expansion", label: "官方扩展", note: "官方基础 + 过去与未来扩展的新组件" },
     { id: "ships", label: "船扩", note: "船扩（Sails & Trade）的全部配件：船厂技能板块 10 块、创新板块 22~26、7 种能力板块、3 个书本行动、回合计分与终局板块、7 块回合奖励、2 种城市板块、3 个各 4 能量的公共行动。开局设置里开了「船扩」才进这一局" },
+    { id: "rebuild", label: "拆城与重建", note: "自制扩展《拆城与重建》的全部配件：创新板块 27~35（前哨、水路运输、科学交流、灯塔、迁都、经贸合作、三线建设、城市建设、时间旅行）。开局设置里开了「拆城与重建」才进这一局" },
     { id: "community", label: "民间", note: "玩家自己设计的派系。开局设置里打开「民间派系」，勾上的才会进随机池" },
 ];
 

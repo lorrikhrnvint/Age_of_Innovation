@@ -257,16 +257,18 @@ function ShipSkillHot({ p }: { p: PlayerState }) {
     const def = shipSkillDef(p);
     if (def === undefined) return null;
     const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
-    const error = ctx.check?.(move) ?? "bad-move";
+    const error = ctx.check?.(move) ?? "no-ship-skill";
     const built = p.buildingsLeft.shipyard === 0;
     const used = (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
     const why = error === null ? null
-        // 引擎现在只回 bad-move：船厂没建好、板块没选、这一轮已经用过了，都说清楚为什么
-        : !built ? "还没有船厂：先把行会升级成船厂（4 工具 6 金币）"
-            : used ? "这一轮已经做过了"
-                : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
-                    : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
-                        : reasonText(error);
+        // 引擎把"做不了"的原因分开报（no-shipyard / no-ship-skill / insufficient-resources / action-taken），
+        // 一条一条说清楚；只有真正没做进引擎的才会落到"引擎还没实现"
+        : error === "no-shipyard" || !built ? "还没有船厂：先把行会升级成船厂（4 工具 6 金币）"
+            : error === "no-ship-skill" ? "还没挑船厂技能板块"
+                : used ? "这一轮已经做过了"
+                    : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
+                        : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
+                            : reasonText(error);
     const tip = why === null
         ? `${def.text}（占主行动，每个大轮一次）`
         : `${def.text} —— ${why}`;

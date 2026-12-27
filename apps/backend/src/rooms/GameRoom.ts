@@ -165,6 +165,8 @@ const StartMessage = z.object({
     expansion: z.boolean().optional(),
     /** 船扩，不写就是不用。开了船扩，服务器一律把扩展也打开（船扩绑在过去与未来扩展上） */
     ships: z.boolean().optional(),
+    /** 自制扩展《拆城与重建》（创新板块 27~35），不写就是不用。和船扩、过去与未来扩展各开各的 */
+    rebuild: z.boolean().optional(),
     /** 地图：基础地图 aoi-base（版图 3~5 人那一面）/ 小地图 aoi-small（1~3 人那一面），不写是基础地图 */
     mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
     /** 电脑走得多快，不写是中速 */
@@ -389,6 +391,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const options: SetupOptions = {
                 playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
                 enhanced: msg.enhanced === true, diyBalance: diy, diyTiles: diy, expansion, ships,
+                // 自制扩展《拆城与重建》：不写或 false 的局和以前一样
+                ...(msg.rebuild === true ? { rebuild: true } : {}),
                 ...(diyFactions !== undefined ? { diyFactions } : {}),
                 ...(bots.length > 0 ? { bots } : {}),
                 // 不要的官方派系：一个都没去掉就不写

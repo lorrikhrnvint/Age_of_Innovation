@@ -5,6 +5,7 @@ import { applyBookAction, validateBookAction } from "./bookActions.js";
 import { applyToolBridge, validateToolBridge } from "./bridge.js";
 import { applyTerraformAndBuild, validateTerraformAndBuild } from "./build.js";
 import { resolveChronos } from "./chrono.js";
+import { resolveTravelMarks } from "./rebuild.js";
 import { refreshCompetencyDecisions } from "./competency.js";
 import { applyRiverCity, updateCities, validateRiverCity } from "./city.js";
 import { DISCIPLINES } from "./constants.js";
@@ -119,7 +120,9 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const dispatched = countBotAction(state, dispatch(state, seat, move), seat, move);
     // 在自己的时间旅行板块上建了建筑：板块拿走，学者回到手上（chrono.ts）
     const chrono = resolveChronos(state, dispatched.state);
-    const result = { state: chrono.state, events: [...dispatched.events, ...chrono.events] };
+    // 拆城扩 35 时间旅行：在标记那一格建了工坊：标记拿走，1 金币 + 1 本任选颜色的书（rebuild.ts）
+    const travel = resolveTravelMarks(state, chrono.state);
+    const result = { state: travel.state, events: [...dispatched.events, ...chrono.events, ...travel.events] };
     const cities = settleCities(result.state, result.events);
     // 船扩：这一步建出了自己的第一座临河建筑（含临河船厂）→ 自动把码头标记补上去
     const docks = syncDocks(cities.state);

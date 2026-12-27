@@ -8,7 +8,8 @@ import { describe, it, expect } from "vitest";
 import {
     SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, drawShipSkills, shipSkillDef,
     applyMove, createGame, getLegalMoves, validateMove, applyShipSkillPick, validateShipSkillPick,
-    type GameState, type Move, type ShipSkillId,
+    geometryOf, neighbors,
+    type GameState, type Move, type PlayerState, type ShipSkillId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
 
@@ -82,13 +83,13 @@ describe("牌上的特殊行动", () => {
     const game = readyGame();
     const seat = game.turn?.seat ?? 0;
 
-    it("没选板块：不能做", () => {
+    it("没选板块：不能做（报 no-ship-skill，不落到 bad-move）", () => {
         const s = turnOf(game, seat);
-        expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("bad-move");
+        expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("no-ship-skill");
     });
     it("没造船厂：不能做；造好了：能做，付费用换帆船", () => {
         const withTile = skill(turnOf(game, seat), seat, "01");
-        expect(validateMove(withTile, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("bad-move");
+        expect(validateMove(withTile, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("no-shipyard");
         let s = shipyardBuilt(withTile, seat);
         s = withPlayer(s, seat, { tools: 3, coins: 5, ships: 3 });
         const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
@@ -177,6 +178,38 @@ describe("牌上的特殊行动", () => {
         s = withPlayer(s, seat, { tools: 3, coins: 5, ships: 3 });
         s = { ...s, turn: { ...s.turn!, mainActionDone: true } };
         expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("main-action-done");
+    });
+    // 逐块过一遍：10 块牌在"船厂已建、资源/书/学科/学者/码头与河格都够"的局面下都得能做，
+    // 做完要按牌上的数下水。防的是"某块牌的特殊行动其实没接进引擎"这类漏洞
+    it("01~10 每一块的特殊行动都做得成", () => {
+        const base = readyGame();
+        const who = seatOf(base, "plains");
+        const geo = geometryOf(base);
+        const coastal = Object.keys(base.hexes).find((h) => neighbors(geo, h).some((n) => geo.byId[n]?.river === true))!;
+        const enough = {
+            tools: 9, coins: 20, scholars: 3,
+            books: { banking: 2, law: 3, engineering: 3, medicine: 3 } as PlayerState["books"],
+            science: { banking: 9, law: 9, engineering: 9, medicine: 9 } as PlayerState["science"],
+            ships: 5,
+        };
+        for (const id of SHIP_SKILL_IDS) {
+            let s = skill(turnOf(base, who), who, id);
+            s = shipyardBuilt(s, who);
+            s = withStructure(s, coastal, who, "guild");
+            s = withPlayer(s, who, { ...enough, docks: [coastal], shipPos: {}, specialsUsed: [] });
+            const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
+            expect(validateMove(s, who, move), `板块 ${id} 做不了特殊行动`).toBeNull();
+            const { state } = applyMove(s, who, move);
+            const p = state.players[who];
+            expect(p.specialsUsed).toContain(SHIP_SKILL_SOURCE);
+            // 船厂好、码头挨着河、船位空着、供应堆有 5 艘：按牌上的艘数下水（09、10 先排它们自己的选择）
+            const picks = state.pending.filter((d) => d.kind === "bookPay" || d.kind === "scienceDrop").length;
+            expect(state.pending.filter((d) => d.kind === "shipPlace")).toHaveLength(SHIP_SKILLS[id].ships);
+            expect(picks).toBe((SHIP_SKILLS[id].bookCost === undefined ? 0 : 1) + (SHIP_SKILLS[id].dropLevels === undefined ? 0 : 1));
+            // 付掉的东西：工具 / 金币 / 学者按牌上写的扣
+            expect(p.tools).toBe(enough.tools - (SHIP_SKILLS[id].cost.tools ?? 0));
+            expect(p.coins).toBe(enough.coins - (SHIP_SKILLS[id].cost.coins ?? 0));
+        }
     });
 });
 

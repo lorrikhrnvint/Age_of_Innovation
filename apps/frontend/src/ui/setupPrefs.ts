@@ -50,6 +50,7 @@ function load(): SetupPrefs {
             enhanced: rules.enhanced === true, diyBalance: rules.diyBalance === true,
             // 船扩绑在扩展上：存着"开着船扩、没开扩展"这种组合时，读出来把扩展补上（开关显示才不会自相矛盾）
             expansion: rules.expansion === true || rules.ships === true, ships: rules.ships === true,
+            rebuild: rules.rebuild === true,
             diyPyc: rules.diyPyc === true,
             // 只留认识的写法（"luorui" / "pyc"）；派系编号对不对开局时再筛
             diyPicks: Object.fromEntries(Object.entries(rules.diyPicks && typeof rules.diyPicks === "object" ? rules.diyPicks : {})
