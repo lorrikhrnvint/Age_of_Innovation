@@ -3,7 +3,7 @@
 // 来源：规则书附录 VIII，和 Images 里的 14~25 号图核对过。
 // COMPETENCIES 是官方规则书的版本；开了"DIY 平衡"（SetupOptions.diyTiles）时 DIY_COMPETENCIES 里写了的项盖掉官方的。
 // 用 competencyDef 拿这局实际用的那一份。
-import type { CompetencyId, Discipline, ExtraCompetencySlot, PlayerState, ResourceBundle, StructureType } from "../types.js";
+import type { CompetencyId, Discipline, ExtraCompetencySlot, PlayerState, ResourceBundle, SetupOptions, StructureType } from "../types.js";
 import { COMPETENCY_SLOTS, DISCIPLINES } from "../constants.js";
 import type { ScoreAction } from "./roundScores.js";
 import type { TileRules } from "./tiles.js";
@@ -138,9 +138,10 @@ export const DIY_COMPETENCIES: Partial<Record<CompetencyId, Partial<CompetencyDe
     actionPower4: { special: { power: 6 }, specialFree: true },
 };
 
-/** 这一局 id 这种能力板块实际用的那一份：开了"DIY 平衡"（diyTiles）时盖上 DIY 版改过的项 */
-export function competencyDef(id: CompetencyId, rules: TileRules = {}): CompetencyDef {
-    const diy = rules.diyTiles === true ? DIY_COMPETENCIES[id] : undefined;
+/** 这一局 id 这种能力板块实际用的那一份：开了"DIY 平衡"（diyTiles）或开启船扩（ships: true）时，4 魔力板自动替换为 6 魔力（不算主行动） */
+export function competencyDef(id: CompetencyId, rules: TileRules & Pick<SetupOptions, "ships"> = {}): CompetencyDef {
+    const useDiy = rules.diyTiles === true || (id === "actionPower4" && rules.ships === true);
+    const diy = useDiy ? DIY_COMPETENCIES[id] : undefined;
     return diy === undefined ? COMPETENCIES[id] : { ...COMPETENCIES[id], ...diy };
 }
 

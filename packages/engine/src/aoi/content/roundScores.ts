@@ -4,7 +4,7 @@
 // 来源：规则书附录 IX，和 Images 里的 105~116 号图核对过。
 // 船扩：bigMedicine / bigBanking 这两块"建宫殿或大学 5 分"换成新版牌面（图上多了个船锚）。
 //       船厂（含白色/中立船厂）从此统一算作"建大建筑一次"，这两块里建船厂同样 +5 分。
-import type { Discipline, FinalRoundScoreId, ResourceBundle, RoundScoreId } from "../types.js";
+import type { Discipline, FinalRoundScoreId, ResourceBundle, RoundScoreId, SecondFinalScoreId } from "../types.js";
 /**
  * 能得分的行动。回合计分板块、回合奖励板块（以后还有能力板块、创新板块）都用这些名字：
   *  - workshop：建工坊；riverWorkshop：在河边建工坊；borderWorkshop：在版图边缘建工坊
@@ -98,10 +98,15 @@ export const ROUND_SCORE_TILES: Record<RoundScoreId, RoundScoreDef> = {
         id: "cityLaw", action: "city", vp: 5,
         science: { discipline: "law", per: 4, reward: {}, ships: 1 },
     },
-    // 左：每次放置贸易标记得 2 分；右：银行每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
+    // 左：每次放置贸易标记得 2 分；右：经济学每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
     tradeMarkBanking: {
         id: "tradeMarkBanking", action: "tradeMark", vp: 2,
         science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
+    },
+    // 左：每次放置贸易标记得 2 分；右：经济学每 6 级免费提升 1 级航行（照常拿新格子的奖励）
+    tradeMarkBankingSailing: {
+        id: "tradeMarkBankingSailing", action: "tradeMark", vp: 2,
+        science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
     },
 };
 
@@ -113,9 +118,19 @@ export const ROUND_SCORE_IDS_BASE: RoundScoreId[] = [
     "bigBanking", "spadeEngineering", "levelMedicine", "cityEngineering", "trackEngineering", "innovationLaw",
 ];
 
-/** 船扩加的 4 块：74 版起和上面 12 块一起洗，每局从 16 块里挑 6 块 */
-export const ROUND_SCORE_IDS_SHIP: RoundScoreId[] = [
+/** 船扩 75~83 版的 4 块（给老存档重放用） */
+export const ROUND_SCORE_IDS_SHIP_LEGACY: RoundScoreId[] = [
     "coloniseMedicine", "tradeMarkEngineering", "cityLaw", "tradeMarkBanking",
+];
+
+/** 船扩加的 5 块（84 版起同时包含 6 经济学 1 解锁与 6 经济学 1 航行）：和上面 12 块一起洗，每局从 17 块里挑 6 块 */
+export const ROUND_SCORE_IDS_SHIP: RoundScoreId[] = [
+    "coloniseMedicine", "tradeMarkEngineering", "cityLaw", "tradeMarkBanking", "tradeMarkBankingSailing",
+];
+
+/** 船扩可选的 6 张第 2 终局计分板（第二大链，18 / 12 / 6 分） */
+export const SECOND_FINAL_SCORE_IDS: readonly SecondFinalScoreId[] = [
+    "edge", "clusters", "largestCluster", "maxDistance", "bigBuildingDistance", "tradeMarks",
 ];
 
 /**

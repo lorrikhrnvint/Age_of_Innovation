@@ -710,6 +710,24 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .pub-sec-science > .science { width: 100%; }
 /* 中立派系（第 6 轮起才出现）：标题和区域板块排成一行 */
 .pub-sec-science > .neutral { width: 100%; grid-template-columns: 1fr auto; align-items: center; padding: 8px 12px; }
+/* 船扩可选的第 2 终局计分板（第二大链）：摆在学科板下面，左侧板块图，右侧名称、简述与实时排名 */
+.pub-sec-science > .second-final {
+    width: 100%; display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 8px 10px; align-items: start;
+    padding: 8px 10px;
+}
+.second-final-art { width: 82px; border-radius: 6px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.second-final-art img { display: block; width: 100%; height: auto; }
+.second-final-body { min-width: 0; display: grid; gap: 4px; }
+.second-final-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.second-final-head b { font-size: 13px; color: var(--text); }
+.second-final-desc { margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-2); }
+.second-final-standings { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.second-final-standings li {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 5px;
+    background: rgba(255,255,255,.06); font-size: 11px; color: var(--text-2);
+}
+.second-final-standings b { color: var(--text); font-weight: 700; }
+.second-final-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .pcard-area b { color: #FFFFFF; }
 .science { position: relative; filter: drop-shadow(0 10px 20px rgba(0,0,0,.5)); }
 .science-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }

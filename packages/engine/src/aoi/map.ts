@@ -83,6 +83,35 @@ export function neighbors(geo: MapGeometry, id: HexId): HexId[] {
     });
 }
 
+/** 一格在版图上是不是边缘格（最外圈，地图内邻居不足 6 格） */
+export function isEdgeHex(geo: MapGeometry, id: HexId): boolean {
+    if (!(id in geo.byId)) return false;
+    return neighbors(geo, id).length < 6;
+}
+
+/**
+ * 版图上两格之间的最短六边形步数（相邻为 1，河流格与陆地格同样计 1 步，全图通行取最短路径）。
+ * 对应规则书「两座建筑之间的格数（空间数），若存在多条路径相连，取最短的那条为准」以及创新板块「水路运输」。
+ */
+export function hexDistance(geo: MapGeometry, from: HexId, to: HexId): number {
+    if (from === to) return 0;
+    if (!(from in geo.byId) || !(to in geo.byId)) return 0;
+    const dist = new Map<HexId, number>([[from, 0]]);
+    const queue: HexId[] = [from];
+    for (let head = 0; head < queue.length; head++) {
+        const cur = queue[head];
+        const d = dist.get(cur)!;
+        for (const next of neighbors(geo, cur)) {
+            if (next === to) return d + 1;
+            if (!dist.has(next)) {
+                dist.set(next, d + 1);
+                queue.push(next);
+            }
+        }
+    }
+    return 0;
+}
+
 /** 两个陆地格是否相邻：共用一条边，或者有桥连着 */
 export function isAdjacent(geo: MapGeometry, bridges: Bridge[], a: HexId, b: HexId): boolean {
     if (bridges.some((br) => (br.a === a && br.b === b) || (br.a === b && br.b === a))) return true;

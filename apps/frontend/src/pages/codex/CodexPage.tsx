@@ -27,7 +27,10 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     const categories = categoriesOf(edition, all);
     const current = categories.find((c) => c.id === category) ?? categories[0];
     const [query, setQuery] = useState("");
+    const [subTab, setSubTab] = useState<string | null>(null);
     const q = query.trim();
+    // 切换版本或主分类时回到「全部」
+    useEffect(() => { setSubTab(null); }, [edition, current.id]);
 
     // 搜索：这一套里所有分类，名字或说明里有这几个字的
     const results = useMemo(() => {
@@ -54,6 +57,11 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     const openCategory = item === null ? null : current;
     const openItem = openCategory ? itemsOf(openCategory).find((i) => i.id === item) ?? null : null;
     const groups = groupsOf(current, edition);
+    // 船扩这种单一大类包含多种小类分组时，在页签栏里提供「全部」+ 各小类筛选页签
+    const subGroups = categories.length === 1 && groups.length > 1 && groups.every((g) => g.id !== undefined) ? groups : null;
+    const activeSub = subGroups?.find((g) => g.id === subTab) ?? null;
+    const shownGroups = activeSub ? [activeSub] : groups;
+    const detailItems = activeSub ? activeSub.items : undefined;
 
     return (
         <Shell>
@@ -71,7 +79,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                     </label>
                 </header>
 
-                {/* 只剩一类时不摆这一排（"船扩"那一套只有船扩一类，标题已经是船扩了，再摆一个页签是重复的） */}
+                {/* 多大类时摆主分类页签；船扩这种单大类多小类时，摆「全部 + 各小类」筛选页签 */}
                 {categories.length > 1 && (
                     <nav className="codex-tabs" aria-label="分类">
                         {categories.map((c) => (
@@ -82,6 +90,27 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                             >
                                 {c.name}<em>{itemsOf(c, edition).length}</em>
                             </a>
+                        ))}
+                    </nav>
+                )}
+                {subGroups && (
+                    <nav className="codex-tabs" aria-label="船扩小类筛选">
+                        <button
+                            type="button"
+                            className={!results && activeSub === null ? "codex-tab on" : "codex-tab"}
+                            onClick={() => { setSubTab(null); setQuery(""); }}
+                        >
+                            全部<em>{itemsOf(current, edition).length}</em>
+                        </button>
+                        {subGroups.map((g) => (
+                            <button
+                                key={g.id}
+                                type="button"
+                                className={!results && activeSub?.id === g.id ? "codex-tab on" : "codex-tab"}
+                                onClick={() => { setSubTab(g.id!); setQuery(""); }}
+                            >
+                                {g.tabLabel ?? g.title}<em>{g.items.length}</em>
+                            </button>
                         ))}
                     </nav>
                 )}
@@ -97,12 +126,12 @@ export function CodexPage({ category, item }: { category: string | null; item: s
                         <CardGroup key={r.category.id} category={r.category} title={r.category.name} items={r.items} edition={edition} onOpen={open} />
                     ))
                 ) : (
-                    groups.map((g, k) => (
-                        <CardGroup key={k} category={current} title={groups.length > 1 ? g.title : null} items={g.items} edition={edition} onOpen={open} />
+                    shownGroups.map((g, k) => (
+                        <CardGroup key={g.id ?? k} category={current} title={groups.length > 1 ? g.title : null} items={g.items} edition={edition} onOpen={open} />
                     ))
                 )}
             </div>
-            {openCategory && openItem && <Detail category={openCategory} item={openItem} edition={edition} />}
+            {openCategory && openItem && <Detail category={openCategory} item={openItem} edition={edition} scope={detailItems} />}
         </Shell>
     );
 }
@@ -173,10 +202,10 @@ function CardArt({ category, img, focus, ratio }: {
  * 大图：开局工具那样的对话框。左右方向键、两边的箭头翻到同一类的上一个、下一个。
  * 有几个版本的组件（派系、创新板块），上面可以直接切换，和图鉴页上的切换是同一个
  */
-function Detail({ category, item, edition }: { category: CodexCategory; item: CodexItem; edition: CodexEdition }) {
+function Detail({ category, item, edition, scope }: { category: CodexCategory; item: CodexItem; edition: CodexEdition; scope?: CodexItem[] }) {
     const dialog = useRef<HTMLDialogElement>(null);
-    // 翻页在这一套能看到的组件里翻；打开的是这一套里看不到的（比如别人分享的扩展组件链接），就在整类里翻
-    const visible = itemsOf(category, edition);
+    // 翻页在这一套（或当前选中的小类）能看到的组件里翻；打开的是这一套里看不到的（比如别人分享的扩展组件链接），就在整类里翻
+    const visible = scope ?? itemsOf(category, edition);
     const items = visible.some((i) => i.id === item.id) ? visible : itemsOf(category);
     const index = items.findIndex((i) => i.id === item.id);
     const close = () => navigate({ name: "codex", category: category.id, item: null }, true);

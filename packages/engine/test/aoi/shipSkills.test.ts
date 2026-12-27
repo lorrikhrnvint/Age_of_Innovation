@@ -6,7 +6,7 @@
 //    05 收入多 2 船、09 收入多 1 本书、10 每用 1 艘船多 1 本书（付 4 本同色的书）
 import { describe, it, expect } from "vitest";
 import {
-    SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, drawShipSkills, scienceCap, shipSkillDef,
+    SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, collectIncome, drawShipSkills, scienceCap, shipPayBoxes, shipSkillDef, shipSkillIncome, shipUseScience, tradeBoxes,
     applyMove, createGame, getLegalMoves, validateMove, applyShipSkillPick, validateShipSkillPick,
     type GameState, type Move, type ShipSkillId,
 } from "../../src/aoi/index.ts";
@@ -49,9 +49,9 @@ describe("翻开 5 块", () => {
         expect(all.board.shipSkills).toHaveLength(SHIP_SKILL_IDS.length);
         expect(all.board.draft!.shipSkill.slice().sort()).toEqual([...SHIP_SKILL_IDS]);
     });
-    it("开局：板上有 5 块，选完组合以后按行动顺序各挑 1 块", () => {
+    it("开局：按人数 + 1 翻开，选完组合以后按行动顺序各挑 1 块", () => {
         const base = createGame({ playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" } }, "m14");
-        expect(base.board.shipSkills).toHaveLength(SHIP_SKILL_DRAW);
+        expect(base.board.shipSkills).toHaveLength(4);
         // 选完三组组合
         let state = base;
         while (state.pending[0]?.kind === "pickSet") {
@@ -218,8 +218,16 @@ describe("船厂建好那一下：1x 的一次性奖励", () => {
         expect(state.players[seat].sailing).toBe(2);
         expect(state.pending.some((d) => d.kind === "scienceLevels" && d.seat === seat && d.levels === 1)).toBe(true);
 
-        // 用船贸易时也排任选学科前进 1 级（而不是给书）
-        let t = skill(turnOf(base, seat), seat, "10");
+        // 未建船厂前用船贸易：不触发 10 号的持续效果
+        let tUnbuilt = skill(turnOf(base, seat), seat, "10");
+        tUnbuilt = withStructure(tUnbuilt, "E9", other, "workshop");
+        tUnbuilt = withPlayer(tUnbuilt, seat, { sailing: 1, shipPos: { 0: "D9" }, ships: 2, marks: 10 });
+        tUnbuilt = applyMove(tUnbuilt, seat, { t: "shipMove", ship: 0, to: "E9" }).state;
+        tUnbuilt = applyMove(tUnbuilt, seat, { t: "shipMoveEnd" }).state;
+        expect(tUnbuilt.pending.some((d) => d.kind === "scienceLevels" && d.seat === seat)).toBe(false);
+
+        // 建好船厂后用船贸易：排任选学科前进 1 级（而不是给书）
+        let t = shipyardBuilt(skill(turnOf(base, seat), seat, "10"), seat);
         t = withStructure(t, "E9", other, "workshop");
         t = withPlayer(t, seat, { sailing: 1, shipPos: { 0: "D9" }, ships: 2, marks: 10 });
         t = applyMove(t, seat, { t: "shipMove", ship: 0, to: "E9" }).state;
@@ -247,19 +255,36 @@ describe("一直生效的效果", () => {
         const s = shipyardBuilt(skill(game, seat, "04"), seat);
         expect(shipSkillDef(s.players[seat])?.name).toBe("船厂组城");
     });
-    it("05：收入阶段拿 2 艘帆船", () => {
+    it("05 / 09：未建船厂时不给收入，建出船厂后收入阶段才给 2 船 / 1 书", () => {
         const game = readyGame();
         const seat = seatOf(game, "plains");
-        expect(shipSkillDef({ ...game.players[seat], shipSkill: "05" })?.income).toEqual({ ships: 2 });
-        expect(shipSkillDef({ ...game.players[seat], shipSkill: "09" })?.income).toEqual({ books: 1 });
+        const unbuilt05 = skill(withPlayer(game, seat, { bonusTile: null, ships: 3, dock: "C6", docks: ["C6"] }), seat, "05");
+        expect(shipSkillIncome(unbuilt05.players[seat])).toEqual({ ships: 0, books: 0 });
+        const r1Unbuilt = collectIncome({ ...unbuilt05, round: 1, pending: [] });
+        expect(r1Unbuilt.pending.filter((d) => d.seat === seat && d.kind === "shipPlace")).toHaveLength(0);
+
+        const built05 = shipyardBuilt(withStructure(unbuilt05, "C7", seat, "shipyard"), seat);
+        expect(shipSkillIncome(built05.players[seat])).toEqual({ ships: 2, books: 0 });
+        const r2Built = collectIncome({ ...built05, round: 2, pending: [] });
+        expect(r2Built.pending.filter((d) => d.seat === seat && d.kind === "shipPlace")).toHaveLength(2);
+
+        const unbuilt09 = skill(game, seat, "09");
+        expect(shipSkillIncome(unbuilt09.players[seat])).toEqual({ ships: 0, books: 0 });
+        const built09 = shipyardBuilt(unbuilt09, seat);
+        expect(shipSkillIncome(built09.players[seat])).toEqual({ ships: 0, books: 1 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "01" })?.income).toBeUndefined();
     });
-    it("03：每次贸易多拿 1 箱（取的就是这个值）", () => {
+    it("02 / 03 / 10：未建船厂时不触发持续效果，建出船厂后才生效", () => {
         const game = readyGame();
         const seat = seatOf(game, "plains");
-        const p03 = { ...game.players[seat], shipSkill: "03" as const };
-        const p01 = { ...game.players[seat], shipSkill: "01" as const };
-        expect(shipSkillDef(p03)?.name).toBe("贸易 +1 箱");
-        expect(shipSkillDef(p01)?.name).toBe("多拿 1 船");
+        const p02 = skill(game, seat, "02").players[seat];
+        const p03 = skill(game, seat, "03").players[seat];
+        const p10 = skill(game, seat, "10").players[seat];
+        expect(shipPayBoxes(p02)).toBe(0);
+        expect(tradeBoxes(p03)).toBe(0);
+        expect(shipUseScience(p10)).toBe(0);
+        expect(shipPayBoxes(shipyardBuilt(skill(game, seat, "02"), seat).players[seat])).toBe(2);
+        expect(tradeBoxes(shipyardBuilt(skill(game, seat, "03"), seat).players[seat])).toBe(1);
+        expect(shipUseScience(shipyardBuilt(skill(game, seat, "10"), seat).players[seat])).toBe(1);
     });
 });

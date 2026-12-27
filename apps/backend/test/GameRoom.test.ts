@@ -184,11 +184,12 @@ describe("GameRoom", () => {
 
     it("开船扩就自动带上过去与未来扩展，两个都不开时一件船扩内容都不出现", async () => {
         const ships = await roomWith("Eve", "Frank");
-        // 只发 ships：后端要自己把扩展开上
-        await ships.clients[0].request("start", { setupMode: "sets", ships: true });
+        // 只发 ships：后端要自己把扩展开上；同时验证可选的第 2 终局计分开关
+        await ships.clients[0].request("start", { setupMode: "sets", ships: true, secondFinalScore: true });
         const on = (await ships.clients[0].request("sync")).state!;
-        expect([on.options.ships, on.options.expansion]).toEqual([true, true]);
-        expect(on.board.shipSkills).toHaveLength(5); // 2 人：翻开 5 块
+        expect([on.options.ships, on.options.expansion, on.options.secondFinalScore]).toEqual([true, true, true]);
+        expect(on.board.shipSkills).toHaveLength(3); // 2 人：翻开人数 + 1 = 3 块
+        expect(on.board.secondFinalScore).toBeDefined();
         expect(on.board.extraCompetencySlots).toHaveLength(4);
         const pool = Object.keys(on.board.competenciesLeft);
         // 基础 12 + 扩展 5 + 船扩 7，展示区 12 + 底版 4，剩下 8 种

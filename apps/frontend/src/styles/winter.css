@@ -1148,6 +1148,10 @@ html[data-theme="winter"] .aoi-root .bonus-taken {
 html[data-theme="winter"] .aoi-root .pboard-supply {
     background: rgba(24, 68, 114, .025);
 }
+html[data-theme="winter"] .aoi-root .second-final-standings li {
+    background: rgba(27, 75, 128, .08);
+    color: var(--text-2);
+}
 html[data-theme="winter"] .aoi-root .owned-power b {
     color: #4C1D95;
     background: rgba(124, 58, 237, .16);

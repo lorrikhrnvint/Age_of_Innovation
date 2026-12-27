@@ -2,7 +2,7 @@
 // 派系、地形的中文名照中文版配件；学科的中文名还是暂定译名。
 import type {
     BonusTileId, BookActionId, BookColor, BuildingType, CityTileId, CompetencyId, ConversionId, Discipline, DraftCategory,
-    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SetupOptions,
+    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SecondFinalScoreId, SetupOptions,
     StructureType, Terrain,
 } from "@aoi/engine/aoi";
 import { factionModule, palaceModule } from "@aoi/engine/aoi";
@@ -203,9 +203,12 @@ export const COMPETENCY_LABEL_DIY: Partial<Record<CompetencyId, { short: string;
     actionPower4: { short: "6 能量", text: "特殊行动：获得 6 能量，不算主行动（做完还能做主行动）" },
 };
 
-/** 能力板块的短名字和说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
-export function competencyLabel(id: CompetencyId, options: Pick<SetupOptions, "diyTiles"> = {}): { short: string; text: string } {
-    return (options.diyTiles === true ? COMPETENCY_LABEL_DIY[id] : undefined) ?? COMPETENCY_LABEL[id];
+/** 能力板块的短名字和说明：开了"DIY 平衡"用 DIY 版；开了船扩时 4 魔力板也替换为 6 魔力板 */
+export function competencyLabel(id: CompetencyId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): { short: string; text: string } {
+    if (options.diyTiles === true || (id === "actionPower4" && options.ships === true)) {
+        return COMPETENCY_LABEL_DIY[id] ?? COMPETENCY_LABEL[id];
+    }
+    return COMPETENCY_LABEL[id];
 }
 
 /** 17 个宫殿板块的效果（收入另外从引擎的 PALACE_TILE_INCOME 算）。宫殿建好以后才生效 */
@@ -465,11 +468,52 @@ export const ROUND_SCORE_LABEL: Record<string, { action: string; science: string
     cityEngineering: { action: "每拿 1 个城市板块 +5 分", science: "工程每 4 级：1 把免费铲子" },
     trackEngineering: { action: "每推进 1 次航行轨或改造轨 +3 分", science: "工程每 3 级：1 个学者" },
     innovationLaw: { action: "每拿 1 个创新板块 +5 分", science: "法律每 2 级：3 能量" },
-    // 船扩加的 4 块
+    // 船扩加的 5 块（同时保留 6 经济学 1 解锁与 6 经济学 1 航行）
     coloniseMedicine: { action: "每殖民 1 次（退 1 艘紧邻的船抵掉工坊的 1 工具 2 金币）+3 分", science: "医学每 4 级：1 艘帆船（照通常规则下水）" },
     tradeMarkEngineering: { action: "每放置 1 个贸易标记 +2 分", science: "工程每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
     cityLaw: { action: "每拿 1 个城市板块 +5 分", science: "法律每 4 级：1 艘帆船（照通常规则下水）" },
     tradeMarkBanking: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：1 个解锁标记" },
+    tradeMarkBankingSailing: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
+};
+
+/** 船扩可选的第 2 终局计分板（第二大链，6 选 1，第 1/2/3 名 18/12/6 分） */
+export const SECOND_FINAL_LABEL: Record<SecondFinalScoreId, { name: string; unit: string; short: string; text: string }> = {
+    edge: {
+        name: "边地建筑数",
+        unit: "座",
+        short: "相连建筑群内位于版图边缘格的建筑数",
+        text: "计算位于游戏版图边缘格的建筑数量（遵循区域计分规则：只计单个直接或间接相连建筑群内的最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    clusters: {
+        name: "建筑聚落数",
+        unit: "块",
+        short: "相连建筑群内直接相连聚落的数量",
+        text: "计算游戏版图上建筑聚落（直接相邻或过桥连成的一块聚落）的数量（遵循区域计分规则：只计单个直接或间接相连建筑群内的最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    largestCluster: {
+        name: "最大聚落建筑数",
+        unit: "座",
+        short: "最大一块直接相连聚落内的建筑数",
+        text: "计算游戏版图上最大一块聚落（仅直接相邻或过桥相连）内的建筑数量；第 1/2/3 名得 18/12/6 分",
+    },
+    maxDistance: {
+        name: "最大距离",
+        unit: "格",
+        short: "相连建筑群中最远两座建筑之间的格数",
+        text: "计算同一直接或间接相连建筑群中，2 座彼此分开最长距离的建筑之间的最短路径格数；第 1/2/3 名得 18/12/6 分",
+    },
+    bigBuildingDistance: {
+        name: "大型建筑最大距离",
+        unit: "格",
+        short: "相连的宫殿、大学、船厂间最长距离",
+        text: "计算同一直接或间接相连建筑群中，宫殿、大学、船厂之间任意 2 座的最长最短路径格数（3 座都建取最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    tradeMarks: {
+        name: "最多贸易标记数",
+        unit: "个",
+        short: "版图上自己贸易标记的总数（无需相连）",
+        text: "计算游戏版图上自己贸易标记的数量（无需任何方式相连）；第 1/2/3 名得 18/12/6 分",
+    },
 };
 
 /** 终局回合计分板块：盖在第 6 轮板块的右半边，第 6 轮时和那一轮的回合计分板块一起算分 */

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, swapTowerOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, swapTowerOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -249,10 +249,12 @@ function DecisionControls({ state, d, hexName, send }: {
             if (d.firstHex !== undefined) {
                 // 第一格已经改成家园地形了：多的铲子用在别的格子；行动阶段的铲子都用完了，就问要不要在第一格建工坊
                 if (d.spades === 0) {
+                    const hasShip = d.freeWorkshop !== true && shipNextTo(state, d.seat, d.firstHex) !== null;
                     return (
                         <span className="prompt-buttons">
                             {hint(`铲子都用完了：要不要在 ${hexName(d.firstHex)} 建工坊？`)}
                             {option("build", { kind: "spades", hex: d.firstHex, build: true }, "建工坊", true)}
+                            {hasShip && option("build-ship", { kind: "spades", hex: d.firstHex, build: true, shipPay: true }, "退 1 艘帆船建工坊", true)}
                             {option("skip", { kind: "spades", skip: true }, "不建")}
                         </span>
                     );

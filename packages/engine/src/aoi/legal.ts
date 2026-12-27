@@ -103,18 +103,21 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
         case "spades": {
             const p = state.players[d.seat];
             const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
-            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具/金币改到家园地形、改到家园地形并建工坊；各有走过去、飞过去、挖过去
+            // 每一格：只改造（用完能用的 / 只用 1、2…把）、付工具/金币改到家园地形、改到家园地形并建工坊（旁边有船时可退船抵费）；各有走过去、飞过去、挖过去
             return [
                 ...landHexes(state).flatMap((hex) => {
                     const distance = terrainDistance(state.hexes[hex].terrain, p.homeTerrain);
                     const paidBuild = Math.max(0, distance - d.spades);
-                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number }[] = [
+                    const hasShip = d.freeWorkshop !== true && shipNextTo(state, d.seat, hex) !== null;
+                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean }[] = [
                         { build: false }, { build: true }, { build: false, toHome: true },
+                        ...(hasShip ? [{ build: true, shipPay: true }] : []),
                         ...Array.from({ length: Math.max(0, d.spades - 1) }, (_, i) => ({ build: false, use: i + 1 })),
                     ];
                     if (canCoinSpade && paidBuild > 0) {
                         for (let cs = 1; cs <= paidBuild; cs++) {
                             hows.push({ build: true, coinSpades: cs }, { build: false, toHome: true, coinSpades: cs });
+                            if (hasShip) hows.push({ build: true, coinSpades: cs, shipPay: true });
                         }
                     }
                     return hows.flatMap((how) => [

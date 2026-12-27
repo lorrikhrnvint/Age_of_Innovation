@@ -399,30 +399,41 @@ export function shipSkillOnShipyard(state: GameState, seat: Seat, hex?: HexId): 
     return { state: { ...next, pending }, events };
 }
 
-// ---------- 一直生效的效果 ----------
+// ---------- 建出船厂后生效的效果（与宫殿板块一样，未建出船厂前不触发收入与持续效果） ----------
 
-/** 02：用帆船抵工坊花费时多拿几个箱子 */
+/** 这位玩家的船厂已经建到地图上了吗 */
+export function hasBuiltShipyard(p: PlayerState | undefined): boolean {
+    return p !== undefined && p.buildingsLeft.shipyard === 0;
+}
+
+/** 这个人选了这块船厂技能板块且已造出船厂 */
+export function hasActiveShipSkill(p: PlayerState | undefined, id: ShipSkillId): boolean {
+    return hasBuiltShipyard(p) && p?.shipSkill === id;
+}
+
+/** 02：用帆船抵工坊花费时多拿几个箱子（建出船厂后生效） */
 export function shipPayBoxes(p: PlayerState | undefined): number {
-    return hasShipSkill(p, "02") ? 2 : 0;
+    return hasActiveShipSkill(p, "02") ? 2 : 0;
 }
 
-/** 03：每次贸易（每座被贸易的建筑）多拿几个箱子 */
+/** 03：每次贸易（每座被贸易的建筑）多拿几个箱子（建出船厂后生效） */
 export function tradeBoxes(p: PlayerState | undefined): number {
-    return hasShipSkill(p, "03") ? 1 : 0;
+    return hasActiveShipSkill(p, "03") ? 1 : 0;
 }
 
-/** 10：每用 1 艘船（贸易、抵工坊花费）任选学科前进几级 */
+/** 10：每用 1 艘船（贸易、抵工坊花费）任选学科前进几级（建出船厂后生效） */
 export function shipUseScience(p: PlayerState | undefined): number {
-    return hasShipSkill(p, "10") ? 1 : 0;
+    return hasActiveShipSkill(p, "10") ? 1 : 0;
 }
 
-/** 04：自己的船厂能和 2 座建筑组成城市，船厂算 4 点能量值 */
+/** 04：自己的船厂能和 2 座建筑组成城市，船厂算 4 点能量值（建出船厂后生效） */
 export function shipyardCity(p: PlayerState | undefined): boolean {
-    return hasShipSkill(p, "04");
+    return hasActiveShipSkill(p, "04");
 }
 
-/** 收入阶段另外拿的东西 */
+/** 收入阶段另外拿的东西（建出船厂后才开始给收入） */
 export function shipSkillIncome(p: PlayerState | undefined): { ships: number; books: number } {
+    if (!hasBuiltShipyard(p)) return { ships: 0, books: 0 };
     const def = shipSkillDef(p);
     return { ships: def?.income?.ships ?? 0, books: def?.income?.books ?? 0 };
 }

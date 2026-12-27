@@ -5,7 +5,7 @@
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
@@ -15,7 +15,7 @@ import type { FactionEntry } from "../../aoi/customFactions.ts";
 import { describeBundle, factionAbilityLines } from "../../aoi/describe.ts";
 import {
     BOOK_ACTION_LABEL, BONUS_TILE_LABEL, CITY_TILE_LABEL, CITY_TILES_IN_ORDER, COMPETENCY_LABEL, DISCIPLINE_NAME, FINAL_ROUND_LABEL,
-    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect,
+    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect,
 } from "../../aoi/labels.ts";
 import { shipSkillUrl } from "../../aoi/shipSkillArt.tsx";
 import type { CodexEdition } from "./edition.ts";
@@ -78,6 +78,10 @@ export interface CodexCategory {
 }
 
 export interface CodexGroup {
+    /** 小类筛选页签用的编号（船扩这种单分类多分组里，按这个切小类） */
+    id?: string;
+    /** 小类页签上的短名字（不写就用 title） */
+    tabLabel?: string;
     title: string | null;
     items: CodexItem[];
     /** 只在这几套里出现（扩展的组件）；不写就是每套都有 */
@@ -318,6 +322,15 @@ const shipFinalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS_SHIP.map((id) => ({
     lines: [FINAL_ROUND_LABEL[id], "盖在第 6 轮回合计分板块的右半边"], img: assetUrl("finalRound", id), ratio: 360 / 194,
 }));
 
+const shipSecondFinals: CodexItem[] = SECOND_FINAL_SCORE_IDS.map((id) => {
+    const info = SECOND_FINAL_LABEL[id];
+    return {
+        id: `secondFinal-${id}`, name: info.name, note: info.short,
+        lines: [info.text, "船扩可选规则：开启「第 2 终局计分」后开局随机抽 1 张作第二大链"],
+        img: assetUrl("secondFinal", id), ratio: 420 / 363,
+    };
+});
+
 const shipBonusItems: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
     id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
     lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
@@ -405,15 +418,16 @@ export const CATEGORIES: CodexCategory[] = [
         editions: ["ships"],
         shape: { kind: "contain", ratio: 663 / 404 },
         groups: [
-            { title: "船厂技能板块（10 块）", items: shipSkillItems },
-            { title: "创新板块 22~26（5 块）", items: shipInnovations },
-            { title: "能力板块（7 种）", items: shipCompetencies },
-            { title: "书本行动（3 个）", items: shipBookActions },
-            { title: "回合计分板块（4 块）", items: shipRoundScores },
-            { title: "终局回合计分板块（2 块）", items: shipFinalRounds },
-            { title: "回合奖励板块（7 块）", items: shipBonusItems },
-            { title: "城市板块（2 种）", items: shipCities },
-            { title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
+            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块（10 块）", items: shipSkillItems },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26（5 块）", items: shipInnovations },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块（7 种）", items: shipCompetencies },
+            { id: "book", tabLabel: "书本行动", title: "书本行动（3 个）", items: shipBookActions },
+            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块（5 块）", items: shipRoundScores },
+            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块（2 块）", items: shipFinalRounds },
+            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（6 张，可选）", items: shipSecondFinals },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块（7 块）", items: shipBonusItems },
+            { id: "city", tabLabel: "城市板块", title: "城市板块（2 种）", items: shipCities },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
         ],
     },
 ];

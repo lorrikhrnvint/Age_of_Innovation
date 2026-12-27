@@ -11,8 +11,8 @@ import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
 import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
-    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP,
-    pickFinalRoundScore, pickRoundScores,
+    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_LEGACY,
+    SECOND_FINAL_SCORE_IDS, pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
@@ -115,13 +115,15 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
         ...shipBonus,
     ];
-    // 船扩：船厂技能板块翻开几块——2~4 人 5 块、5 人 6 块（67 版起的规则）；全摆轮抽把 10 块全摆出来。
-    // 重放老存档时按当时的规则：66 版固定 5 块，65 版及更早这一局没有船厂技能板块。
+    // 船扩：船厂技能板块翻开几块——84 版起按规则书翻开「玩家人数 + 1」块（2 人 3 块、3 人 4 块、4 人 5 块、5 人 6 块），全摆轮抽仍把 10 块全摆出来。
+    // 重放老存档时按当时的规则：67~83 版为 2~4 人 5 块 / 5 人 6 块 / 全摆 10 块，66 版固定 5 块，65 版及更早没有船厂技能板块。
     // 80 版起没开船扩的局一块都不翻开
     const allShipSkills = options.setupMode.kind === "draft" && options.setupMode.all === true;
-    const shipSkillCount = !ships ? 0 : contractVersion >= 67
-        ? allShipSkills ? SHIP_SKILL_IDS.length : n === 5 ? SHIP_SKILL_DRAW_FIVE : SHIP_SKILL_DRAW
-        : contractVersion >= 66 ? SHIP_SKILL_DRAW : 0;
+    const shipSkillCount = !ships ? 0 : contractVersion >= 84
+        ? allShipSkills ? SHIP_SKILL_IDS.length : Math.min(SHIP_SKILL_IDS.length, n + 1)
+        : contractVersion >= 67
+            ? allShipSkills ? SHIP_SKILL_IDS.length : n === 5 ? SHIP_SKILL_DRAW_FIVE : SHIP_SKILL_DRAW
+            : contractVersion >= 66 ? SHIP_SKILL_DRAW : 0;
     // 用种子单独抽，不动主 rng
     const shipSkillPool = drawShipSkills(seed, shipSkillCount);
     let setupSets: SetupSet[] = [];
@@ -178,11 +180,16 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         bookActions.push(id);
     }
     // 回合计分板块照旧先抽一次（把主 rng 消耗掉，同一个种子里后面的终局板块、能力板块、创新板块都和以前一样）；
-    // 75 版起真正摆上桌的 6 块用种子单独抽（不占主 rng），池子里多了船扩的 4 块（16 块挑 6 块）；重放老存档时照旧用这一次抽的
+    // 75~83 版船扩有 4 块，84 版起船扩为 5 块（同时保留 6 经济学 1 解锁与 6 经济学 1 航行）；重放老存档时照旧用当时的池子
     const legacyRoundScores = pickRoundScores(take(ROUND_SCORE_IDS_BASE));
+    const shipRoundPool = contractVersion >= 84 ? ROUND_SCORE_IDS_SHIP : ROUND_SCORE_IDS_SHIP_LEGACY;
     const roundScores = contractVersion >= 75
-        ? pickRoundScores(shuffle([...ROUND_SCORE_IDS_BASE, ...(ships ? ROUND_SCORE_IDS_SHIP : [])], seedFromString(`${seed}#roundScore`))[0])
+        ? pickRoundScores(shuffle([...ROUND_SCORE_IDS_BASE, ...(ships ? shipRoundPool : [])], seedFromString(`${seed}#roundScore`))[0])
         : legacyRoundScores;
+    // 船扩可选的第 2 终局计分板（第二大链，6 选 1，用种子单独抽，不动主 rng）
+    const secondFinalScore = contractVersion >= 84 && ships && options.secondFinalScore === true
+        ? shuffle(SECOND_FINAL_SCORE_IDS, seedFromString(`${seed}#secondFinalScore`))[0][0]
+        : null;
     // 终局回合计分板块照旧先抽一次（主 rng 消耗掉，同一个种子里后面能力板块、创新板块都和以前一样）；
     // 76 版起真正摆上桌的那 1 块用种子单独抽（不占主 rng），池子里多了船扩的 2 块（6 块挑 1 块）；重放老存档时照旧用这一次抽的。
     // 它不能和第 6 轮那条的左半边撞同一种行动（放置贸易标记那块还排斥殖民）
@@ -208,8 +215,13 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 没开船扩的局没有这一块：展示区摆 12 种，剩下的（开着扩展时 5 种）算"这局没有"
     const extraCompetencySlots = contractVersion >= 74 && ships ? layExtraCompetencies(competencyOrder) : [];
     const competenciesOut = competencyOrder.slice(COMPETENCY_SLOTS + extraCompetencySlots.length);
-    // 每种张数随人数（71 版起）：2 人 2 张、3 人 3 张、4~5 人 4 张；老存档照旧 4 张
-    const copies = contractVersion >= 71 ? competencyCopies(n) : COMPETENCY_COPIES;
+    // 船扩能力板块每叠张数（84 版起按规则书：当前人数减 1，即 2 人 1 张、3 人 2 张、4 人 3 张、5 人 4 张；没开船扩照旧 4 张）。
+    // 71~83 版老存档按当时逻辑（2/3/4/4）重放，70 版及更早照旧 4 张
+    const copies = contractVersion >= 84
+        ? (ships ? competencyCopies(n) : COMPETENCY_COPIES)
+        : contractVersion >= 71
+            ? (n === 2 ? 2 : n === 3 ? 3 : COMPETENCY_COPIES)
+            : COMPETENCY_COPIES;
     // 创新板块最后洗：放在别的东西后面，同一个种子开出来的局别的地方都和以前一样
     // 船扩的这几块从 68 版起一起洗：68~80 版是 22~30 那 9 块，81 版起换成 22~25 + 26 小额豁免（原来 26~30 那 5 块从船扩删掉）。
     // 重放老存档时按当时的池子洗，摆出来的和当时一样
@@ -264,8 +276,9 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
                     .map((id) => [id, CITY_TILE_COPIES]),
             ) as Partial<Record<CityTileId, number>>,
             neutral,
-            // 船扩：船厂技能板块翻开 5 块（用种子单独算，不动主 rng）；没开船扩的局这里是空的
+            // 船扩：船厂技能板块翻开人数 + 1 块（全摆轮抽 10 块，用种子单独算，不动主 rng）；没开船扩的局这里是空的
             shipSkills: shipSkillPool,
+            ...(secondFinalScore !== null ? { secondFinalScore } : {}),
         },
         finalScores: null,
     };

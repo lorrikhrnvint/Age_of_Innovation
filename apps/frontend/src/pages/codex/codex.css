@@ -36,8 +36,8 @@
 
 .codex-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
 .codex-tab {
-    display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 8px;
-    border: 1px solid var(--card-line); background: #1d1717; color: #e6cdb5; font-weight: 700; font-size: 13px;
+    display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 13px; border-radius: 8px; cursor: pointer;
+    border: 1px solid var(--card-line); background: #1d1717; color: #e6cdb5; font: 700 13px/1 var(--sans, inherit);
     transition: background .15s, color .15s;
 }
 .codex-tab em { font-style: normal; font-weight: 500; font-size: 12px; color: var(--card-muted); }

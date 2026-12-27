@@ -1,5 +1,8 @@
-import { LAST_ROUND, type GameState } from "@aoi/engine/aoi";
+import { LAST_ROUND, secondFinalValue, type GameState, type Seat } from "@aoi/engine/aoi";
+import { TERRAIN_COLOR } from "./colors.ts";
+import { SECOND_FINAL_LABEL } from "./labels.ts";
 import { boardBox } from "./mapView.ts";
+import { Art } from "./pieces.tsx";
 
 /** 小地图（版图 1~3 人那一面）左上角印着放双人局区域计分板块的格子（底图像素） */
 const SMALL_MAP_SLOT = { x: 175, y: 74.5, w: 58, h: 58.5 };
@@ -52,5 +55,47 @@ export function NeutralSlot({ state }: { state: GameState }) {
         <div className="neutral-slot" style={box} title={`中立派系的区域计分板块：最大区域算 ${area} 座，终局和你们一起排名（自己不得分）`}>
             <b className="num">{area}</b>
         </div>
+    );
+}
+
+/**
+ * 船扩可选的第 2 终局计分板（第二大链）：开局开启后一直面朝上摆在学科板下面，
+ * 展示本局抽到的板块图、规则简述与当前各玩家实时进度。
+ */
+export function SecondFinalPanel({ state, name }: { state: GameState; name: (seat: Seat) => string }) {
+    const tile = state.board.secondFinalScore ?? null;
+    if (tile === null) return null;
+    const info = SECOND_FINAL_LABEL[tile];
+    const rows = state.players
+        .map((p) => ({
+            seat: p.seat,
+            color: TERRAIN_COLOR[p.homeTerrain],
+            value: secondFinalValue(state, p.seat, tile),
+        }))
+        .sort((a, b) => b.value - a.value || a.seat - b.seat);
+    return (
+        <section className="supply second-final" aria-label={`第 2 终局计分：${info.name}`} title={info.text}>
+            <div className="second-final-art">
+                <Art kind="secondFinal" id={tile} alt={`第 2 终局计分：${info.name} — ${info.text}`} />
+            </div>
+            <div className="second-final-body">
+                <div className="second-final-head">
+                    <span className="supply-title">第 2 终局计分</span>
+                    <b>{info.name}</b>
+                </div>
+                <p className="second-final-desc">{info.short}</p>
+                {rows.length > 0 && (
+                    <ul className="second-final-standings">
+                        {rows.map((r) => (
+                            <li key={r.seat}>
+                                <i className="second-final-dot" style={{ background: r.color }} aria-hidden />
+                                <span>{name(r.seat)}</span>
+                                <b className="num">{r.value} {info.unit}</b>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </div>
+        </section>
     );
 }

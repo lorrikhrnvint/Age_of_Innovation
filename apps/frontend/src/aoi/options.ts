@@ -333,8 +333,15 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     const free = d.freeWorkshop === true; // 蜥蜴组成城市以后的那一次：建工坊不花钱
     const extra = d.firstHex !== undefined; // 第一格已经改成家园地形了：现在用的是多的铲子，或者只剩建不建
     if (extra && spades === 0) {
-        // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）
-        return hex === d.firstHex ? [choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST)] : [];
+        // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）；旁边有自己的帆船时也可退船免掉工坊花费
+        if (hex !== d.firstHex) return [];
+        const hasShip = !free && shipNextTo(state, seat, hex) !== null;
+        return [
+            choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST),
+            ...(hasShip ? [choice(state, seat,
+                "建工坊：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）",
+                { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true } })] : []),
+        ];
     }
     if (distance === 0) {
         // 蜥蜴的免费工坊：可以直接建在家园地形上；铲子还没用的话，等于放弃铲子
@@ -382,14 +389,21 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         const bought = Math.max(0, buildNeeded - spades);
         const maxCs = coinPrice !== null ? bought : 0;
         const discountTag = discount > 0 && distance > 0 ? `（边缘格减 ${Math.min(distance, discount)} 铲）` : "";
+        const hasShip = !free && shipNextTo(state, seat, hex) !== null;
         for (let cs = 0; cs <= maxCs; cs++) {
             const bd = paidSpadesBreakdown(state, p, bought, cs)!;
             const coinTag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
             const cost = addBundles(bd.cost, free ? {} : BUILD_WORKSHOP_COST);
-            result.push(choice(state, seat,
-                `改成${TERRAIN_NAME[p.homeTerrain]}并建工坊${free ? "（工坊不花钱）" : ""}${discountTag}${bought > 0 ? `（另买 ${bought} 铲）` : ""}${coinTag}${rest}`,
+            const baseLabel = `改成${TERRAIN_NAME[p.homeTerrain]}并建工坊${free ? "（工坊不花钱）" : ""}${discountTag}${bought > 0 ? `（另买 ${bought} 铲）` : ""}${coinTag}${rest}`;
+            result.push(choice(state, seat, baseLabel,
                 { t: "decide", id, choice: { kind: "spades", hex, build: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
                 cost));
+            if (hasShip) {
+                result.push(choice(state, seat,
+                    `${baseLabel}：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    bd.cost));
+            }
         }
     }
     // 开局、轮末科学奖励给的铲子不能挖隧道，挖过一次以后剩下的铲子也不能再挖，引擎会说不行，这里就不列了

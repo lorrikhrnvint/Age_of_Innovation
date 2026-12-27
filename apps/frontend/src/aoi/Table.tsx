@@ -14,7 +14,7 @@ import { GameLog, type LogEntry } from "./GameLog.tsx";
 import { HexPanel } from "./HexPanel.tsx";
 import { InnovationBoard } from "./InnovationBoard.tsx";
 import { MapBoard } from "./MapBoard.tsx";
-import { NeutralPanel, NeutralSlot } from "./NeutralPanel.tsx";
+import { NeutralPanel, NeutralSlot, SecondFinalPanel } from "./NeutralPanel.tsx";
 import { boardLabels, mapGeometry, reachableEmpty } from "./mapView.ts";
 import { decisionKey, focusedState, type DecisionFocus } from "./decisions.ts";
 import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMoveTargets } from "./options.ts";
@@ -108,7 +108,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     const geo = mapGeometry(state.options.mapId);
     const labels = useMemo(() => boardLabels(geo), [geo]);
-    const namer: Namer = { name, hex: (id) => labels[id] ?? id, diy: state.options.diyBalance === true, tiles: state.options.diyTiles === true };
+    const namer: Namer = { name, hex: (id) => labels[id] ?? id, diy: state.options.diyBalance === true, tiles: state.options.diyTiles === true, ships: state.options.ships === true };
     const missing = useMissingAssets((s) => s.urls);
     // 自制派系的图取不到时会换成占位图：看着这个数，换了整张桌面重画一遍
     useMissingAssets((s) => s.swapped);
@@ -509,6 +509,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     send={send}
                 />
                 <NeutralPanel state={state} />
+                <SecondFinalPanel state={state} name={name} />
             </section>
             <section className="pub-sec" ref={(el) => { pubSecs.current.display = el; }} aria-label="创新板块和能力板块">
                 {/* 创新板块和能力板块是同一块展示板的上下两半，紧挨着放，看起来是一整块 */}

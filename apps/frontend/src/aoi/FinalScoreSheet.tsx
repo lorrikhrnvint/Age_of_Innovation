@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-    CHRONO_PENALTY, DISCIPLINES, SCIENCE_SCORE_POINTS, chronoHexesOf, largestArea, rankPoints, resourceValue,
+    CHRONO_PENALTY, DISCIPLINES, SCIENCE_SCORE_POINTS, chronoHexesOf, largestArea, rankPoints, resourceValue, secondFinalValue,
     type BonusTileId, type FinalScore, type GameState, type Seat,
 } from "@aoi/engine/aoi";
 import { bonusArt, palaceArt } from "./assets.ts";
@@ -8,7 +8,7 @@ import { TERRAIN_COLOR } from "./colors.ts";
 import { palaceTitle } from "./describe.ts";
 import type { LogEntry } from "./GameLog.tsx";
 import { computeGameStats, type BuildingCurveKind, type CurveSeries, type GameStats, type StatRow } from "./gameStats.ts";
-import { DISCIPLINE_NAME, TERRAIN_NAME, bonusTileLabel, factionName } from "./labels.ts";
+import { DISCIPLINE_NAME, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, factionName } from "./labels.ts";
 import { Art, FactionToken } from "./pieces.tsx";
 
 /** 计分表上的一行：引擎算好的终局分，加上名次 */
@@ -70,6 +70,9 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
     const scores = state.finalScores ?? [];
     // 过去与未来扩展：时间旅行板块扣分单独一列（没开扩展的局没有这一项）
     const chrono = state.options.expansion === true;
+    // 船扩可选：第 2 终局计分板（第二大链）
+    const secondTile = state.board.secondFinalScore ?? null;
+    const secondInfo = secondTile !== null ? SECOND_FINAL_LABEL[secondTile] : null;
     const rows = useMemo(() => rankFinalScores(scores), [scores]);
     const stats = useMemo(
         () => computeGameStats(state, rows.map((r) => r.score), log ?? []),
@@ -95,6 +98,7 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
             {tab === "scores" && (
                 <>
                     最大区域：自己互相够得着的建筑连成一片，按最大那片的座数排名，18 / 12 / 6 分。
+                    {secondInfo && ` 第 2 终局计分（${secondInfo.name}）：${secondInfo.text}。`}
                     学科：每门按等级排名，8 / 4 / 2 分，0 级不算。并列的平分，向下取整。
                     剩余资源：金币、工具、书、学者、碗 III 的能量各算 1 金币，5 金币 1 分。
                     {chrono && ` 时间旅行：版图上每个还放着自己学者的时间旅行板块扣 ${CHRONO_PENALTY} 分。`}
@@ -168,6 +172,7 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                         <th scope="col" className="finalsheet-setup">开局配置</th>
                                         <th scope="col">游戏中</th>
                                         <th scope="col">最大区域</th>
+                                        {secondInfo && <th scope="col" title={secondInfo.text}>{secondInfo.name}</th>}
                                         <th scope="col">学科</th>
                                         <th scope="col">剩余资源</th>
                                         {chrono && <th scope="col">时间旅行</th>}
@@ -223,6 +228,14 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                                 </td>
                                                 <td><Points n={part("game")} /></td>
                                                 <td><Points n={part("area")} plus detail={`最大一片 ${largestArea(state, p.seat)} 座`} /></td>
+                                                {secondTile !== null && secondInfo !== null && (
+                                                    <td>
+                                                        <Points
+                                                            n={part("secondArea")} plus
+                                                            detail={`${secondFinalValue(state, p.seat, secondTile)} ${secondInfo.unit}`}
+                                                        />
+                                                    </td>
+                                                )}
                                                 <td>
                                                     <Points
                                                         n={part("science")} plus
@@ -276,6 +289,12 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                                 <dt>最大区域</dt>
                                                 <dd><Points n={part("area")} plus detail={areaDetail} /></dd>
                                             </div>
+                                            {secondTile !== null && secondInfo !== null && (
+                                                <div className="fs-score-card-item">
+                                                    <dt>{secondInfo.name}</dt>
+                                                    <dd><Points n={part("secondArea")} plus detail={`${secondFinalValue(state, p.seat, secondTile)} ${secondInfo.unit}`} /></dd>
+                                                </div>
+                                            )}
                                             <div className="fs-score-card-item">
                                                 <dt>学科</dt>
                                                 <dd><Points n={part("science")} plus detail={sciDetail} /></dd>

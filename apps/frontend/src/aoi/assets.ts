@@ -10,7 +10,7 @@ import { create } from "zustand";
 
 export type AssetKind =
     | "faction" | "factionDiy" | "factionPyc" | "factionEnhanced" | "factionCommunity" | "planning" | "planningCard" | "competency" | "palace" | "bonus" | "bookAction"
-    | "roundScore" | "finalRound" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
+    | "roundScore" | "finalRound" | "secondFinal" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
     | "brand" | "token" | "palaceDiy" | "competencyDiy" | "bonusDiy" | "bookActionDiy";
 
 /** 不在 game-assets 里的图：种类/编号 → 地址（setAssetUrl 登记的） */
@@ -101,9 +101,11 @@ export function bonusArt(options: TileRules, id: BonusTileId): "bonus" | "bonusD
     return options.diyTiles === true && id in DIY_BONUS_TILES ? "bonusDiy" : "bonus";
 }
 
-/** 能力板块的图 */
-export function competencyArt(options: TileRules, id: CompetencyId): "competency" | "competencyDiy" {
-    return options.diyTiles === true && id in DIY_COMPETENCIES ? "competencyDiy" : "competency";
+/** 能力板块的图：开了 DIY 板块，或者开了船扩时的「4 能量 → 6 能量」替换板，都用 competencyDiy */
+export function competencyArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: CompetencyId): "competency" | "competencyDiy" {
+    if (options.diyTiles === true && id in DIY_COMPETENCIES) return "competencyDiy";
+    if (id === "actionPower4" && options.ships === true) return "competencyDiy";
+    return "competency";
 }
 
 /** 书本行动的图 */

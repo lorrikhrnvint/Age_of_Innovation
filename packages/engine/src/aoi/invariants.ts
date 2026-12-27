@@ -81,6 +81,7 @@ export function invariantErrors(state: GameState): string[] {
         check(!state.board.bookActions.some((id) => SHIP_BOOK_ACTION_IDS.includes(id)), "没开船扩却摆出了船扩的书本行动");
         check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
         check(!FINAL_ROUND_SCORE_IDS_SHIP.includes(state.board.finalRoundScore), "没开船扩却摆出了船扩的终局板块");
+        check(state.board.secondFinalScore === undefined || state.board.secondFinalScore === null, "没开船扩却摆出了船扩的第 2 终局计分板块");
         check((state.board.extraCompetencySlots ?? []).length === 0, "没开船扩却有额外能力底版");
         check(
             DISCIPLINES.every((d) => state.board.competencyGrid[d].every((id) => !SHIP_COMPETENCY_IDS.includes(id))),

@@ -36,7 +36,7 @@ describe("扩展开关：开局摆放", () => {
             .toEqual([...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS, ...SHIP_COMPETENCY_IDS].sort());
         expect(g.board.competenciesOut).toHaveLength(8);
         for (const id of g.board.competenciesOut) expect(g.board.competenciesLeft[id]).toBe(0);
-        for (const id of [...grid, ...extra]) expect(g.board.competenciesLeft[id]).toBe(3);
+        for (const id of [...grid, ...extra]) expect(g.board.competenciesLeft[id]).toBe(2);
     });
     it("开了扩展：扩展的城市板块 3 张", () => {
         expect(createGame(options(true), "m61").board.cityTilesLeft.unlock).toBe(3);

@@ -12,7 +12,7 @@ import {
     type BookActionId, type BuildingType, type CityTileId, type CompetencyId, type FinalScore, type GameState, type InnovationId, type PowerActionId, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
 import type { LogEntry } from "./GameLog.tsx";
-import { CITY_TILE_LABEL, bookActionLabel, competencyLabel, innovationLabel } from "./labels.ts";
+import { CITY_TILE_LABEL, SECOND_FINAL_LABEL, bookActionLabel, competencyLabel, innovationLabel } from "./labels.ts";
 
 /** 统计表的一行 */
 export interface StatRow {
@@ -87,7 +87,7 @@ export const CURVE_TERRAIN_COLOR: Record<Terrain, string> = {
     wasteland: "#F06B5E",
 };
 
-const FINAL_REASONS = new Set(["finalArea", "finalScience", "finalResources", "finalChrono"]);
+const FINAL_REASONS = new Set(["finalArea", "finalSecondArea", "finalScience", "finalResources", "finalChrono"]);
 
 const MAIN_MOVE_TYPES = new Set([
     "terraformAndBuild", "upgrade", "advanceTrack", "sendScholar",
@@ -749,6 +749,12 @@ export function computeGameStats(
         vpRows.push(numRow("vp-game", "游戏中得分", (s) => scoreBySeat.get(s)!.breakdown.game ?? 0, { highlight: "max", keepZero: true })!);
     }
     vpRows.push(numRow("vp-area", "终局：最大区域", (s) => scoreBySeat.get(s)!.breakdown.area ?? 0, { highlight: "max", signed: true, keepZero: true })!);
+    if (state.board.secondFinalScore) {
+        const info = SECOND_FINAL_LABEL[state.board.secondFinalScore];
+        vpRows.push(numRow("vp-second-area", `终局：${info.name}`, (s) => scoreBySeat.get(s)!.breakdown.secondArea ?? 0, {
+            highlight: "max", signed: true, keepZero: true, hint: info.text,
+        })!);
+    }
     vpRows.push(numRow("vp-science", "终局：学科排名", (s) => scoreBySeat.get(s)!.breakdown.science ?? 0, { highlight: "max", signed: true, keepZero: true })!);
     vpRows.push(numRow("vp-res", "终局：剩余资源", (s) => scoreBySeat.get(s)!.breakdown.resources ?? 0, { highlight: "max", signed: true, keepZero: true })!);
     if (chrono) {

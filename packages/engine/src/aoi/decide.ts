@@ -1,13 +1,13 @@
 // 决策：玩家回应待决策队列里的第一个决定。按决策的种类分给各自的函数处理。
 // 这里还放着两种决策：选书的颜色、免费铲子（沙漠开局、能量行动、书本行动、特殊行动都会给）。
 import { applyBridge, validateBridge } from "./bridge.js";
-import { paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
+import { applyShipPayWorkshop, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
 import { applyDock, validateDock } from "./docks.js";
-import { applyShipPayBox, applyShipPlace, applyTradeBox, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
+import { applyShipPayBox, applyShipPlace, applyTradeBox, shipNextTo, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
 import { applyBookPay, applyScienceDrop, validateBookPay, validateScienceDrop } from "./shipSkills.js";
 import { applyClearShipMoveX, validateClearShipMoveX } from "./shipyard.js";
 import {
@@ -303,17 +303,19 @@ export function spadesBuildCost(p: PlayerState, free: number, distance: number, 
     return addBundles(spadeCost(p, Math.max(0, distance - free)), freeWorkshop ? {} : BUILD_WORKSHOP_COST);
 }
 
-/** 免费铲子回应里的 use / toHome / coinSpades（不填就是 {}） */
+/** 免费铲子回应里的 use / toHome / coinSpades / shipPay（不填就是 {}） */
 export interface SpadesHow {
     use?: number;
     toHome?: boolean;
     coinSpades?: number;
+    shipPay?: boolean;
 }
-function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number }): SpadesHow {
+function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean }): SpadesHow {
     return {
         ...(choice.use === undefined ? {} : { use: choice.use }),
         ...(choice.toHome === undefined ? {} : { toHome: choice.toHome }),
         ...(choice.coinSpades === undefined ? {} : { coinSpades: choice.coinSpades }),
+        ...(choice.shipPay === undefined ? {} : { shipPay: choice.shipPay }),
     };
 }
 
@@ -392,6 +394,11 @@ export function validateSpades(
     }
     const tools = tunnel ? { tools: tunnelTools(state, seat) } : {};
     const coinSpades = how.coinSpades ?? 0;
+    const shipPay = how.shipPay === true;
+    if (shipPay) {
+        if (!build || d.freeWorkshop === true) return "bad-move";
+        if (shipNextTo(state, seat, hex) === null) return "bad-move";
+    }
     if (build) {
         if (p.buildingsLeft.workshop === 0) return "limit-reached";
         const paidCount = Math.max(0, needed - d.spades);
@@ -399,7 +406,7 @@ export function validateSpades(
         if (breakdown === null) return "bad-move";
         // 买铲子、挖隧道的工具先付，用铲子马上拿到的派系奖励（哥布林的金币）和宫殿买铲奖励可以拿来付工坊的钱
         const first = addBundles(breakdown.cost, tools);
-        const then = d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST;
+        const then = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
         const instantGain = addBundles(spadeGain(state, seat, needed), breakdown.extraGain);
         if (payWithSpadeGain(p, first, then, instantGain) === null) return "insufficient-resources";
     } else if (how.toHome === true) {
@@ -456,18 +463,27 @@ export function applySpades(
         rest = [...dug.decisions, ...rest];
     }
     const coinSpades = how.coinSpades ?? 0;
+    const shipPay = build && how.shipPay === true;
+    const paidShip = shipPay ? shipNextTo(state, seat, hex) : null;
     if (build) {
         const paidCount = Math.max(0, needed - d.spades);
         const breakdown = paidSpadesBreakdown(state, p, paidCount, coinSpades)!;
-        const cost = addBundles(breakdown.cost, d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST);
+        const workshopCost = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
+        const cost = addBundles(breakdown.cost, workshopCost);
         const instantGain = addBundles(spadeGain(state, seat, steps), breakdown.extraGain);
-        player = payWithSpadeGain(player, breakdown.cost, d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST, instantGain)!;
+        player = payWithSpadeGain(player, breakdown.cost, workshopCost, instantGain)!;
         if (Object.keys(breakdown.extraGain).length > 0) player = gainResources(player, breakdown.extraGain).player;
         player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
         structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: null };
         turn = { ...turn!, builtHexes: [...turn!.builtHexes, hex] };
         events.push({ type: "built", seat, hex, structure: "workshop" });
-        events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "build" });
+        if (paidShip !== null) {
+            const paid = applyShipPayWorkshop(state, seat, hex, paidShip, player, turn, rest, events);
+            player = paid.player;
+            turn = paid.turn;
+            rest = paid.pending;
+        }
+        if (Object.keys(cost).length > 0) events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "build" });
         if (Object.keys(breakdown.extraGain).length > 0) events.push({ type: "resources", seat, delta: breakdown.extraGain, reason: "palaceAction" });
     } else if (how.toHome === true) {
         const paidCount = steps - used;

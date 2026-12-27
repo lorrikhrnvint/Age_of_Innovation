@@ -57,8 +57,8 @@ describe("抽取池与张数", () => {
         for (const id of SHIP_COMPETENCY_IDS) expect(seen).toContain(id);
     });
 
-    it("每种张数随人数：2 人 2 张、3 人 3 张、4~5 人 4 张", () => {
-        for (const [players, copies] of [[2, 2], [3, 3], [4, 4], [5, 4]] as const) {
+    it("船扩每种张数按人数减 1：2 人 1 张、3 人 2 张、4 人 3 张、5 人 4 张", () => {
+        for (const [players, copies] of [[2, 1], [3, 2], [4, 3], [5, 4]] as const) {
             const g = createGame({ playerCount: players, mapId: "aoi-base", setupMode: { kind: "sets" } }, "ship-copies");
             for (const id of Object.values(g.board.competencyGrid).flat()) {
                 expect(g.board.competenciesLeft[id]).toBe(copies);
@@ -91,6 +91,44 @@ describe("殖民得分：用船抵掉工坊的建造费用", () => {
     it("没有这块牌：不加分（照样能抵掉费用）", () => {
         const s = withPlayer(turnOf({ ...base, pending: [] }, seat), seat, { shipPos: { 0: riverNear }, ships: 2 });
         expect(pay(s).players[seat].vp).toBe(s.players[seat].vp);
+    });
+
+    it("免费铲子铲+造时，也可以立即退 1 艘相邻帆船支付工坊费用（0 工具 0 金币也能建，照常触发殖民得分与换箱）", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2, competencies: ["shipColonise"],
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "sp-1", seat, kind: "spades", spades: 1, canBuild: true }],
+        };
+        const { state: after, events } = applyDecide(s, seat, { kind: "spades", hex: coastal, build: true, shipPay: true });
+        expect(after.hexes[coastal].terrain).toBe(home);
+        expect(after.hexes[coastal].structure).toMatchObject({ owner: seat, type: "workshop" });
+        expect(after.players[seat].tools).toBe(0);
+        expect(after.players[seat].coins).toBe(0);
+        expect(after.players[seat].ships).toBe(3);
+        expect(after.players[seat].shipPos).toEqual({});
+        expect(after.players[seat].vp).toBe(13); // shipColonise +3 分
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+    });
+
+    it("免费铲子多铲用完后在第一格建工坊（spades=0, firstHex）也支持退船抵费", () => {
+        const home = base.players[seat].homeTerrain;
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2,
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: home, structure: null } },
+            pending: [{ id: "sp-1-build", seat, kind: "spades", spades: 0, canBuild: true, firstHex: coastal }],
+        };
+        const { state: after, events } = applyDecide(s, seat, { kind: "spades", hex: coastal, build: true, shipPay: true });
+        expect(after.hexes[coastal].structure).toMatchObject({ owner: seat, type: "workshop" });
+        expect(after.players[seat].ships).toBe(3);
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
     });
 });
 

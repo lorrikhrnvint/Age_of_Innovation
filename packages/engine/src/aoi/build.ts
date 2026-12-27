@@ -12,7 +12,7 @@ import { addBoxes, shipPayBoxes, shipUseScience } from "./shipSkills.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import { CONTRACT_VERSION, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
 
 /** 这位玩家每把铲子要几个工具：看改造轨等级；开了"无视航行轨 / 改造轨"的电脑按推到头算（1 个工具） */
 export function toolsPerSpade(p: PlayerState): number {
@@ -112,6 +112,60 @@ export function validateTerraformAndBuild(
 }
 
 /**
+ * 船扩：用与工坊所在格直接相邻的 1 艘帆船代替支付建造工坊的 1 工具 2 金币（terraformAndBuild 与免费铲子建工坊共用）。
+ * 退回该帆船至供应堆、清除本回合已走记录、触发船厂技能 02/10 与能力板块「殖民得分」，以及可选的 -1 分换 1 箱决策。
+ */
+export function applyShipPayWorkshop(
+    state: GameState, seat: Seat, hex: HexId, paidShip: number,
+    player: PlayerState, turn: TurnInfo | null, pending: readonly Decision[], events: GameEvent[],
+): { player: PlayerState; turn: TurnInfo | null; pending: Decision[] } {
+    const p = state.players[seat];
+    const shipPos = { ...(player.shipPos ?? {}) };
+    delete shipPos[paidShip];
+    let nextPlayer: PlayerState = {
+        ...player,
+        shipPos,
+        ships: Math.min(shipSlots(player), (player.ships ?? 0) + 1),
+    };
+    let nextPending = [...pending];
+    // forBuild：这是"殖民"用的退船（回合计分板块的左半边按殖民算分），和换贸易标记的退船分开
+    events.push({ type: "shipReturned", seat, ship: paidShip, forBuild: true });
+    // 船厂技能板块（船扩）：02 用帆船抵工坊花费时多拿 2 箱；10 每用 1 艘船任选学科前进 1 级
+    const extraBoxes = shipPayBoxes(p);
+    if (extraBoxes > 0) {
+        nextPlayer = { ...nextPlayer, boxes: addBoxes(nextPlayer.boxes ?? 0, extraBoxes) };
+        events.push({ type: "resources", seat, delta: { boxes: extraBoxes }, reason: "shipSkill" });
+    }
+    const extraLevels = shipUseScience(p);
+    for (let i = 0; i < extraLevels; i++) {
+        nextPending = [{ id: `shipPay-${state.version}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...nextPending];
+    }
+    // 船扩能力板块「殖民得分」：每用 1 艘船代替付掉 1 个工坊的建造费用，得 3 分
+    const coloniseVp = p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].shipPayVp ?? 0), 0);
+    if (coloniseVp > 0) {
+        nextPlayer = { ...nextPlayer, vp: nextPlayer.vp + coloniseVp };
+        events.push({ type: "resources", seat, delta: { vp: coloniseVp }, reason: "competency" });
+    }
+    // 船扩核心规则：退船抵费以后若手里至少有 1 分，可以选"失去 1 分换 1 交易点（1 箱）"，也可以什么都不换。
+    // 72 版以前没有这个决定：老存档重放时不排，否则后面的指令全错位
+    if ((state.contractVersion ?? CONTRACT_VERSION) >= 72 && nextPlayer.vp >= 1) {
+        nextPending = [{ id: `shipPay-${state.version}-box`, seat, kind: "shipPayBox", hex }, ...nextPending];
+    }
+    let nextTurn = turn;
+    if (nextTurn !== null) {
+        const walk = { ...(nextTurn.shipWalk ?? {}) };
+        delete walk[paidShip];
+        nextTurn = {
+            ...nextTurn,
+            shipWalk: walk,
+            shipPower: (nextTurn.shipPower ?? []).filter((s) => s !== paidShip),
+            shipDone: (nextTurn.shipDone ?? []).filter((s) => s !== paidShip),
+        };
+    }
+    return { player: nextPlayer, turn: nextTurn, pending: nextPending };
+}
+
+/**
  * 改造（可以只改一部分），并且可以选择建工坊；flight 为真时飞过去，tunnel 为真时挖隧道过去。
  * shipPay 为真时建工坊不付工坊的花费，改成把旁边的一艘帆船退回供应堆。调用前先用 validateTerraformAndBuild 检查
  */
@@ -158,34 +212,18 @@ export function applyTerraformAndBuild(
         player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
         events.push({ type: "built", seat, hex, structure: "workshop" });
     }
+    const turn = state.turn!;
+    let nextTurn: TurnInfo | null = {
+        ...turn,
+        mainActionDone: true,
+        builtHexes: build ? [...turn.builtHexes, hex] : turn.builtHexes,
+    };
     // 用船付工坊：这艘船退回供应堆（地图上就没有了，编号空出来给以后的新船）
     if (paidShip !== null) {
-        const shipPos = { ...(player.shipPos ?? {}) };
-        delete shipPos[paidShip];
-        player = { ...player, shipPos, ships: Math.min(shipSlots(player), (player.ships ?? 0) + 1) };
-        // forBuild：这是"殖民"用的退船（回合计分板块的左半边按殖民算分），和换贸易标记的退船分开
-        events.push({ type: "shipReturned", seat, ship: paidShip, forBuild: true });
-        // 船厂技能板块（船扩）：02 用帆船抵工坊花费时多拿 2 箱；10 每用 1 艘船任选学科前进 1 级
-        const extraBoxes = shipPayBoxes(p);
-        if (extraBoxes > 0) {
-            player = { ...player, boxes: addBoxes(player.boxes ?? 0, extraBoxes) };
-            events.push({ type: "resources", seat, delta: { boxes: extraBoxes }, reason: "shipSkill" });
-        }
-        const extraLevels = shipUseScience(p);
-        for (let i = 0; i < extraLevels; i++) {
-            pending = [{ id: `shipPay-${state.version}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...pending];
-        }
-        // 船扩能力板块「殖民得分」：每用 1 艘船代替付掉 1 个工坊的建造费用，得 3 分
-        const coloniseVp = p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].shipPayVp ?? 0), 0);
-        if (coloniseVp > 0) {
-            player = { ...player, vp: player.vp + coloniseVp };
-            events.push({ type: "resources", seat, delta: { vp: coloniseVp }, reason: "competency" });
-        }
-        // 船扩核心规则：退船抵费以后若手里至少有 1 分，可以选"失去 1 分换 1 交易点（1 箱）"，也可以什么都不换。
-        // 72 版以前没有这个决定：老存档重放时不排，否则后面的指令全错位
-        if ((state.contractVersion ?? CONTRACT_VERSION) >= 72 && player.vp >= 1) {
-            pending = [{ id: `shipPay-${state.version}-box`, seat, kind: "shipPayBox", hex }, ...pending];
-        }
+        const paid = applyShipPayWorkshop(state, seat, hex, paidShip, player, nextTurn, pending, events);
+        player = paid.player;
+        nextTurn = paid.turn;
+        pending = paid.pending;
     }
     if (Object.keys(cost).length > 0) events.push({ type: "resources", seat, delta: negateBundle(cost), reason: build ? "build" : "terraform" });
     if (Object.keys(breakdown.extraGain).length > 0) events.push({ type: "resources", seat, delta: breakdown.extraGain, reason: "palaceAction" });
@@ -195,23 +233,6 @@ export function applyTerraformAndBuild(
     const structure: Structure | null = build
         ? { owner: seat, type: "workshop", neutral: false, annex: false, city: null }
         : null;
-    const turn = state.turn!;
-    let nextTurn: TurnInfo = {
-        ...turn,
-        mainActionDone: true,
-        builtHexes: build ? [...turn.builtHexes, hex] : turn.builtHexes,
-    };
-    // 退掉的船不该留着"这次已经走了几格"的记录：编号会分给以后的新船，不能让新船一上来就少走
-    if (paidShip !== null) {
-        const walk = { ...(nextTurn.shipWalk ?? {}) };
-        delete walk[paidShip];
-        nextTurn = {
-            ...nextTurn,
-            shipWalk: walk,
-            shipPower: (nextTurn.shipPower ?? []).filter((s) => s !== paidShip),
-            shipDone: (nextTurn.shipDone ?? []).filter((s) => s !== paidShip),
-        };
-    }
     return {
         state: {
             ...state,
