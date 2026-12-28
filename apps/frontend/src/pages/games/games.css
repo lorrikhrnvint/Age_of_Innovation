@@ -94,6 +94,24 @@
 .games-status { white-space: nowrap; font-size: 12px; color: var(--text-2); }
 .games-status.is-ended { color: var(--pick); font-weight: 700; }
 .games-status.is-broken { color: #E9A08F; }
+.games-status.is-abandoned { color: #FF9B8A; font-weight: 600; }
+
+/* 我的等待中房间面板 */
+.games-waiting-panel { display: grid; gap: 12px; margin-bottom: 14px; }
+.games-waiting-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.games-waiting-head .panel-heading { margin: 0; }
+.games-waiting-quota { font-size: 12.5px; }
+.games-waiting-quota strong { color: var(--text); }
+.games-waiting-list { list-style: none; display: grid; gap: 10px; margin: 0; padding: 0; }
+.games-waiting-item {
+    display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px;
+    padding: 12px 14px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255, 255, 255, .03);
+}
+.games-waiting-item.is-abandoned { opacity: .72; }
+.games-waiting-main { flex: 1 1 320px; min-width: 0; display: grid; gap: 6px; }
+.games-waiting-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12.5px; }
+.games-waiting-players { margin: 0; font-size: 13px; color: var(--text-2); }
+.games-waiting-countdown { margin: 0; font-size: 12px; color: #FFE394; font-variant-numeric: tabular-nums; }
 
 
 /* ---------- 回放页：顶栏里的控制条 ---------- */

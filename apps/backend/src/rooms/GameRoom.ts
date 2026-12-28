@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 // 服务器说了算：客户端只发"我想做什么"，服务器用引擎检查、执行，再把新局面发给所有人。
 import { randomUUID } from "node:crypto";
 import {
-    ALL_FACTION_IDS, COMMUNITY_FACTION_ID, applyMove, createGame, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, getLegalMoves, isSetupPlacement, palaceModule, pickRandomMove,
+    ALL_FACTION_IDS, COMMUNITY_FACTION_ID, CONTRACT_VERSION, applyMove, createGame, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, getLegalMoves, isSetupPlacement, palaceModule, pickRandomMove,
     toPublicState, validateMove, validateUndo,
     type BotOption, type BotStrength, type FactionId, type GameEvent, type GameState, type Json, type Move, type OfficialFactionId, type RuleError, type Seat,
     type SetupMode,
@@ -17,7 +17,7 @@ import { customFactionName, registerCustomFactions } from "../community.js"; // 
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
-import { ROOM_CHAT_KEEP, store, type RoomChatEntry, type SavedSeat } from "./store.js";
+import { ROOM_CHAT_KEEP, store, type AbandonReason, type RoomChatEntry, type SavedSeat, type SavedWaitingRoom, type SavedWaitingSeat } from "./store.js";
 import { accounts } from "../accounts/accountStore.js";
 
 export type { RoomChatEntry as ChatEntry } from "./store.js";
@@ -44,6 +44,12 @@ export const MAX_SPECTATORS = 20;
 export const SPECTATE_OFF = 4101;
 /** 座位上的真人都离开了，旁观的人被请出去时收到的关闭代码（没人在打的局不能旁观；房间跟着就关了） */
 export const ROOM_EMPTY = 4102;
+/** 房主关闭了等待中的房间（或 1 周超时自动弃局），房内的人被请出去时收到的关闭代码 */
+export const ROOM_CLOSED = 4103;
+/** 每人最多同时作为房主开启几个等待中的房间 */
+export const MAX_HOST_WAITING_ROOMS = 2;
+/** 等待中的房间多久没凑满开局就自动超时弃局（7 天） */
+export const WAITING_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
 /**
  * 电脑玩家在 RoomMeta.players 里的键：bot-编号（人的键是 sessionId，不会和它重复）。
  * 以前一个房间只有一个电脑，键是 "bot"，以前的存档重建时照样认（resume 里按座位重新起键）
@@ -85,6 +91,9 @@ export function isLive(code: string): boolean {
     return liveRooms.has(code);
 }
 
+/** 首页"正在进行的对局"里携带的开局设置摘要 */
+export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+
 /** 首页"正在进行的对局"里的一局（M8-4） */
 export interface LobbyGame {
     code: string;
@@ -92,6 +101,10 @@ export interface LobbyGame {
     round: number;
     /** 走了几步 */
     steps: number;
+    /** 开局设置信息（地图、开局方式、扩展与 DIY 开关等） */
+    options: LobbyGameOptions;
+    /** 规则版本 */
+    contractVersion: number;
     /**
      * 座位上的人，按座位号排。faction：还没选是 null；vp：现在的分数。
      * factionName：自制派系（u-…）的名字，网页没登记过它时靠这个显示；官方、内置的派系是 null
@@ -107,6 +120,128 @@ export interface LobbyGame {
     mine: boolean;
 }
 
+/** 首页"等待中的对局"和等候室里展示的开局设置摘要 */
+export interface WaitingRoomSetup {
+    maxPlayers: number;
+    mapId: "aoi-base" | "aoi-small";
+    setupMode: "sets" | "draft" | "draftAll";
+    reverse: boolean;
+    ships: boolean;
+    secondFinalScore: boolean;
+    expansion: boolean;
+    diyBalance: boolean;
+    diyPyc: boolean;
+    excludedCount: number;
+    communityCount: number;
+    diyPalacesCount: number;
+}
+
+const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
+    maxPlayers: MAX_PLAYERS,
+    mapId: "aoi-base",
+    setupMode: "sets",
+    reverse: false,
+    ships: false,
+    secondFinalScore: false,
+    expansion: false,
+    diyBalance: false,
+    diyPyc: false,
+    excludedCount: 0,
+    communityCount: 0,
+    diyPalacesCount: 0,
+};
+
+/** 首页"等待中的对局"里的一间等待中房间 */
+export interface LobbyWaitingRoom {
+    code: string;
+    hostNickname: string;
+    players: { seat: Seat; nickname: string; bot: boolean; connected: boolean }[];
+    maxPlayers: number;
+    openRoom: boolean;
+    allowSpectate: boolean;
+    setup: WaitingRoomSetup;
+    /** 创建时间与 1 周超时弃局截止时间（ISO UTC） */
+    createdAt: string;
+    expiresAt: string;
+    /** 看的这个人已经在房间座位上 */
+    mine: boolean;
+    /** 看的这个人是房主 */
+    isHost: boolean;
+}
+
+/** "我的对局"里的一间等待中/已弃局等待房间 */
+export interface MyWaitingRoom extends LobbyWaitingRoom {
+    status: "waiting" | "abandoned";
+    abandonedAt: string | null;
+    abandonReason: AbandonReason | null;
+    canAbandon: boolean;
+}
+
+function waitingSetupFromSaved(row: SavedWaitingRoom): WaitingRoomSetup {
+    const raw = row.setup as Partial<WaitingRoomSetup>;
+    return {
+        ...DEFAULT_WAITING_SETUP,
+        ...raw,
+        maxPlayers: row.maxPlayers,
+    };
+}
+
+function savedWaitingToLobby(row: SavedWaitingRoom, accountId: string): LobbyWaitingRoom {
+    const players = [...row.seats]
+        .sort((a, b) => a.seat - b.seat)
+        .map((s) => ({ seat: s.seat, nickname: s.nickname, bot: s.bot === true, connected: s.bot === true }));
+    const isHost = row.hostAccountId === accountId;
+    const mine = isHost || row.seats.some((s) => s.bot !== true && s.accountId === accountId);
+    return {
+        code: row.code,
+        hostNickname: row.hostNickname || players.find((p) => !p.bot)?.nickname || players[0]?.nickname || "",
+        players,
+        maxPlayers: row.maxPlayers,
+        openRoom: row.openRoom,
+        allowSpectate: row.allowSpectate,
+        setup: waitingSetupFromSaved(row),
+        createdAt: row.createdAt,
+        expiresAt: row.expiresAt,
+        mine,
+        isHost,
+    };
+}
+
+/** 扫描并自动弃掉超过 1 周未凑满开局的等待中房间；如果该房间还开着，断开所有人并销毁房间 */
+export function sweepExpiredWaitingRooms(nowMs = Date.now()): string[] {
+    const expired = store.expireStaleWaitingRooms(nowMs);
+    for (const code of expired) {
+        const room = liveRooms.get(code);
+        if (room && room.state.phase === "waiting") {
+            room.forceCloseWaiting();
+        }
+    }
+    return expired;
+}
+
+// 后台定期清理 1 周超时的等待房间（unref 避免阻塞进程退出或测试）
+setInterval(() => {
+    try {
+        sweepExpiredWaitingRooms();
+    } catch (e) {
+        console.error("扫描超时等待房间出错", e);
+    }
+}, 60_000).unref();
+
+/** 主动弃掉一间等待中的房间（房主在「我的对局」点关闭/弃局时调用） */
+export function abandonWaitingRoom(code: string, actor: { id: string; admin: boolean }): { ok: true } | { status: number; error: string } {
+    sweepExpiredWaitingRooms();
+    const row = store.getWaitingRoom(code);
+    if (row === null) return { status: 404, error: `没有 ${code} 这间等待中的房间` };
+    if (row.status === "started") return { status: 409, error: "这间房间已经开局了" };
+    if (row.status === "abandoned") return { status: 409, error: "这间房间已经弃局了" };
+    if (row.hostAccountId !== actor.id && !actor.admin) return { status: 403, error: "只有房主能关闭等待中的房间" };
+    store.abandonWaitingRoom(code, "manual");
+    const live = liveRooms.get(code);
+    if (live && live.state.phase === "waiting") live.forceCloseWaiting();
+    return { ok: true };
+}
+
 /**
  * 现在开着、正在打的对局（M8-4，首页"正在进行的对局"）：最近有人走的排前面。
  * 只列开了局、没打完、没弃局、座位上至少有一个真人在线的。不让旁观的局只有管理员和座位上的人自己看得到
@@ -117,6 +252,72 @@ export function lobbyGames(viewer: { id: string; admin: boolean }): LobbyGame[] 
         .filter((x): x is { room: GameRoom; game: LobbyGame } => x.game !== null && (x.game.allowSpectate || x.game.mine || viewer.admin))
         .sort((a, b) => b.room.lastActivity - a.room.lastActivity)
         .map((x) => x.game);
+}
+
+/**
+ * 现在开着或已开放等待的房间（首页"等待中的对局"）：最近有动静的排前面。
+ * 合并内存里正在等待的房间 + 数据库里房主选择"开放房间离开"后持久化的等待房间。
+ * 关了"开放房间"的只有管理员和座位上的人自己看得到
+ */
+export function lobbyWaitingRooms(viewer: { id: string; admin: boolean }): LobbyWaitingRoom[] {
+    sweepExpiredWaitingRooms();
+    const entries: { ts: number; waiting: LobbyWaitingRoom }[] = [];
+    const seen = new Set<string>();
+    for (const room of liveRooms.values()) {
+        const waiting = room.waitingInfo(viewer.id);
+        if (waiting === null) continue;
+        seen.add(waiting.code);
+        if (waiting.openRoom || waiting.mine || viewer.admin) {
+            entries.push({ ts: room.lastActivity, waiting });
+        }
+    }
+    for (const row of store.listWaitingRooms("waiting")) {
+        if (seen.has(row.code)) continue;
+        const waiting = savedWaitingToLobby(row, viewer.id);
+        if (waiting.openRoom || waiting.mine || viewer.admin) {
+            entries.push({ ts: Date.parse(row.updatedAt) || 0, waiting });
+        }
+    }
+    return entries.sort((a, b) => b.ts - a.ts).map((x) => x.waiting);
+}
+
+/** 某账户作为房主创建或已入座加入的等待房间（含进行等待中与已弃局的记录，用于「我的对局」和首页「我的对局」） */
+export function myWaitingRooms(accountId: string): MyWaitingRoom[] {
+    sweepExpiredWaitingRooms();
+    const out: { sortKey: number; active: boolean; item: MyWaitingRoom }[] = [];
+    const seen = new Set<string>();
+    for (const row of store.listWaitingRoomsByAccount(accountId)) {
+        seen.add(row.code);
+        const live = liveRooms.get(row.code);
+        const base = live && live.state.phase === "waiting" ? live.waitingInfo(accountId) : null;
+        const lobby = base ?? savedWaitingToLobby(row, accountId);
+        const active = row.status === "waiting";
+        out.push({
+            active,
+            sortKey: live ? live.lastActivity : (Date.parse(row.updatedAt) || 0),
+            item: {
+                ...lobby,
+                status: row.status === "abandoned" ? "abandoned" : "waiting",
+                abandonedAt: row.abandonedAt,
+                abandonReason: row.abandonReason,
+                canAbandon: active && lobby.isHost,
+            },
+        });
+    }
+    // 兜底：如果某个正在等待的 live 房间还没写进表（极少数测试场景）
+    for (const room of liveRooms.values()) {
+        if (seen.has(room.roomId)) continue;
+        const w = room.waitingInfo(accountId);
+        if (w !== null && (w.mine || w.isHost)) {
+            out.push({
+                active: true,
+                sortKey: room.lastActivity,
+                item: { ...w, status: "waiting", abandonedAt: null, abandonReason: null, canAbandon: w.isHost },
+            });
+        }
+    }
+    out.sort((a, b) => (a.active !== b.active ? (a.active ? -1 : 1) : b.sortKey - a.sortKey));
+    return out.map((x) => x.item);
 }
 
 /**
@@ -184,6 +385,29 @@ const StartMessage = z.object({
 /** 房主开、关旁观（M8-4）：开局前、开局后都能改 */
 const SetSpectateMessage = z.object({
     allow: z.boolean(),
+});
+
+/** 房主在等待开局时同步开放房间、人数与完整开局设置（供首页"等待中的对局"展示及满员自动开局使用） */
+const SetWaitingSetupMessage = z.object({
+    openRoom: z.boolean().optional(),
+    maxPlayers: z.number().int().min(2).max(MAX_PLAYERS).optional(),
+    mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
+    setupMode: z.enum(["sets", "draft", "draftAll"]).optional(),
+    reverse: z.boolean().optional(),
+    ships: z.boolean().optional(),
+    secondFinalScore: z.boolean().optional(),
+    expansion: z.boolean().optional(),
+    diyBalance: z.boolean().optional(),
+    diyPyc: z.boolean().optional(),
+    diyPicks: z.partialRecord(z.enum(ALL_FACTION_IDS), z.enum(["luorui", "pyc"])).optional(),
+    botSpeed: z.enum(["slow", "normal", "fast"]).optional(),
+    communityFactions: z.array(z.string().regex(COMMUNITY_FACTION_ID)).max(100).optional(),
+    communityPalaces: z.array(z.number().int().min(21).max(999)).max(100).optional(),
+    excludedFactions: z.array(z.enum(ALL_FACTION_IDS)).max(ALL_FACTION_IDS.length).optional(),
+    allowSpectate: z.boolean().optional(),
+    excludedCount: z.number().int().min(0).max(ALL_FACTION_IDS.length).optional(),
+    communityCount: z.number().int().min(0).max(100).optional(),
+    diyPalacesCount: z.number().int().min(0).max(100).optional(),
 });
 
 /** 房主加一个电脑。ai：加 AI 电脑；plus：加 AI+；nn：加 NN（融合）；nnBase：加 NN-Base（λ=1 纯原味）；都不写是随机电脑 */
@@ -281,14 +505,14 @@ export interface SyncReply {
     note?: string;
 }
 
-// 生成 5 位房间码（去掉了容易看错的 I、O、0、1）。不能和开着的房间、存档里的重复
+// 生成 5 位房间码（去掉了容易看错的 I、O、0、1）。不能和开着的房间、存档里或等待中的房间重复
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 function makeRoomCode(): string {
     let code: string;
     do {
         code = "";
         for (let i = 0; i < 5; i++) code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
-    } while (liveRooms.has(code) || store.has(code));
+    } while (liveRooms.has(code) || store.hasAny(code));
     return code;
 }
 
@@ -334,98 +558,69 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private chatSeq = 0;
     /** 开局前等候室阶段暂存的个人私密笔记：accountId → 内容（开局存档时一起写进 room_notes） */
     private waitingNotes = new Map<string, string>();
+    /** 开局前房主同步过来的开局设置摘要（用于首页"等待中的对局"展示） */
+    private waitingSetup: WaitingRoomSetup = { ...DEFAULT_WAITING_SETUP };
+    /** 开局前房主同步的完整开局配置（用于人数凑满时自动开局） */
+    private startConfig: z.infer<typeof StartMessage> = { setupMode: "sets" };
+    /** 房主账户 ID（用于 2 间上限统计与「我的对局」归属） */
+    private hostAccountId: string | null = null;
+    /** 是否被房主明确标记为"开放房间等待玩家加入"（所有人都离线后仍在 SQLite 持久化保留） */
+    private keptOpen = false;
+    /** 等待房间的创建与超时截止时间（ISO UTC） */
+    private waitingCreatedAt = new Date().toISOString();
+    private waitingExpiresAt = new Date(Date.now() + WAITING_TIMEOUT_MS).toISOString();
+    /** 主动选择了"保留座位 / 开放房间离开"的连接，onLeave 时保留其座位不删除 */
+    private detachedWaiting = new Set<string>();
+    /** 是否已通过开局设置同步或开放离开启用"满员自动开局" */
+    private autoStartArmed = false;
+    /** 开局时的契约版本（用于首页「正在进行中的对局」展示规则标签） */
+    private gameContractVersion = CONTRACT_VERSION;
 
     messages = {
         // 房主开始游戏
         start: validate(StartMessage, (client, msg, ctx) => {
             if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
-            if (this.state.phase !== "waiting") return ctx.reject("already-started");
-            if (this.state.players.size < 2) return ctx.reject("need-2-players");
-            // 民间派系：只认服务器上登记过的。有一个不认识就不开局（一般是服务器和网页的版本不一样）
-            const community = [...new Set(msg.communityFactions ?? [])] as FactionId[];
-            // 自制派系（编号 u-…）：记录从数据库里读，登记进引擎；记录本身抄进这局的开局设置（快照），
-            // 以后这个派系被改、被删，这一局照样能读、能重放。数据库里没有、或者记录现在不合法：不开局
-            const custom: Json[] = [];
-            for (const id of community.filter((x) => x.startsWith("u-"))) {
-                const saved = store.getFaction(id);
-                if (saved === null) return ctx.reject("unknown-faction");
-                try {
-                    if (registerCustomFactions([saved.record as Json])[0] !== id) return ctx.reject("unknown-faction");
-                } catch (e) {
-                    console.error(`自制派系 ${id} 的记录不合法，开不了局`, e);
-                    return ctx.reject("unknown-faction");
-                }
-                custom.push(saved.record as Json);
-            }
-            if (community.some((id) => factionModule(id) === undefined)) return ctx.reject("unknown-faction");
-            const communityPalaces = [...new Set(msg.communityPalaces ?? [])];
-            if (communityPalaces.some((id) => palaceModule(id) === undefined)) return ctx.reject("unknown-palace");
-            const base = SETUP_MODES[msg.setupMode];
-            const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
-            // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
-            // 船扩绑在过去与未来扩展上：开了船扩，扩展一律跟着开（rules.ts 也这么算）
-            const ships = msg.ships === true;
-            const expansion = msg.expansion === true || ships;
-            const off = new Set<string>(msg.excludedFactions ?? []);
-            const excluded = factionPoolOf({ expansion, ships }).filter((id): id is OfficialFactionId => off.has(id));
-            // 去掉太多、剩下的不够这种开局方式摆：不开局
-            const pool = factionPoolOf({ expansion, ships, excludedFactions: excluded, communityFactions: community });
-            if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return ctx.reject("too-few-factions");
-            // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
-            if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return ctx.reject("ai-no-switches");
-            this.state.botSpeed = msg.botSpeed ?? "normal";
-            // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
-            if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
-
-            // 等人的时候有人走了，座位号会有空当（比如 0、2）。引擎要求座位号是 0、1、2……，重新排一遍
-            [...this.state.players.values()]
-                .sort((a, b) => a.seat - b.seat)
-                .forEach((player, i) => (player.seat = i));
-
-            // 两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个，或者开了船扩：创新板块（diyBalance）和别的板块（diyTiles）都用 DIY 版，共用同一份板块。
-            // 派系用哪一套：开了 DIY@pyc 才写 diyFactions（逐个派系写明）；只开船扩、没开 DIY 派系时写空表 {}（仅改板块、不改派系）；只开 DIY@洛瑞 不写，和以前的局一样
-            const diy = msg.diyBalance === true || msg.diyPyc === true || ships;
-            const diyFactions = diyFactionsOf({ luorui: msg.diyBalance === true, pyc: msg.diyPyc === true, picks: msg.diyPicks })
-                ?? (ships && msg.diyBalance !== true ? {} : undefined);
-            // 开了开关的电脑写进开局设置（规则和电脑的挑法都看它）；一个都没开就不写
-            const bots = this.botOptions();
-            const options: SetupOptions = {
-                playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
-                enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
-                ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
-                ...(diyFactions !== undefined ? { diyFactions } : {}),
-                ...(bots.length > 0 ? { bots } : {}),
-                // 不要的官方派系：一个都没去掉就不写
-                ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
-                // 民间派系：一个都没勾就不写，这样的局和以前的一模一样
-                ...(community.length > 0 ? { communityFactions: community } : {}),
-                // DIY 宫殿：一个都没勾就不写，这样的局和以前的一模一样
-                ...(communityPalaces.length > 0 ? { communityPalaces } : {}),
-                // 这局用到的自制派系的记录（快照）：一个都没有就不写
-                ...(custom.length > 0 ? { customFactions: custom } : {}),
-            };
-            const seed = randomUUID();   // 种子随机生成，存进存档，重放时用同一个
-            const game = createGame(options, seed);
-            // 先存档，存成功了才算开局
-            try {
-                store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate);
-                if (this.chat.length > 0) store.saveChats(this.roomId, this.chat);
-                for (const [acc, content] of this.waitingNotes) {
-                    if (content !== "") store.setRoomNote(this.roomId, acc, content);
-                }
-            } catch (e) {
-                console.error(e);
-                return ctx.reject("save-failed");
-            }
-            this.waitingNotes.clear();
-            this.game = game;
-            this.state.phase = "playing";
-            this.lastActivity = Date.now();
-            this.syncMeta();
-            this.broadcastSnapshot(null);
-            this.scheduleBot();
+            const err = this.startGameInternal(msg);
+            if (err !== null) return ctx.reject(err);
             return { ok: true };
         }),
+
+        // 关闭房间：等待阶段仅房主可关（标记等待房为主动弃局并释放名额）；对局进行中房主或单真人局玩家可关（标记对局为主动弃局并关闭房间）
+        closeRoom: (client: Client, _msg: unknown, ctx: { reject: (reason: string) => unknown }) => {
+            if (this.state.phase === "ended") return ctx.reject("already-ended");
+            if (this.state.phase === "waiting") {
+                if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
+                this.keptOpen = false;
+                store.abandonWaitingRoom(this.roomId, "manual");
+                // 先把请求响应发回给房主，下一个事件循环再关闭连接并销毁房间
+                setImmediate(() => this.forceCloseWaiting());
+                return { ok: true };
+            }
+            const player = this.state.players.get(client.sessionId);
+            if (!player || player.bot) return ctx.reject("not-seated");
+            const humans = [...this.state.players.values()].filter((p) => !p.bot).length;
+            if (humans > 1 && client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
+            store.abandon(this.roomId, "manual");
+            setImmediate(() => this.forceCloseWaiting());
+            return { ok: true };
+        },
+
+        // 离开但保留座位：房主选择"开放房间等待玩家加入"，或非房主选择"保留座位等待开局"
+        leaveOpen: (client: Client, _msg: unknown, ctx: { reject: (reason: string) => unknown }) => {
+            if (this.state.phase !== "waiting") return ctx.reject("already-started");
+            const player = this.state.players.get(client.sessionId);
+            if (!player || player.bot) return ctx.reject("not-seated");
+            if (client.sessionId === this.state.hostSessionId) {
+                this.state.openRoom = true;
+            }
+            this.keptOpen = true;
+            this.autoStartArmed = true;
+            this.detachedWaiting.add(client.sessionId);
+            this.persistWaitingRoom();
+            // 如果此时房间人数已经达到目标人数，立刻自动开局
+            const started = this.tryAutoStart();
+            return { ok: true, started };
+        },
 
         // 房主开、关旁观（M8-4）。开局前只记在房间里（开局时存档）；开局后马上写进存档
         setSpectate: validate(SetSpectateMessage, (client, msg, ctx) => {
@@ -439,6 +634,64 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 }
             }
             this.setAllowSpectate(msg.allow);
+            if (this.state.phase === "waiting") {
+                this.startConfig = { ...this.startConfig, allowSpectate: msg.allow };
+                this.persistWaitingRoom();
+            }
+            return { ok: true };
+        }),
+
+        // 房主在等待开局时同步开放房间、人数设置与开局设置开关（首页「等待中的对局」实时展示 + 满员自动开局）
+        setWaitingSetup: validate(SetWaitingSetupMessage, (client, msg, ctx) => {
+            if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
+            if (this.state.phase !== "waiting") return ctx.reject("already-started");
+            if (msg.openRoom !== undefined) this.state.openRoom = msg.openRoom;
+            const nextMax = msg.maxPlayers !== undefined
+                ? Math.min(MAX_PLAYERS, Math.max(2, this.state.players.size, msg.maxPlayers))
+                : this.seatLimit();
+            this.state.maxPlayers = nextMax;
+            const ships = msg.ships ?? this.waitingSetup.ships;
+            const expansion = ships || (msg.expansion ?? this.waitingSetup.expansion);
+            const secondFinalScore = ships && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
+            const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
+            const communityCount = msg.communityFactions !== undefined ? msg.communityFactions.length : (msg.communityCount ?? this.waitingSetup.communityCount);
+            const diyPalacesCount = msg.communityPalaces !== undefined ? msg.communityPalaces.length : (msg.diyPalacesCount ?? this.waitingSetup.diyPalacesCount);
+            this.waitingSetup = {
+                maxPlayers: nextMax,
+                mapId: msg.mapId ?? this.waitingSetup.mapId,
+                setupMode: msg.setupMode ?? this.waitingSetup.setupMode,
+                reverse: msg.reverse ?? this.waitingSetup.reverse,
+                ships,
+                secondFinalScore,
+                expansion,
+                diyBalance: msg.diyBalance ?? this.waitingSetup.diyBalance,
+                diyPyc: msg.diyPyc ?? this.waitingSetup.diyPyc,
+                excludedCount,
+                communityCount,
+                diyPalacesCount,
+            };
+            this.startConfig = {
+                ...this.startConfig,
+                setupMode: this.waitingSetup.setupMode,
+                reverse: this.waitingSetup.reverse,
+                mapId: this.waitingSetup.mapId,
+                ships,
+                expansion,
+                secondFinalScore,
+                diyBalance: this.waitingSetup.diyBalance,
+                diyPyc: this.waitingSetup.diyPyc,
+                ...(msg.diyPicks !== undefined ? { diyPicks: msg.diyPicks } : {}),
+                ...(msg.botSpeed !== undefined ? { botSpeed: msg.botSpeed } : {}),
+                ...(msg.communityFactions !== undefined ? { communityFactions: msg.communityFactions } : {}),
+                ...(msg.communityPalaces !== undefined ? { communityPalaces: msg.communityPalaces } : {}),
+                ...(msg.excludedFactions !== undefined ? { excludedFactions: msg.excludedFactions } : {}),
+                ...(msg.allowSpectate !== undefined ? { allowSpectate: msg.allowSpectate } : {}),
+            };
+            if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
+            this.autoStartArmed = this.state.openRoom;
+            this.state.setupSummary = JSON.stringify(this.waitingSetup);
+            this.lastActivity = Date.now();
+            this.persistWaitingRoom();
             return { ok: true };
         }),
 
@@ -446,11 +699,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         addBot: validate(AddBotMessage, (client, msg, ctx) => {
             if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
             if (this.state.phase !== "waiting") return ctx.reject("already-started");
-            if (this.state.players.size >= MAX_PLAYERS) return ctx.reject("room-full");
+            if (this.state.players.size >= this.seatLimit()) return ctx.reject("room-full");
             const nnBase = msg?.nnBase === true;
             const nn = !nnBase && msg?.nn === true;
             const plus = !nn && !nnBase && msg?.plus === true;
             this.addBot(this.nextFreeSeat(), undefined, undefined, nnBase || nn || plus || msg?.ai === true, plus, nn, nnBase);
+            this.persistWaitingRoom();
             return { ok: true };
         }),
 
@@ -461,6 +715,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const key = this.botKeyAt(msg.seat);
             if (key === undefined) return ctx.reject("not-a-bot");
             this.state.players.delete(key);
+            this.persistWaitingRoom();
             return { ok: true };
         }),
 
@@ -495,6 +750,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (msg.freeResources !== undefined) bot.freeResources = msg.freeResources;
             if (msg.freeTracks !== undefined) bot.freeTracks = msg.freeTracks;
             if (msg.strength !== undefined) bot.strength = msg.strength;
+            this.persistWaitingRoom();
             return { ok: true };
         }),
 
@@ -582,12 +838,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 text: msg.text,
                 at: new Date().toISOString(),
             };
-            if (this.state.phase !== "waiting") {
-                try {
-                    store.appendChat(this.roomId, entry, this.clientAccountId(client.sessionId));
-                } catch (e) {
-                    console.error(e);
-                }
+            try {
+                store.appendChat(this.roomId, entry, this.clientAccountId(client.sessionId));
+            } catch (e) {
+                console.error(e);
             }
             this.chat = [...this.chat, entry].slice(-ROOM_CHAT_KEEP);
             this.broadcast("chat", entry);
@@ -623,11 +877,26 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     };
 
     onCreate(options: unknown) {
+        sweepExpiredWaitingRooms();
         const { resume, bot, seatToken, session } = CreateOptions.parse(options ?? {});
         if (resume !== undefined) {
-            this.resume(resume, { seatToken, session });
+            if (store.has(resume)) {
+                this.resume(resume, { seatToken, session });
+            } else {
+                this.resumeWaiting(resume, { seatToken, session });
+            }
         } else {
+            const creator = session === undefined ? null : accounts.sessionAccount(session);
+            if (creator !== null && store.countHostActiveWaiting(creator.id) >= MAX_HOST_WAITING_ROOMS) {
+                throw new Error("host-room-limit");
+            }
             this.roomId = makeRoomCode();
+            const now = Date.now();
+            this.waitingCreatedAt = new Date(now).toISOString();
+            this.waitingExpiresAt = new Date(now + WAITING_TIMEOUT_MS).toISOString();
+            this.state.createdAt = this.waitingCreatedAt;
+            this.state.expiresAt = this.waitingExpiresAt;
+            this.state.setupSummary = JSON.stringify(this.waitingSetup);
             // 和电脑打：电脑先坐在 1 号座位，创建的人进来坐 0 号
             if (bot === true) this.addBot(1);
         }
@@ -636,6 +905,217 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     onDispose() {
         if (liveRooms.get(this.roomId) === this) liveRooms.delete(this.roomId);
+        if (this.state.phase === "waiting") {
+            if (this.keptOpen) {
+                this.persistWaitingRoom();
+            } else if (store.getWaitingRoom(this.roomId)?.status === "waiting") {
+                store.deleteWaitingRoom(this.roomId);
+            }
+        }
+    }
+
+    /** 房主关闭等待房间或 1 周超时时：踢出所有在线客户端并销毁房间 */
+    forceCloseWaiting() {
+        this.keptOpen = false;
+        for (const client of [...this.clients]) {
+            this.leaving.add(client.sessionId);
+            client.leave(ROOM_CLOSED);
+        }
+        this.disconnect().catch(() => { });
+    }
+
+    /** 开局核心逻辑（房主手动点击开始 或 玩家人数达到目标人数时自动开局都走这里） */
+    private startGameInternal(msg: z.infer<typeof StartMessage>): string | null {
+        if (this.state.phase !== "waiting") return "already-started";
+        if (this.state.players.size < 2) return "need-2-players";
+        // 民间派系：只认服务器上登记过的。有一个不认识就不开局（一般是服务器和网页的版本不一样）
+        const community = [...new Set(msg.communityFactions ?? [])] as FactionId[];
+        // 自制派系（编号 u-…）：记录从数据库里读，登记进引擎；记录本身抄进这局的开局设置（快照），
+        // 以后这个派系被改、被删，这一局照样能读、能重放。数据库里没有、或者记录现在不合法：不开局
+        const custom: Json[] = [];
+        for (const id of community.filter((x) => x.startsWith("u-"))) {
+            const saved = store.getFaction(id);
+            if (saved === null) return "unknown-faction";
+            try {
+                if (registerCustomFactions([saved.record as Json])[0] !== id) return "unknown-faction";
+            } catch (e) {
+                console.error(`自制派系 ${id} 的记录不合法，开不了局`, e);
+                return "unknown-faction";
+            }
+            custom.push(saved.record as Json);
+        }
+        if (community.some((id) => factionModule(id) === undefined)) return "unknown-faction";
+        const communityPalaces = [...new Set(msg.communityPalaces ?? [])];
+        if (communityPalaces.some((id) => palaceModule(id) === undefined)) return "unknown-palace";
+        const base = SETUP_MODES[msg.setupMode];
+        const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
+        // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
+        // 船扩绑在过去与未来扩展上：开了船扩，扩展一律跟着开（rules.ts 也这么算）
+        const ships = msg.ships === true;
+        const expansion = msg.expansion === true || ships;
+        const off = new Set<string>(msg.excludedFactions ?? []);
+        const excluded = factionPoolOf({ expansion, ships }).filter((id): id is OfficialFactionId => off.has(id));
+        // 去掉太多、剩下的不够这种开局方式摆：不开局
+        const pool = factionPoolOf({ expansion, ships, excludedFactions: excluded, communityFactions: community });
+        if (pool.length < factionsNeeded({ playerCount: this.state.players.size, setupMode })) return "too-few-factions";
+        // AI 电脑不能开那两个开关（setBot 已经拦着，这里再查一次）
+        if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return "ai-no-switches";
+        this.state.botSpeed = msg.botSpeed ?? "normal";
+        // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
+        if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
+
+        // 等人的时候有人走了，座位号会有空当（比如 0、2）。引擎要求座位号是 0、1、2……，重新排一遍
+        [...this.state.players.values()]
+            .sort((a, b) => a.seat - b.seat)
+            .forEach((player, i) => (player.seat = i));
+
+        // 两个 DIY 开关（DIY@洛瑞、DIY@pyc）开了任何一个，或者开了船扩：创新板块（diyBalance）和别的板块（diyTiles）都用 DIY 版，共用同一份板块。
+        // 派系用哪一套：开了 DIY@pyc 才写 diyFactions（逐个派系写明）；只开船扩、没开 DIY 派系时写空表 {}（仅改板块、不改派系）；只开 DIY@洛瑞 不写，和以前的局一样
+        const diy = msg.diyBalance === true || msg.diyPyc === true || ships;
+        const diyFactions = diyFactionsOf({ luorui: msg.diyBalance === true, pyc: msg.diyPyc === true, picks: msg.diyPicks })
+            ?? (ships && msg.diyBalance !== true ? {} : undefined);
+        // 开了开关的电脑写进开局设置（规则和电脑的挑法都看它）；一个都没开就不写
+        const bots = this.botOptions();
+        const options: SetupOptions = {
+            playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
+            enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
+            ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
+            ...(diyFactions !== undefined ? { diyFactions } : {}),
+            ...(bots.length > 0 ? { bots } : {}),
+            // 不要的官方派系：一个都没去掉就不写
+            ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
+            // 民间派系：一个都没勾就不写，这样的局和以前的一模一样
+            ...(community.length > 0 ? { communityFactions: community } : {}),
+            // DIY 宫殿：一个都没勾就不写，这样的局和以前的一模一样
+            ...(communityPalaces.length > 0 ? { communityPalaces } : {}),
+            // 这局用到的自制派系的记录（快照）：一个都没有就不写
+            ...(custom.length > 0 ? { customFactions: custom } : {}),
+        };
+        const seed = randomUUID();   // 种子随机生成，存进存档，重放时用同一个
+        const game = createGame(options, seed);
+        // 先存档，存成功了才算开局
+        try {
+            store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate);
+            store.markWaitingStarted(this.roomId);
+            if (this.chat.length > 0) store.saveChats(this.roomId, this.chat);
+            for (const [acc, content] of this.waitingNotes) {
+                if (content !== "") store.setRoomNote(this.roomId, acc, content);
+            }
+        } catch (e) {
+            console.error(e);
+            return "save-failed";
+        }
+        this.keptOpen = false;
+        this.detachedWaiting.clear();
+        this.waitingNotes.clear();
+        this.game = game;
+        this.gameContractVersion = CONTRACT_VERSION;
+        this.state.phase = "playing";
+        this.lastActivity = Date.now();
+        this.syncMeta();
+        this.broadcastSnapshot(null);
+        this.scheduleBot();
+        return null;
+    }
+
+    /** 玩家人数达到目标人数时自动开局（仅在已同步开放房间设置或房主选择开放等待时生效） */
+    private tryAutoStart(): boolean {
+        if (this.state.phase !== "waiting" || !this.autoStartArmed || !this.state.openRoom) return false;
+        const limit = this.seatLimit();
+        if (this.state.players.size < 2 || this.state.players.size < limit) return false;
+        const err = this.startGameInternal(this.startConfig);
+        if (err !== null) {
+            console.warn(`房间 ${this.roomId} 达到目标人数 (${limit}) 自动开局失败：${err}`);
+            return false;
+        }
+        console.log(`房间 ${this.roomId} 人数达到目标 (${limit})，自动开局`);
+        return true;
+    }
+
+    /** 把当前等待中的房间状态持久化到 SQLite（支持开放离开、重启恢复、房主 2 间上限与 7 天超时弃局） */
+    private persistWaitingRoom() {
+        if (this.state.phase !== "waiting" || this.hostAccountId === null) return;
+        const hostPlayer = this.state.players.get(this.state.hostSessionId);
+        const seats = this.savedWaitingSeats();
+        if (!seats.some((s) => !s.bot)) return;
+        const maxPlayers = this.seatLimit();
+        try {
+            store.upsertWaitingRoom({
+                code: this.roomId,
+                hostAccountId: this.hostAccountId,
+                hostNickname: hostPlayer?.nickname ?? seats.find((s) => s.host)?.nickname ?? seats.find((s) => !s.bot)?.nickname ?? "",
+                openRoom: this.state.openRoom,
+                allowSpectate: this.state.allowSpectate,
+                keptOpen: this.keptOpen,
+                maxPlayers,
+                seats,
+                setup: { ...this.waitingSetup, maxPlayers } as unknown as Record<string, unknown>,
+                startConfig: this.startConfig as unknown as Record<string, unknown>,
+                createdAt: this.waitingCreatedAt,
+                expiresAt: this.waitingExpiresAt,
+                updatedAt: new Date(this.lastActivity).toISOString(),
+            });
+        } catch (e) {
+            console.error(`持久化等待房间 ${this.roomId} 失败`, e);
+        }
+    }
+
+    /** 从 waiting_rooms 恢复一间已开放/保留的等待中房间 */
+    private resumeWaiting(code: string, by: { seatToken?: string; session?: string }) {
+        if (liveRooms.has(code)) throw new Error("room-exists");
+        const saved = store.getWaitingRoom(code);
+        if (saved === null) throw new Error("not-found");
+        if (saved.status === "abandoned") throw new Error(saved.abandonReason === "timeout" ? "room-expired" : "room-closed");
+        if (saved.status !== "waiting") throw new Error("not-found");
+        const account = by.session === undefined ? null : accounts.sessionAccount(by.session);
+        if (by.session !== undefined && account === null) throw new Error("login-expired");
+        const isSeated = (account !== null && (saved.hostAccountId === account.id || saved.seats.some((s) => s.bot !== true && s.accountId === account.id)))
+            || (by.seatToken !== undefined && by.seatToken !== "" && saved.seats.some((s) => s.bot !== true && s.seatToken === by.seatToken));
+        const canEnter = isSeated || (account !== null && (saved.openRoom || account.admin));
+        if (!canEnter) throw new Error(account === null ? "login-required" : "not-live");
+
+        this.roomId = code;
+        this.hostAccountId = saved.hostAccountId;
+        this.keptOpen = saved.keptOpen;
+        this.autoStartArmed = saved.openRoom || saved.keptOpen;
+        this.waitingCreatedAt = saved.createdAt;
+        this.waitingExpiresAt = saved.expiresAt;
+        this.state.createdAt = saved.createdAt;
+        this.state.expiresAt = saved.expiresAt;
+        this.state.openRoom = saved.openRoom;
+        this.state.allowSpectate = saved.allowSpectate;
+        this.state.maxPlayers = saved.maxPlayers;
+        this.waitingSetup = waitingSetupFromSaved(saved);
+        this.state.setupSummary = JSON.stringify(this.waitingSetup);
+        this.startConfig = { setupMode: "sets", ...(saved.startConfig as Partial<z.infer<typeof StartMessage>>) };
+        this.chat = store.loadChat(code);
+        this.chatSeq = this.chat.at(-1)?.seq ?? 0;
+        this.lastActivity = Date.parse(saved.updatedAt) || Date.now();
+
+        for (const seat of saved.seats) {
+            if (seat.bot === true) {
+                const switches: BotOption | undefined = (seat.freeResources || seat.freeTracks)
+                    ? {
+                        seat: seat.seat,
+                        ...(seat.freeResources ? { freeResources: true as const, strength: (seat.strength as BotStrength) ?? "mid" } : {}),
+                        ...(seat.freeTracks ? { freeTracks: true as const } : {}),
+                    }
+                    : undefined;
+                this.addBot(seat.seat, seat.nickname, switches, seat.ai === true || seat.nn === true || seat.nnBase === true, seat.plus === true, seat.nn === true, seat.nnBase === true);
+                continue;
+            }
+            const player = new PlayerMeta();
+            player.nickname = seat.nickname;
+            player.seat = seat.seat;
+            player.connected = false;
+            const placeholder = `saved-seat-${seat.seat}`;
+            this.state.players.set(placeholder, player);
+            this.tokens.set(seat.seatToken, placeholder);
+            if (seat.accountId !== undefined) this.seatAccounts.set(seat.seatToken, seat.accountId);
+            if (seat.host === true || seat.accountId === saved.hostAccountId) this.state.hostSessionId = placeholder;
+        }
+        this.state.phase = "waiting";
+        console.log(`等待房间 ${code} 从存档恢复：${saved.seats.length}/${saved.maxPlayers} 人`);
     }
 
     /**
@@ -656,6 +1136,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const owners = new Map(store.gamePlayers(code).map((p) => [p.seat, p.accountId]));
         this.roomId = code;
         this.game = state;
+        this.gameContractVersion = saved.contractVersion;
         this.steps = steps;
         this.chat = store.loadChat(code);
         this.chatSeq = this.chat.at(-1)?.seq ?? 0;
@@ -713,12 +1194,17 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         // 3. 新来的：M8-3 起要登录。抛出的错误信息前端会收到
         if (account === null) throw new Error("login-required");
         // 旁观（M8-4）：点了"旁观"进来的；或者坐不了（开局了、满了）。不占座位
-        if (spectate === true || this.state.phase !== "waiting" || this.state.players.size >= MAX_PLAYERS) {
+        if (spectate === true || this.state.phase !== "waiting" || this.state.players.size >= this.seatLimit()) {
             // 不让旁观时告诉他为什么进不来：本来想坐下、房间满了的，还是说"满了"
             this.addSpectator(client, account, spectate !== true && this.state.phase === "waiting" ? "room-full" : "no-spectate");
             return;
         }
         // 新坐下：只能在开局前
+        if (!this.state.hostSessionId && this.hostAccountId === null) {
+            if (store.countHostActiveWaiting(account.id) >= MAX_HOST_WAITING_ROOMS) {
+                throw new Error("host-room-limit");
+            }
+        }
         const nickname = account.nickname;
         let seatToken = given ?? randomBytes(24).toString("hex");
         while (this.tokens.has(seatToken)) seatToken = randomBytes(24).toString("hex");
@@ -729,8 +1215,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.state.players.set(client.sessionId, player);
         this.tokens.set(seatToken, client.sessionId);
         this.seatAccounts.set(seatToken, account.id);
-        if (!this.state.hostSessionId) this.state.hostSessionId = client.sessionId;
+        if (!this.state.hostSessionId) {
+            this.state.hostSessionId = client.sessionId;
+            this.hostAccountId = account.id;
+        }
+        this.lastActivity = Date.now();
+        this.persistWaitingRoom();
         console.log(`${nickname} 加入房间 ${this.roomId}，座位 ${player.seat}`);
+        // 玩家数达到房主设定的人数上限时自动开始游戏
+        this.tryAutoStart();
     }
 
     // 非主动断线（网络抖动、合上笔记本、刷新页面……）
@@ -763,7 +1256,14 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         if (!player) return;   // 座位已经被同一个令牌的新连接接走了
 
         if (this.state.phase === "waiting") {
-            // 开局前走了：让出座位，令牌作废
+            // 房主/玩家明确选择"开放房间等待玩家加入 / 保留座位"，或开放房间里非主动断线：保留座位，标记离线
+            if (this.detachedWaiting.delete(client.sessionId) || (this.keptOpen && code !== CloseCode.CONSENTED)) {
+                player.connected = false;
+                this.persistWaitingRoom();
+                this.dismissIfNobodySeated();
+                return;
+            }
+            // 开局前主动离开：让出座位，令牌作废
             this.state.players.delete(client.sessionId);
             for (const [token, sessionId] of this.tokens) {
                 if (sessionId === client.sessionId) {
@@ -775,6 +1275,13 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 // 房主走了，把房主交给剩下的第一个人（电脑不能当房主）
                 const first = [...this.state.players.keys()].find((id) => !id.startsWith(BOT_KEY));
                 this.state.hostSessionId = first ?? "";
+                this.hostAccountId = first ? this.clientAccountId(first) : null;
+            }
+            const hasHuman = [...this.state.players.values()].some((p) => !p.bot);
+            if (hasHuman) {
+                this.persistWaitingRoom();
+            } else if (!this.keptOpen && store.getWaitingRoom(this.roomId)?.status === "waiting") {
+                store.deleteWaitingRoom(this.roomId);
             }
         } else {
             // 开局后：保留座位，等这个人凭令牌回来
@@ -837,6 +1344,37 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         client.leave(code);
     }
 
+    /** 当前房间允许的最大座位数：等待开局时看房主设的 maxPlayers（至少不小于已坐人数），开局后为 MAX_PLAYERS */
+    private seatLimit(): number {
+        if (this.state.phase !== "waiting") return MAX_PLAYERS;
+        return Math.min(MAX_PLAYERS, Math.max(2, this.state.players.size, this.state.maxPlayers || MAX_PLAYERS));
+    }
+
+    /** 首页"等待中的对局"里这一间房的那一行；已开局，或既没有真人在线也没标记开放保留时返回 null */
+    waitingInfo(accountId: string): LobbyWaitingRoom | null {
+        if (this.state.phase !== "waiting" || (!this.anyoneSeated() && !this.keptOpen)) return null;
+        const players = [...this.state.players.values()]
+            .sort((a, b) => a.seat - b.seat)
+            .map((p) => ({ seat: p.seat, nickname: p.nickname, bot: p.bot, connected: p.connected }));
+        const host = this.state.players.get(this.state.hostSessionId);
+        const maxPlayers = this.seatLimit();
+        const isHost = this.hostAccountId !== null && this.hostAccountId === accountId;
+        const mine = isHost || [...this.seatAccounts.values()].includes(accountId);
+        return {
+            code: this.roomId,
+            hostNickname: host?.nickname ?? players.find((p) => !p.bot)?.nickname ?? players[0]?.nickname ?? "",
+            players,
+            maxPlayers,
+            openRoom: this.state.openRoom,
+            allowSpectate: this.state.allowSpectate,
+            setup: { ...this.waitingSetup, maxPlayers },
+            createdAt: this.waitingCreatedAt,
+            expiresAt: this.waitingExpiresAt,
+            mine,
+            isHost,
+        };
+    }
+
     /**
      * 首页"正在进行的对局"里这一局的那一行（M8-4）；没开局、打完了、弃局了、座位上没有真人在线的不列，返回 null。
      * accountId：看的这个人，用来算 mine（他在这一局有没有座位）
@@ -852,8 +1390,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
                 vp: game.players[p.seat]?.vp ?? null,
             }));
+        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = game.options;
         return {
-            code: this.roomId, round: game.round, steps: game.version, players,
+            code: this.roomId, round: game.round, steps: game.version,
+            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces },
+            contractVersion: this.gameContractVersion,
+            players,
             active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,
             spectators: this.state.spectators.size, allowSpectate: this.state.allowSpectate,
             mine: [...this.seatAccounts.values()].includes(accountId) || store.seatOf(this.roomId, accountId) !== null,
@@ -902,6 +1444,31 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         // 旧的连接还开着（比如另一个标签页开着同一个座位）：请它离开
         this.clients.getById(oldSessionId)?.leave(SEAT_TAKEN);
         console.log(`${player.nickname} 凭令牌回到房间 ${this.roomId}，座位 ${player.seat}`);
+    }
+
+    /** 等待房间持久化用：保留电脑的开关和强度 */
+    private savedWaitingSeats(): SavedWaitingSeat[] {
+        const seats: SavedWaitingSeat[] = [...this.tokens].map(([seatToken, sessionId]) => {
+            const player = this.state.players.get(sessionId)!;
+            const accountId = this.seatAccounts.get(seatToken);
+            return {
+                seat: player.seat, nickname: player.nickname, seatToken,
+                ...(sessionId === this.state.hostSessionId ? { host: true } : {}),
+                ...(accountId !== undefined ? { accountId } : {}),
+            };
+        });
+        for (const bot of this.bots()) {
+            seats.push({
+                seat: bot.seat, nickname: bot.nickname, seatToken: "", bot: true,
+                ...(bot.ai ? { ai: true } : {}),
+                ...(bot.plus ? { plus: true } : {}),
+                ...(bot.nn ? { nn: true } : {}),
+                ...(bot.nnBase ? { nnBase: true } : {}),
+                ...(bot.freeResources ? { freeResources: true, strength: bot.strength } : {}),
+                ...(bot.freeTracks ? { freeTracks: true } : {}),
+            });
+        }
+        return seats;
     }
 
     /** 存档用：每个座位上是谁、令牌是什么。电脑没有令牌，记一个 bot */

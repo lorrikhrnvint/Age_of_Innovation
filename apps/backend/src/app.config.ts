@@ -21,6 +21,7 @@ import { proposalRoutes } from "./proposalApi.js";
 import { proposalHookRoutes } from "./proposalHookApi.js";
 import { feedbackRoutes } from "./feedbackApi.js";
 import { localAiRoutes } from "./localAiApi.js";
+import { globalChatRoutes } from "./globalChatApi.js";
 import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
@@ -92,6 +93,11 @@ const server = defineServer({
      * 玩家反馈悬浮球与管理员反馈表（#/admin/feedback）：玩家随时提交反馈与截图，管理员查看并标记状态与备注，见 feedbackApi.ts
      */
     feedbackRoutes(app);
+
+    /**
+     * 全服全局聊天：所有用户可见，聊天记录永久保留在 SQLite，见 globalChatApi.ts
+     */
+    globalChatRoutes(app);
 
     /**
      * 本地试玩「自动替我走」AI 算步接口：复用服务端已加载的 AI+ / NN-Base 权重为本地对局计算一步，见 localAiApi.ts

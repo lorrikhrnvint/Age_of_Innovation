@@ -32,6 +32,11 @@ export const RoomMeta = schema({
     version: t.uint32().default(0),
     botSpeed: t.string().default("normal"),  // 电脑走得多快："slow" | "normal" | "fast"（房主开局时选）
     allowSpectate: t.boolean().default(true),   // 允许旁观（M8-4）：房主在开局设置里选，开局以后也能改。关了只有管理员能看
+    openRoom: t.boolean().default(true),        // 开放房间：默认开启，开局前开启时其他用户能在首页「等待中的对局」看到并加入
+    maxPlayers: t.uint8().default(5),           // 开局设置里的目标人数（2~5），开局前由房主同步
+    setupSummary: t.string().default(""),       // 等待中房间的开局设置摘要 JSON（供非房主玩家预览）
+    createdAt: t.string().default(""),          // 等待房间创建时间（ISO UTC）
+    expiresAt: t.string().default(""),          // 等待房间 1 周超时弃局截止时间（ISO UTC）
     spectators: t.map(SpectatorMeta),   // 旁观的人，key = sessionId
 });
 

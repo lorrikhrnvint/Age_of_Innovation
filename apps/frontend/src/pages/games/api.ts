@@ -2,10 +2,10 @@
 // M8-3 起看登录的账户：请求带着登录令牌（app/account.ts 的 api），不再用管理密钥。
 import { api, ApiError } from "../../app/account.ts";
 import type { AdminGame, AdminGameList } from "@aoi/backend/admin";
-import type { LobbyGame, LobbyList, MyGame, MyGameList } from "@aoi/backend/gamesApi";
+import type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup } from "@aoi/backend/gamesApi";
 
 export type { AdminGame, AdminGameList, AdminGameSummary, AdminSeat, GameOutcome } from "@aoi/backend/admin";
-export type { LobbyGame, LobbyList, MyGame, MyGameList };
+export type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup };
 
 export type Fetched<T> =
     | { ok: true; data: T }
@@ -33,5 +33,9 @@ export const fetchGame = (code: string) => request<AdminGame>("GET", `/api/games
 export const hideGame = (code: string, hidden: boolean) => request<{ ok: true }>("POST", `/api/games/${code}/hide`, { hidden });
 /** 弃局 */
 export const abandonGame = (code: string) => request<{ ok: true }>("POST", `/api/games/${code}/abandon`);
+/** 一键弃局过去只有 AI（电脑）玩家的未结束对局 */
+export const abandonSoloAiGames = () => request<{ ok: true; count: number; codes: string[] }>("POST", "/api/games/abandon-solo-ai");
+/** 弃掉等待中的房间（房主主动关闭） */
+export const abandonWaitingRoom = (code: string) => request<{ ok: true }>("POST", `/api/waiting/${encodeURIComponent(code)}/abandon`);
 /** 真删 */
 export const deleteGame = (code: string) => request<{ ok: true }>("DELETE", `/api/games/${code}`);

@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
 import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
-import { clearError, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
+import { clearError, closeGameRoom, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
+import { GlobalChatPanel, useGlobalChat } from "../app/GlobalChatDock.tsx";
 import { Table, type ExtraSideTab } from "./Table.tsx";
 
 /**
@@ -26,16 +27,21 @@ export function OnlinePlay() {
     const state = useOnline((s) => s.state);
     const steps = useOnline((s) => s.steps);
     const chatCount = useOnline((s) => s.chat.length);
+    const globalChatCount = useGlobalChat((s) => s.messages.length);
     const hasNote = useOnline((s) => s.note.trim().length > 0);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
     const turnSound = useTurnSound((s) => s.on);
     const [autoKind, setAutoKind] = useState<BotKind | null>(null);
+    const [closingBusy, setClosingBusy] = useState(false);
+    const leaveDialog = useRef<HTMLDialogElement>(null);
     const autoPlay = autoKind !== null;
 
     const seats = meta ? Object.values(meta.players) : [];
     const me = meta?.players[room.sessionId]?.seat ?? null;
     const isHost = meta?.hostSessionId === room.sessionId;
+    const humanCount = seats.filter((p) => !p.bot).length;
+    const canCloseRoom = state !== null && state.phase !== "ended" && (isHost || humanCount <= 1);
     const actAs = me;
     const myTurn = state !== null && actAs !== null && state.phase !== "ended" && actingSeat(state) === actAs;
     // 旁观（M8-4）：几个人在看、都是谁；我自己是不是在旁观
@@ -56,7 +62,8 @@ export function OnlinePlay() {
     const name = (seat: Seat) => seats.find((p) => p.seat === seat)?.nickname ?? `座位 ${seat + 1}`;
     const offline = seats.filter((p) => !p.connected).map((p) => p.seat);
     const sideBottomTabs: ExtraSideTab[] = [
-        { key: "chat", label: "聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
+        { key: "chat", label: "房间", mobileLabel: "房间聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
+        { key: "global", label: "全局", mobileLabel: "全局聊天", count: globalChatCount, fill: true, content: <GlobalChatPanel /> },
         { key: "note", label: "笔记", mobileLabel: "笔记（仅自己可见）", dot: hasNote, fill: true, content: <RoomNotePanel /> },
     ];
 
@@ -91,74 +98,127 @@ export function OnlinePlay() {
     // 能不能撤销：只能撤自己这一回合里走的（引擎的 validateUndo）。自动走的时候不撤，免得和电脑抢
     const canUndo = !autoPlay && !reconnecting && validateUndo(state, me, steps.at(-1)) === null;
 
+    const onLeaveClick = () => {
+        if (state.phase === "ended") {
+            leaveRoom();
+            navigate({ name: "home" });
+            return;
+        }
+        leaveDialog.current?.showModal();
+    };
+    const confirmComeBackLater = () => {
+        leaveDialog.current?.close();
+        leaveRoom();
+        navigate({ name: "home" });
+    };
+    const confirmCloseGame = async () => {
+        setClosingBusy(true);
+        const ok = await closeGameRoom();
+        setClosingBusy(false);
+        leaveDialog.current?.close();
+        if (ok) navigate({ name: "home" });
+    };
+
     return (
-        <Table
-            state={state}
-            name={name}
-            me={me}
-            actAs={actAs ?? me}
-            meLabel="你"
-            send={sendMove}
-            sendSeq={(moves) => void sendMoves(moves)}
-            log={steps}
-            sideBottomTabs={sideBottomTabs}
-            notice={error}
-            onCloseNotice={clearError}
-            offline={offline}
-            lobbyLink={false}
-            tools={
-                <>
-                    {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
-                    {watchers}
-                    <span className="online-code" title="房间码">房间 {room.roomId}</span>
-                    {state.phase !== "ended" && (
-                        <button
-                            type="button" className="btn btn-icon" disabled={!canUndo} onClick={() => void undoMove()}
-                            title={canUndo ? "撤销你这一回合里走的最后一步（pass 了还没结束回合也能撤）" : "只能撤销自己这一回合里走的；结束回合以后就不能撤了"}
-                        >
-                            ↶ 撤销
-                        </button>
-                    )}
-                    {autoKind !== null && (
-                        <span className="online-status online-auto" role="status">
-                            {AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "电脑"} 替你走中
-                        </span>
-                    )}
-                </>
-            }
-            more={
-                <>
-                    {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
-                    {state.phase !== "ended" && <AutoLeechMenu />}
-                    {state.phase !== "ended" && (
-                        <button
-                            type="button" className={turnSound ? "btn btn-quiet autoleech-on" : "btn btn-quiet"} aria-pressed={turnSound}
-                            title={turnSound ? "轮到你操作或做决定时会响提示音。点一下关掉" : "开启后，轮到你操作或做决定时浏览器会发出提示音"}
-                            onClick={toggleTurnSound}
-                        >
-                            {turnSound ? "提示音：开" : "提示音：关"}
-                        </button>
-                    )}
-                    {state.phase !== "ended" && (
-                        <OnlineAutoPlayMenu
-                            active={autoKind}
-                            onSelect={setAutoKind}
-                        />
-                    )}
-                    {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
-                    {isHost && (
-                        <button
-                            type="button" className="btn btn-quiet" aria-pressed={meta.allowSpectate}
-                            title={meta.allowSpectate ? "现在登录了的人都能进来看。点一下关掉：正在看的人会被请出去，以后只有座位上的人和管理员能看" : "现在只有座位上的人和管理员能看。点一下打开：登录了的人都能进来看"}
-                            onClick={() => void setSpectate(!meta.allowSpectate)}
-                        >
-                            {meta.allowSpectate ? "旁观：开" : "旁观：关"}
-                        </button>
-                    )}
-                    <button type="button" className="btn btn-quiet" onClick={() => { leaveRoom(); navigate({ name: "home" }); }}>离开房间</button>
-                </>
-            }
-        />
+        <>
+            <Table
+                state={state}
+                name={name}
+                me={me}
+                actAs={actAs ?? me}
+                meLabel="你"
+                send={sendMove}
+                sendSeq={(moves) => void sendMoves(moves)}
+                log={steps}
+                sideBottomTabs={sideBottomTabs}
+                notice={error}
+                onCloseNotice={clearError}
+                offline={offline}
+                lobbyLink={false}
+                tools={
+                    <>
+                        {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
+                        {watchers}
+                        <span className="online-code" title="房间码">房间 {room.roomId}</span>
+                        {state.phase !== "ended" && (
+                            <button
+                                type="button" className="btn btn-icon" disabled={!canUndo} onClick={() => void undoMove()}
+                                title={canUndo ? "撤销你这一回合里走的最后一步（pass 了还没结束回合也能撤）" : "只能撤销自己这一回合里走的；结束回合以后就不能撤了"}
+                            >
+                                ↶ 撤销
+                            </button>
+                        )}
+                        {autoKind !== null && (
+                            <span className="online-status online-auto" role="status">
+                                {AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "电脑"} 替你走中
+                            </span>
+                        )}
+                    </>
+                }
+                more={
+                    <>
+                        {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
+                        {state.phase !== "ended" && <AutoLeechMenu />}
+                        {state.phase !== "ended" && (
+                            <button
+                                type="button" className={turnSound ? "btn btn-quiet autoleech-on" : "btn btn-quiet"} aria-pressed={turnSound}
+                                title={turnSound ? "轮到你操作或做决定时会响提示音。点一下关掉" : "开启后，轮到你操作或做决定时浏览器会发出提示音"}
+                                onClick={toggleTurnSound}
+                            >
+                                {turnSound ? "提示音：开" : "提示音：关"}
+                            </button>
+                        )}
+                        {state.phase !== "ended" && (
+                            <OnlineAutoPlayMenu
+                                active={autoKind}
+                                onSelect={setAutoKind}
+                            />
+                        )}
+                        {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
+                        {isHost && (
+                            <button
+                                type="button" className="btn btn-quiet" aria-pressed={meta.allowSpectate}
+                                title={meta.allowSpectate ? "现在登录了的人都能进来看。点一下关掉：正在看的人会被请出去，以后只有座位上的人和管理员能看" : "现在只有座位上的人和管理员能看。点一下打开：登录了的人都能进来看"}
+                                onClick={() => void setSpectate(!meta.allowSpectate)}
+                            >
+                                {meta.allowSpectate ? "旁观：开" : "旁观：关"}
+                            </button>
+                        )}
+                        <button type="button" className="btn btn-quiet" onClick={onLeaveClick}>离开房间</button>
+                    </>
+                }
+            />
+            <dialog
+                ref={leaveDialog}
+                className="site-dialog leave-dialog"
+                aria-labelledby="game-leave-dialog-title"
+                onClick={(e) => { if (e.target === e.currentTarget && !closingBusy) e.currentTarget.close(); }}
+            >
+                <h2 id="game-leave-dialog-title">离开房间</h2>
+                <p className="muted leave-dialog-desc">
+                    {canCloseRoom
+                        ? "选择「稍后回来」会保留当前对局进度与座位，随时可在「我的对局」继续；选择「关闭房间」将把本局标为主动弃局并关闭房间（仍可查看回放）。"
+                        : "选择「稍后回来」会保留当前对局进度与座位，随时可在「我的对局」继续。多人对局仅房主可以关闭房间。"}
+                </p>
+                <div className="leave-dialog-actions">
+                    <button type="button" className="ui-btn ui-btn-primary" disabled={closingBusy} onClick={confirmComeBackLater}>
+                        稍后回来
+                    </button>
+                    <button
+                        type="button"
+                        className="ui-btn leave-dialog-danger"
+                        disabled={closingBusy || !canCloseRoom}
+                        title={canCloseRoom ? "将本局标为主动弃局并关闭房间" : "多人对局仅房主可以关闭房间"}
+                        onClick={() => void confirmCloseGame()}
+                    >
+                        关闭房间
+                    </button>
+                    <button type="button" className="ui-btn ui-btn-quiet" disabled={closingBusy} onClick={() => leaveDialog.current?.close()}>
+                        取消
+                    </button>
+                </div>
+            </dialog>
+        </>
     );
 }
 

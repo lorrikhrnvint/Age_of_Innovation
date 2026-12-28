@@ -14,7 +14,7 @@ import {
 } from "@aoi/engine/aoi";
 import { customFactionName, registerCustomFactions } from "./community.js"; // 带民间派系的存档，要先登记了才能重放
 import express, { type Application, type Response } from "express";
-import { store, type GamePlayer, type GameRow } from "./rooms/store.js";
+import { store, type AbandonReason, type GamePlayer, type GameRow } from "./rooms/store.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
 
@@ -69,6 +69,8 @@ export interface AdminGameSummary {
     outcome: GameOutcome;
     /** 弃局的时间（ISO）；没弃是 null（M8-3） */
     abandonedAt: string | null;
+    /** 弃局原因：manual（主动弃局）/ timeout（超时）；没弃是 null */
+    abandonReason: AbandonReason | null;
 }
 
 export interface AdminGameList {
@@ -187,6 +189,7 @@ async function buildList(): Promise<AdminGameList> {
             seats: stripSeats(row.seats, players.get(row.code), name),
             outcome: cached.outcome,
             abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),
+            abandonReason: row.abandonReason,
         });
     }
     games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));

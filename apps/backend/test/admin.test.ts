@@ -14,6 +14,7 @@ import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
 import { SESSION_HEADER } from "../src/accounts/accountApi.js";
 import { gamesRoutes, type MyGameList } from "../src/gamesApi.js";
+import { globalChatRoutes, type GlobalChatList, type GlobalChatPostReply } from "../src/globalChatApi.js";
 
 /** 管理员、两个普通账户（服务器用的那份内存存档里） */
 const adminAccount = accounts.create("admin@games.test", "管理员甲", "h");
@@ -64,6 +65,7 @@ describe("管理页接口", () => {
         const app = express();
         adminRoutes(app);
         gamesRoutes(app);
+        globalChatRoutes(app);
         server = await new Promise<Server>((resolve) => { const s = app.listen(0, () => resolve(s)); });
         base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         saveGame("ADMA1", 12);
@@ -248,6 +250,7 @@ describe("对局挂到账户下（M8-3）", () => {
         const app = express();
         adminRoutes(app);
         gamesRoutes(app);
+        globalChatRoutes(app);
         server = await new Promise<Server>((resolve) => { const s = app.listen(0, () => resolve(s)); });
         base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     });
@@ -305,11 +308,46 @@ describe("对局挂到账户下（M8-3）", () => {
         expect((await call("POST", "/api/games/NAMB2/hide", { hidden: true })).status).toBe(404);
     });
 
-    it("弃局：一个真人的局自己能弃；多人局只有房主；弃了以后不能再弃", async () => {
+    it("弃局：一个真人的局自己能弃；多人局只有房主；弃了以后不能再弃并记录弃局原因", async () => {
         expect((await call("POST", "/api/games/MYGB2/abandon")).data).toEqual({ error: "多人局只有房主能弃局" });
         expect((await call("POST", "/api/games/MYGB2/abandon", undefined, as.bob)).status).toBe(200);
-        expect((await mine()).find((g) => g.code === "MYGB2")!.abandonedAt).toMatch(/Z$/);
+        const abandoned = (await mine()).find((g) => g.code === "MYGB2")!;
+        expect(abandoned.abandonedAt).toMatch(/Z$/);
+        expect(abandoned.abandonReason).toBe("manual");
         expect((await call("POST", "/api/games/MYGB2/abandon", undefined, as.bob)).status).toBe(409);
+    });
+
+    it("等待中的房间：/api/games/mine 返回房主创建与已加入的等待房间，房主可经 /api/waiting/:code/abandon 主动弃局", async () => {
+        const now = Date.now();
+        store.upsertWaitingRoom({
+            code: "WTG01",
+            hostAccountId: alice.id,
+            hostNickname: alice.nickname,
+            openRoom: true,
+            allowSpectate: true,
+            keptOpen: true,
+            maxPlayers: 4,
+            seats: [
+                { seat: 0, nickname: alice.nickname, seatToken: "tok-wtg-0", accountId: alice.id, host: true },
+                { seat: 1, nickname: bob.nickname, seatToken: "tok-wtg-1", accountId: bob.id },
+            ],
+            setup: { maxPlayers: 4, mapId: "aoi-base", setupMode: "sets" },
+            startConfig: { setupMode: "sets" },
+            createdAt: new Date(now).toISOString(),
+            expiresAt: new Date(now + 7 * 86400 * 1000).toISOString(),
+            updatedAt: new Date(now).toISOString(),
+        });
+
+        const aliceMine = (await call("GET", "/api/games/mine", undefined, as.alice)).data as unknown as MyGameList;
+        const bobMine = (await call("GET", "/api/games/mine", undefined, as.bob)).data as unknown as MyGameList;
+        expect(aliceMine.waiting.find((w) => w.code === "WTG01")).toMatchObject({ code: "WTG01", isHost: true, canAbandon: true, status: "waiting" });
+        expect(bobMine.waiting.find((w) => w.code === "WTG01")).toMatchObject({ code: "WTG01", isHost: false, canAbandon: false, status: "waiting" });
+
+        // 非房主不能关闭等待房间；房主可以关闭并标记 manual
+        expect((await call("POST", "/api/waiting/WTG01/abandon", undefined, as.bob)).status).toBe(403);
+        expect((await call("POST", "/api/waiting/WTG01/abandon", undefined, as.alice)).status).toBe(200);
+        const after = (await call("GET", "/api/games/mine", undefined, as.alice)).data as unknown as MyGameList;
+        expect(after.waiting.find((w) => w.code === "WTG01")).toMatchObject({ code: "WTG01", status: "abandoned", abandonReason: "manual", canAbandon: false });
     });
 
     it("删除：一个真人的局自己能删；多人局只有管理员；删了就没了", async () => {
@@ -347,7 +385,7 @@ describe("对局挂到账户下（M8-3）", () => {
         expect((await call("GET", "/api/lobby", undefined, as.nobody)).status).toBe(401);
         const res = await call("GET", "/api/lobby");
         expect(res.status).toBe(200);
-        expect(res.data).toEqual({ games: [] });
+        expect(res.data).toEqual({ games: [], waiting: [] });
     });
 
     it("管理员：把一个座位指给一个账户、整批把一个名字下的老对局指给一个账户", async () => {
@@ -362,5 +400,60 @@ describe("对局挂到账户下（M8-3）", () => {
         expect(store.seatOf("ADSB2", alice.id)).toBe(0);
         expect((await call("POST", "/api/admin/games/ADSA1/seat", { seat: 0, nickname: "" }, as.admin)).status).toBe(200);
         expect(store.gamePlayers("ADSA1")[0].accountId).toBeNull();
+    });
+
+    it("全服全局聊天：所有用户（含未登录）可见，登录用户可发送并永久保留，支持增量 after 与历史 before 翻页", async () => {
+        // 未登录可以拉取（空列表），但不能发送
+        expect((await call("GET", "/api/chat/global", undefined, as.nobody)).status).toBe(200);
+        expect((await call("POST", "/api/chat/global", { text: "未登录发言" }, as.nobody)).status).toBe(401);
+
+        // 登录发送 3 条消息
+        const m1 = ((await call("POST", "/api/chat/global", { text: "  大家好，来开船扩吗？  " }, as.alice)).data as unknown as GlobalChatPostReply).message;
+        const m2 = ((await call("POST", "/api/chat/global", { text: "来了来了！" }, as.bob)).data as unknown as GlobalChatPostReply).message;
+        const m3 = ((await call("POST", "/api/chat/global", { text: "还差 1 人满员自动开局" }, as.alice)).data as unknown as GlobalChatPostReply).message;
+        expect(m1.sender).toBe("Alice");
+        expect(m1.text).toBe("大家好，来开船扩吗？");
+        expect(m3.seq).toBeGreaterThan(m2.seq);
+
+        // 空消息或超长消息被拒
+        expect((await call("POST", "/api/chat/global", { text: "   " }, as.alice)).status).toBe(400);
+        expect((await call("POST", "/api/chat/global", { text: "a".repeat(301) }, as.alice)).status).toBe(400);
+
+        // 未登录用户也能看到所有永久记录；支持 limit / before / after
+        const latest2 = (await call("GET", "/api/chat/global?limit=2", undefined, as.nobody)).data as unknown as GlobalChatList;
+        expect(latest2.messages.map((m) => m.text)).toEqual(["来了来了！", "还差 1 人满员自动开局"]);
+        expect(latest2.hasMore).toBe(true);
+
+        const older = (await call("GET", `/api/chat/global?before=${latest2.messages[0].seq}&limit=2`, undefined, as.nobody)).data as unknown as GlobalChatList;
+        expect(older.messages.map((m) => m.text)).toEqual(["大家好，来开船扩吗？"]);
+        expect(older.hasMore).toBe(false);
+
+        const incremental = (await call("GET", `/api/chat/global?after=${m1.seq}`, undefined, as.nobody)).data as unknown as GlobalChatList;
+        expect(incremental.messages.map((m) => m.seq)).toEqual([m2.seq, m3.seq]);
+    });
+
+    it("一键弃局过去只有 AI 玩家的未结束对局：仅弃掉本人单人+AI 对局，多人局与他人对局不受影响", async () => {
+        saveSeats("SOLO1", ["Alice", "电脑 1"]);
+        saveSeats("SOLO2", ["Alice", "电脑 1", "电脑 2"]);
+        saveSeats("DUO01", ["Alice", "Bob"]);
+        saveSeats("BOB01", ["Bob", "电脑 1"]);
+        accounts.claimSeats(alice);
+        accounts.claimSeats(bob);
+
+        expect((await call("POST", "/api/games/abandon-solo-ai", undefined, as.nobody)).status).toBe(401);
+        const res = await call("POST", "/api/games/abandon-solo-ai", undefined, as.alice);
+        expect(res.status).toBe(200);
+        const codes = res.data.codes as string[];
+        expect(codes).toEqual(expect.arrayContaining(["SOLO1", "SOLO2"]));
+        expect(codes).not.toContain("DUO01");
+        expect(codes).not.toContain("BOB01");
+        expect(store.abandonedAt("SOLO1")).not.toBeNull();
+        expect(store.abandonedAt("SOLO2")).not.toBeNull();
+        expect(store.abandonedAt("DUO01")).toBeNull();
+        expect(store.abandonedAt("BOB01")).toBeNull();
+
+        // 再次调用不再重复弃局
+        const again = await call("POST", "/api/games/abandon-solo-ai", undefined, as.alice);
+        expect(again.data).toEqual({ ok: true, count: 0, codes: [] });
     });
 });

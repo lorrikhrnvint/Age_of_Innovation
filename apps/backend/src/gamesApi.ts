@@ -14,7 +14,7 @@ import type { Seat } from "@aoi/engine/aoi";
 import { gameDetail, listGames, type AdminGameSummary } from "./admin.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
-import { isLive, lobbyGames, type LobbyGame } from "./rooms/GameRoom.js";
+import { abandonWaitingRoom, isLive, lobbyGames, lobbyWaitingRooms, myWaitingRooms, type LobbyGame, type LobbyWaitingRoom, type MyWaitingRoom, type WaitingRoomSetup } from "./rooms/GameRoom.js";
 import { store } from "./rooms/store.js";
 
 /** "我的对局"里的一局 */
@@ -34,12 +34,14 @@ export interface MyGame extends AdminGameSummary {
 
 export interface MyGameList {
     games: MyGame[];
+    waiting: MyWaitingRoom[];
 }
 
-export type { LobbyGame };
+export type { LobbyGame, LobbyWaitingRoom, MyWaitingRoom, WaitingRoomSetup };
 
 export interface LobbyList {
     games: LobbyGame[];
+    waiting: LobbyWaitingRoom[];
 }
 
 function fail(res: Response, status: number, error: string) {
@@ -79,7 +81,7 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
             const r = rights(g, who);
             games.push({ ...g, mySeat: r.mine!.seat, hidden: hidden.get(g.code)!, live: r.live, humans: r.humans, canAbandon: r.canAbandon, canDelete: r.canDelete });
         }
-        const body: MyGameList = { games };
+        const body: MyGameList = { games, waiting: myWaitingRooms(who.id) };
         res.json(body);
     });
 
@@ -101,16 +103,47 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         res.json({ ok: true });
     });
 
+    api.post("/api/games/abandon-solo-ai", ...auth, async (_req, res) => {
+        const who = me(res);
+        const myCodes = new Set(store.gamesOf(who.id).map((p) => p.code));
+        const codes: string[] = [];
+        for (const g of (await listGames()).games) {
+            if (!myCodes.has(g.code)) continue;
+            if (g.outcome.status !== "playing" || g.abandonedAt !== null) continue;
+            const humanSeats = g.seats.filter((s) => s.bot !== true);
+            const hasBot = g.seats.some((s) => s.bot === true);
+            if (humanSeats.length === 1 && hasBot && humanSeats[0].accountId === who.id) {
+                store.abandon(g.code, "manual");
+                codes.push(g.code);
+            }
+        }
+        res.json({ ok: true, count: codes.length, codes });
+    });
+
     api.post("/api/games/:code/abandon", ...auth, async (req, res) => {
         const code = String(req.params.code).toUpperCase();
         const game = await find(code);
-        if (game === null) return fail(res, 404, `没有 ${code} 这局`);
+        if (game === null) {
+            if (store.getWaitingRoom(code) !== null) {
+                const out = abandonWaitingRoom(code, me(res));
+                if ("error" in out) return fail(res, out.status, out.error);
+                return res.json({ ok: true });
+            }
+            return fail(res, 404, `没有 ${code} 这局`);
+        }
         const r = rights(game, me(res));
         if (!r.canAbandon) {
             if (game.outcome.status === "ended" || game.abandonedAt !== null) return fail(res, 409, "这一局已经打完了（或者已经弃局了）");
             return fail(res, 403, r.humans > 1 ? "多人局只有房主能弃局" : "你不在这一局里");
         }
-        store.abandon(code);
+        store.abandon(code, "manual");
+        res.json({ ok: true });
+    });
+
+    api.post("/api/waiting/:code/abandon", ...auth, (req, res) => {
+        const code = String(req.params.code).toUpperCase();
+        const out = abandonWaitingRoom(code, me(res));
+        if ("error" in out) return fail(res, out.status, out.error);
         res.json({ ok: true });
     });
 
@@ -127,7 +160,8 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
     });
 
     api.get("/api/lobby", ...auth, (_req, res) => {
-        const body: LobbyList = { games: lobbyGames(me(res)) };
+        const who = me(res);
+        const body: LobbyList = { games: lobbyGames(who), waiting: lobbyWaitingRooms(who) };
         res.json(body);
     });
 

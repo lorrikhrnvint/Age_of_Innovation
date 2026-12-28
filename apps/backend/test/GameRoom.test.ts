@@ -5,7 +5,7 @@ import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, reg
 import { BP_BONUS_TILE, BP_FACTION, BP_PLANNING, buildBpTable, serverAi, type BpData } from "@aoi/bot";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
-import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
+import { GameRoom, MAX_SPECTATORS, ROOM_CLOSED, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, WAITING_TIMEOUT_MS, abandonWaitingRoom, lobbyGames, lobbyWaitingRooms, myWaitingRooms, sweepExpiredWaitingRooms, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
 import { replay } from "../src/rooms/replay.js";
 import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
@@ -1435,6 +1435,8 @@ describe("GameRoom", () => {
 
             const row = lobbyGames(viewer("Erin")).find((g) => g.code === first.room.roomId)!;
             expect(row).toMatchObject({ round: 0, steps: 1, spectators: 1, allowSpectate: true, mine: false });
+            expect(row.options).toMatchObject({ playerCount: 2, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true });
+            expect(row.contractVersion).toBeGreaterThan(0);
             expect(row.players.map((p) => [p.seat, p.nickname, p.bot, p.connected])).toEqual([[0, "Alice", false, true], [1, "Bob", false, true]]);
             expect(row.active).toBe(first.room.state.activeSeat);
             expect(lobbyGames(viewer("Bob")).find((g) => g.code === first.room.roomId)!.mine).toBe(true);
@@ -1442,6 +1444,176 @@ describe("GameRoom", () => {
             // 弃局了的不列
             store.abandon(second.room.roomId);
             expect(codes()).not.toContain(second.room.roomId);
+        });
+
+        it("等待中的对局：默认开放房间，同步人数与开局开关给首页展示；关闭开放房间仅房内与管理员可见；人数上限限制加入与加电脑", async () => {
+            const { room, clients } = await roomWith("HostA", "GuestB");
+            const code = room.roomId;
+
+            // 默认开放房间：其他用户能在 lobbyWaitingRooms 看到
+            expect(room.state.openRoom).toBe(true);
+            const before = lobbyWaitingRooms(viewer("VisitorC")).find((w) => w.code === code);
+            expect(before).toBeDefined();
+            expect(before).toMatchObject({ code, openRoom: true, mine: false });
+            expect(before!.players.map((p) => p.nickname)).toEqual(["HostA", "GuestB"]);
+
+            // 非房主不能改等待设置
+            await expect(clients[1].request("setWaitingSetup", { maxPlayers: 3 })).rejects.toMatchObject({ reason: "not-host" });
+
+            // 房主设置目标人数 2、开启船扩与 DIY@pyc、全摆轮抽逆序
+            await clients[0].request("setWaitingSetup", {
+                openRoom: true,
+                maxPlayers: 2,
+                mapId: "aoi-small",
+                setupMode: "draftAll",
+                reverse: true,
+                ships: true,
+                secondFinalScore: true,
+                diyPyc: true,
+                communityCount: 3,
+            });
+            const synced = lobbyWaitingRooms(viewer("VisitorC")).find((w) => w.code === code)!;
+            expect(synced.maxPlayers).toBe(2);
+            expect(synced.setup).toMatchObject({
+                maxPlayers: 2,
+                mapId: "aoi-small",
+                setupMode: "draftAll",
+                reverse: true,
+                ships: true,
+                secondFinalScore: true,
+                expansion: true,
+                diyPyc: true,
+                communityCount: 3,
+            });
+            expect(JSON.parse(room.state.setupSummary)).toEqual(synced.setup);
+
+            // 目标人数 2 已坐满 2 人：加电脑被拒，新来的 VisitorC 不占座位（落入旁观）
+            await expect(clients[0].request("addBot", { ai: true })).rejects.toMatchObject({ reason: "room-full" });
+            const c = await colyseus.connectTo(room, join("VisitorC"));
+            expect(room.state.players.size).toBe(2);
+            expect(room.state.spectators.has(c.sessionId)).toBe(true);
+            await c.leave();
+
+            // 房主关闭开放房间：路人看不到，房内人和管理员看得到
+            await clients[0].request("setWaitingSetup", { openRoom: false });
+            expect(lobbyWaitingRooms(viewer("VisitorD")).some((w) => w.code === code)).toBe(false);
+            expect(lobbyWaitingRooms(viewer("HostA")).find((w) => w.code === code)).toMatchObject({ openRoom: false, mine: true });
+            expect(lobbyWaitingRooms(viewer("管理员", true)).find((w) => w.code === code)).toMatchObject({ openRoom: false, mine: false });
+
+            // 开局后从等待列表移出，进入正在进行的对局
+            await clients[0].request("start", { setupMode: "sets" });
+            expect(lobbyWaitingRooms(viewer("HostA")).some((w) => w.code === code)).toBe(false);
+            expect(lobbyGames(viewer("HostA")).some((g) => g.code === code)).toBe(true);
+        });
+
+        it("开放房间离开后保留并支持满员自动开局；房主最多同时创建 2 间、加入房间不限；支持主动关闭与 1 周超时自动弃局", async () => {
+            const hostViewer = viewer("LimitHost");
+            const joinerViewer = viewer("JoinerX");
+
+            // 1. 房主建第 1 间房（3 人船扩），选择开放房间离开：房间销毁后仍持久化在等待列表和我的对局中
+            const r1 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h1 = await colyseus.connectTo(r1, join("LimitHost"));
+            const code1 = r1.roomId;
+            await h1.request("setWaitingSetup", {
+                openRoom: true,
+                maxPlayers: 3,
+                mapId: "aoi-base",
+                setupMode: "draft",
+                ships: true,
+                secondFinalScore: true,
+            });
+            expect(await h1.request("leaveOpen")).toEqual({ ok: true, started: false });
+            await h1.leave();
+            await waitUntilGone(code1);
+
+            const listed1 = lobbyWaitingRooms(joinerViewer).find((w) => w.code === code1)!;
+            expect(listed1).toBeDefined();
+            expect(listed1).toMatchObject({ code: code1, maxPlayers: 3, openRoom: true, mine: false, isHost: false });
+            expect(Date.parse(listed1.expiresAt) - Date.parse(listed1.createdAt)).toBe(WAITING_TIMEOUT_MS);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code1)).toMatchObject({
+                code: code1, status: "waiting", isHost: true, canAbandon: true,
+            });
+
+            // 2. 房主建第 2 间房并开放离开：允许
+            const r2 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h2 = await colyseus.connectTo(r2, join("LimitHost"));
+            const code2 = r2.roomId;
+            await h2.request("setWaitingSetup", { openRoom: true, maxPlayers: 4 });
+            await h2.request("leaveOpen");
+            await h2.leave();
+            await waitUntilGone(code2);
+
+            // 3. 房主尝试建第 3 间房：被 host-room-limit 拒绝
+            await expect(colyseus.createRoom("game", { session: sessionOf("LimitHost") })).rejects.toThrow("host-room-limit");
+
+            // 4. 其他用户（以及另一个房主）可以无限加入多个开放房间（这里让 UnlimitedJoiner 连续加入 3 个不同房间并保留座位）
+            const rOther = await colyseus.createRoom("game", { session: sessionOf("OtherHost") });
+            const hOther = await colyseus.connectTo(rOther, join("OtherHost"));
+            const code3 = rOther.roomId;
+            await hOther.request("setWaitingSetup", { openRoom: true, maxPlayers: 4 });
+            await hOther.request("leaveOpen");
+            await hOther.leave();
+            await waitUntilGone(code3);
+
+            for (const c of [code1, code2, code3]) {
+                const cli = await colyseus.sdk.create("game", { ...join("JoinerX"), resume: c });
+                await cli.request("leaveOpen");
+                await cli.leave();
+                await waitUntilGone(c);
+            }
+            const joinedCodes = myWaitingRooms(joinerViewer.id).filter((w) => w.status === "waiting").map((w) => w.code);
+            expect(joinedCodes).toEqual(expect.arrayContaining([code1, code2, code3]));
+
+            // 5. 第 3 位玩家加入 code1（达到 maxPlayers=3）：即使房主离线也自动开局，并套用房主保存的船扩设置
+            const third = await colyseus.sdk.create("game", { ...join("ThirdPlayer"), resume: code1 });
+            const live1 = colyseus.getRoomById<GameRoom>(code1);
+            expect(live1.state.phase).toBe("playing");
+            const synced = await third.request("sync");
+            expect(synced.state!.options).toMatchObject({ playerCount: 3, ships: true, expansion: true, secondFinalScore: true });
+            expect(lobbyWaitingRooms(joinerViewer).some((w) => w.code === code1)).toBe(false);
+            await third.leave();
+
+            // 6. code1 开局后释放了一个房主名额，LimitHost 可以再建新房并测试主动关闭（closeRoom → manual）
+            const r4 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h4 = await colyseus.connectTo(r4, join("LimitHost"));
+            const code4 = r4.roomId;
+            const closedCode = new Promise<number>((resolve) => h4.onLeave((code) => resolve(code)));
+            await h4.request("closeRoom");
+            expect(await closedCode).toBe(ROOM_CLOSED);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code4)).toMatchObject({
+                code: code4, status: "abandoned", abandonReason: "manual", canAbandon: false,
+            });
+
+            // 7. 模拟超过 1 周未凑满：sweepExpiredWaitingRooms 自动把 code2 和 code3 标为 timeout 弃局
+            const expired = sweepExpiredWaitingRooms(Date.now() + WAITING_TIMEOUT_MS + 1000);
+            expect(expired).toEqual(expect.arrayContaining([code2, code3]));
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code2)).toMatchObject({
+                code: code2, status: "abandoned", abandonReason: "timeout", canAbandon: false,
+            });
+            expect(lobbyWaitingRooms(joinerViewer).some((w) => w.code === code2)).toBe(false);
+
+            // 8. 主动通过 API 工具 abandonWaitingRoom 弃局权限校验（非房主 403，房主成功）
+            const r5 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h5 = await colyseus.connectTo(r5, join("LimitHost"));
+            const code5 = r5.roomId;
+            expect(abandonWaitingRoom(code5, { id: joinerViewer.id, admin: false })).toMatchObject({ status: 403 });
+            const kicked = new Promise<number>((resolve) => h5.onLeave((code) => resolve(code)));
+            expect(abandonWaitingRoom(code5, { id: hostViewer.id, admin: false })).toEqual({ ok: true });
+            expect(await kicked).toBe(ROOM_CLOSED);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code5)).toMatchObject({
+                code: code5, status: "abandoned", abandonReason: "manual",
+            });
+
+            // 9. 对局进行中关闭房间：多人局仅房主可关，关闭后标为主动弃局并断开所有人
+            const { room: liveRoom, clients: [pHost, pGuest] } = await roomWith("GameHost", "GameGuest");
+            await pHost.request("start", { setupMode: "sets" });
+            const liveCode = liveRoom.roomId;
+            await expect(pGuest.request("closeRoom")).rejects.toMatchObject({ reason: "not-host" });
+            const guestClosed = new Promise<number>((resolve) => pGuest.onLeave((code) => resolve(code)));
+            await pHost.request("closeRoom");
+            expect(await guestClosed).toBe(ROOM_CLOSED);
+            expect(store.abandonedAt(liveCode)).not.toBeNull();
+            expect(store.listGames().find((g) => g.code === liveCode)?.abandonReason).toBe("manual");
         });
     });
 

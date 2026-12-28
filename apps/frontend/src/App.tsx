@@ -7,6 +7,8 @@ import {
 } from "./app/feedbackNews.ts";
 import { setProposalNews, watchProposalNews } from "./app/proposalNews.ts";
 import { FeedbackWidget } from "./app/FeedbackWidget.tsx";
+import { GlobalChatDock } from "./app/GlobalChatDock.tsx";
+import { UpdateAnnouncementDialog } from "./app/UpdateDialogs.tsx";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
 import { MyFeedbackPage } from "./pages/account/MyFeedbackPage.tsx";
 import { FeedbackPage } from "./pages/admin/FeedbackPage.tsx";
@@ -143,7 +145,9 @@ export function App() {
     return (
         <>
             {page}
+            <GlobalChatDock />
             <FeedbackWidget />
+            <UpdateAnnouncementDialog />
         </>
     );
 }

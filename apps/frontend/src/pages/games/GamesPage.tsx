@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { Shell } from "../../app/Shell.tsx";
 import { href, navigate } from "../../app/router.ts";
 import { PHASE_NAME, factionName } from "../../aoi/labels.ts";
-import { abandonGame, deleteGame, hideGame, type AdminGameSummary, type MyGame } from "./api.ts";
+import { abandonGame, abandonSoloAiGames, abandonWaitingRoom, deleteGame, hideGame, type AdminGameSummary, type MyGame, type MyWaitingRoom } from "./api.ts";
 import {
     GAME_RULE_SWITCHES, activeRuleSwitches, ago, humans, loadGames, loadMyGames, localDay, modeKind, modeName,
     ruleSwitchSummary, shortTime, useGameList, useMyGames, winners,
@@ -12,7 +12,8 @@ import {
 } from "./data.ts";
 import { NeedLogin } from "./NeedLogin.tsx";
 import { useAccount } from "../../app/account.ts";
-import { continueGame } from "../../net.ts";
+import { continueGame, joinRoom, useOnline } from "../../net.ts";
+import { abandonReasonLabel, formatCountdown, useNow, waitingModeLine, waitingSwitchTags } from "../../ui/waitingSetup.ts";
 
 // #/games：我的对局（M8-3）。管理员上面多一个切换"所有对局"（就是以前的历史对局列表）。
 // 我的对局每一行后面能继续、隐藏、弃局、删除；上面一块"我的战绩"。
@@ -173,6 +174,10 @@ export function GamesPage() {
         players: new Set(games.flatMap((g) => humans(g).map((s) => s.nickname))).size,
     };
     const mineList = scope === "mine" ? games as MyGame[] : null;
+    const myWaiting: MyWaitingRoom[] = scope === "mine" && myList?.ok ? (myList.data.waiting ?? []) : [];
+    const soloAiCount = mineList === null ? 0 : mineList.filter(
+        (g) => g.outcome.status === "playing" && g.abandonedAt === null && g.humans === 1 && g.seats.some((s) => s.bot === true),
+    ).length;
 
     return (
         <Shell wide>
@@ -194,12 +199,19 @@ export function GamesPage() {
                     </p>
                 </div>
                 <div className="games-head-actions">
+                    {scope === "mine" && soloAiCount > 0 && (
+                        <BulkAbandonSoloAiButton count={soloAiCount} onChanged={reload} />
+                    )}
                     {account.admin && <a className="ui-btn ui-btn-quiet" href={href({ name: "stats" })}>数据统计 →</a>}
                     <button type="button" className="ui-btn" onClick={reload} disabled={loading}>{loading ? "正在读…" : "刷新"}</button>
                 </div>
             </header>
 
             {list && !list.ok && <p className="ui-notice ui-notice-error" role="alert">{list.message}</p>}
+
+            {scope === "mine" && myWaiting.length > 0 && (
+                <MyWaitingRoomsPanel rooms={myWaiting} nickname={account.nickname} onChanged={reload} />
+            )}
 
             {mineList !== null && mineList.length > 0 && <MyRecord games={mineList} />}
 
@@ -530,9 +542,173 @@ function MyRecord({ games }: { games: MyGame[] }) {
     );
 }
 
+/** 我的对局页顶部的「一键弃局纯 AI 对局」按钮与确认弹窗 */
+function BulkAbandonSoloAiButton({ count, onChanged }: { count: number; onChanged: () => void }) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+
+    const run = async () => {
+        if (busy) return;
+        setBusy(true);
+        setError(null);
+        const res = await abandonSoloAiGames();
+        setBusy(false);
+        if (!res.ok) {
+            setError(res.message);
+            return;
+        }
+        dialogRef.current?.close();
+        onChanged();
+    };
+
+    return (
+        <>
+            <button type="button" className="ui-btn" onClick={() => { setError(null); dialogRef.current?.showModal(); }}>
+                一键弃局纯 AI 对局（{count}）
+            </button>
+            <dialog
+                ref={dialogRef}
+                className="site-dialog leave-dialog solo-ai-dialog"
+                aria-labelledby="games-solo-ai-title"
+                onClick={(e) => { if (e.target === e.currentTarget && !busy) e.currentTarget.close(); }}
+            >
+                <span className="ui-kicker">批量弃局</span>
+                <h2 id="games-solo-ai-title">一键弃局所有未结束的纯 AI 对局？</h2>
+                <p className="muted leave-dialog-desc">
+                    将把你名下 <strong className="solo-ai-count">{count}</strong> 局尚未结束且其余玩家均为 AI 电脑的房间全部标为主动弃局（仍可查看回放；多人对局不受影响）。
+                </p>
+                {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
+                <div className="leave-dialog-actions">
+                    <button type="button" className="ui-btn ui-btn-quiet" disabled={busy} onClick={() => dialogRef.current?.close()}>
+                        取消
+                    </button>
+                    <button type="button" className="ui-btn ui-btn-primary solo-ai-confirm" disabled={busy} autoFocus onClick={() => void run()}>
+                        {busy ? "正在弃局…" : `确认一键弃局（${count} 局）`}
+                    </button>
+                </div>
+            </dialog>
+        </>
+    );
+}
+
+/** 我的等待中房间（含作为房主创建的与已加入的、以及已弃局的等待房间，支持在此弃掉房间以释放 2 间房主名额） */
+function MyWaitingRoomsPanel({ rooms, nickname, onChanged }: { rooms: MyWaitingRoom[]; nickname: string; onChanged: () => void }) {
+    const joining = useOnline((s) => s.joining);
+    const currentRoom = useOnline((s) => s.room);
+    const activeRooms = rooms.filter((r) => r.status === "waiting");
+    const hostActive = activeRooms.filter((r) => r.isHost).length;
+    const now = useNow(activeRooms.length > 0);
+    const [confirmCode, setConfirmCode] = useState<string | null>(null);
+    const [busyCode, setBusyCode] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    const doAbandon = async (code: string) => {
+        setBusyCode(code);
+        setError(null);
+        const res = await abandonWaitingRoom(code);
+        setBusyCode(null);
+        setConfirmCode(null);
+        if (!res.ok) setError(res.message);
+        else onChanged();
+    };
+
+    return (
+        <section className="ui-panel ui-pad games-waiting-panel">
+            <div className="games-waiting-head">
+                <h2 className="panel-heading">等待中的房间</h2>
+                <span className="muted games-waiting-quota">
+                    作为房主已开启 <strong className="num">{hostActive} / 2</strong> 个房间（每人最多同时作为房主创建 2 个，可加入无限个房间）
+                </span>
+            </div>
+            {error && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}
+            <ul className="games-waiting-list">
+                {rooms.map((w) => {
+                    const active = w.status === "waiting";
+                    const inThisRoom = currentRoom?.roomId === w.code;
+                    const countdown = active ? formatCountdown(w.expiresAt, now) : null;
+                    const tags = waitingSwitchTags(w.setup);
+                    const confirming = confirmCode === w.code;
+                    return (
+                        <li key={w.code} className={active ? "games-waiting-item" : "games-waiting-item is-abandoned"}>
+                            <div className="games-waiting-main">
+                                <div className="games-waiting-top">
+                                    <b className="games-code">{w.code}</b>
+                                    <span className={w.isHost ? "ui-tag ui-tag-gold" : "ui-tag ui-tag-accent"}>
+                                        {w.isHost ? "房主" : "已加入"}
+                                    </span>
+                                    {active ? (
+                                        <span className="games-status">
+                                            等待中 · {w.players.length}/{w.maxPlayers} 人
+                                        </span>
+                                    ) : (
+                                        <span className="games-status is-abandoned">
+                                            已弃局（{abandonReasonLabel(w.abandonReason)}）
+                                            {w.abandonedAt && ` · ${shortTime(w.abandonedAt)}`}
+                                        </span>
+                                    )}
+                                    <span className="muted">{waitingModeLine(w.setup)}</span>
+                                    {!w.openRoom && active && <span className="ui-tag">未开放</span>}
+                                </div>
+                                <p className="games-waiting-players">
+                                    成员：{w.players.map((p) => p.nickname).join("、")}
+                                </p>
+                                {countdown && (
+                                    <p className="games-waiting-countdown num">超时弃局倒计时：{countdown}</p>
+                                )}
+                                <div className="games-tags">
+                                    {tags.map((t) => (
+                                        <span key={t.key} className={`ui-tag is-${t.group}`} title={t.title}>{t.label}</span>
+                                    ))}
+                                </div>
+                            </div>
+                            {active && (
+                                <div className="games-actions">
+                                    {confirming ? (
+                                        <>
+                                            <span className="games-confirm">关闭后记为主动弃局并释放房主名额</span>
+                                            <button type="button" className="ui-btn ui-btn-sm games-danger" disabled={busyCode === w.code} onClick={() => void doAbandon(w.code)}>
+                                                确定弃局
+                                            </button>
+                                            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={busyCode === w.code} onClick={() => setConfirmCode(null)}>
+                                                取消
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <button
+                                                type="button" className="ui-btn ui-btn-sm ui-btn-primary" disabled={joining}
+                                                onClick={() => (inThisRoom ? navigate({ name: "room", code: w.code }) : void joinRoom(w.code, nickname))}
+                                            >
+                                                进入房间
+                                            </button>
+                                            {w.canAbandon && (
+                                                <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setConfirmCode(w.code)}>
+                                                    弃局关闭
+                                                </button>
+                                            )}
+                                        </>
+                                    )}
+                                </div>
+                            )}
+                        </li>
+                    );
+                })}
+            </ul>
+        </section>
+    );
+}
+
 function Progress({ game: g }: { game: AdminGameSummary }) {
     const o = g.outcome;
     if (o.status === "ended") return <span className="games-status is-ended">打完了</span>;
+    if (g.abandonedAt !== null) {
+        return (
+            <span className="games-status is-abandoned" title={new Date(g.abandonedAt).toLocaleString()}>
+                已弃局（{abandonReasonLabel(g.abandonReason)}）
+            </span>
+        );
+    }
     if (o.status === "broken") {
         return (
             <span className="games-status is-broken" title={`现在的引擎重放到第 ${o.brokenAt} 步不认了：${o.error}`}>

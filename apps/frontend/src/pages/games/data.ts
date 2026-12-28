@@ -89,14 +89,17 @@ export const humans = (g: AdminGameSummary) => g.seats.filter((s) => !s.bot);
 /** 开局方式的大类（筛选用） */
 export type ModeKind = "sets" | "draft" | "draftAll";
 
-export function modeKind(g: AdminGameSummary): ModeKind {
+/** 规则开关和开局方式计算所需的最小字段（AdminGameSummary 和 LobbyGame 都满足） */
+export type RuleInfo = Pick<AdminGameSummary, "options" | "contractVersion">;
+
+export function modeKind(g: Pick<AdminGameSummary, "options">): ModeKind {
     const m = g.options.setupMode;
     if (m.kind === "sets") return "sets";
     return "all" in m && m.all ? "draftAll" : "draft";
 }
 
 /** 开局方式的中文名：固定组合 / 轮抽 / 全摆轮抽，逆序的后面加"·逆序" */
-export function modeName(g: AdminGameSummary): string {
+export function modeName(g: Pick<AdminGameSummary, "options">): string {
     const m = g.options.setupMode;
     if (m.kind === "sets") return "固定组合";
     const base = "all" in m && m.all ? "全摆轮抽" : "轮抽";
@@ -115,11 +118,11 @@ export interface RuleSwitchDef {
     /** 统计页与悬停提示里的完整名 */
     full: string;
     group: "ext" | "diy";
-    isOn: (g: AdminGameSummary) => boolean;
+    isOn: (g: RuleInfo) => boolean;
     /** 标签上可选附带的数量后缀（比如禁用几个、勾选几个） */
-    badge?: (g: AdminGameSummary) => string | null;
+    badge?: (g: RuleInfo) => string | null;
     /** 悬停说明 */
-    detail: (g: AdminGameSummary) => string;
+    detail: (g: RuleInfo) => string;
 }
 
 export const GAME_RULE_SWITCHES: readonly RuleSwitchDef[] = [
@@ -217,12 +220,12 @@ export const GAME_RULE_SWITCHES: readonly RuleSwitchDef[] = [
 ];
 
 /** 这一局开启了的规则开关 */
-export function activeRuleSwitches(g: AdminGameSummary): RuleSwitchDef[] {
+export function activeRuleSwitches(g: RuleInfo): RuleSwitchDef[] {
     return GAME_RULE_SWITCHES.filter((sw) => sw.isOn(g));
 }
 
 /** 这一局全部规则开关的开启/未开概览（供悬停查看） */
-export function ruleSwitchSummary(g: AdminGameSummary): string {
+export function ruleSwitchSummary(g: RuleInfo): string {
     const on = GAME_RULE_SWITCHES.filter((sw) => sw.isOn(g)).map((sw) => sw.full);
     const off = GAME_RULE_SWITCHES.filter((sw) => !sw.isOn(g)).map((sw) => sw.full);
     return [

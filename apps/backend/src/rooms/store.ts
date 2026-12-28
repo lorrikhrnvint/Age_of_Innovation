@@ -14,8 +14,51 @@ import { nameKey } from "../accounts/names.js";
  *   2：M8-2，factions 多一栏 readopt（改过、等再收录），faction_log 多一栏 by_account（谁做的：账户编号）
  *   3：M8-3，新表 game_players（一局里每个真人座位归哪个账户、他隐藏了没有）；games 多两栏 abandoned_at（弃局的时间）、allow_spectate（允许旁观）
  *   4：新表 room_chat（房间聊天）、room_notes（每个账户在房间里仅自己可见的私密笔记）
+ *   5：新表 waiting_rooms（开放/等待中的房间持久化、7 天超时自动弃局、房主同时开房上限）、global_chat（全服全局聊天，记录永久保留）；games 多一栏 abandon_reason（弃局原因：manual / timeout）
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
+
+/** 全服全局聊天里的一条消息（永久保留） */
+export interface GlobalChatEntry {
+    seq: number;
+    sender: string;
+    text: string;
+    /** ISO 时间（UTC） */
+    at: string;
+}
+
+/** 弃局原因：主动弃局 / 超时弃局 */
+export type AbandonReason = "manual" | "timeout";
+
+/** 等待中房间的状态 */
+export type WaitingRoomStatus = "waiting" | "started" | "abandoned";
+
+/** 等待中房间里的一个座位（兼容电脑开关） */
+export interface SavedWaitingSeat extends SavedSeat {
+    freeResources?: boolean;
+    freeTracks?: boolean;
+    strength?: string;
+}
+
+/** 持久化在 SQLite 里的等待中房间 */
+export interface SavedWaitingRoom {
+    code: string;
+    hostAccountId: string;
+    hostNickname: string;
+    openRoom: boolean;
+    allowSpectate: boolean;
+    keptOpen: boolean;
+    maxPlayers: number;
+    seats: SavedWaitingSeat[];
+    setup: Record<string, unknown>;
+    startConfig: Record<string, unknown>;
+    createdAt: string;
+    expiresAt: string;
+    updatedAt: string;
+    status: WaitingRoomStatus;
+    abandonedAt: string | null;
+    abandonReason: AbandonReason | null;
+}
 
 /** 一个房间最多保留多少条聊天 */
 export const ROOM_CHAT_KEEP = 500;
@@ -153,6 +196,8 @@ export interface GameRow {
     lastMoveAt: string | null;
     /** 弃局的时间，UTC；没弃是 null（M8-3） */
     abandonedAt: string | null;
+    /** 弃局原因：主动弃局（manual）/ 超时（timeout）；没弃是 null */
+    abandonReason: AbandonReason | null;
 }
 
 export class GameStore {
@@ -235,7 +280,30 @@ export class GameStore {
             CREATE INDEX IF NOT EXISTS game_players_account ON game_players (account_id);
         `);
         this.ensureColumn("games", "abandoned_at", "TEXT");
+        this.ensureColumn("games", "abandon_reason", "TEXT");
         this.ensureColumn("games", "allow_spectate", "INTEGER NOT NULL DEFAULT 1");
+        // 等待中的房间（房主选择开放房间离开后可跨连接/重启保留，支持 7 天超时弃局与房主开房上限统计）
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS waiting_rooms (
+                code TEXT PRIMARY KEY,
+                host_account_id TEXT NOT NULL,
+                host_nickname TEXT NOT NULL DEFAULT '',
+                open_room INTEGER NOT NULL DEFAULT 1,
+                allow_spectate INTEGER NOT NULL DEFAULT 1,
+                kept_open INTEGER NOT NULL DEFAULT 0,
+                max_players INTEGER NOT NULL DEFAULT 5,
+                seats TEXT NOT NULL,
+                setup TEXT NOT NULL,
+                start_config TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'waiting',
+                abandoned_at TEXT,
+                abandon_reason TEXT
+            );
+            CREATE INDEX IF NOT EXISTS waiting_rooms_host_status ON waiting_rooms (host_account_id, status);
+        `);
         // 房间聊天与仅自己可见的私密笔记
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS room_chat (
@@ -255,6 +323,13 @@ export class GameStore {
                 content TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL DEFAULT (datetime('now')),
                 PRIMARY KEY (code, account_id)
+            );
+            CREATE TABLE IF NOT EXISTS global_chat (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                sender TEXT NOT NULL,
+                account_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
         `);
         // 老对局：每个真人座位补一行（只做一次）。M8-1 以后登录着坐下的，存档里本来就记着账户
@@ -366,9 +441,9 @@ export class GameStore {
         return this.db.prepare("UPDATE game_players SET hidden = ? WHERE code = ? AND account_id = ?").run(hidden ? 1 : 0, code, accountId).changes === 1;
     }
 
-    /** 弃局：没打完的局标成弃局。已经标过不再改时间 */
-    abandon(code: string): void {
-        this.db.prepare("UPDATE games SET abandoned_at = COALESCE(abandoned_at, datetime('now')) WHERE code = ?").run(code);
+    /** 弃局：没打完的局标成弃局。已经标过不再改时间与原因 */
+    abandon(code: string, reason: AbandonReason = "manual"): void {
+        this.db.prepare("UPDATE games SET abandoned_at = COALESCE(abandoned_at, datetime('now')), abandon_reason = COALESCE(abandon_reason, ?) WHERE code = ?").run(reason, code);
     }
 
     /** 弃局的时间（UTC）；没弃是 null */
@@ -438,11 +513,11 @@ export class GameStore {
      */
     listGames(): GameRow[] {
         const rows = this.db.prepare(`
-            SELECT g.code, g.options, g.seats, g.contract_version, g.created_at, g.abandoned_at,
+            SELECT g.code, g.options, g.seats, g.contract_version, g.created_at, g.abandoned_at, g.abandon_reason,
                    COUNT(m.seq) AS steps, MAX(m.created_at) AS last_move_at
             FROM games g LEFT JOIN moves m ON m.code = g.code
             GROUP BY g.code
-        `).all() as { code: string; options: string; seats: string; contract_version: number; created_at: string; abandoned_at: string | null; steps: number; last_move_at: string | null }[];
+        `).all() as { code: string; options: string; seats: string; contract_version: number; created_at: string; abandoned_at: string | null; abandon_reason: string | null; steps: number; last_move_at: string | null }[];
         return rows.map((r) => ({
             code: r.code,
             options: JSON.parse(r.options),
@@ -452,6 +527,7 @@ export class GameStore {
             steps: r.steps,
             lastMoveAt: r.last_move_at,
             abandonedAt: r.abandoned_at,
+            abandonReason: (r.abandon_reason as AbandonReason | null) ?? (r.abandoned_at !== null ? "manual" : null),
         }));
     }
 
@@ -464,6 +540,145 @@ export class GameStore {
     /** 这个房间码有没有存档 */
     has(code: string): boolean {
         return this.db.prepare("SELECT 1 FROM games WHERE code = ?").get(code) !== undefined;
+    }
+
+    /** 这个房间码是否已被已开局存档或等待中房间占用 */
+    hasAny(code: string): boolean {
+        return this.has(code) || this.db.prepare("SELECT 1 FROM waiting_rooms WHERE code = ?").get(code) !== undefined;
+    }
+
+    // ---------- 等待中的房间 ----------
+
+    private waitingRow(row: WaitingRoomRow): SavedWaitingRoom {
+        return {
+            code: row.code,
+            hostAccountId: row.host_account_id,
+            hostNickname: row.host_nickname,
+            openRoom: row.open_room !== 0,
+            allowSpectate: row.allow_spectate !== 0,
+            keptOpen: row.kept_open !== 0,
+            maxPlayers: row.max_players,
+            seats: JSON.parse(row.seats) as SavedWaitingSeat[],
+            setup: JSON.parse(row.setup) as Record<string, unknown>,
+            startConfig: JSON.parse(row.start_config) as Record<string, unknown>,
+            createdAt: row.created_at,
+            expiresAt: row.expires_at,
+            updatedAt: row.updated_at,
+            status: row.status as WaitingRoomStatus,
+            abandonedAt: row.abandoned_at,
+            abandonReason: row.abandon_reason as AbandonReason | null,
+        };
+    }
+
+    /** 新增或更新一间等待中的房间（仅更新仍在 waiting 状态的房间） */
+    upsertWaitingRoom(room: Omit<SavedWaitingRoom, "status" | "abandonedAt" | "abandonReason">): void {
+        this.db.prepare(`
+            INSERT INTO waiting_rooms (
+                code, host_account_id, host_nickname, open_room, allow_spectate, kept_open,
+                max_players, seats, setup, start_config, created_at, expires_at, updated_at, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting')
+            ON CONFLICT(code) DO UPDATE SET
+                host_account_id = excluded.host_account_id,
+                host_nickname = excluded.host_nickname,
+                open_room = excluded.open_room,
+                allow_spectate = excluded.allow_spectate,
+                kept_open = excluded.kept_open,
+                max_players = excluded.max_players,
+                seats = excluded.seats,
+                setup = excluded.setup,
+                start_config = excluded.start_config,
+                expires_at = excluded.expires_at,
+                updated_at = excluded.updated_at
+            WHERE waiting_rooms.status = 'waiting'
+        `).run(
+            room.code,
+            room.hostAccountId,
+            room.hostNickname,
+            room.openRoom ? 1 : 0,
+            room.allowSpectate ? 1 : 0,
+            room.keptOpen ? 1 : 0,
+            room.maxPlayers,
+            JSON.stringify(room.seats),
+            JSON.stringify(room.setup),
+            JSON.stringify(room.startConfig),
+            room.createdAt,
+            room.expiresAt,
+            room.updatedAt,
+        );
+    }
+
+    getWaitingRoom(code: string): SavedWaitingRoom | null {
+        const row = this.db.prepare("SELECT * FROM waiting_rooms WHERE code = ?").get(code) as WaitingRoomRow | undefined;
+        return row === undefined ? null : this.waitingRow(row);
+    }
+
+    listWaitingRooms(status?: WaitingRoomStatus): SavedWaitingRoom[] {
+        const rows = (status === undefined
+            ? this.db.prepare("SELECT * FROM waiting_rooms ORDER BY updated_at DESC").all()
+            : this.db.prepare("SELECT * FROM waiting_rooms WHERE status = ? ORDER BY updated_at DESC").all(status)) as unknown as WaitingRoomRow[];
+        return rows.map((r) => this.waitingRow(r));
+    }
+
+    /** 查询某账户作为房主或已入座成员参与的等待中/已弃局等待房间 */
+    listWaitingRoomsByAccount(accountId: string): SavedWaitingRoom[] {
+        const rows = this.db.prepare("SELECT * FROM waiting_rooms WHERE status IN ('waiting', 'abandoned') ORDER BY updated_at DESC").all() as unknown as WaitingRoomRow[];
+        return rows
+            .map((r) => this.waitingRow(r))
+            .filter((r) => r.hostAccountId === accountId || r.seats.some((s) => s.bot !== true && s.accountId === accountId));
+    }
+
+    /** 某账户当前作为房主正在等待中的房间数量（用于限制每人最多同时作为房主创建 2 个房间） */
+    countHostActiveWaiting(accountId: string): number {
+        const row = this.db.prepare("SELECT COUNT(*) AS n FROM waiting_rooms WHERE host_account_id = ? AND status = 'waiting'").get(accountId) as { n: number };
+        return row.n;
+    }
+
+    /** 房间已开局：把等待记录标成 started */
+    markWaitingStarted(code: string, nowIso = new Date().toISOString()): void {
+        this.db.prepare("UPDATE waiting_rooms SET status = 'started', updated_at = ? WHERE code = ? AND status = 'waiting'").run(nowIso, code);
+    }
+
+    /** 弃掉一间等待中的房间（主动弃局 / 超时） */
+    abandonWaitingRoom(code: string, reason: AbandonReason = "manual", nowIso = new Date().toISOString()): boolean {
+        return this.db.prepare(`
+            UPDATE waiting_rooms
+            SET status = 'abandoned',
+                abandoned_at = COALESCE(abandoned_at, ?),
+                abandon_reason = COALESCE(abandon_reason, ?),
+                updated_at = ?
+            WHERE code = ? AND status = 'waiting'
+        `).run(nowIso, reason, nowIso, code).changes === 1;
+    }
+
+    /** 删除未开局且未明确保留的等待房间记录 */
+    deleteWaitingRoom(code: string): boolean {
+        return this.atomic(() => {
+            const changes = this.db.prepare("DELETE FROM waiting_rooms WHERE code = ? AND status = 'waiting'").run(code).changes;
+            if (changes === 1 && !this.has(code)) {
+                this.db.prepare("DELETE FROM room_chat WHERE code = ?").run(code);
+                this.db.prepare("DELETE FROM room_notes WHERE code = ?").run(code);
+            }
+            return changes === 1;
+        });
+    }
+
+    /** 扫描并自动弃掉所有已超过 1 周未开局的等待房间，返回本次超时的房间码列表 */
+    expireStaleWaitingRooms(nowMs = Date.now()): string[] {
+        const nowIso = new Date(nowMs).toISOString();
+        return this.atomic(() => {
+            const due = this.db.prepare("SELECT code FROM waiting_rooms WHERE status = 'waiting' AND expires_at <= ?").all(nowIso) as { code: string }[];
+            for (const { code } of due) {
+                this.db.prepare(`
+                    UPDATE waiting_rooms
+                    SET status = 'abandoned',
+                        abandoned_at = COALESCE(abandoned_at, ?),
+                        abandon_reason = COALESCE(abandon_reason, 'timeout'),
+                        updated_at = ?
+                    WHERE code = ? AND status = 'waiting'
+                `).run(nowIso, nowIso, code);
+            }
+            return due.map((d) => d.code);
+        });
     }
 
     /** 读出一局；没有存档是 null */
@@ -789,6 +1004,57 @@ export class GameStore {
             ON CONFLICT(code, account_id) DO UPDATE SET content = excluded.content, updated_at = datetime('now')
         `).run(code, accountId, content);
     }
+
+    // ---------- 全服全局聊天（所有用户可见，记录永久保留） ----------
+
+    /** 写入一条全服聊天消息（永久保留，不做裁剪删除） */
+    appendGlobalChat(accountId: string, sender: string, text: string, at = new Date().toISOString()): GlobalChatEntry {
+        const result = this.db
+            .prepare("INSERT INTO global_chat (sender, account_id, text, created_at) VALUES (?, ?, ?, ?)")
+            .run(sender, accountId, text, at);
+        return { seq: Number(result.lastInsertRowid), sender, text, at };
+    }
+
+    /**
+     * 读取全服全局聊天记录（按 seq 从早到晚返回）：
+     * - after：拉取 seq > after 的增量新消息
+     * - before：拉取 seq < before 的历史消息（翻页查看更早记录）
+     * - 都不传：拉取最新的 limit 条消息
+     */
+    listGlobalChat(opts?: { after?: number; before?: number; limit?: number }): { messages: GlobalChatEntry[]; hasMore: boolean } {
+        const limit = Math.max(1, Math.min(200, Math.floor(opts?.limit ?? 80)));
+        const toEntry = (r: { seq: number; sender: string; text: string; created_at: string }): GlobalChatEntry => ({
+            seq: r.seq,
+            sender: r.sender,
+            text: r.text,
+            at: r.created_at.includes("T") ? r.created_at : `${r.created_at.replace(" ", "T")}Z`,
+        });
+        if (opts?.after !== undefined && Number.isFinite(opts.after)) {
+            const rows = this.db
+                .prepare("SELECT seq, sender, text, created_at FROM global_chat WHERE seq > ? ORDER BY seq ASC LIMIT ?")
+                .all(Math.floor(opts.after), limit + 1) as { seq: number; sender: string; text: string; created_at: string }[];
+            return {
+                messages: rows.slice(0, limit).map(toEntry),
+                hasMore: rows.length > limit,
+            };
+        }
+        if (opts?.before !== undefined && Number.isFinite(opts.before)) {
+            const rows = this.db
+                .prepare("SELECT seq, sender, text, created_at FROM global_chat WHERE seq < ? ORDER BY seq DESC LIMIT ?")
+                .all(Math.floor(opts.before), limit + 1) as { seq: number; sender: string; text: string; created_at: string }[];
+            return {
+                messages: rows.slice(0, limit).reverse().map(toEntry),
+                hasMore: rows.length > limit,
+            };
+        }
+        const rows = this.db
+            .prepare("SELECT seq, sender, text, created_at FROM global_chat ORDER BY seq DESC LIMIT ?")
+            .all(limit + 1) as { seq: number; sender: string; text: string; created_at: string }[];
+        return {
+            messages: rows.slice(0, limit).reverse().map(toEntry),
+            hasMore: rows.length > limit,
+        };
+    }
 }
 
 /** faction_log 表里的一行 */
@@ -818,6 +1084,25 @@ interface PlayerRow {
 const toPlayer = (r: PlayerRow): GamePlayer => ({
     code: r.code, seat: r.seat, nickname: r.nickname, accountId: r.account_id, how: r.how as GamePlayer["how"], hidden: r.hidden === 1,
 });
+
+interface WaitingRoomRow {
+    code: string;
+    host_account_id: string;
+    host_nickname: string;
+    open_room: number;
+    allow_spectate: number;
+    kept_open: number;
+    max_players: number;
+    seats: string;
+    setup: string;
+    start_config: string;
+    created_at: string;
+    expires_at: string;
+    updated_at: string;
+    status: string;
+    abandoned_at: string | null;
+    abandon_reason: string | null;
+}
 
 interface FactionRow {
     id: string;

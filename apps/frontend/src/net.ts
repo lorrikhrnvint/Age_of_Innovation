@@ -65,6 +65,8 @@ const SEAT_TAKEN = 4100;
 const SPECTATE_OFF = 4101;
 /** 座位上的人都离开了，旁观的人被请出去（房间跟着就关了）。和服务器 GameRoom.ts 里的 ROOM_EMPTY 是同一个数 */
 const ROOM_EMPTY = 4102;
+/** 房主关闭了等待中的房间（或 1 周超时自动弃局）。和服务器 GameRoom.ts 里的 ROOM_CLOSED 是同一个数 */
+const ROOM_CLOSED = 4103;
 /** 被意外断开以后，最多自动重试多久 */
 const REJOIN_FOR_MS = 2 * 60 * 1000;
 
@@ -205,6 +207,83 @@ export async function spectateRoom(code: string) {
 /** 房主开、关旁观（M8-4）：开局前、开局后都能改。关掉时正在看的人被请出去（管理员除外） */
 export async function setSpectate(allow: boolean) {
     await request((room) => room.request("setSpectate", { allow }));
+}
+
+/** 房主在等待开局时同步开放房间、人数与完整开局设置（首页「等待中的对局」实时展示 + 满员自动开局） */
+export async function setWaitingSetup(patch: {
+    openRoom?: boolean;
+    maxPlayers?: number;
+    mapId?: "aoi-base" | "aoi-small";
+    setupMode?: StartMode;
+    reverse?: boolean;
+    ships?: boolean;
+    secondFinalScore?: boolean;
+    expansion?: boolean;
+    diyBalance?: boolean;
+    diyPyc?: boolean;
+    diyPicks?: Partial<Record<OfficialFactionId, "luorui" | "pyc">>;
+    botSpeed?: BotSpeed;
+    communityFactions?: string[];
+    communityPalaces?: number[];
+    excludedFactions?: OfficialFactionId[];
+    allowSpectate?: boolean;
+    excludedCount?: number;
+    communityCount?: number;
+    diyPalacesCount?: number;
+}) {
+    const { room, reconnecting } = get();
+    if (!room || reconnecting) return;
+    try {
+        await room.request("setWaitingSetup", patch);
+    } catch { /* 同步预览失败不打断界面操作 */ }
+}
+
+/** 主动关闭当前房间（等待中或进行中均可）：标记为主动弃局并关闭房间 */
+export async function closeWaitingRoom(): Promise<boolean> {
+    const { room, reconnecting } = get();
+    if (!room) return true;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    try {
+        await room.request("closeRoom");
+    } catch (e) {
+        set({ error: requestErrorText(e) });
+        return false;
+    }
+    forget(room.roomId);
+    stopRejoin();
+    currentSeat = null;
+    outOfRoom(null);
+    void room.leave();
+    return true;
+}
+
+/** 对局中关闭房间（标记为主动弃局并关闭房间） */
+export const closeGameRoom = closeWaitingRoom;
+
+/** 离开等待房间但保留座位：房主选"开放房间等待玩家加入"或非房主选"保留座位等待开局" */
+export async function leaveRoomKeepOpen(): Promise<boolean> {
+    const { room, reconnecting } = get();
+    if (!room) return true;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    try {
+        await room.request("leaveOpen");
+    } catch (e) {
+        set({ error: requestErrorText(e) });
+        return false;
+    }
+    // 座位保留在服务器上，但当前标签页不再自动重连回这间房
+    writeJSON(sessionStorage, CURRENT_KEY, null);
+    stopRejoin();
+    currentSeat = null;
+    outOfRoom(null);
+    void room.leave();
+    return true;
 }
 
 /**
@@ -372,10 +451,17 @@ function attach(room: GameRoom, seat: SavedSeat) {
                 : "这个座位在别的窗口打开了，这里就断开了。要在这个窗口继续，点下面的\"回到房间\"");
             return;
         }
-        if (code === SPECTATE_OFF || code === ROOM_EMPTY) {
-            writeJSON(sessionStorage, CURRENT_KEY, null);
+        if (code === SPECTATE_OFF || code === ROOM_EMPTY || code === ROOM_CLOSED) {
+            if (code === ROOM_CLOSED) forget(room.roomId);
+            else writeJSON(sessionStorage, CURRENT_KEY, null);
             currentSeat = null;
-            outOfRoom(code === SPECTATE_OFF ? SPECTATE_OFF_TEXT : "座位上的人都离开了，这一局现在没有人在打。等他们回来再来看；打到哪了可以看回放");
+            outOfRoom(
+                code === SPECTATE_OFF
+                    ? SPECTATE_OFF_TEXT
+                    : code === ROOM_CLOSED
+                        ? "房间已关闭（房主主动弃局或等待超时）"
+                        : "座位上的人都离开了，这一局现在没有人在打。等他们回来再来看；打到哪了可以看回放",
+            );
             return;
         }
         // 意外断开（服务器重启了、断线太久……）：页面先照旧显示，自己隔一会儿试一次
@@ -415,7 +501,7 @@ async function autoRejoin(seat: SavedSeat) {
             const message = errorMessage(e);
             // 这几种再试也没用。旁观的"房间没开着"除外：可能是服务器刚重启，等座位上的人把房间建回来
             // （他们的网页要先自己试着重连一阵，大约一分钟以后才会把房间建回来）
-            const final = ["not-found", "game-started", "room-full", "name-registered", "login-required", "not-your-seat", "no-spectate", "spectators-full"];
+            const final = ["not-found", "game-started", "room-full", "name-registered", "login-required", "not-your-seat", "no-spectate", "spectators-full", "room-closed", "room-expired", "host-room-limit"];
             if (!seat.spectate) final.push("not-live");
             if (final.some((reason) => message.includes(reason))) {
                 if (message.includes("not-found")) forget(seat.code);
@@ -728,6 +814,7 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "nn-4p-base-only": "NN-Base 电脑仅支持 2～4 人局：请保持 2～4 个座位（或换成 AI+）",
     "room-full": "房间满了（最多 5 人）",
     "already-started": "游戏已经开始了",
+    "already-ended": "这局游戏已经结束了",
     "need-2-players": "至少要 2 个人才能开始",
     "not-started": "游戏还没开始",
     "not-seated": "你不在座位上（旁观的人只能看）",
@@ -759,6 +846,9 @@ export const NO_SPECTATE_TEXT = "这一局房主没开旁观，不在座位上�
 export const SPECTATE_OFF_TEXT = "房主关了旁观，这里就断开了";
 
 function joinErrorText(message: string): string {
+    if (message.includes("host-room-limit")) return "最多作为房主同时创建 2 个房间，需要在「我的对局」中弃掉需要关闭的对局";
+    if (message.includes("room-expired")) return "这间等待中的房间超过 1 周未凑满人数，已自动超时弃局";
+    if (message.includes("room-closed")) return "这间等待中的房间已被房主关闭";
     if (message.includes("game-started")) return "这一局已经开始了，新的人进不来。如果你原来就在这一局里，点下面的\"回到房间\"";
     if (message.includes("no-spectate")) return NO_SPECTATE_TEXT;
     if (message.includes("spectators-full")) return "这一局旁观的人满了（最多 20 人），过一会儿再来";

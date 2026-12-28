@@ -5,38 +5,43 @@ import { Shell } from "../app/Shell.tsx";
 import { requireName } from "../app/profile.ts";
 import { href, navigate } from "../app/router.ts";
 import { assetUrl } from "../aoi/assets.ts";
-import { clearError, continueGame, createRoom, joinRoom, recentSeats, rejoinRoom, spectateRoom, useOnline, type SavedSeat } from "../net.ts";
-import { requireLogin, useAccount } from "../app/account.ts";
-import { loadMyGames, useMyGames } from "./games/data.ts";
-import { fetchLobby, type LobbyGame, type MyGame } from "./games/api.ts";
+import { clearError, continueGame, createRoom, joinRoom, spectateRoom, useOnline } from "../net.ts";
+import { openAccountDialog, requireLogin, useAccount } from "../app/account.ts";
+import { abandonWaitingRoom, fetchLobby, type LobbyGame, type LobbyWaitingRoom, type MyGame, type MyWaitingRoom } from "./games/api.ts";
+import { activeRuleSwitches, loadMyGames, modeName, ruleSwitchSummary, useMyGames } from "./games/data.ts";
 import { factionName, learnFactionName } from "../aoi/labels.ts";
-import { UPDATES } from "./updates.ts";
+import { formatCountdown, useNow, waitingModeLine, waitingSwitchTags } from "../ui/waitingSetup.ts";
+import { PastUpdatesDialog, UpdateAnnouncementDialog } from "../app/UpdateDialogs.tsx";
 // 二维码图片走 Vite 打包（不放 public/）：打包时重新写出一份带哈希的文件，换了图浏览器也不会用旧缓存
 import qqGroupQr from "./qq-group.png";
 
 /**
  * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群与 GitHub，右边"开一个房间"的框（创建、房间码加入、我的对局）；
- * 下面左边是最近一天的更新，右边是回到房间、正在进行的对局（M8-4，登录了才有，能点进去旁观）。
- * 手机上一列：标题、测试群、开房间的框、回到房间、正在进行的对局、更新
+ * 下面是三个板块：「我的对局」（作为房主创建的房间与已加入的房间、进行中对局）、「等待中的对局」（展示开放房间的开局设置、人数与超时倒计时，可直接加入）、
+ * 「正在进行中的对局」（展示允许旁观的对局及房间开局设置信息）。
  */
 export function HomePage() {
     const joining = useOnline((s) => s.joining);
     const error = useOnline((s) => s.error);
     const account = useAccount((s) => s.account);
-    const myList = useMyGames((s) => s.list);
-    // 登录了（M8-3）："回到房间"从服务器拿我没打完的局，换设备也看得到；没登录照旧看这个浏览器记着的
-    useEffect(() => { if (account !== null) void loadMyGames(); }, [account?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
-    const mine = account !== null && myList?.ok === true
-        ? myList.data.games
-            .filter((g) => g.outcome.status === "playing" && g.abandonedAt === null && !g.hidden)
-            .sort((a, b) => (b.lastMoveAt ?? b.createdAt).localeCompare(a.lastMoveAt ?? a.createdAt))
-            .slice(0, 5)
-        : null;
-    const recent = account === null ? recentSeats() : [];
-    const hasRecent = mine !== null ? mine.length > 0 : recent.length > 0;
-    // 正在进行的对局（M8-4）：自己坐着的局不列在这里（它在"回到房间"里）
-    const live = useLobby(account?.id ?? null).filter((g) => !g.mine);
-    const hasSide = hasRecent || live.length > 0;
+    const { lobby, reload: reloadLobby } = useLobby(account?.id ?? null);
+    const myGamesRes = useMyGames((s) => s.list);
+    useEffect(() => {
+        if (account !== null) void loadMyGames();
+    }, [account?.id]);
+    const waiting = lobby.waiting;
+    const live = lobby.games;
+    const myWaiting = myGamesRes?.ok ? (myGamesRes.data.waiting ?? []).filter((w) => w.status === "waiting") : [];
+    const myActiveGames = myGamesRes?.ok
+        ? myGamesRes.data.games.filter((g) => !g.hidden && g.outcome.status === "playing" && g.abandonedAt === null)
+        : [];
+    const needTicker = waiting.length > 0 || myWaiting.length > 0;
+    const now = useNow(needTicker);
+
+    const refreshAll = () => {
+        void reloadLobby();
+        if (account !== null) void loadMyGames();
+    };
 
     return (
         <Shell bleed>
@@ -94,14 +99,10 @@ export function HomePage() {
                     </div>
                 </section>
 
-                <div className={hasSide ? "home-lower" : "home-lower home-lower-single"}>
-                    {hasSide && (
-                        <div className="home-side">
-                            {mine !== null ? mine.length > 0 && <MyRecentRooms games={mine} /> : recent.length > 0 && <RecentRooms seats={recent} />}
-                            {live.length > 0 && <LiveGames games={live} />}
-                        </div>
-                    )}
-                    <Updates />
+                <div className="home-lower">
+                    <WaitingGames rooms={waiting} loggedIn={account !== null} now={now} />
+                    <LiveGames games={live} loggedIn={account !== null} />
+                    <HomeMyGames waiting={myWaiting} games={myActiveGames} loggedIn={account !== null} now={now} onChanged={refreshAll} />
                 </div>
 
                 <Filing />
@@ -189,78 +190,27 @@ function JoinByCode({ disabled }: { disabled: boolean }) {
     );
 }
 
-// ---------- 回到房间 ----------
-
-function RecentRooms({ seats }: { seats: SavedSeat[] }) {
-    const joining = useOnline((s) => s.joining);
-    const room = useOnline((s) => s.room);
-    const rejoin = (seat: SavedSeat) => {
-        // 已经连着这个房间（比如开局前出来翻了翻图鉴）：直接回去
-        if (room?.roomId === seat.code) navigate({ name: "room", code: seat.code });
-        else void rejoinRoom(seat);
-    };
-    return (
-        <section className="home-block home-recent" aria-labelledby="home-recent-title">
-            <h2 id="home-recent-title" className="home-heading">回到房间</h2>
-            <ul className="home-rows">
-                {seats.map((seat) => (
-                    <li key={seat.code}>
-                        <b className="home-code">{seat.code}</b>
-                        <span>{seat.nickname}{room?.roomId === seat.code && <em>连着</em>}</span>
-                        <button type="button" className="ui-btn ui-btn-sm" disabled={joining} onClick={() => rejoin(seat)}>回到房间</button>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-/** 登录了：我没打完的局（服务器上的，最近的 5 局）。"轮到你"的标出来 */
-function MyRecentRooms({ games }: { games: MyGame[] }) {
-    const joining = useOnline((s) => s.joining);
-    const room = useOnline((s) => s.room);
-    return (
-        <section className="home-block home-recent" aria-labelledby="home-recent-title">
-            <h2 id="home-recent-title" className="home-heading">回到房间 <a className="home-heading-link" href={href({ name: "games" })}>我的对局 →</a></h2>
-            <ul className="home-rows">
-                {games.map((g) => {
-                    const others = g.seats.filter((s) => s.seat !== g.mySeat).map((s) => s.nickname).join("、");
-                    return (
-                        <li key={g.code}>
-                            <b className="home-code">{g.code}</b>
-                            <span>
-                                {g.outcome.round === 0 ? "开局设置" : `第 ${g.outcome.round} 轮`}{others && ` · 和${others}`}
-                                {g.outcome.active === g.mySeat && <em>轮到你</em>}
-                                {room?.roomId === g.code && <em>连着</em>}
-                            </span>
-                            <button
-                                type="button" className="ui-btn ui-btn-sm" disabled={joining}
-                                onClick={() => (room?.roomId === g.code ? navigate({ name: "room", code: g.code }) : void continueGame(g.code))}
-                            >
-                                回到房间
-                            </button>
-                        </li>
-                    );
-                })}
-            </ul>
-        </section>
-    );
-}
-
-// ---------- 正在进行的对局（M8-4） ----------
+// ---------- 等待中的对局 & 正在进行的对局 ----------
 
 /** 多久问一次服务器 */
 const LOBBY_EVERY_MS = 10_000;
 
 /**
- * 现在开着、正在打的对局：登录了才问（accountId 是 null 就不问），每 10 秒问一次；页面切到后台时不问，切回来马上问一次。
- * 不让旁观的局服务器只发给管理员和座位上的人
+ * 现在开着的房间（等待中的开放房间 + 正在打的对局）：登录了才问，每 10 秒问一次；页面切到后台时不问，切回来马上问一次。
+ * 不开放 / 不让旁观的房间服务器只发给管理员和座位上的人
  */
-function useLobby(accountId: string | null): LobbyGame[] {
-    const [games, setGames] = useState<LobbyGame[]>([]);
+function useLobby(accountId: string | null): { lobby: { games: LobbyGame[]; waiting: LobbyWaitingRoom[] }; reload: () => Promise<void> } {
+    const [lobby, setLobby] = useState<{ games: LobbyGame[]; waiting: LobbyWaitingRoom[] }>({ games: [], waiting: [] });
+    const reload = async () => {
+        if (accountId === null) return;
+        const fetched = await fetchLobby();
+        if (!fetched.ok) return;
+        for (const g of fetched.data.games) for (const p of g.players) learnFactionName(p.faction, p.factionName);
+        setLobby({ games: fetched.data.games, waiting: fetched.data.waiting ?? [] });
+    };
     useEffect(() => {
         if (accountId === null) {
-            setGames([]);
+            setLobby({ games: [], waiting: [] });
             return;
         }
         let alive = true;
@@ -269,7 +219,7 @@ function useLobby(accountId: string | null): LobbyGame[] {
             const fetched = await fetchLobby();
             if (!alive || !fetched.ok) return;
             for (const g of fetched.data.games) for (const p of g.players) learnFactionName(p.faction, p.factionName);
-            setGames(fetched.data.games);
+            setLobby({ games: fetched.data.games, waiting: fetched.data.waiting ?? [] });
         };
         void load();
         const timer = setInterval(() => void load(), LOBBY_EVERY_MS);
@@ -280,7 +230,333 @@ function useLobby(accountId: string | null): LobbyGame[] {
             document.removeEventListener("visibilitychange", load);
         };
     }, [accountId]);
-    return games;
+    return { lobby, reload };
+}
+
+/** 首页「我的对局」每页最多展示几局 */
+const MY_GAMES_PAGE_SIZE = 5;
+
+/** 等待中房间的座位条：已入座玩家 + 缺少人数对应个数的虚线圆圈加号空位 */
+function WaitingSeatSlots({
+    players,
+    maxPlayers,
+    onJoinEmpty,
+    disabled,
+}: {
+    players: LobbyWaitingRoom["players"];
+    maxPlayers: number;
+    onJoinEmpty?: () => void;
+    disabled?: boolean;
+}) {
+    const emptyCount = Math.max(0, maxPlayers - players.length);
+    return (
+        <div className="home-seat-slots" aria-label={`已入座 ${players.length} 人，还差 ${emptyCount} 人`}>
+            {players.map((p) => (
+                <span key={p.seat} className={p.bot ? "home-seat-pill is-bot" : "home-seat-pill"}>
+                    {p.nickname}
+                </span>
+            ))}
+            {Array.from({ length: emptyCount }, (_, idx) => (
+                onJoinEmpty ? (
+                    <button
+                        key={`empty-${idx}`}
+                        type="button"
+                        className="home-seat-empty is-clickable"
+                        disabled={disabled}
+                        title="点击加入该空位"
+                        aria-label="加入空位"
+                        onClick={onJoinEmpty}
+                    >
+                        +
+                    </button>
+                ) : (
+                    <span key={`empty-${idx}`} className="home-seat-empty" title="等待玩家加入" aria-hidden>
+                        +
+                    </span>
+                )
+            ))}
+        </div>
+    );
+}
+
+/** 首页卡片第一行展示的规则开关纯文本列表（去掉默认常开的强化包），用 · 分隔 */
+function gameSwitchLabels(g: Pick<MyGame | LobbyGame, "options" | "contractVersion">): string[] {
+    const list = activeRuleSwitches(g)
+        .filter((sw) => sw.key !== "enhanced")
+        .map((sw) => {
+            const extra = sw.badge?.(g);
+            return extra ? `${sw.label} ${extra}` : sw.label;
+        });
+    return list.length > 0 ? list : ["官方基础"];
+}
+
+/** 首页「我的对局」：展示作为房主创建的房间、已加入的等待房间以及进行中的对局（每页最多 5 局，超出分页） */
+function HomeMyGames({ waiting, games, loggedIn, now, onChanged }: { waiting: MyWaitingRoom[]; games: MyGame[]; loggedIn: boolean; now: number; onChanged: () => void }) {
+    const joining = useOnline((s) => s.joining);
+    const currentRoom = useOnline((s) => s.room);
+    const [confirmCode, setConfirmCode] = useState<string | null>(null);
+    const [busyCode, setBusyCode] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const [page, setPage] = useState(1);
+
+    const hostedCount = waiting.filter((w) => w.isHost).length;
+    const allItems: ({ kind: "waiting"; data: MyWaitingRoom } | { kind: "game"; data: MyGame })[] = [
+        ...waiting.map((data) => ({ kind: "waiting" as const, data })),
+        ...games.map((data) => ({ kind: "game" as const, data })),
+    ];
+    const totalCount = allItems.length;
+    const totalPages = Math.max(1, Math.ceil(totalCount / MY_GAMES_PAGE_SIZE));
+    const currentPage = Math.min(page, totalPages);
+    const visibleItems = allItems.slice((currentPage - 1) * MY_GAMES_PAGE_SIZE, currentPage * MY_GAMES_PAGE_SIZE);
+
+    useEffect(() => {
+        if (page > totalPages) setPage(totalPages);
+    }, [page, totalPages]);
+
+    const doAbandonWaiting = async (code: string) => {
+        setBusyCode(code);
+        setActionError(null);
+        const res = await abandonWaitingRoom(code);
+        setBusyCode(null);
+        setConfirmCode(null);
+        if (!res.ok) setActionError(res.message);
+        else onChanged();
+    };
+
+    return (
+        <section className="home-block home-mine" aria-labelledby="home-mine-title">
+            <h2 id="home-mine-title" className="home-heading">
+                我的对局
+                {loggedIn && totalCount > 0 && <span className="home-heading-count">{totalCount}</span>}
+                {loggedIn && hostedCount > 0 && (
+                    <span className="home-heading-sub" title="作为房主最多同时创建 2 个等待中的房间">
+                        房主房间 {hostedCount}/2
+                    </span>
+                )}
+                {loggedIn && (
+                    <a className="home-heading-link" href={href({ name: "games" })}>全部对局 →</a>
+                )}
+            </h2>
+            {actionError && <p className="ui-notice ui-notice-error" role="alert">{actionError}</p>}
+            {!loggedIn ? (
+                <p className="home-waiting-empty">
+                    <button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后查看你的对局")}>登录</button>
+                    后可查看你作为房主创建的房间、已加入的房间和进行中的对局。
+                </p>
+            ) : totalCount === 0 ? (
+                <p className="home-waiting-empty">你当前没有等待中或进行中的对局，可以在上方「创建房间」或加入下方的等待中房间。</p>
+            ) : (
+                <>
+                    <ul className="home-rows home-waiting-list">
+                        {visibleItems.map((entry) => {
+                            if (entry.kind === "waiting") {
+                                const w = entry.data;
+                                const inThisRoom = currentRoom?.roomId === w.code;
+                                const full = w.players.length >= w.maxPlayers;
+                                const bots = w.players.filter((p) => p.bot).length;
+                                const tags = waitingSwitchTags(w.setup);
+                                const countdown = formatCountdown(w.expiresAt, now);
+                                const confirming = confirmCode === w.code;
+                                return (
+                                    <li key={`w-${w.code}`} className="home-waiting-row">
+                                        <div className="home-waiting-main">
+                                            <div className="home-waiting-top">
+                                                <b className="home-code">{w.code}</b>
+                                                <span className={w.isHost ? "home-role-badge is-host" : "home-role-badge is-joined"}>
+                                                    {w.isHost ? "房主" : "已加入"}
+                                                </span>
+                                                <span className={full ? "home-waiting-seats is-full" : "home-waiting-seats"}>
+                                                    {w.players.length} / {w.maxPlayers} 人{bots > 0 ? `（含 ${bots} 电脑）` : ""}
+                                                </span>
+                                                <span className="home-waiting-mode">
+                                                    {[waitingModeLine(w.setup), ...tags.map((t) => t.label)].join(" · ")}
+                                                </span>
+                                                {!w.openRoom && <em className="home-live-locked">未开放</em>}
+                                                {inThisRoom && <em>连着</em>}
+                                            </div>
+                                            <WaitingSeatSlots players={w.players} maxPlayers={w.maxPlayers} />
+                                            {countdown && (
+                                                <p className="home-waiting-countdown num">超时弃局倒计时：{countdown}</p>
+                                            )}
+                                        </div>
+                                        <div className="home-row-actions">
+                                            {confirming ? (
+                                                <>
+                                                    <button
+                                                        type="button" className="ui-btn ui-btn-sm home-btn-danger" disabled={busyCode === w.code}
+                                                        onClick={() => void doAbandonWaiting(w.code)}
+                                                    >
+                                                        确定关闭
+                                                    </button>
+                                                    <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={busyCode === w.code} onClick={() => setConfirmCode(null)}>
+                                                        取消
+                                                    </button>
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <button
+                                                        type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={joining}
+                                                        onClick={() => (inThisRoom ? navigate({ name: "room", code: w.code }) : requireName((n) => void joinRoom(w.code, n)))}
+                                                    >
+                                                        进入房间
+                                                    </button>
+                                                    {w.canAbandon && (
+                                                        <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => setConfirmCode(w.code)}>
+                                                            弃局
+                                                        </button>
+                                                    )}
+                                                </>
+                                            )}
+                                        </div>
+                                    </li>
+                                );
+                            }
+                            const g = entry.data;
+                            const inThisRoom = currentRoom?.roomId === g.code;
+                            const switchLabels = gameSwitchLabels(g);
+                            const summary = ruleSwitchSummary(g);
+                            const myTurn = g.outcome.active === g.mySeat;
+                            const playersLine = g.seats.map((s) => {
+                                const f = g.outcome.factions[s.seat];
+                                return `${s.nickname}${f ? `（${liveFaction(f)}）` : ""}`;
+                            }).join("、");
+                            return (
+                                <li key={`g-${g.code}`} className="home-waiting-row">
+                                    <div className="home-waiting-main">
+                                        <div className="home-waiting-top">
+                                            <b className="home-code">{g.code}</b>
+                                            <span className="home-role-badge is-playing">进行中</span>
+                                            <span className="home-waiting-mode" title={summary}>
+                                                {[
+                                                    g.outcome.round === 0 ? "开局设置" : `第 ${g.outcome.round} 轮`,
+                                                    `${g.options.playerCount} 人`,
+                                                    g.options.mapId === "aoi-small" ? "小地图" : "基础地图",
+                                                    modeName(g),
+                                                    ...switchLabels,
+                                                ].join(" · ")}
+                                            </span>
+                                            {myTurn && <em className="home-live-locked">轮到你</em>}
+                                            {inThisRoom && <em>连着</em>}
+                                        </div>
+                                        <p className="home-waiting-players" title={playersLine}>{playersLine}</p>
+                                    </div>
+                                    <div className="home-row-actions">
+                                        <button
+                                            type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={joining}
+                                            onClick={() => (inThisRoom ? navigate({ name: "room", code: g.code }) : void continueGame(g.code))}
+                                        >
+                                            继续
+                                        </button>
+                                    </div>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                    {totalPages > 1 && (
+                        <nav className="home-pager" aria-label="我的对局分页">
+                            <button
+                                type="button" className="ui-btn ui-btn-sm ui-btn-quiet"
+                                disabled={currentPage <= 1}
+                                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                            >
+                                ‹ 上一页
+                            </button>
+                            <span className="home-pager-info num">第 {currentPage} / {totalPages} 页</span>
+                            <button
+                                type="button" className="ui-btn ui-btn-sm ui-btn-quiet"
+                                disabled={currentPage >= totalPages}
+                                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                            >
+                                下一页 ›
+                            </button>
+                        </nav>
+                    )}
+                </>
+            )}
+        </section>
+    );
+}
+
+function WaitingGames({ rooms, loggedIn, now }: { rooms: LobbyWaitingRoom[]; loggedIn: boolean; now: number }) {
+    const joining = useOnline((s) => s.joining);
+    const currentRoom = useOnline((s) => s.room);
+
+    return (
+        <section className="home-block home-waiting" aria-labelledby="home-waiting-title">
+            <h2 id="home-waiting-title" className="home-heading">
+                等待中的对局
+                {loggedIn && rooms.length > 0 && <span className="home-heading-count">{rooms.length}</span>}
+            </h2>
+            {!loggedIn ? (
+                <p className="home-waiting-empty">
+                    <button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后查看并加入等待中的对局")}>登录</button>
+                    后可查看开放中的房间并直接加入。
+                </p>
+            ) : rooms.length === 0 ? (
+                <p className="home-waiting-empty">当前没有开放的等待中房间，点击上方「创建房间」开一局吧。</p>
+            ) : (
+                <ul className="home-rows home-waiting-list">
+                    {rooms.map((w) => {
+                        const inThisRoom = currentRoom?.roomId === w.code;
+                        const full = w.players.length >= w.maxPlayers;
+                        const bots = w.players.filter((p) => p.bot).length;
+                        const tags = waitingSwitchTags(w.setup);
+                        const countdown = formatCountdown(w.expiresAt, now);
+                        return (
+                            <li key={w.code} className="home-waiting-row">
+                                <div className="home-waiting-main">
+                                    <div className="home-waiting-top">
+                                        <b className="home-code">{w.code}</b>
+                                        <span className={full ? "home-waiting-seats is-full" : "home-waiting-seats"}>
+                                            {w.players.length} / {w.maxPlayers} 人{bots > 0 ? `（含 ${bots} 电脑）` : ""}
+                                        </span>
+                                        <span className="home-waiting-mode">
+                                            {[waitingModeLine(w.setup), ...tags.map((t) => t.label)].join(" · ")}
+                                        </span>
+                                        {!w.openRoom && <em className="home-live-locked" title="房主关了开放房间：仅房内玩家与管理员可见">未开放</em>}
+                                        {inThisRoom && <em>连着</em>}
+                                    </div>
+                                    <WaitingSeatSlots
+                                        players={w.players}
+                                        maxPlayers={w.maxPlayers}
+                                        disabled={joining}
+                                        onJoinEmpty={!inThisRoom && !w.mine && !full ? () => requireName((n) => void joinRoom(w.code, n)) : undefined}
+                                    />
+                                    {countdown && (
+                                        <p className="home-waiting-countdown num">超时弃局倒计时：{countdown}</p>
+                                    )}
+                                </div>
+                                {inThisRoom || w.mine ? (
+                                    <button
+                                        type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                        onClick={() => (inThisRoom ? navigate({ name: "room", code: w.code }) : requireName((n) => void joinRoom(w.code, n)))}
+                                    >
+                                        回到房间
+                                    </button>
+                                ) : !full ? (
+                                    <button
+                                        type="button" className="ui-btn ui-btn-primary ui-btn-sm" disabled={joining}
+                                        onClick={() => requireName((n) => void joinRoom(w.code, n))}
+                                    >
+                                        加入
+                                    </button>
+                                ) : w.allowSpectate ? (
+                                    <button
+                                        type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                        onClick={() => void spectateRoom(w.code)}
+                                    >
+                                        旁观
+                                    </button>
+                                ) : (
+                                    <button type="button" className="ui-btn ui-btn-sm" disabled>已满</button>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+        </section>
+    );
 }
 
 /** 派系的名字；服务器没发名字、这个浏览器也不认识的自制派系写"自制派系" */
@@ -289,93 +565,64 @@ function liveFaction(id: NonNullable<LobbyGame["players"][number]["faction"]>): 
     return name === id ? "自制派系" : name;
 }
 
-function LiveGames({ games }: { games: LobbyGame[] }) {
+function LiveGames({ games, loggedIn }: { games: LobbyGame[]; loggedIn: boolean }) {
     const joining = useOnline((s) => s.joining);
     const room = useOnline((s) => s.room);
     return (
         <section className="home-block home-live" aria-labelledby="home-live-title">
-            <h2 id="home-live-title" className="home-heading">正在进行的对局</h2>
-            <ul className="home-rows">
-                {games.map((g) => (
-                    <li key={g.code}>
-                        <b className="home-code">{g.code}</b>
-                        <span className="home-live-info">
-                            <span title={g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、")}>
-                                {g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、")}
-                            </span>
-                            <small>
-                                {g.round === 0 ? "开局设置" : `第 ${g.round} 轮`}
-                                {g.spectators > 0 && ` · ${g.spectators} 人在看`}
-                                {!g.allowSpectate && <em className="home-live-locked" title="房主关了旁观：只有管理员看得到这一行、进得去">不让旁观</em>}
-                                {room?.roomId === g.code && <em>连着</em>}
-                            </small>
-                        </span>
-                        <button
-                            type="button" className="ui-btn ui-btn-sm" disabled={joining}
-                            onClick={() => (room?.roomId === g.code ? navigate({ name: "room", code: g.code }) : void spectateRoom(g.code))}
-                        >
-                            旁观
-                        </button>
-                    </li>
-                ))}
-            </ul>
-        </section>
-    );
-}
-
-// ---------- 更新：只显示最近一天 ----------
-
-/** 最近一天先显示几条，多的点"还有 N 条"展开 */
-const ITEMS_SHOWN = 4;
-
-/** "12-10" → "12月10日" */
-function dayLabel(date: string) {
-    const [m, d] = date.split("-").map(Number);
-    return m && d ? `${m}月${d}日` : date;
-}
-
-/** 一条更新拆成"标题"和"后面的话"：在第一个冒号或括号前断开；太长就不拆 */
-function splitUpdate(text: string): [string, string] {
-    const at = text.search(/[：（]/);
-    if (at <= 0 || at > 40) return ["", text];
-    return [text.slice(0, at), text.slice(at)];
-}
-
-/** updates.ts 里新的写在最上面：第一条的日期就是最近一天 */
-function Updates() {
-    const date = UPDATES[0]?.date;
-    const items = UPDATES.filter((u) => u.date === date).map((u) => u.text);
-    const [all, setAll] = useState(false);
-    const [open, setOpen] = useState<Set<string>>(new Set());
-    if (date === undefined) return null;
-    const toggle = (text: string) => setOpen((s) => {
-        const next = new Set(s);
-        if (next.has(text)) next.delete(text);
-        else next.add(text);
-        return next;
-    });
-    const shown = all ? items : items.slice(0, ITEMS_SHOWN);
-
-    return (
-        <section className="home-block home-updates" aria-labelledby="home-updates-title">
-            <h2 id="home-updates-title" className="home-heading">更新<time>{dayLabel(date)}</time></h2>
-            <ul className="home-update-list">
-                {shown.map((text) => {
-                    const [title, rest] = splitUpdate(text);
-                    const isOpen = open.has(text);
-                    return (
-                        <li key={text}>
-                            <button type="button" className={isOpen ? "home-update open" : "home-update"} aria-expanded={isOpen} onClick={() => toggle(text)}>
-                                {title && <b>{title}</b>}{rest}
-                            </button>
-                        </li>
-                    );
-                })}
-            </ul>
-            {items.length > ITEMS_SHOWN && (
-                <button type="button" className="home-more" onClick={() => setAll((v) => !v)}>
-                    {all ? "收起" : `还有 ${items.length - ITEMS_SHOWN} 条`}
-                </button>
+            <h2 id="home-live-title" className="home-heading">
+                进行中的对局
+                {loggedIn && games.length > 0 && <span className="home-heading-count">{games.length}</span>}
+            </h2>
+            {!loggedIn ? (
+                <p className="home-waiting-empty">
+                    <button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后查看正在进行中的对局并旁观")}>登录</button>
+                    后可查看允许旁观的进行中对局。
+                </p>
+            ) : games.length === 0 ? (
+                <p className="home-waiting-empty">当前没有允许旁观的进行中对局。</p>
+            ) : (
+                <ul className="home-rows home-waiting-list">
+                    {games.map((g) => {
+                        const switchLabels = gameSwitchLabels(g);
+                        const summary = ruleSwitchSummary(g);
+                        const playersText = g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、");
+                        return (
+                            <li key={g.code} className="home-waiting-row">
+                                <div className="home-waiting-main">
+                                    <div className="home-waiting-top">
+                                        <b className="home-code">{g.code}</b>
+                                        <span className="home-waiting-mode" title={summary}>
+                                            {[
+                                                g.round === 0 ? "开局设置" : `第 ${g.round} 轮`,
+                                                `${g.options.playerCount} 人`,
+                                                g.options.mapId === "aoi-small" ? "小地图" : "基础地图",
+                                                modeName(g),
+                                                ...switchLabels,
+                                                ...(g.spectators > 0 ? [`${g.spectators} 人在看`] : []),
+                                            ].join(" · ")}
+                                        </span>
+                                        {!g.allowSpectate && <em className="home-live-locked" title="房主关了旁观：只有管理员和座位上的人看得到">不让旁观</em>}
+                                        {room?.roomId === g.code && <em>连着</em>}
+                                    </div>
+                                    <p className="home-waiting-players home-live-players" title={playersText}>{playersText}</p>
+                                </div>
+                                <button
+                                    type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                    onClick={() => (
+                                        room?.roomId === g.code
+                                            ? navigate({ name: "room", code: g.code })
+                                            : g.mine
+                                                ? void continueGame(g.code)
+                                                : void spectateRoom(g.code)
+                                    )}
+                                >
+                                    {g.mine ? "回到房间" : "旁观"}
+                                </button>
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
         </section>
     );
@@ -389,6 +636,8 @@ const GITHUB_URL = "https://github.com/tangqiuyuan724/Age_of_Innovation";
 
 function TestGroup() {
     const [copied, setCopied] = useState(false);
+    const [updatesOpen, setUpdatesOpen] = useState(false);
+    const [announceOpen, setAnnounceOpen] = useState(false);
     const copy = async () => {
         try {
             await navigator.clipboard.writeText(QQ_GROUP.number);
@@ -416,6 +665,21 @@ function TestGroup() {
                 <span>GitHub</span>
                 <a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a>
             </p>
+            <div className="home-updates-entry">
+                <button type="button" className="ui-btn ui-btn-sm" onClick={() => setAnnounceOpen(true)}>
+                    更新公告
+                </button>
+            </div>
+            <UpdateAnnouncementDialog
+                manualOpen={announceOpen}
+                onManualClose={() => setAnnounceOpen(false)}
+                onShowHistory={() => setUpdatesOpen(true)}
+            />
+            <PastUpdatesDialog
+                open={updatesOpen}
+                onClose={() => setUpdatesOpen(false)}
+                onShowAnnouncement={() => setAnnounceOpen(true)}
+            />
         </>
     );
 }
