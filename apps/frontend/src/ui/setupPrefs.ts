@@ -28,7 +28,7 @@ export const DEFAULT_SETUP_PREFS: SetupPrefs = {
     rules: OFFICIAL_RULES,
     botSpeed: "normal",
     allowSpectate: true,
-    openRoom: true,
+    openRoom: false,
 };
 
 const KEY = "aoi.setupPrefs";

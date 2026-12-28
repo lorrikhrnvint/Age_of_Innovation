@@ -47,7 +47,21 @@ mkdir -p "$DIR"
 name="aoi-$(date +%Y%m%d-%H%M%S).sqlite"
 out="$DIR/$name"
 # 用 sqlite3 自己的 .backup：游戏服务器正在写存档的时候复制也不会坏
-sqlite3 "$DB" ".backup '$out'"
+# 默认 busy_timeout 是 0，撞上服务器正在写的那一毫秒会立刻报 database is locked；设 15 秒等待并最多重试 3 次
+backup_ok=no
+for attempt in 1 2 3; do
+    if sqlite3 -cmd ".timeout 15000" "$DB" ".backup '$out'"; then
+        backup_ok=yes
+        break
+    fi
+    rm -f "$out"
+    log "第 $attempt 次备份遇到数据库锁，等待后重试…"
+    sleep 2
+done
+if [ "$backup_ok" != yes ]; then
+    log "备份失败：数据库持续被占用"
+    exit 1
+fi
 log "备份好了：$out（$(du -h "$out" | cut -f1)）"
 
 # 服务器上只留最新的 3 份

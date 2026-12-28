@@ -96,9 +96,6 @@ interface Props {
     onPlayerCount?: (n: number) => void;
     /** 人数下限（联机等候室里不能低于当前已坐人数） */
     minPlayerCount?: number;
-    /** 开放房间（只有联机房间有）：默认开启，开启后显示在首页「等待中的对局」 */
-    openRoom?: boolean;
-    onOpenRoom?: (open: boolean) => void;
     /** 允许旁观（M8-4，只有联机房间有）：不传就不显示这个开关 */
     allowSpectate?: boolean;
     onAllowSpectate?: (allow: boolean) => void;
@@ -110,7 +107,7 @@ interface Props {
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, openRoom, onOpenRoom, allowSpectate, onAllowSpectate, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
+export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -170,24 +167,15 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
                 </div>
             </section>
             <FactionRulesField value={rules} onChange={onRules} shortage={shortage} />
-            {((openRoom !== undefined && onOpenRoom) || (allowSpectate !== undefined && onAllowSpectate)) && (
+            {allowSpectate !== undefined && onAllowSpectate && (
                 <section>
-                    <h3 className="ui-kicker">房间</h3>
+                    <h3 className="ui-kicker">旁观</h3>
                     <div className="switch-row">
-                        {openRoom !== undefined && onOpenRoom && (
-                            <label className="switch">
-                                <input type="checkbox" role="switch" checked={openRoom} onChange={(e) => onOpenRoom(e.target.checked)} />
-                                <span className="switch-track" aria-hidden />
-                                <strong className="switch-text">开放房间</strong>
-                            </label>
-                        )}
-                        {allowSpectate !== undefined && onAllowSpectate && (
-                            <label className="switch">
-                                <input type="checkbox" role="switch" checked={allowSpectate} onChange={(e) => onAllowSpectate(e.target.checked)} />
-                                <span className="switch-track" aria-hidden />
-                                <strong className="switch-text">允许旁观</strong>
-                            </label>
-                        )}
+                        <label className="switch">
+                            <input type="checkbox" role="switch" checked={allowSpectate} onChange={(e) => onAllowSpectate(e.target.checked)} />
+                            <span className="switch-track" aria-hidden />
+                            <strong className="switch-text">允许旁观</strong>
+                        </label>
                     </div>
                 </section>
             )}

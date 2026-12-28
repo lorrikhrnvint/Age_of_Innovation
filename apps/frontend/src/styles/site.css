@@ -256,10 +256,11 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     padding-top: 6px; border-top: 1px solid var(--line); font-size: 12.5px;
 }
 
-/* 开局操作行：开始游戏 + 右侧离开房间 */
-.waitroom-actions { display: flex; align-items: stretch; gap: 10px; margin-top: 18px; }
-.waitroom-actions .start-btn { flex: 1 1 0; width: auto; margin-top: 0; }
-.waitroom-leave-btn { flex: none; white-space: nowrap; }
+/* 开局操作行：开始游戏 + 右侧开放房间等待玩家加入 + 关闭房间 */
+.waitroom-actions { display: flex; flex-wrap: wrap; align-items: stretch; gap: 10px; margin-top: 18px; }
+.waitroom-actions .start-btn { flex: 1 1 200px; width: auto; margin-top: 0; }
+.waitroom-open-btn, .waitroom-close-btn, .waitroom-leave-btn { flex: none; white-space: nowrap; }
+.waitroom-guest-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
 
 /* 离开房间弹窗 */
 .leave-dialog { width: min(460px, calc(100vw - 32px)); }
@@ -486,7 +487,12 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 }
 @media (max-width: 520px) {
     .waitroom-actions { flex-direction: column; }
-    .waitroom-actions .waitroom-leave-btn { width: 100%; }
+    .waitroom-actions .start-btn,
+    .waitroom-actions .waitroom-open-btn,
+    .waitroom-actions .waitroom-close-btn,
+    .waitroom-actions .waitroom-leave-btn { flex: none; width: 100%; }
+    .waitroom-guest-actions { width: 100%; flex-direction: column; }
+    .waitroom-guest-actions .ui-btn { width: 100%; }
     .leave-dialog-actions { flex-direction: column-reverse; align-items: stretch; }
     .leave-dialog-actions .ui-btn { width: 100%; justify-content: center; height: 40px; }
     .update-announce-foot { flex-direction: column-reverse; align-items: stretch; }

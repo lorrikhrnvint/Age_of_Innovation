@@ -97,17 +97,13 @@ function AiDeclarationDialog() {
 const FREE_RESOURCES_TEXT ="无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
 const FREE_TRACKS_TEXT = "无视航行轨 / 改造轨：这个电脑的这两条轨一直按推到头算：航行 3 级（够得着的范围、终局区域计分都按 3 级），每把铲子 1 个工具；它不用花行动去推轨道，建造时多半挑挨着别人建筑的格子。不是哪里都能建";
 const strengthText = (id: BotStrength) => `强度${BOT_STRENGTHS.find((s) => s.id === id)!.name}：每轮做 ${BOT_ACTIONS_PER_ROUND[id]} 个主行动就 pass`;
-/** "开局设置说明"里房间那一组（开放房间 + 旁观） */
-const ROOM_HELP = {
-    title: "房间",
+/** "开局设置说明"里旁观那一组（M8-4） */
+const SPECTATE_HELP = {
+    title: "旁观",
     items: [
         {
-            name: "开放房间",
-            text: "开着（默认）：其他登录的用户能在首页“等待中的对局”里看到这间房、查看当前的开局设置与人数，并直接点击加入。关掉：只有你发邀请链接或房间码给朋友，别人才进得来",
-        },
-        {
             name: "允许旁观",
-            text: "开着（默认）：登录了的人能在首页“正在进行的对局”里看到这一局、进来看，打完以后也能看回放；旁观的人只能看，不能替谁走，最多 20 个。关掉：只有座位上的人和管理员能看。开局以后房主还能在桌面右上角改；关掉时正在看的人会被请出去",
+            text: "开着（默认）：登录了的人能在首页“正在进行中的对局”里看到这一局、进来看，打完以后也能看回放；旁观的人只能看，不能替谁走，最多 20 个。关掉：只有座位上的人和管理员能看。开局以后房主还能在桌面右上角改；关掉时正在看的人会被请出去",
         },
     ],
 };
@@ -194,13 +190,12 @@ function WaitingRoom() {
     const meta = useOnline((s) => s.meta)!;
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
-    // 地图、开局方式、派系规则、电脑速度、人数、开放房间、允许旁观：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
+    // 地图、开局方式、派系规则、电脑速度、人数、允许旁观：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
     const turnSound = useTurnSound((s) => s.on);
-    const { playerCount, mode, reverse, rules, botSpeed, mapId, allowSpectate, openRoom } = prefs;
+    const { playerCount, mode, reverse, rules, botSpeed, mapId, allowSpectate } = prefs;
     const [copied, setCopied] = useState<string | null>(null);
     const [leavingBusy, setLeavingBusy] = useState(false);
-    const leaveDialog = useRef<HTMLDialogElement>(null);
     const now = useNow(Boolean(meta.expiresAt));
     const countdown = formatCountdown(meta.expiresAt, now);
 
@@ -227,11 +222,10 @@ function WaitingRoom() {
     useEffect(() => {
         if (isHost && meta.phase === "waiting" && meta.allowSpectate !== allowSpectate) void setSpectate(allowSpectate);
     }, [isHost, meta.phase, meta.allowSpectate, allowSpectate]);
-    // 开放房间、人数与完整开局设置：实时同步给服务器，首页「等待中的对局」展示并在人数凑满时自动开局
+    // 人数与完整开局设置：实时同步给服务器（不覆盖 openRoom 状态，默认不开放，点「开放房间等待玩家加入」后才开放）
     useEffect(() => {
         if (!isHost || meta.phase !== "waiting") return;
         void setWaitingSetup({
-            openRoom,
             maxPlayers: targetPlayers,
             mapId,
             setupMode: mode,
@@ -252,7 +246,7 @@ function WaitingRoom() {
             diyPalacesCount: diyPalaces.length,
         });
     }, [
-        isHost, meta.phase, openRoom, targetPlayers, mapId, mode, reverse, botSpeed, allowSpectate,
+        isHost, meta.phase, targetPlayers, mapId, mode, reverse, botSpeed, allowSpectate,
         rules.ships, rules.secondFinalScore, rules.expansion, rules.diyBalance, rules.diyPyc,
         diyPicksKey, excludedKey, communityKey, diyPalacesKey,
     ]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -268,30 +262,19 @@ function WaitingRoom() {
             setCopied("浏览器不让复制，请手动复制上面的链接");
         }
     };
-    const openLeavePrompt = () => {
-        if (watching) {
-            leaveRoom();
-            navigate({ name: "home" });
-            return;
-        }
-        leaveDialog.current?.showModal();
-    };
     const confirmCloseRoom = async () => {
         setLeavingBusy(true);
         const ok = await closeWaitingRoom();
         setLeavingBusy(false);
-        leaveDialog.current?.close();
         if (ok) navigate({ name: "home" });
     };
     const confirmLeaveOpen = async () => {
         setLeavingBusy(true);
         const ok = await leaveRoomKeepOpen();
         setLeavingBusy(false);
-        leaveDialog.current?.close();
         if (ok) navigate({ name: "home" });
     };
     const confirmGuestExit = () => {
-        leaveDialog.current?.close();
         leaveRoom();
         navigate({ name: "home" });
     };
@@ -425,16 +408,15 @@ function WaitingRoom() {
                     <>
                         <div className="panel-heading-row">
                             <h2 className="panel-heading">开局设置</h2>
-                            <SetupHelp playerCount extra={[ROOM_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
+                            <SetupHelp playerCount extra={[SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
                         </div>
                         <GameSetupForm
                             playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
                             mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
                             reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                             shortage={shortage}
-                            openRoom={openRoom} onOpenRoom={(v) => setSetupPrefs({ openRoom: v })}
                             allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "rules", "botSpeed", "openRoom", "allowSpectate"])}
+                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate"])}
                         />
                         {botCount > 0 && (
                             <section className="bot-speed">
@@ -458,8 +440,23 @@ function WaitingRoom() {
                                     : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
                                     : `开始游戏（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`}
                             </button>
-                            <button type="button" className="ui-btn ui-btn-lg waitroom-leave-btn" onClick={openLeavePrompt}>
-                                离开房间
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-primary ui-btn-lg waitroom-open-btn"
+                                disabled={leavingBusy}
+                                title={`保持房间开放并保留你的座位，可继续创建新房间（最多同时作为房主开启 2 间）；凑满 ${targetPlayers} 人自动开局，1 周内未满自动超时弃局`}
+                                onClick={() => void confirmLeaveOpen()}
+                            >
+                                开放房间等待玩家加入
+                            </button>
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-lg leave-dialog-danger waitroom-close-btn"
+                                disabled={leavingBusy}
+                                title="关闭当前等待房间并记为主动弃局，同时释放房主开房名额"
+                                onClick={() => void confirmCloseRoom()}
+                            >
+                                关闭房间
                             </button>
                         </div>
                     </>
@@ -482,58 +479,34 @@ function WaitingRoom() {
                                 </div>
                             </div>
                         )}
-                        <button type="button" className="ui-btn ui-btn-lg waitroom-leave-btn" onClick={openLeavePrompt}>
-                            离开房间
-                        </button>
+                        {watching ? (
+                            <button type="button" className="ui-btn ui-btn-lg waitroom-leave-btn" onClick={confirmGuestExit}>
+                                离开旁观
+                            </button>
+                        ) : (
+                            <div className="waitroom-guest-actions">
+                                <button
+                                    type="button"
+                                    className="ui-btn ui-btn-primary ui-btn-lg"
+                                    disabled={leavingBusy}
+                                    title={`保留当前座位返回首页或加入其他房间，凑满 ${seatCap} 人时自动开局`}
+                                    onClick={() => void confirmLeaveOpen()}
+                                >
+                                    保留座位等待开局
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ui-btn ui-btn-lg leave-dialog-danger"
+                                    disabled={leavingBusy}
+                                    onClick={confirmGuestExit}
+                                >
+                                    退出并让出座位
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
             </section>
-
-            {/* 离开房间弹窗：房主选择关闭房间或开放房间等待玩家加入；非房主选择让出座位或保留座位等待开局 */}
-            <dialog
-                ref={leaveDialog}
-                className="site-dialog leave-dialog"
-                aria-labelledby="leave-dialog-title"
-                onClick={(e) => { if (e.target === e.currentTarget && !leavingBusy) e.currentTarget.close(); }}
-            >
-                {isHost ? (
-                    <>
-                        <h2 id="leave-dialog-title">离开房间</h2>
-                        <p className="muted leave-dialog-desc">
-                            选择「开放房间等待玩家加入」后，房间会保持开放并保留你的座位，你可以继续创建新房间（作为房主最多同时开启 2 个房间）；当玩家人数达到设定人数（{targetPlayers} 人）时将自动开始游戏。1 周内未凑满人数会自动超时弃局。
-                        </p>
-                        <div className="leave-dialog-actions">
-                            <button type="button" className="ui-btn ui-btn-primary" disabled={leavingBusy} onClick={() => void confirmLeaveOpen()}>
-                                开放房间等待玩家加入
-                            </button>
-                            <button type="button" className="ui-btn leave-dialog-danger" disabled={leavingBusy} onClick={() => void confirmCloseRoom()}>
-                                关闭房间
-                            </button>
-                            <button type="button" className="ui-btn ui-btn-quiet" disabled={leavingBusy} onClick={() => leaveDialog.current?.close()}>
-                                取消
-                            </button>
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <h2 id="leave-dialog-title">离开房间</h2>
-                        <p className="muted leave-dialog-desc">
-                            你可以保留当前座位去首页或加入其他等待中的房间（凑满 {seatCap} 人时自动开局，可在首页「我的对局」查看），也可以直接退出并让出座位。
-                        </p>
-                        <div className="leave-dialog-actions">
-                            <button type="button" className="ui-btn ui-btn-primary" disabled={leavingBusy} onClick={() => void confirmLeaveOpen()}>
-                                保留座位等待开局
-                            </button>
-                            <button type="button" className="ui-btn leave-dialog-danger" disabled={leavingBusy} onClick={confirmGuestExit}>
-                                退出并让出座位
-                            </button>
-                            <button type="button" className="ui-btn ui-btn-quiet" disabled={leavingBusy} onClick={() => leaveDialog.current?.close()}>
-                                取消
-                            </button>
-                        </div>
-                    </>
-                )}
-            </dialog>
         </div>
     );
 }

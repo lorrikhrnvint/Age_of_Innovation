@@ -288,7 +288,7 @@ export class GameStore {
                 code TEXT PRIMARY KEY,
                 host_account_id TEXT NOT NULL,
                 host_nickname TEXT NOT NULL DEFAULT '',
-                open_room INTEGER NOT NULL DEFAULT 1,
+                open_room INTEGER NOT NULL DEFAULT 0,
                 allow_spectate INTEGER NOT NULL DEFAULT 1,
                 kept_open INTEGER NOT NULL DEFAULT 0,
                 max_players INTEGER NOT NULL DEFAULT 5,
@@ -670,6 +670,9 @@ export class GameStore {
     /** 扫描并自动弃掉所有已超过 1 周未开局的等待房间，返回本次超时的房间码列表 */
     expireStaleWaitingRooms(nowMs = Date.now()): string[] {
         const nowIso = new Date(nowMs).toISOString();
+        // 先只读检查，没有超时房间时不开 BEGIN IMMEDIATE 写事务，避免高频轮询 /api/lobby 抢占数据库写锁
+        const preview = this.db.prepare("SELECT code FROM waiting_rooms WHERE status = 'waiting' AND expires_at <= ?").all(nowIso) as { code: string }[];
+        if (preview.length === 0) return [];
         return this.atomic(() => {
             const due = this.db.prepare("SELECT code FROM waiting_rooms WHERE status = 'waiting' AND expires_at <= ?").all(nowIso) as { code: string }[];
             for (const { code } of due) {

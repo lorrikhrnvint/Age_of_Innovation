@@ -1446,16 +1446,16 @@ describe("GameRoom", () => {
             expect(codes()).not.toContain(second.room.roomId);
         });
 
-        it("等待中的对局：默认开放房间，同步人数与开局开关给首页展示；关闭开放房间仅房内与管理员可见；人数上限限制加入与加电脑", async () => {
+        it("等待中的对局：默认不开放房间，同步人数与开局开关给首页展示；开放后路人可见，关闭后仅房内与管理员可见；人数上限限制加入与加电脑", async () => {
             const { room, clients } = await roomWith("HostA", "GuestB");
             const code = room.roomId;
 
-            // 默认开放房间：其他用户能在 lobbyWaitingRooms 看到
-            expect(room.state.openRoom).toBe(true);
-            const before = lobbyWaitingRooms(viewer("VisitorC")).find((w) => w.code === code);
-            expect(before).toBeDefined();
-            expect(before).toMatchObject({ code, openRoom: true, mine: false });
-            expect(before!.players.map((p) => p.nickname)).toEqual(["HostA", "GuestB"]);
+            // 默认不开放房间：路人在 lobbyWaitingRooms 看不到，房内人和管理员看得到
+            expect(room.state.openRoom).toBe(false);
+            expect(lobbyWaitingRooms(viewer("VisitorC")).some((w) => w.code === code)).toBe(false);
+            const mineBefore = lobbyWaitingRooms(viewer("HostA")).find((w) => w.code === code);
+            expect(mineBefore).toMatchObject({ code, openRoom: false, mine: true });
+            expect(mineBefore!.players.map((p) => p.nickname)).toEqual(["HostA", "GuestB"]);
 
             // 非房主不能改等待设置
             await expect(clients[1].request("setWaitingSetup", { maxPlayers: 3 })).rejects.toMatchObject({ reason: "not-host" });
