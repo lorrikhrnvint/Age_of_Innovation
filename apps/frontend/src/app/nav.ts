@@ -17,4 +17,5 @@ export const NAV_ITEMS: NavItem[] = [
     { label: "派系工坊", route: { name: "workshop" }, active: ["workshop"] },
     { label: "规则速查", route: { name: "rules", book: null, page: null }, active: ["rules"] },
     { label: "BP 模拟器", route: { name: "bp" }, active: ["bp"] },
+    { label: "数据统计", route: { name: "stats" }, active: ["stats"] },
 ];
