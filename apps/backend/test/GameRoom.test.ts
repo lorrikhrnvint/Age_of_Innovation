@@ -2118,9 +2118,9 @@ describe("GameRoom", () => {
             await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
             const clients = [alice, bob];
             const random = randomFrom(2026);
-            // 快速走完开局进入第 1 轮行动阶段
+            // 快速走完开局及可能出现的第 1 轮收入阶段决策，进入第 1 轮行动阶段
             let st = (await alice.request("sync")).state!;
-            while (st.phase === "setup") {
+            while (st.phase === "setup" || st.phase === "income") {
                 const seat = actingSeat(st);
                 const moves = getLegalMoves(st, seat);
                 await clients[seat].request("move", { move: pick(st, moves, random), version: st.version });
@@ -2129,16 +2129,16 @@ describe("GameRoom", () => {
             expect(st.phase).toBe("actions");
             expect(st.round).toBe(1);
 
-            // 切短超时时间：先由当前玩家走一步再让下一次等待超时，或先走完一回合触发新计时
+            // 切短超时时间：先由当前玩家 pass（并处理可能附带的 pass 后决策），触发下一位超时计时
             GameRoom.timeoutDelayMs = 40;
-            // 让当前行动玩家先点 pass 或直接等其走完触发下一位超时计时
             const firstTurnSeat = actingSeat(st);
             const passMove = getLegalMoves(st, firstTurnSeat).find((m) => m.t === "pass")!;
             await clients[firstTurnSeat].request("move", { move: passMove, version: st.version });
             st = (await alice.request("sync")).state!;
-            const endMove = getLegalMoves(st, firstTurnSeat).find((m) => m.t === "endTurn");
-            if (endMove) {
-                await clients[firstTurnSeat].request("move", { move: endMove, version: st.version });
+            while (st.phase === "actions" && actingSeat(st) === firstTurnSeat) {
+                const moves = getLegalMoves(st, firstTurnSeat);
+                const endMove = moves.find((m) => m.t === "endTurn");
+                await clients[firstTurnSeat].request("move", { move: endMove ?? moves[0], version: st.version });
                 st = (await alice.request("sync")).state!;
             }
             const timedOutTarget = actingSeat(st);
@@ -2148,11 +2148,23 @@ describe("GameRoom", () => {
             await waitFor(() => room.state.turnTimedOut && room.state.timedOutSeat === timedOutTarget);
             await alice.request("aiTakeover", { seat: timedOutTarget, kind: "plus", mode: "turn" });
 
-            // 等 AI 完整完成该回合（若中途产生吸能则由另一位玩家回应），直到接替标记清除
-            await waitFor(() => {
+            // 等 AI 完整完成该回合（若中途产生另一位玩家的吸能/决策则代为回应），直到接替标记清除
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
                 const targetMeta = [...room.state.players.values()].find((p) => p.seat === timedOutTarget)!;
-                return room.state.version > versionBefore && targetMeta.aiTakeover === "";
-            }, 5000);
+                if (room.state.version > versionBefore && targetMeta.aiTakeover === "") break;
+                const cur = (await alice.request("sync")).state!;
+                if (cur.phase !== "ended" && actingSeat(cur) === firstTurnSeat) {
+                    const moves = getLegalMoves(cur, firstTurnSeat);
+                    if (moves.length > 0) {
+                        await clients[firstTurnSeat].request("move", { move: moves[0], version: cur.version });
+                    }
+                }
+                await new Promise((r) => setTimeout(r, 15));
+            }
+            const targetMetaAfter = [...room.state.players.values()].find((p) => p.seat === timedOutTarget)!;
+            expect(room.state.version).toBeGreaterThan(versionBefore);
+            expect(targetMetaAfter.aiTakeover).toBe("");
 
             const after: SyncReply = await alice.request("sync");
             const takeoverSteps = after.steps.slice(versionBefore).filter((s) => s.seat === timedOutTarget && s.takeover);

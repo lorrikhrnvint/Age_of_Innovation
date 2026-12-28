@@ -1643,7 +1643,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);
-        this.cleanupCompletedTakeovers();
+        this.cleanupCompletedTakeovers(seat, move);
         this.syncMeta();
         this.broadcastSnapshot(step);
         this.scheduleBot();
@@ -1794,7 +1794,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     /** 每走完一步后检查一次性"仅本次行动"的 AI 接替是否已完成；对局结束时清掉所有接替 */
-    private cleanupCompletedTakeovers() {
+    private cleanupCompletedTakeovers(actedSeat?: Seat, actedMove?: Move) {
         if (!this.game) return;
         for (const [seat, entry] of [...this.takeovers]) {
             if (this.game.phase === "ended") {
@@ -1803,8 +1803,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             }
             if (entry.mode !== "turn") continue;
             if (entry.scope === "turn") {
-                // 回合级接替：一直持续到本回合结束（即使中途插入了其他玩家的吸能决策也不中断）
-                if (this.game.round !== entry.round || (this.game.turn?.seat !== seat && this.game.pending[0]?.seat !== seat)) {
+                // 回合级接替：一直持续到本回合结束（即使中途插入了其他玩家的吸能决策也不中断）；
+                // 若其他玩家均已 pass，endTurn 后下一回合仍轮到自己，也应立即结束本次接替。
+                const endedOwnTurn = actedSeat === seat && actedMove?.t === "endTurn" && this.game.pending[0]?.seat !== seat;
+                if (endedOwnTurn || this.game.round !== entry.round || (this.game.turn?.seat !== seat && this.game.pending[0]?.seat !== seat)) {
                     this.clearTakeover(seat);
                 }
             } else {
