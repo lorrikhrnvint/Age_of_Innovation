@@ -57,6 +57,10 @@ export function parseWaitingSetup(raw: string | undefined): WaitingRoomSetup | n
             excludedCount: typeof parsed.excludedCount === "number" ? parsed.excludedCount : 0,
             communityCount: typeof parsed.communityCount === "number" ? parsed.communityCount : 0,
             diyPalacesCount: typeof parsed.diyPalacesCount === "number" ? parsed.diyPalacesCount : 0,
+            timeoutReminder: parsed.timeoutReminder !== false,
+            timeoutMinutes: typeof parsed.timeoutMinutes === "number" && Number.isInteger(parsed.timeoutMinutes) && parsed.timeoutMinutes >= 1 && parsed.timeoutMinutes <= 120
+                ? parsed.timeoutMinutes
+                : 3,
         };
     } catch {
         return null;

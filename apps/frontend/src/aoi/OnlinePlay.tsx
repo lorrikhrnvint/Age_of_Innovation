@@ -2,12 +2,13 @@ import "./aoi.css";
 import { useEffect, useRef, useState } from "react";
 import { validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
-import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
-import { clearError, closeGameRoom, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
+import { playTurnSound, toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
+import { cancelAiTakeover, clearError, closeGameRoom, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, takeoverTimedOutPlayer, undoMove, useOnline, type BotKind } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
 import { GlobalChatPanel, useGlobalChat } from "../app/GlobalChatDock.tsx";
+import type { PlayerCardTimeout } from "./PlayerList.tsx";
 import { Table, type ExtraSideTab } from "./Table.tsx";
 
 /**
@@ -31,6 +32,7 @@ export function OnlinePlay() {
     const hasNote = useOnline((s) => s.note.trim().length > 0);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
+    const clockOffset = useOnline((s) => s.clockOffset);
     const turnSound = useTurnSound((s) => s.on);
     const [autoKind, setAutoKind] = useState<BotKind | null>(null);
     const [closingBusy, setClosingBusy] = useState(false);
@@ -44,6 +46,11 @@ export function OnlinePlay() {
     const canCloseRoom = state !== null && state.phase !== "ended" && (isHost || humanCount <= 1);
     const actAs = me;
     const myTurn = state !== null && actAs !== null && state.phase !== "ended" && actingSeat(state) === actAs;
+    const timedOutSeat: Seat | null = meta !== null && state !== null && state.phase !== "ended" && meta.timeoutReminder && meta.turnTimedOut && meta.timedOutSeat >= 0
+        ? meta.timedOutSeat
+        : null;
+    const myTimedOut = me !== null && timedOutSeat === me;
+    const hostOtherTimedOut = isHost && timedOutSeat !== null && timedOutSeat !== me;
     // 旁观（M8-4）：几个人在看、都是谁；我自己是不是在旁观
     const watching = isSpectating(room, meta);
     // 旁观的人的昵称：自己排第一个、标"（你）"
@@ -52,8 +59,9 @@ export function OnlinePlay() {
         .map(([id, s]) => (id === room.sessionId ? `${s.nickname}（你）` : s.nickname));
     const watchers = spectators.length > 0 && <Watchers names={spectators} />;
 
-    useTurnTitle(myTurn);
+    useTurnTitle(myTurn, myTimedOut, hostOtherTimedOut);
     useTurnAlertSound(myTurn && !autoPlay, turnSound);
+    useTimeoutAlertSound(myTimedOut);
     useAutoPlay(myTurn ? autoKind : null, actAs, () => setAutoKind(null));
 
     // 开局前的等人房间在 pages/RoomPage.tsx；这里只管开局以后
@@ -61,6 +69,23 @@ export function OnlinePlay() {
 
     const name = (seat: Seat) => seats.find((p) => p.seat === seat)?.nickname ?? `座位 ${seat + 1}`;
     const offline = seats.filter((p) => !p.connected).map((p) => p.seat);
+    const takeovers: PlayerCardTimeout["takeovers"] = {};
+    for (const p of seats) {
+        if (!p.bot && p.aiTakeover) {
+            takeovers[p.seat] = {
+                kind: p.aiTakeover as BotKind,
+                mode: p.aiTakeoverMode === "continuous" ? "continuous" : "turn",
+            };
+        }
+    }
+    const baseTimeout: PlayerCardTimeout = {
+        enabled: meta.timeoutReminder !== false,
+        minutes: meta.timeoutMinutes || 3,
+        turnStartedAt: meta.turnStartedAt > 0 ? meta.turnStartedAt - clockOffset : 0,
+        timedOutSeat,
+        takeovers,
+        isHost: false,
+    };
     const sideBottomTabs: ExtraSideTab[] = [
         { key: "chat", label: "房间", mobileLabel: "房间聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
         { key: "global", label: "全局", mobileLabel: "全局聊天", unread: globalChatUnread, fill: true, content: <GlobalChatPanel /> },
@@ -81,10 +106,12 @@ export function OnlinePlay() {
                 notice={error}
                 onCloseNotice={clearError}
                 offline={offline}
+                timeout={baseTimeout}
                 lobbyLink={false}
                 tools={
                     <>
                         {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
+                        {timedOutSeat !== null && <span className="online-status online-timeout" role="status">{name(timedOutSeat)} 已超时</span>}
                         <span className="online-status online-auto" role="status" title="只能看，不能操作">旁观中</span>
                         {watchers}
                         <span className="online-code" title="房间码">房间 {room.roomId}</span>
@@ -97,6 +124,13 @@ export function OnlinePlay() {
 
     // 能不能撤销：只能撤自己这一回合里走的（引擎的 validateUndo）。自动走的时候不撤，免得和电脑抢
     const canUndo = !autoPlay && !reconnecting && validateUndo(state, me, steps.at(-1)) === null;
+    const myTakeover = takeovers[me];
+    const playerTimeout: PlayerCardTimeout = {
+        ...baseTimeout,
+        isHost,
+        onTakeover: isHost ? (seat, kind, mode) => void takeoverTimedOutPlayer(seat, kind, mode) : undefined,
+        onCancelTakeover: (seat) => void cancelAiTakeover(seat),
+    };
 
     const onLeaveClick = () => {
         if (state.phase === "ended") {
@@ -134,10 +168,30 @@ export function OnlinePlay() {
                 notice={error}
                 onCloseNotice={clearError}
                 offline={offline}
+                timeout={playerTimeout}
                 lobbyLink={false}
                 tools={
                     <>
                         {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
+                        {timedOutSeat !== null && (
+                            <span
+                                className="online-status online-timeout"
+                                role="status"
+                                title={timedOutSeat === me
+                                    ? `已超过本局设定的 ${baseTimeout.minutes} 分钟超时提醒时间，请尽快行动`
+                                    : isHost
+                                        ? `${name(timedOutSeat)} 已超过 ${baseTimeout.minutes} 分钟未行动，可在左侧玩家卡片上让 AI 接替行动`
+                                        : `${name(timedOutSeat)} 已超过 ${baseTimeout.minutes} 分钟未行动`}
+                            >
+                                {timedOutSeat === me ? "你已超时，请尽快行动" : isHost ? `${name(timedOutSeat)} 已超时 · 可在卡片 AI 接替` : `${name(timedOutSeat)} 已超时`}
+                            </span>
+                        )}
+                        {myTakeover !== undefined && state.phase !== "ended" && (
+                            <span className="online-status online-auto" role="status">
+                                AI 正在接替你行动
+                                <button type="button" className="online-resume-btn" onClick={() => void cancelAiTakeover(me)}>恢复手动</button>
+                            </span>
+                        )}
                         {watchers}
                         <span className="online-code" title="房间码">房间 {room.roomId}</span>
                         {state.phase !== "ended" && (
@@ -250,11 +304,27 @@ function Watchers({ names }: { names: string[] }) {
     );
 }
 
-/** 轮到我的时候，浏览器标签页的标题变成"【轮到你】"，切到别的窗口也能看到 */
-function useTurnTitle(myTurn: boolean) {
+/** 轮到我或超时的时候，更新浏览器标签页标题，切到别的窗口也能看到 */
+function useTurnTitle(myTurn: boolean, myTimedOut: boolean, hostOtherTimedOut: boolean) {
     useEffect(() => {
-        document.title = myTurn ? "【轮到你】大创造时代" : "大创造时代";
-    }, [myTurn]);
+        document.title = myTimedOut
+            ? "【已超时】大创造时代"
+            : myTurn
+                ? "【轮到你】大创造时代"
+                : hostOtherTimedOut
+                    ? "【玩家超时】大创造时代"
+                    : "大创造时代";
+        return () => { document.title = "大创造时代"; };
+    }, [myTurn, myTimedOut, hostOtherTimedOut]);
+}
+
+/** 自己刚触发超时提醒时响一声提示音 */
+function useTimeoutAlertSound(myTimedOut: boolean) {
+    const prev = useRef(false);
+    useEffect(() => {
+        if (myTimedOut && !prev.current) playTurnSound();
+        prev.current = myTimedOut;
+    }, [myTimedOut]);
 }
 
 /** 联机顶栏"自动替我走"菜单：可选择由哪一位 AI 玩家（AI+ / NN-Base）替自己走，运行中支持一键停下或随时切换 AI */

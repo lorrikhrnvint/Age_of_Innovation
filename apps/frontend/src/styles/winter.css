@@ -1274,6 +1274,71 @@ html[data-theme="winter"] .aoi-root .pcard-viewed {
 html[data-theme="winter"] .aoi-root .pcard-active {
     box-shadow: 0 0 0 1.5px #1B6EC2, 0 6px 18px rgba(27, 110, 194, .18);
 }
+html[data-theme="winter"] .aoi-root .pcard-timeout {
+    border-color: #D97706;
+    box-shadow: 0 0 0 1.5px #D97706, 0 6px 18px rgba(217, 119, 6, .24);
+}
+html[data-theme="winter"] .aoi-root .pcard-timer {
+    color: #36506D;
+    background: rgba(27, 75, 128, .09);
+}
+html[data-theme="winter"] .aoi-root .pcard-timer-soon {
+    color: #7C2D12;
+    background: rgba(245, 158, 11, .28);
+}
+html[data-theme="winter"] .aoi-root .pcard-timeout-bar {
+    border-top-color: rgba(217, 119, 6, .35);
+    background: rgba(254, 243, 199, .78);
+}
+html[data-theme="winter"] .aoi-root .pcard-timeout-badge {
+    color: #FFFFFF;
+    background: #C25E00;
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-btn {
+    color: #FFFFFF;
+    background: linear-gradient(#D97706, #B45309);
+    border-color: #B45309;
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-ai {
+    background: rgba(255, 255, 255, .7);
+    border-color: rgba(76, 120, 168, .3);
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-ai button {
+    color: #36506D;
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-ai button.on {
+    color: #FFFFFF;
+    background: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-go {
+    color: #FFFFFF;
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-cont {
+    color: #7C2D12;
+    background: rgba(255, 255, 255, .85);
+    border-color: rgba(217, 119, 6, .55);
+}
+html[data-theme="winter"] .aoi-root .pcard-takeover-active {
+    border-top-color: rgba(27, 110, 194, .28);
+    background: rgba(219, 234, 254, .82);
+    color: #133963;
+}
+html[data-theme="winter"] .aoi-root .pcard-cancel-takeover-btn {
+    color: #133963;
+    background: rgba(255, 255, 255, .85);
+    border-color: rgba(27, 110, 194, .4);
+}
+html[data-theme="winter"] .aoi-root .online-timeout {
+    color: #7C2D12 !important;
+    background: rgba(254, 243, 199, .95) !important;
+    border-color: #D97706 !important;
+}
+html[data-theme="winter"] .aoi-root .log-takeover {
+    color: #FFFFFF;
+    background: #C25E00;
+}
 html[data-theme="winter"] .aoi-root .pcard-order {
     text-shadow: 0 1px 2px rgba(0, 0, 0, .48);
 }

@@ -1,7 +1,7 @@
 // 开局设置：人数（只有本地试玩要选，联机看房间里几个人）、地图、开局方式（轮抽可以选逆序）、派系规则、允许旁观（只有联机房间有）。
 // 联机房间的房主、本地试玩的开始页都用这一块。
 // 选项旁边不写说明：每个选项是什么意思，都放在"开局设置说明"弹窗里（SetupHelp，放在"开局设置"标题旁边）
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SetupMode } from "@aoi/engine/aoi";
 import type { StartMode } from "../net.ts";
 import { FactionRulesField, rulesHelp, type FactionRules, type FactionShortage, type HelpSection } from "../aoi/FactionRulesField.tsx";
@@ -99,6 +99,11 @@ interface Props {
     /** 允许旁观（M8-4，只有联机房间有）：不传就不显示这个开关 */
     allowSpectate?: boolean;
     onAllowSpectate?: (allow: boolean) => void;
+    /** 超时提醒开关与提醒时间（只有联机房间有，默认开启、默认 3 分钟）：不传就不显示 */
+    timeoutReminder?: boolean;
+    onTimeoutReminder?: (on: boolean) => void;
+    timeoutMinutes?: number;
+    onTimeoutMinutes?: (minutes: number) => void;
     /** 房间里有 NN 电脑时禁止切到小地图 */
     disableSmallMap?: boolean;
     smallMapDisabledReason?: string;
@@ -107,7 +112,7 @@ interface Props {
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
+export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, timeoutReminder, onTimeoutReminder, timeoutMinutes, onTimeoutMinutes, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -167,6 +172,21 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
                 </div>
             </section>
             <FactionRulesField value={rules} onChange={onRules} shortage={shortage} />
+            {timeoutReminder !== undefined && onTimeoutReminder && (
+                <section>
+                    <h3 className="ui-kicker">超时提醒</h3>
+                    <div className="switch-row timeout-setup-row">
+                        <label className="switch">
+                            <input type="checkbox" role="switch" checked={timeoutReminder} onChange={(e) => onTimeoutReminder(e.target.checked)} />
+                            <span className="switch-track" aria-hidden />
+                            <strong className="switch-text">超时提醒</strong>
+                        </label>
+                        {timeoutReminder && timeoutMinutes !== undefined && onTimeoutMinutes && (
+                            <TimeoutMinutesControl value={timeoutMinutes} onChange={onTimeoutMinutes} />
+                        )}
+                    </div>
+                </section>
+            )}
             {allowSpectate !== undefined && onAllowSpectate && (
                 <section>
                     <h3 className="ui-kicker">旁观</h3>
@@ -184,6 +204,66 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
                     <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={onReset}>恢复默认</button>
                 </p>
             )}
+        </div>
+    );
+}
+
+const TIMEOUT_PRESETS = [1, 2, 3, 5, 10] as const;
+
+/** 超时提醒时长设置：快捷档位（1 / 2 / 3 / 5 / 10 分钟）+ 自定义分钟数输入（1~120 分钟） */
+function TimeoutMinutesControl({ value, onChange }: { value: number; onChange: (minutes: number) => void }) {
+    const [draft, setDraft] = useState(String(value));
+    useEffect(() => {
+        setDraft(String(value));
+    }, [value]);
+
+    const commit = (raw: string) => {
+        const n = Math.floor(Number(raw));
+        if (Number.isFinite(n) && n >= 1 && n <= 120) {
+            onChange(n);
+            setDraft(String(n));
+        } else {
+            setDraft(String(value));
+        }
+    };
+
+    return (
+        <div className="timeout-setting">
+            <div className="ui-seg timeout-presets" role="radiogroup" aria-label="提醒时间">
+                {TIMEOUT_PRESETS.map((m) => (
+                    <button
+                        key={m}
+                        type="button"
+                        role="radio"
+                        aria-checked={value === m}
+                        className={value === m ? "on" : undefined}
+                        onClick={() => onChange(m)}
+                    >
+                        {m} 分钟
+                    </button>
+                ))}
+            </div>
+            <label className="timeout-custom">
+                <span>自定义</span>
+                <input
+                    type="number"
+                    className="field-input timeout-input num"
+                    min={1}
+                    max={120}
+                    step={1}
+                    inputMode="numeric"
+                    aria-label="自定义提醒时间（分钟）"
+                    value={draft}
+                    onChange={(e) => {
+                        const raw = e.target.value;
+                        setDraft(raw);
+                        const n = Math.floor(Number(raw));
+                        if (raw !== "" && Number.isFinite(n) && n >= 1 && n <= 120) onChange(n);
+                    }}
+                    onBlur={(e) => commit(e.target.value)}
+                />
+                <span>分钟</span>
+            </label>
         </div>
     );
 }

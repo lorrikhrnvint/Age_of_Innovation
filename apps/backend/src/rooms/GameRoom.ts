@@ -50,6 +50,10 @@ export const ROOM_CLOSED = 4103;
 export const MAX_HOST_WAITING_ROOMS = 2;
 /** 等待中的房间多久没凑满开局就自动超时弃局（7 天） */
 export const WAITING_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;
+/** 开局设置：超时提醒默认时间（分钟）与允许范围 */
+export const DEFAULT_TIMEOUT_MINUTES = 3;
+export const MIN_TIMEOUT_MINUTES = 1;
+export const MAX_TIMEOUT_MINUTES = 120;
 /**
  * 电脑玩家在 RoomMeta.players 里的键：bot-编号（人的键是 sessionId，不会和它重复）。
  * 以前一个房间只有一个电脑，键是 "bot"，以前的存档重建时照样认（resume 里按座位重新起键）
@@ -134,6 +138,8 @@ export interface WaitingRoomSetup {
     excludedCount: number;
     communityCount: number;
     diyPalacesCount: number;
+    timeoutReminder: boolean;
+    timeoutMinutes: number;
 }
 
 const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
@@ -149,6 +155,8 @@ const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
     excludedCount: 0,
     communityCount: 0,
     diyPalacesCount: 0,
+    timeoutReminder: true,
+    timeoutMinutes: DEFAULT_TIMEOUT_MINUTES,
 };
 
 /** 首页"等待中的对局"里的一间等待中房间 */
@@ -380,6 +388,10 @@ const StartMessage = z.object({
     excludedFactions: z.array(z.enum(ALL_FACTION_IDS)).max(ALL_FACTION_IDS.length).optional(),
     /** 允许旁观（M8-4）。不写就照房间里现在的（默认允许） */
     allowSpectate: z.boolean().optional(),
+    /** 超时提醒开关（默认开启） */
+    timeoutReminder: z.boolean().optional(),
+    /** 超时提醒时间（分钟，默认 3 分钟） */
+    timeoutMinutes: z.number().int().min(MIN_TIMEOUT_MINUTES).max(MAX_TIMEOUT_MINUTES).optional(),
 });
 
 /** 房主开、关旁观（M8-4）：开局前、开局后都能改 */
@@ -408,6 +420,8 @@ const SetWaitingSetupMessage = z.object({
     excludedCount: z.number().int().min(0).max(ALL_FACTION_IDS.length).optional(),
     communityCount: z.number().int().min(0).max(100).optional(),
     diyPalacesCount: z.number().int().min(0).max(100).optional(),
+    timeoutReminder: z.boolean().optional(),
+    timeoutMinutes: z.number().int().min(MIN_TIMEOUT_MINUTES).max(MAX_TIMEOUT_MINUTES).optional(),
 });
 
 /** 房主加一个电脑。ai：加 AI 电脑；plus：加 AI+；nn：加 NN（融合）；nnBase：加 NN-Base（λ=1 纯原味）；都不写是随机电脑 */
@@ -464,6 +478,18 @@ const AutoPlayMessage = z.object({
     version: z.number().int().min(0),
 });
 
+/** 房主让 AI 接替当前超时玩家的行动（仅本次行动 / 持续接替） */
+const AiTakeoverMessage = z.object({
+    seat: z.number().int().min(0),
+    kind: z.enum(["random", "ai", "plus", "nn", "nnBase"]).optional(),
+    mode: z.enum(["turn", "continuous"]).optional(),
+});
+
+/** 房主或被接替玩家本人取消 AI 接替 */
+const CancelTakeoverMessage = z.object({
+    seat: z.number().int().min(0),
+});
+
 /** 房间聊天：所有在房间里的人（座位上的人、旁观的人）都能发，广播给房间里的所有人 */
 const ChatMessage = z.object({
     text: z.string().trim().min(1).max(CHAT_TEXT_MAX),
@@ -481,6 +507,8 @@ export interface LoggedStep {
     events: GameEvent[];
     /** 房间按他的设置替他走的（自动吸能）。只在这一次开着的房间里有：存档里不记，服务器重启、看回放时就没有了 */
     auto?: true;
+    /** 超时后房主指派 AI 接替执行的这一步。只在实时对局里有 */
+    takeover?: true;
     /** 这一步什么时候走的（ISO，UTC）。日志里每一步旁边写的时间。从存档重放出来的精确到秒 */
     at?: string;
 }
@@ -503,6 +531,8 @@ export interface SyncReply {
     chat?: RoomChatEntry[];
     /** 仅当前连接登录的这个账户自己可见的房间笔记 */
     note?: string;
+    /** 服务器当前时间戳（ms），供前端对齐超时倒计时 */
+    serverNow?: number;
 }
 
 // 生成 5 位房间码（去掉了容易看错的 I、O、0、1）。不能和开着的房间、存档里或等待中的房间重复
@@ -519,6 +549,8 @@ function makeRoomCode(): string {
 export class GameRoom extends Room<{ state: RoomMeta }> {
     /** 测试用：不是 null 时电脑每一步都等这么多毫秒，不看房主选的速度。测试里改成 0 */
     static botDelayMs: number | null = null;
+    /** 测试用：不是 null 时超时提醒按这么多毫秒触发，不看房主选的分钟数 */
+    static timeoutDelayMs: number | null = null;
     /** 房间里的随机电脑：开局初始工坊由 PlacementNet 自主落位，其余决策沿用 pickRandomMove */
     static aiRandom: Player = SERVER_RANDOM;
     /**
@@ -549,6 +581,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private seatAccounts = new Map<string, string>();
     /** 等着让电脑走下一步的计时器；没有在等是 null */
     private botTimer: Delayed | null = null;
+    /** 等着触发当前行动玩家超时提醒的计时器；没有在等是 null */
+    private timeoutTimer: Delayed | null = null;
+    /** 被房主指派由 AI 接替的真人座位：seat → AI 类型、接替模式与生效范围 */
+    private takeovers = new Map<Seat, { kind: BotKind; mode: "turn" | "continuous"; scope: "decision" | "turn"; round: number }>();
     /** 旁观的人（M8-4）：sessionId → 是哪个账户、是不是管理员。名字在 state.spectators 里（同步给大家看） */
     private watchers = new Map<string, { accountId: string; admin: boolean }>();
     /** 刚被请出去、连接还没关完的旁观的人（onDrop、onLeave 里认出来，不当成玩家掉线） */
@@ -656,6 +692,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
             const communityCount = msg.communityFactions !== undefined ? msg.communityFactions.length : (msg.communityCount ?? this.waitingSetup.communityCount);
             const diyPalacesCount = msg.communityPalaces !== undefined ? msg.communityPalaces.length : (msg.diyPalacesCount ?? this.waitingSetup.diyPalacesCount);
+            const timeoutReminder = msg.timeoutReminder ?? this.waitingSetup.timeoutReminder;
+            const timeoutMinutes = msg.timeoutMinutes ?? this.waitingSetup.timeoutMinutes;
             this.waitingSetup = {
                 maxPlayers: nextMax,
                 mapId: msg.mapId ?? this.waitingSetup.mapId,
@@ -669,6 +707,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 excludedCount,
                 communityCount,
                 diyPalacesCount,
+                timeoutReminder,
+                timeoutMinutes,
             };
             this.startConfig = {
                 ...this.startConfig,
@@ -680,6 +720,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 secondFinalScore,
                 diyBalance: this.waitingSetup.diyBalance,
                 diyPyc: this.waitingSetup.diyPyc,
+                timeoutReminder,
+                timeoutMinutes,
                 ...(msg.diyPicks !== undefined ? { diyPicks: msg.diyPicks } : {}),
                 ...(msg.botSpeed !== undefined ? { botSpeed: msg.botSpeed } : {}),
                 ...(msg.communityFactions !== undefined ? { communityFactions: msg.communityFactions } : {}),
@@ -688,6 +730,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ...(msg.allowSpectate !== undefined ? { allowSpectate: msg.allowSpectate } : {}),
             };
             if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
+            this.state.timeoutReminder = timeoutReminder;
+            this.state.timeoutMinutes = timeoutMinutes;
             this.autoStartArmed = this.state.openRoom;
             this.state.setupSummary = JSON.stringify(this.waitingSetup);
             this.lastActivity = Date.now();
@@ -764,9 +808,52 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 版本号对不上：客户端是照着旧局面点的（比如手快点了两下）
             if (msg.version !== this.game.version) return ctx.reject("stale-version");
 
-            const error = this.play(this.seatFor(client.sessionId, player.seat), msg.move);
-            if (error) return ctx.reject(error);
+            const seat = this.seatFor(client.sessionId, player.seat);
+            // 真人自己回来走棋了：如果这个座位之前在 AI 接替中，先取消接替再执行他的操作
+            const prevTakeover = this.takeovers.get(seat);
+            if (prevTakeover) this.clearTakeover(seat);
+            const error = this.play(seat, msg.move);
+            if (error) {
+                if (prevTakeover) {
+                    this.takeovers.set(seat, prevTakeover);
+                    this.syncTakeoverMeta(seat);
+                }
+                return ctx.reject(error);
+            }
             return { version: this.game.version };
+        }),
+
+        // 房主让 AI 接替超时玩家的行动（仅本次行动 / 持续接替）
+        aiTakeover: validate(AiTakeoverMessage, (client, msg, ctx) => {
+            if (!this.game) return ctx.reject("not-started");
+            if (this.game.phase === "ended") return ctx.reject("already-ended");
+            if (client.sessionId !== this.state.hostSessionId) return ctx.reject("not-host");
+            if (!this.state.timeoutReminder) return ctx.reject("timeout-disabled");
+            if (!this.state.turnTimedOut || this.state.timedOutSeat !== msg.seat) return ctx.reject("not-timed-out");
+            if (this.isBotSeat(msg.seat)) return ctx.reject("already-bot");
+
+            const kind: BotKind = msg.kind ?? "plus";
+            const mode: "turn" | "continuous" = msg.mode ?? "turn";
+            const scope: "decision" | "turn" = this.game.turn?.seat === msg.seat ? "turn" : "decision";
+            this.takeovers.set(msg.seat, { kind, mode, scope, round: this.game.round });
+            this.syncTakeoverMeta(msg.seat);
+            this.clearTimeoutState();
+            this.scheduleBot(true);
+            return { ok: true };
+        }),
+
+        // 取消某个座位的 AI 接替（房主可取消任意座位，被接替的玩家本人也可恢复手动操作）
+        cancelTakeover: validate(CancelTakeoverMessage, (client, msg, ctx) => {
+            if (!this.game) return ctx.reject("not-started");
+            const player = this.state.players.get(client.sessionId);
+            const allowed = client.sessionId === this.state.hostSessionId
+                || (player !== undefined && !player.bot && player.seat === msg.seat);
+            if (!allowed) return ctx.reject("not-host");
+            if (!this.takeovers.has(msg.seat)) return ctx.reject("not-taken-over");
+            this.clearTakeover(msg.seat);
+            this.scheduleBot();
+            this.scheduleTimeout();
+            return { ok: true };
         }),
 
         // 前端"自动替我走"：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base）替当前座位算一步并执行
@@ -811,17 +898,25 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const { state, steps } = replay(store.load(this.roomId)!);
             this.game = state;
             this.steps = steps;
+            // 撤销后把一次性"仅本次行动"接替停掉，避免 AI 立刻把刚撤销的一步又走回去
+            for (const [seat, entry] of [...this.takeovers]) {
+                if (entry.mode === "turn") this.clearTakeover(seat);
+            }
             this.syncMeta();
             const undone: Undone = { state: toPublicState(state) };
             this.broadcast("undone", undone);
             this.scheduleBot();
+            this.scheduleTimeout();
             return { version: state.version };
         }),
 
         // 玩家刚改了自动吸能的设置（存在账户里，/api/account/prefs）：正等着谁回应吸能的话，马上按新设置再看一遍。
         // 已经排着下一步（电脑、自动吸能）的时候不动它：谁都能发这条消息，不能让人一直发、把电脑的计时器一直往后推
         recheckAuto: () => {
-            if (this.game && this.botTimer === null) this.scheduleBot();
+            if (this.game && this.botTimer === null) {
+                if (this.autoMove() !== null) this.clearTimeoutState();
+                this.scheduleBot();
+            }
             return { ok: true };
         },
 
@@ -873,6 +968,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             steps: this.steps,
             chat: this.chat,
             note: this.noteOfClient(client.sessionId),
+            serverNow: Date.now(),
         }),
     };
 
@@ -904,6 +1000,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     onDispose() {
+        this.botTimer?.clear();
+        this.botTimer = null;
+        this.timeoutTimer?.clear();
+        this.timeoutTimer = null;
         if (liveRooms.get(this.roomId) === this) liveRooms.delete(this.roomId);
         if (this.state.phase === "waiting") {
             if (this.keptOpen) {
@@ -963,6 +1063,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.state.botSpeed = msg.botSpeed ?? "normal";
         // 允许旁观：开局设置里选的。关掉的话，已经进来看的人请出去
         if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
+        const timeoutReminder = msg.timeoutReminder ?? this.waitingSetup.timeoutReminder ?? true;
+        const timeoutMinutes = msg.timeoutMinutes ?? this.waitingSetup.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+        this.state.timeoutReminder = timeoutReminder;
+        this.state.timeoutMinutes = timeoutMinutes;
 
         // 等人的时候有人走了，座位号会有空当（比如 0、2）。引擎要求座位号是 0、1、2……，重新排一遍
         [...this.state.players.values()]
@@ -995,7 +1099,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const game = createGame(options, seed);
         // 先存档，存成功了才算开局
         try {
-            store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate);
+            store.createGame(this.roomId, options, seed, this.savedSeats(), this.state.allowSpectate, timeoutReminder, timeoutMinutes);
             store.markWaitingStarted(this.roomId);
             if (this.chat.length > 0) store.saveChats(this.roomId, this.chat);
             for (const [acc, content] of this.waitingNotes) {
@@ -1008,6 +1112,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.keptOpen = false;
         this.detachedWaiting.clear();
         this.waitingNotes.clear();
+        this.takeovers.clear();
         this.game = game;
         this.gameContractVersion = CONTRACT_VERSION;
         this.state.phase = "playing";
@@ -1015,6 +1120,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.syncMeta();
         this.broadcastSnapshot(null);
         this.scheduleBot();
+        this.scheduleTimeout();
         return null;
     }
 
@@ -1086,6 +1192,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.state.allowSpectate = saved.allowSpectate;
         this.state.maxPlayers = saved.maxPlayers;
         this.waitingSetup = waitingSetupFromSaved(saved);
+        this.state.timeoutReminder = this.waitingSetup.timeoutReminder;
+        this.state.timeoutMinutes = this.waitingSetup.timeoutMinutes;
         this.state.setupSummary = JSON.stringify(this.waitingSetup);
         this.startConfig = { setupMode: "sets", ...(saved.startConfig as Partial<z.infer<typeof StartMessage>>) };
         this.chat = store.loadChat(code);
@@ -1160,8 +1268,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         }
         this.state.phase = "playing";
         this.state.allowSpectate = store.allowSpectate(code);
+        const timeout = store.timeoutConfig(code);
+        this.state.timeoutReminder = timeout.enabled;
+        this.state.timeoutMinutes = timeout.minutes;
         this.syncMeta();
         this.scheduleBot();   // 轮到电脑的时候存的档：建回来以后电脑接着走
+        this.scheduleTimeout();
         console.log(`房间 ${code} 从存档重建：${saved.moves.length} 步`);
     }
 
@@ -1434,6 +1546,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         player.nickname = old.nickname;
         player.seat = old.seat;
         player.connected = true;
+        player.aiTakeover = old.aiTakeover;
+        player.aiTakeoverMode = old.aiTakeoverMode;
         this.state.players.delete(oldSessionId);
         this.state.players.set(client.sessionId, player);
         this.tokens.set(seatToken, client.sessionId);
@@ -1508,7 +1622,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * seat 走一步 move：引擎检查、执行，存档，广播。走不了返回拒绝原因，什么都不变。
      * 走完如果轮到电脑了，排上电脑的下一步
      */
-    private play(seat: Seat, move: Move, auto = false): RuleError | "save-failed" | null {
+    private play(seat: Seat, move: Move, auto = false, takeover = false): RuleError | "save-failed" | null {
         const game = this.game!;
         const error = validateMove(game, seat, move);
         if (error) return error;
@@ -1521,13 +1635,19 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             console.error(e);
             return "save-failed";
         }
-        const step: LoggedStep = { seat, move, events, at: new Date().toISOString(), ...(auto ? { auto: true as const } : {}) };
+        const step: LoggedStep = {
+            seat, move, events, at: new Date().toISOString(),
+            ...(auto ? { auto: true as const } : {}),
+            ...(takeover ? { takeover: true as const } : {}),
+        };
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);
+        this.cleanupCompletedTakeovers();
         this.syncMeta();
         this.broadcastSnapshot(step);
         this.scheduleBot();
+        this.scheduleTimeout();
         return null;
     }
 
@@ -1630,7 +1750,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * 几个电脑连着轮到时，一个走完 play 里又调用这里，下一个接着走。
      * 先取消还没走的那一步：撤销以后局面变了，要重新看轮到谁
      */
-    private scheduleBot() {
+    private scheduleBot(immediateTakeover = false) {
         this.botTimer?.clear();
         this.botTimer = null;
         if (!this.game || this.game.phase === "ended") return;
@@ -1640,10 +1760,106 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return;
         }
         const seat = this.state.activeSeat;
-        if (seat < 0 || !this.isBotSeat(seat)) return;
-        if (isSetupPlacement(this.game) && !this.botPlacesOwnSetup(seat)) return;
-        const delay = GameRoom.botDelayMs ?? BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal;
-        this.botTimer = this.clock.setTimeout(() => this.botMove(seat), delay);
+        if (seat < 0) return;
+        if (this.isBotSeat(seat)) {
+            if (isSetupPlacement(this.game) && !this.botPlacesOwnSetup(seat)) return;
+            const delay = GameRoom.botDelayMs ?? BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal;
+            this.botTimer = this.clock.setTimeout(() => this.botMove(seat), delay);
+            return;
+        }
+        // 超时后被房主指派 AI 接替的真人座位：按 AI 接替规则自动走棋
+        if (this.takeovers.has(seat)) {
+            const delay = GameRoom.botDelayMs ?? (immediateTakeover ? 150 : (BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal));
+            this.botTimer = this.clock.setTimeout(() => this.takeoverMove(seat), delay);
+        }
+    }
+
+    // ---------- 超时提醒与 AI 接替 ----------
+
+    /** 把某个座位的 AI 接替状态同步到 RoomMeta.players */
+    private syncTakeoverMeta(seat: Seat) {
+        const entry = this.takeovers.get(seat);
+        for (const p of this.state.players.values()) {
+            if (!p.bot && p.seat === seat) {
+                p.aiTakeover = entry?.kind ?? "";
+                p.aiTakeoverMode = entry?.mode ?? "";
+            }
+        }
+    }
+
+    /** 取消某个座位的 AI 接替状态 */
+    private clearTakeover(seat: Seat) {
+        if (!this.takeovers.delete(seat)) return;
+        this.syncTakeoverMeta(seat);
+    }
+
+    /** 每走完一步后检查一次性"仅本次行动"的 AI 接替是否已完成；对局结束时清掉所有接替 */
+    private cleanupCompletedTakeovers() {
+        if (!this.game) return;
+        for (const [seat, entry] of [...this.takeovers]) {
+            if (this.game.phase === "ended") {
+                this.clearTakeover(seat);
+                continue;
+            }
+            if (entry.mode !== "turn") continue;
+            if (entry.scope === "turn") {
+                // 回合级接替：一直持续到本回合结束（即使中途插入了其他玩家的吸能决策也不中断）
+                if (this.game.round !== entry.round || (this.game.turn?.seat !== seat && this.game.pending[0]?.seat !== seat)) {
+                    this.clearTakeover(seat);
+                }
+            } else {
+                // 独立决策级接替（开局选秀/放初始工坊/吸能等）：该座位的连续待决策完成后即停止
+                if (this.game.pending[0]?.seat !== seat) {
+                    this.clearTakeover(seat);
+                }
+            }
+        }
+    }
+
+    /** 清空当前超时状态与计时器 */
+    private clearTimeoutState() {
+        this.timeoutTimer?.clear();
+        this.timeoutTimer = null;
+        this.state.turnStartedAt = 0;
+        this.state.turnTimedOut = false;
+        this.state.timedOutSeat = -1;
+    }
+
+    /** 局面或接替状态变化后重新计算是否需要对当前人类行动玩家启动超时计时 */
+    private scheduleTimeout() {
+        this.clearTimeoutState();
+        if (!this.game || this.game.phase === "ended" || !this.state.timeoutReminder) return;
+        // 正等着自动吸能自动回应的 0.5 秒间隙不算人类超时等待
+        if (this.autoMove() !== null) return;
+        const seat = this.state.activeSeat;
+        if (seat < 0 || this.isBotSeat(seat) || this.takeovers.has(seat)) return;
+        this.state.turnStartedAt = Date.now();
+        const delayMs = GameRoom.timeoutDelayMs ?? this.state.timeoutMinutes * 60_000;
+        this.timeoutTimer = this.clock.setTimeout(() => {
+            this.timeoutTimer = null;
+            if (!this.game || this.game.phase === "ended" || !this.state.timeoutReminder) return;
+            if (this.state.activeSeat !== seat || this.isBotSeat(seat) || this.takeovers.has(seat)) return;
+            this.state.turnTimedOut = true;
+            this.state.timedOutSeat = seat;
+        }, delayMs);
+    }
+
+    /** AI 接替超时真人玩家走一步 */
+    private takeoverMove(seat: Seat) {
+        this.botTimer = null;
+        const game = this.game;
+        const entry = this.takeovers.get(seat);
+        if (!game || game.phase === "ended" || !entry || this.state.activeSeat !== seat) return;
+        const moves = getLegalMoves(game, seat);
+        if (moves.length === 0) return;
+        const move = this.aiMove(game, seat, moves, entry.kind);
+        let error = this.play(seat, move, false, true);
+        if (error !== null && error !== "save-failed") {
+            console.error(`房间 ${this.roomId}：AI 接替（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
+            error = this.play(seat, pickRandomMove(game, moves), false, true);
+        }
+        if (error === "save-failed") this.scheduleBot();
+        else if (error) console.error(`房间 ${this.roomId}：AI 接替走的一步被拒绝了：${error}`);
     }
 
     // ---------- 自动吸能（玩家在账户里设的，autoLeech.ts） ----------
@@ -1692,7 +1908,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private playAuto() {
         this.botTimer = null;
         const auto = this.autoMove();
-        if (auto === null) return this.scheduleBot();
+        if (auto === null) {
+            this.scheduleBot();
+            this.scheduleTimeout();
+            return;
+        }
         const error = this.play(auto.seat, auto.move, true);
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：替座位 ${auto.seat} 自动回应吸能被拒绝了：${error}`);

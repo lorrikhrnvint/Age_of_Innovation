@@ -15,8 +15,9 @@ import { nameKey } from "../accounts/names.js";
  *   3：M8-3，新表 game_players（一局里每个真人座位归哪个账户、他隐藏了没有）；games 多两栏 abandoned_at（弃局的时间）、allow_spectate（允许旁观）
  *   4：新表 room_chat（房间聊天）、room_notes（每个账户在房间里仅自己可见的私密笔记）
  *   5：新表 waiting_rooms（开放/等待中的房间持久化、7 天超时自动弃局、房主同时开房上限）、global_chat（全服全局聊天，记录永久保留）；games 多一栏 abandon_reason（弃局原因：manual / timeout）
+ *   6：games 多两栏 timeout_reminder（超时提醒开关，默认 1）、timeout_minutes（超时提醒时间，分钟，默认 3）
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** 全服全局聊天里的一条消息（永久保留） */
 export interface GlobalChatEntry {
@@ -282,6 +283,8 @@ export class GameStore {
         this.ensureColumn("games", "abandoned_at", "TEXT");
         this.ensureColumn("games", "abandon_reason", "TEXT");
         this.ensureColumn("games", "allow_spectate", "INTEGER NOT NULL DEFAULT 1");
+        this.ensureColumn("games", "timeout_reminder", "INTEGER NOT NULL DEFAULT 1");
+        this.ensureColumn("games", "timeout_minutes", "INTEGER NOT NULL DEFAULT 3");
         // 等待中的房间（房主选择开放房间离开后可跨连接/重启保留，支持 7 天超时弃局与房主开房上限统计）
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS waiting_rooms (
@@ -466,6 +469,14 @@ export class GameStore {
         this.db.prepare("UPDATE games SET allow_spectate = ? WHERE code = ?").run(allow ? 1 : 0, code);
     }
 
+    /** 这一局的超时提醒配置（默认开启、3 分钟） */
+    timeoutConfig(code: string): { enabled: boolean; minutes: number } {
+        const row = this.db.prepare("SELECT timeout_reminder, timeout_minutes FROM games WHERE code = ?").get(code) as { timeout_reminder: number; timeout_minutes: number } | undefined;
+        if (row === undefined) return { enabled: true, minutes: 3 };
+        const minutes = Number.isInteger(row.timeout_minutes) && row.timeout_minutes >= 1 && row.timeout_minutes <= 120 ? row.timeout_minutes : 3;
+        return { enabled: row.timeout_reminder !== 0, minutes };
+    }
+
     /** 真删一局：开局设置、每一步、座位、聊天、笔记都删掉，回放和统计里都没有了 */
     deleteGame(code: string): boolean {
         return this.atomic(() => {
@@ -483,11 +494,11 @@ export class GameStore {
         if (!columns.some((c) => c.name === column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
 
-    /** 开局时记下这一局。allowSpectate：房主在开局设置里选的"允许旁观"（M8-4），不写是允许 */
-    createGame(code: string, options: SetupOptions, seed: string, seats: SavedSeat[], allowSpectate = true): void {
+    /** 开局时记下这一局。allowSpectate：房主在开局设置里选的"允许旁观"（M8-4），不写是允许；timeoutReminder / timeoutMinutes：超时提醒配置 */
+    createGame(code: string, options: SetupOptions, seed: string, seats: SavedSeat[], allowSpectate = true, timeoutReminder = true, timeoutMinutes = 3): void {
         this.db
-            .prepare("INSERT INTO games (code, options, seed, seats, contract_version, allow_spectate) VALUES (?, ?, ?, ?, ?, ?)")
-            .run(code, JSON.stringify(options), seed, JSON.stringify(seats), CONTRACT_VERSION, allowSpectate ? 1 : 0);
+            .prepare("INSERT INTO games (code, options, seed, seats, contract_version, allow_spectate, timeout_reminder, timeout_minutes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(code, JSON.stringify(options), seed, JSON.stringify(seats), CONTRACT_VERSION, allowSpectate ? 1 : 0, timeoutReminder ? 1 : 0, timeoutMinutes);
         this.insertPlayers(code, seats);
     }
 

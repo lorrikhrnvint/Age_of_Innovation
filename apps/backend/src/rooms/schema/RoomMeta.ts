@@ -13,6 +13,9 @@ export const PlayerMeta = schema({
     freeResources: t.boolean().default(false),   // 无视资源
     freeTracks: t.boolean().default(false),      // 无视航行轨 / 改造轨
     strength: t.string().default("mid"),         // 强度："low" | "mid" | "high"，开了无视资源才有用
+    // 真人超时后被房主指派 AI 接替的状态（空字符串 = 未被接替）
+    aiTakeover: t.string().default(""),          // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
+    aiTakeoverMode: t.string().default(""),      // "" | "turn"（仅本次行动） | "continuous"（持续接替）
 });
 
 export type PlayerMeta = SchemaType<typeof PlayerMeta>;
@@ -37,6 +40,11 @@ export const RoomMeta = schema({
     setupSummary: t.string().default(""),       // 等待中房间的开局设置摘要 JSON（供非房主玩家预览）
     createdAt: t.string().default(""),          // 等待房间创建时间（ISO UTC）
     expiresAt: t.string().default(""),          // 等待房间 1 周超时弃局截止时间（ISO UTC）
+    timeoutReminder: t.boolean().default(true), // 开局设置：是否开启超时提醒（默认开启）
+    timeoutMinutes: t.uint16().default(3),      // 开局设置：超时提醒时间（分钟，默认 3 分钟）
+    turnStartedAt: t.float64().default(0),      // 当前等待人类玩家行动/决策开始的时间戳（ms，服务器时钟）；0 表示不计时
+    turnTimedOut: t.boolean().default(false),   // 当前行动玩家是否已超过提醒时间
+    timedOutSeat: t.int8().default(-1),         // 当前已超时的座位号；-1 表示无人超时
     spectators: t.map(SpectatorMeta),   // 旁观的人，key = sessionId
 });
 

@@ -18,6 +18,10 @@ export interface SetupPrefs {
     allowSpectate: boolean;
     /** 开放房间：只有联机房间用。开启（默认）后其他用户能在首页「等待中的对局」看到并加入 */
     openRoom: boolean;
+    /** 超时提醒开关：只有联机房间用，默认开启 */
+    timeoutReminder: boolean;
+    /** 超时提醒时间（分钟）：由房主设置，默认 3 分钟 */
+    timeoutMinutes: number;
 }
 
 export const DEFAULT_SETUP_PREFS: SetupPrefs = {
@@ -29,6 +33,8 @@ export const DEFAULT_SETUP_PREFS: SetupPrefs = {
     botSpeed: "normal",
     allowSpectate: true,
     openRoom: false,
+    timeoutReminder: true,
+    timeoutMinutes: 3,
 };
 
 const KEY = "aoi.setupPrefs";
@@ -69,6 +75,10 @@ function load(): SetupPrefs {
         botSpeed: oneOf(raw.botSpeed, ["slow", "normal", "fast"] as const, d.botSpeed),
         allowSpectate: raw.allowSpectate !== false,
         openRoom: raw.openRoom !== false,
+        timeoutReminder: raw.timeoutReminder !== false,
+        timeoutMinutes: typeof raw.timeoutMinutes === "number" && Number.isInteger(raw.timeoutMinutes) && raw.timeoutMinutes >= 1 && raw.timeoutMinutes <= 120
+            ? raw.timeoutMinutes
+            : d.timeoutMinutes,
     };
 }
 

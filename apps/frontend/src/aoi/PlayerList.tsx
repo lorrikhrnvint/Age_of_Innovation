@@ -1,13 +1,48 @@
+import { useEffect, useState } from "react";
 import {
     BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, activePalaceModule, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
 } from "@aoi/engine/aoi";
+import type { BotKind } from "../net.ts";
+import { useNow } from "../ui/waitingSetup.ts";
 import { AnimatedNumber } from "./anim.tsx";
 import { describeBundle } from "./describe.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon, UnlockIcon } from "./icons.tsx";
 import { BOOK_NAME, DISCIPLINE_NAME, FUTURIST_PROFIT_LABEL, TERRAIN_NAME, factionName } from "./labels.ts";
 import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./pieces.tsx";
+
+const TAKEOVER_AI_OPTIONS: { id: BotKind; name: string }[] = [
+    { id: "plus", name: "AI+" },
+    { id: "nnBase", name: "NN-Base" },
+];
+
+const TAKEOVER_AI_NAME: Record<BotKind, string> = {
+    random: "随机电脑",
+    ai: "AI",
+    plus: "AI+",
+    nn: "NN",
+    nnBase: "NN-Base",
+};
+
+export interface PlayerCardTimeout {
+    /** 本局是否开启超时提醒 */
+    enabled: boolean;
+    /** 提醒时间（分钟） */
+    minutes: number;
+    /** 当前等待行动开始的时间戳（已校正为本机 ms）；0 表示未在计时 */
+    turnStartedAt: number;
+    /** 当前已超时的座位号；无人超时是 null */
+    timedOutSeat: Seat | null;
+    /** 当前由 AI 接替的真人座位 */
+    takeovers: Partial<Record<Seat, { kind: BotKind; mode: "turn" | "continuous" }>>;
+    /** 当前用户是否为房主 */
+    isHost: boolean;
+    /** 房主触发 AI 接替超时玩家行动 */
+    onTakeover?: (seat: Seat, kind: BotKind, mode: "turn" | "continuous") => void;
+    /** 房主或被接替玩家本人取消 AI 接替 */
+    onCancelTakeover?: (seat: Seat) => void;
+}
 
 interface Props {
     state: GameState;
@@ -19,6 +54,17 @@ interface Props {
     offline?: readonly Seat[];
     viewed: Seat;
     onView: (seat: Seat) => void;
+    /** 联机超时提醒与房主 AI 接替状态（本地试玩、回放不传） */
+    timeout?: PlayerCardTimeout;
+}
+
+function formatClock(totalSeconds: number): string {
+    const clamped = Math.max(0, Math.floor(totalSeconds));
+    const hours = Math.floor(clamped / 3600);
+    const minutes = Math.floor((clamped % 3600) / 60);
+    const seconds = clamped % 60;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
 /**
@@ -27,35 +73,164 @@ interface Props {
  * 拿过的城市板块不在卡片上（在下面抽屉的"当前拥有"里）。未来人还没拿的利润板块在卡片最下面一行。
  * 点卡片在下面看 TA 的规划板
  */
-export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onView }: Props) {
+export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onView, timeout }: Props) {
+    const ticking = Boolean(timeout?.enabled && state.phase !== "ended" && (timeout.turnStartedAt > 0 || timeout.timedOutSeat !== null));
+    const now = useNow(ticking);
+    const [menuSeat, setMenuSeat] = useState<Seat | null>(null);
+    const [aiKind, setAiKind] = useState<BotKind>("plus");
+
+    useEffect(() => {
+        if (menuSeat !== null && timeout?.timedOutSeat !== menuSeat) setMenuSeat(null);
+    }, [menuSeat, timeout?.timedOutSeat]);
+
     return (
         <ol className="players" aria-label="玩家（按本轮行动顺序），点一位看 TA 的规划板">
             {state.turnOrder.map((seat, i) => {
                 const p = state.players[seat];
                 const active = state.turn?.seat === seat;
                 const deciding = state.pending[0]?.seat === seat;
+                const isActing = active || deciding;
                 const status = p?.passed ? "已 pass" : active ? "正在行动" : deciding ? "在做决定" : "";
                 const color = p ? TERRAIN_COLOR[p.homeTerrain] : "#7d7362";
+                const takeover = timeout?.takeovers[seat];
+                const isTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && timeout.timedOutSeat === seat && takeover === undefined);
+                const thresholdSec = (timeout?.minutes ?? 3) * 60;
+                const elapsedSec = timeout && timeout.turnStartedAt > 0 ? Math.max(0, Math.floor((now - timeout.turnStartedAt) / 1000)) : 0;
+                const remainingSec = Math.max(0, thresholdSec - elapsedSec);
+                const showCountdown = Boolean(
+                    timeout?.enabled && state.phase !== "ended" && isActing && !isTimedOut && takeover === undefined && timeout.turnStartedAt > 0,
+                );
+                const menuOpen = menuSeat === seat && isTimedOut;
+
                 return (
                     <li key={seat}>
-                        <button
-                            type="button"
-                            className={"pcard" + (seat === viewed ? " pcard-viewed" : "") + (active || deciding ? " pcard-active" : "") + (p?.passed ? " pcard-passed" : "")}
-                            aria-pressed={seat === viewed}
-                            onClick={() => onView(seat)}
+                        <div
+                            className={
+                                "pcard"
+                                + (seat === viewed ? " pcard-viewed" : "")
+                                + (isActing ? " pcard-active" : "")
+                                + (isTimedOut ? " pcard-timeout" : "")
+                                + (p?.passed ? " pcard-passed" : "")
+                            }
                             style={{ ["--seat" as string]: color }}
                         >
-                            <span className="pcard-head">
-                                <span className="pcard-order num" aria-label={`第 ${i + 1} 个行动`}>{i + 1}</span>
-                                <span className="pcard-name">
-                                    {name(seat)}
-                                    {seat === me && <em>{meLabel}</em>}
-                                    {offline.includes(seat) && <em className="pcard-offline" title="掉线了，等 TA 回来">离线</em>}
+                            <button
+                                type="button"
+                                className="pcard-body"
+                                aria-pressed={seat === viewed}
+                                onClick={() => onView(seat)}
+                            >
+                                <span className="pcard-head">
+                                    <span className="pcard-order num" aria-label={`第 ${i + 1} 个行动`}>{i + 1}</span>
+                                    <span className="pcard-name">
+                                        {name(seat)}
+                                        {seat === me && <em>{meLabel}</em>}
+                                        {offline.includes(seat) && <em className="pcard-offline" title="掉线了，等 TA 回来">离线</em>}
+                                    </span>
+                                    <span className="pcard-vp" aria-label={`${p ? p.vp : 0} 分`}><span className="num">{p ? <AnimatedNumber value={p.vp} /> : "—"}</span></span>
                                 </span>
-                                <span className="pcard-vp" aria-label={`${p ? p.vp : 0} 分`}><span className="num">{p ? <AnimatedNumber value={p.vp} /> : "—"}</span></span>
-                            </span>
-                            {p === undefined ? <span className="pcard-sub">还没选派系</span> : <Holdings p={p} color={color} status={status} on={active || deciding} area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)} bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} ships={nextIncomeShips(state, p)} milestone={milestoneOf(state, seat)} botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]} />}
-                        </button>
+                                {p === undefined ? (
+                                    <span className="pcard-sub">
+                                        <span>还没选派系</span>
+                                        {showCountdown && (
+                                            <span className={remainingSec <= 30 ? "pcard-timer pcard-timer-soon num" : "pcard-timer num"} title={`超时提醒倒计时（设定 ${timeout!.minutes} 分钟）`}>
+                                                {formatClock(remainingSec)}
+                                            </span>
+                                        )}
+                                        {status && <span className={isActing ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}
+                                    </span>
+                                ) : (
+                                    <Holdings
+                                        p={p} color={color} status={status} on={isActing}
+                                        countdown={showCountdown ? { text: formatClock(remainingSec), soon: remainingSec <= 30, minutes: timeout!.minutes } : null}
+                                        area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)}
+                                        bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} ships={nextIncomeShips(state, p)}
+                                        milestone={milestoneOf(state, seat)}
+                                        botLimit={BOT_ACTIONS_PER_ROUND[state.options.bots?.find((b) => b.seat === seat)?.strength ?? "mid"]}
+                                    />
+                                )}
+                            </button>
+
+                            {isTimedOut && (
+                                <div className="pcard-timeout-bar" role="status">
+                                    <div className="pcard-timeout-row">
+                                        <span className="pcard-timeout-badge num" title={`已超过房主设定的 ${timeout!.minutes} 分钟提醒时间`}>
+                                            已超时{timeout!.turnStartedAt > 0 ? ` ${formatClock(Math.max(thresholdSec, elapsedSec))}` : ""}
+                                        </span>
+                                        {timeout?.isHost && timeout.onTakeover && (
+                                            <button
+                                                type="button"
+                                                className="pcard-takeover-btn"
+                                                aria-expanded={menuOpen}
+                                                onClick={() => setMenuSeat(menuOpen ? null : seat)}
+                                            >
+                                                {menuOpen ? "收起" : "AI 接替行动"}
+                                            </button>
+                                        )}
+                                    </div>
+                                    {menuOpen && timeout?.isHost && timeout.onTakeover && (
+                                        <div className="pcard-takeover-menu" role="group" aria-label={`选择 AI 接替 ${name(seat)} 行动`}>
+                                            <div className="pcard-takeover-ai" role="radiogroup" aria-label="接替 AI 类型">
+                                                {TAKEOVER_AI_OPTIONS.map((opt) => (
+                                                    <button
+                                                        key={opt.id}
+                                                        type="button"
+                                                        role="radio"
+                                                        aria-checked={aiKind === opt.id}
+                                                        className={aiKind === opt.id ? "on" : undefined}
+                                                        onClick={() => setAiKind(opt.id)}
+                                                    >
+                                                        {opt.name}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            <div className="pcard-takeover-actions">
+                                                <button
+                                                    type="button"
+                                                    className="pcard-takeover-go"
+                                                    title={`由 ${TAKEOVER_AI_NAME[aiKind]} 完成 ${name(seat)} 本次行动/回合后自动停止`}
+                                                    onClick={() => {
+                                                        setMenuSeat(null);
+                                                        timeout.onTakeover!(seat, aiKind, "turn");
+                                                    }}
+                                                >
+                                                    接替本次行动
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="pcard-takeover-cont"
+                                                    title={`由 ${TAKEOVER_AI_NAME[aiKind]} 持续接替 ${name(seat)}，直到房主取消或该玩家手动操作`}
+                                                    onClick={() => {
+                                                        setMenuSeat(null);
+                                                        timeout.onTakeover!(seat, aiKind, "continuous");
+                                                    }}
+                                                >
+                                                    持续接替
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {takeover !== undefined && state.phase !== "ended" && (
+                                <div className="pcard-takeover-active" role="status">
+                                    <span>
+                                        {TAKEOVER_AI_NAME[takeover.kind]}{" "}
+                                        {takeover.mode === "continuous" ? "持续接替中" : "接替本次行动中…"}
+                                    </span>
+                                    {(timeout?.isHost || seat === me) && timeout?.onCancelTakeover && (
+                                        <button
+                                            type="button"
+                                            className="pcard-cancel-takeover-btn"
+                                            onClick={() => timeout.onCancelTakeover!(seat)}
+                                        >
+                                            {seat === me ? "恢复手动" : "取消接替"}
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                        </div>
                     </li>
                 );
             })}
@@ -126,8 +301,10 @@ function milestoneOf(state: GameState, seat: Seat): { total: number; next: numbe
 }
 
 /** 一位玩家手上的东西。收入 = 下一轮收入阶段拿的（nextIncome）+ 这一轮轮末的科学奖励 */
-function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, ships, milestone, botLimit }: {
-    p: PlayerState; color: string; status: string; on: boolean; area: number; base: ResourceBundle; note: string; bonus: ResourceBundle | null;
+function Holdings({ p, color, status, on, countdown, area, base, note, bonus, lastRound, ships, milestone, botLimit }: {
+    p: PlayerState; color: string; status: string; on: boolean;
+    countdown: { text: string; soon: boolean; minutes: number } | null;
+    area: number; base: ResourceBundle; note: string; bonus: ResourceBundle | null;
     lastRound: boolean;
     /** 下一轮收入阶段拿到的帆船数（船扩：不在资源包里，单独算） */
     ships: number;
@@ -154,6 +331,11 @@ function Holdings({ p, color, status, on, area, base, note, bonus, lastRound, sh
             <span className="pcard-sub">
                 <FactionToken faction={p.faction} name={factionName(p.faction)} color={color} size={26} />
                 <span>{factionName(p.faction)}（{TERRAIN_NAME[p.homeTerrain]}）</span>
+                {countdown !== null && (
+                    <span className={countdown.soon ? "pcard-timer pcard-timer-soon num" : "pcard-timer num"} title={`超时提醒倒计时（设定 ${countdown.minutes} 分钟）`}>
+                        {countdown.text}
+                    </span>
+                )}
                 {status && <span className={on ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}
             </span>
 

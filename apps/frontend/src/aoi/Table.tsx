@@ -21,7 +21,7 @@ import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMove
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { PlayContext, type BookMove, type PlayCtx } from "./specials.tsx";
 import { PieceFilters } from "./pieces.tsx";
-import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } from "./PlayerList.tsx";
+import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus, type PlayerCardTimeout } from "./PlayerList.tsx";
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
@@ -80,6 +80,8 @@ interface Props {
     meLabel?: string;
     /** 联机时掉线了的座位，玩家卡片上标"离线" */
     offline?: readonly Seat[];
+    /** 联机超时提醒与房主 AI 接替状态（本地试玩、回放不传） */
+    timeout?: PlayerCardTimeout;
     /** 「⋯」菜单里要不要"回首页"的链接。联机时离开房间要点"离开房间"，就不要这个链接 */
     lobbyLink?: boolean;
     /** 左下角独立可收起、可调高度的面板页签（联机房间的聊天、仅自己可见的笔记），和左边栏同宽 */
@@ -96,7 +98,7 @@ interface Props {
  * 手机（窄屏、横过来的矮屏）换一种排法：一列往下滚，行动面板吸在顶上（见下面 mobile 那一段）
  * 预览页、本地试玩、联机共用这一个组件：预览页没有 send；本地试玩的 send 交给浏览器里的引擎；联机的 send 发给服务器
  */
-export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, lobbyLink = true, sideBottomTabs = [] }: Props) {
+export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, timeout, lobbyLink = true, sideBottomTabs = [] }: Props) {
     // 同一个人的几个待决定并列，可以挑先做哪个：记住操作的人点了哪个（focus）。
     // 把它挪到队列最前面以后的局面叫 state，下面各块（地图高亮、学科板、板块区、行动面板）都照它画；
     // 发出去的回应带着决定的编号，引擎认并列里的任意一个，所以不用另外告诉引擎
@@ -448,7 +450,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
 
     const players = (
-        <PlayerList state={state} name={name} me={me} meLabel={meLabel ?? (send ? "操作中" : "你")} offline={offline} viewed={viewed} onView={setViewed} />
+        <PlayerList state={state} name={name} me={me} meLabel={meLabel ?? (send ? "操作中" : "你")} offline={offline} viewed={viewed} onView={setViewed} timeout={timeout} />
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
@@ -648,6 +650,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         <div className="seg" role="tablist">
                             <button type="button" role="tab" aria-selected={sideTab === "players"} className={sideTab === "players" ? "seg-on" : undefined} onClick={() => setSideTab("players")}>
                                 玩家
+                                {sideTab !== "players" && timeout?.enabled && timeout.timedOutSeat !== null && (
+                                    <i className="seg-dot seg-dot-warn" aria-label="有玩家已超时" />
+                                )}
                             </button>
                             <button type="button" role="tab" aria-selected={sideTab === "log"} className={sideTab === "log" ? "seg-on" : undefined} onClick={() => setSideTab("log")}>
                                 日志

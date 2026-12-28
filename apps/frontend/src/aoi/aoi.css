@@ -279,17 +279,24 @@ body:has(.aoi-root.table) { overflow: hidden; }
 
 .players { display: grid; gap: 6px; }
 .pcard {
-    width: 100%; display: grid; gap: 3px; padding: 7px 9px 7px 11px; text-align: left;
+    width: 100%; display: grid; gap: 0; padding: 0; text-align: left;
     color: var(--text);
     background: linear-gradient(90deg, color-mix(in srgb, var(--seat) 24%, transparent), transparent 60%), rgba(255, 255, 255, .03);
     border: 1px solid var(--line); border-left: 3px solid var(--seat);
     border-radius: 9px;
-    cursor: pointer;
     transition: transform .15s, box-shadow .2s, border-color .2s;
+}
+.pcard-body {
+    width: 100%; display: grid; gap: 3px; padding: 7px 9px 7px 11px; text-align: left;
+    color: inherit; background: transparent; border: 0; cursor: pointer;
 }
 .pcard:hover { transform: translateX(2px); border-color: var(--line-strong); }
 .pcard-viewed { outline: 1px solid rgba(92, 200, 240, .7); outline-offset: 1px; }
 .pcard-active { box-shadow: 0 0 0 1px var(--pick), 0 0 18px rgba(255, 241, 208, .25); }
+.pcard-timeout {
+    border-color: rgba(245, 158, 11, .8);
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, .85), 0 0 18px rgba(245, 158, 11, .28);
+}
 .pcard-passed { opacity: .6; }
 .pcard-head { display: flex; align-items: center; gap: 6px; }
 .pcard-order { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; color: #FFFFFF; background: var(--seat); border: 1px solid rgba(0,0,0,.4); }
@@ -297,8 +304,77 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .pcard-name em { margin-left: 6px; padding: 0 5px; border-radius: 3px; font: 11px var(--sans); font-style: normal; color: #0B1018; background: var(--accent); }
 .pcard-vp { font: 800 20px/1 var(--sans); color: #FFFFFF; }
 .pcard-sub { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-2); }
+.pcard-timer { margin-left: auto; flex: none; white-space: nowrap; padding: 0 5px; border-radius: 3px; font-size: 11px; color: var(--text-2); background: rgba(255, 255, 255, .08); }
+.pcard-timer-soon { color: #FFF3D1; background: rgba(217, 119, 6, .45); }
 .pcard-status { margin-left: auto; flex: none; white-space: nowrap; padding: 0 6px; border-radius: 3px; font-size: 11px; color: var(--text-2); background: rgba(255, 255, 255, .07); }
+.pcard-timer + .pcard-status { margin-left: 0; }
 .pcard-status-on { color: #1A1405; background: var(--pick); }
+
+/* 超时玩家卡片底部的提醒条与房主 AI 接替操作区 */
+.pcard-timeout-bar,
+.pcard-takeover-active {
+    display: grid; gap: 6px;
+    padding: 6px 9px 7px 11px;
+    border-top: 1px solid rgba(245, 158, 11, .32);
+    background: rgba(217, 119, 6, .16);
+    border-radius: 0 0 8px 6px;
+    font-size: 11.5px;
+}
+.pcard-timeout-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.pcard-timeout-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 1px 6px; border-radius: 4px; font-weight: 700;
+    color: #FFF4DC; background: rgba(217, 119, 6, .75);
+}
+.pcard-takeover-btn {
+    padding: 3px 9px; border-radius: 5px; font: 700 11.5px/1.3 var(--sans);
+    color: #1A1405; background: linear-gradient(#FFE8B2, #F5B841);
+    border: 1px solid rgba(255, 232, 178, .8); cursor: pointer;
+    transition: filter .15s;
+}
+.pcard-takeover-btn:hover { filter: brightness(1.08); }
+.pcard-takeover-menu {
+    display: grid; gap: 6px; padding-top: 5px;
+    border-top: 1px dashed rgba(245, 158, 11, .35);
+}
+.pcard-takeover-ai {
+    display: inline-flex; justify-self: start; padding: 2px; gap: 2px;
+    border-radius: 6px; border: 1px solid var(--line); background: rgba(0, 0, 0, .25);
+}
+.pcard-takeover-ai button {
+    padding: 2px 8px; border: 0; border-radius: 4px;
+    font: 600 11px/1.3 var(--sans); color: var(--text-2); background: transparent; cursor: pointer;
+}
+.pcard-takeover-ai button.on { color: #0B1018; background: var(--accent); }
+.pcard-takeover-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pcard-takeover-go,
+.pcard-takeover-cont {
+    flex: 1 1 auto; padding: 4px 8px; border-radius: 5px;
+    font: 700 11.5px/1.3 var(--sans); cursor: pointer; white-space: nowrap;
+}
+.pcard-takeover-go {
+    color: #1A1405; background: linear-gradient(#FFF4D4, #E8C778);
+    border: 1px solid var(--pick);
+}
+.pcard-takeover-cont {
+    color: #FFF4DC; background: rgba(255, 255, 255, .08);
+    border: 1px solid rgba(255, 224, 150, .45);
+}
+.pcard-takeover-go:hover, .pcard-takeover-cont:hover { filter: brightness(1.08); }
+.pcard-takeover-active {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    border-top-color: rgba(92, 200, 240, .3);
+    background: rgba(92, 200, 240, .12);
+    color: #D9F2FC;
+}
+.pcard-cancel-takeover-btn {
+    padding: 2px 8px; border-radius: 5px; font: 600 11px/1.3 var(--sans);
+    color: var(--text); background: rgba(255, 255, 255, .1);
+    border: 1px solid var(--line-strong); cursor: pointer;
+}
+.pcard-cancel-takeover-btn:hover { background: rgba(255, 255, 255, .18); }
+.seg-dot-warn { background: #F59E0B !important; }
+.log-takeover { color: #FFF3D1; background: rgba(217, 119, 6, .48); }
 .pcard-grid { display: grid; grid-template-columns: auto repeat(2, auto); justify-content: start; gap: 2px 10px; font-size: 12px; }
 .pcard-grid > span, .pcard-books > span, .pcard-income > span, .pcard-extra > span { display: inline-flex; align-items: center; gap: 2px; }
 .pcard-books { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px; font-size: 12px; }
@@ -1184,6 +1260,17 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 .online-watchers-list b { font-size: 12px; font-weight: 600; color: var(--text-2); }
 .online-watchers-list span { overflow: hidden; text-overflow: ellipsis; }
 .pcard-name .pcard-offline { color: #FFE9E4; background: #8A3B24; }
+.online-timeout {
+    color: #FFF4DC !important;
+    background: rgba(217, 119, 6, .48) !important;
+    border-color: rgba(245, 158, 11, .75) !important;
+}
+.online-resume-btn {
+    margin-left: 6px; padding: 1px 6px; border-radius: 4px;
+    font: 600 11px/1.3 var(--sans); color: #0B1018; background: var(--accent);
+    border: 0; cursor: pointer;
+}
+.online-resume-btn:hover { filter: brightness(1.08); }
 
 /* ---------- 最后一轮点 pass 的确认框（aoi/ActionMenu.tsx 的 PassConfirm） ---------- */
 .pass-confirm {
@@ -1609,7 +1696,7 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 /* 玩家：卡片两列（屏幕宽就三列），点一张下面的规划板换成 TA 的 */
 .m-players { padding: 6px; }
 .m-players .players { grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr)); }
-.table-mobile .pcard { padding: 6px 7px 6px 9px; gap: 2px; }
+.table-mobile .pcard-body { padding: 6px 7px 6px 9px; gap: 2px; }
 .table-mobile .pcard:hover { transform: none; }
 .table-mobile .pcard-vp { font-size: 17px; }
 .table-mobile .pcard-name { font-size: 12.5px; }
