@@ -1275,8 +1275,8 @@ html[data-theme="winter"] .aoi-root .pcard-active {
     box-shadow: 0 0 0 1.5px #1B6EC2, 0 6px 18px rgba(27, 110, 194, .18);
 }
 html[data-theme="winter"] .aoi-root .pcard-timeout {
-    border-color: #D97706;
-    box-shadow: 0 0 0 1.5px #D97706, 0 6px 18px rgba(217, 119, 6, .24);
+    border-color: #DC2626;
+    box-shadow: 0 0 0 1.5px #DC2626, 0 6px 18px rgba(220, 38, 38, .26);
 }
 html[data-theme="winter"] .aoi-root .pcard-timer {
     color: #36506D;
@@ -1286,13 +1286,17 @@ html[data-theme="winter"] .aoi-root .pcard-timer-soon {
     color: #7C2D12;
     background: rgba(245, 158, 11, .28);
 }
+html[data-theme="winter"] .aoi-root .pcard-timer-timeout {
+    color: #FFFFFF;
+    background: #DC2626;
+}
 html[data-theme="winter"] .aoi-root .pcard-timeout-bar {
-    border-top-color: rgba(217, 119, 6, .35);
-    background: rgba(254, 243, 199, .78);
+    border-top-color: rgba(220, 38, 38, .35);
+    background: rgba(254, 226, 226, .85);
 }
 html[data-theme="winter"] .aoi-root .pcard-timeout-badge {
     color: #FFFFFF;
-    background: #C25E00;
+    background: #DC2626;
 }
 html[data-theme="winter"] .aoi-root .pcard-takeover-btn {
     color: #FFFFFF;

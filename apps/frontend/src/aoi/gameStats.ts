@@ -74,6 +74,41 @@ export interface GameStats {
     buildingPoints: string[];
     /** 建筑数量曲线（全部建筑 + 每种建筑各自一条按轮曲线） */
     buildingCurves: BuildingCurveGroup[];
+    /** 每轮思考时间曲线横轴节点（开局、第 1~6 轮） */
+    thinkingPoints: string[];
+    /** 每轮思考时间曲线（单位：秒；日志不含时间戳时为 null） */
+    thinkingSeries: CurveSeries[] | null;
+}
+
+/** 秒数格式化为易读中文时长（如 "42秒"、"3分05秒"、"1小时12分"） */
+export function formatDurationSec(totalSec: number): string {
+    const s = Math.max(0, Math.round(totalSec));
+    if (s < 60) return `${s}秒`;
+    const hours = Math.floor(s / 3600);
+    const mins = Math.floor((s % 3600) / 60);
+    const remSec = s % 60;
+    if (hours > 0) return mins > 0 ? `${hours}小时${mins}分` : `${hours}小时`;
+    return remSec > 0 ? `${mins}分${String(remSec).padStart(2, "0")}秒` : `${mins}分`;
+}
+
+/** 带正负号的思考时间差值（如 "+32秒"、"-1分05秒"、"0秒"） */
+export function formatDurationDelta(deltaSec: number): string {
+    const s = Math.round(deltaSec);
+    if (s === 0) return "0秒";
+    return `${s > 0 ? "+" : "-"}${formatDurationSec(Math.abs(s))}`;
+}
+
+/** 坐标轴刻度用的紧凑时长（如 "0s"、"30s"、"2m"、"1.5h"） */
+export function formatDurationTick(sec: number): string {
+    const s = Math.max(0, Math.round(sec));
+    if (s === 0) return "0";
+    if (s < 60) return `${s}s`;
+    if (s < 3600) {
+        const m = s / 60;
+        return Number.isInteger(m) ? `${m}m` : `${m.toFixed(1)}m`;
+    }
+    const h = s / 3600;
+    return Number.isInteger(h) ? `${h}h` : `${h.toFixed(1)}h`;
 }
 
 /** 在深色弹窗底色上清晰可见、且与 7 种家园地形对应的折线色 */
@@ -171,6 +206,11 @@ interface PerSeatAcc {
     bookActionsById: Partial<Record<BookActionId, number>>;
     mainActions: number;
     passOrder: (number | null)[]; // 下标 0..5 对应第 1..6 轮（1 开始）
+    thinkTotalSec: number;
+    thinkByRound: number[]; // 下标 0 = 开局，1..6 = 第 1..6 轮（单位：秒）
+    thinkTurns: number;
+    maxTurnThinkSec: number;
+    maxTurnThinkRound: number;
 }
 
 function emptyAcc(startVp: number): PerSeatAcc {
@@ -215,6 +255,11 @@ function emptyAcc(startVp: number): PerSeatAcc {
         bookActionsById: {},
         mainActions: 0,
         passOrder: Array.from({ length: LAST_ROUND }, () => null),
+        thinkTotalSec: 0,
+        thinkByRound: Array.from({ length: LAST_ROUND + 1 }, () => 0),
+        thinkTurns: 0,
+        maxTurnThinkSec: 0,
+        maxTurnThinkRound: 0,
     };
 }
 
@@ -365,9 +410,51 @@ export function computeGameStats(
     let currentRound = 0;
     const passedCountInRound = Array.from({ length: LAST_ROUND + 1 }, () => 0);
 
+    // 思考时间统计：按连续日志时间戳差值归因到当前行动座位与轮次（自动吸能记 0 秒）
+    let prevAtMs: number | null = null;
+    let hasThinkTime = false;
+    let openTurnSeat: Seat | null = null;
+    let openTurnRound = 0;
+    let openTurnSec = 0;
+    const flushTurnThink = () => {
+        if (openTurnSeat === null) return;
+        const a = accBySeat.get(openTurnSeat);
+        if (a !== undefined) {
+            a.thinkTurns += 1;
+            if (openTurnSec > a.maxTurnThinkSec) {
+                a.maxTurnThinkSec = openTurnSec;
+                a.maxTurnThinkRound = openTurnRound;
+            }
+        }
+        openTurnSeat = null;
+        openTurnSec = 0;
+    };
+
     for (const entry of log) {
         const actorAcc = accBySeat.get(entry.seat);
         const m = entry.move;
+        const curAtMs = entry.at ? Date.parse(entry.at) : Number.NaN;
+        if (!Number.isNaN(curAtMs)) {
+            if (prevAtMs !== null) {
+                hasThinkTime = true;
+                const deltaSec = entry.auto === true ? 0 : Math.max(0, (curAtMs - prevAtMs) / 1000);
+                if (actorAcc !== undefined && entry.auto !== true) {
+                    const roundIdx = Math.max(0, Math.min(LAST_ROUND, currentRound));
+                    actorAcc.thinkTotalSec += deltaSec;
+                    actorAcc.thinkByRound[roundIdx] += deltaSec;
+                    if (openTurnSeat !== entry.seat || openTurnRound !== roundIdx) {
+                        flushTurnThink();
+                        openTurnSeat = entry.seat;
+                        openTurnRound = roundIdx;
+                        openTurnSec = deltaSec;
+                    } else {
+                        openTurnSec += deltaSec;
+                    }
+                    if (m.t === "endTurn" || m.t === "pass") flushTurnThink();
+                }
+            }
+            prevAtMs = curAtMs;
+        }
         if (actorAcc !== undefined) {
             if (m.t === "sacrificePower") actorAcc.sacrifices += m.times;
             if (m.t === "powerAction") {
@@ -655,6 +742,7 @@ export function computeGameStats(
             }
         }
     }
+    flushTurnThink();
 
     // 兜底对齐：保证每条分数曲线的「第 6 轮」= 游戏中分数，「终局」= 终局总分；若有极少数未计入事件的差额归入「其他」
     for (const seat of seats) {
@@ -889,6 +977,50 @@ export function computeGameStats(
                 return { text: order.map((n) => (n === null ? "—" : String(n))).join("-") };
             }),
         });
+        if (hasThinkTime) {
+            tempoRows.push({
+                id: "tmp-think-total",
+                label: "总思考时间",
+                hint: "整局所有行动与决策的累计思考时间（自动吸能计 0 秒）",
+                cells: seats.map((s) => {
+                    const a = accBySeat.get(s)!;
+                    const setupSec = a.thinkByRound[0];
+                    return {
+                        text: formatDurationSec(a.thinkTotalSec),
+                        num: Math.round(a.thinkTotalSec),
+                        sub: setupSec >= 1 ? `开局 ${formatDurationSec(setupSec)}` : undefined,
+                    };
+                }),
+            });
+            tempoRows.push({
+                id: "tmp-think-avg",
+                label: "平均每回合思考",
+                hint: "总思考时间 ÷ 行动/决策回合数",
+                cells: seats.map((s) => {
+                    const a = accBySeat.get(s)!;
+                    const avg = a.thinkTurns > 0 ? a.thinkTotalSec / a.thinkTurns : 0;
+                    return {
+                        text: a.thinkTurns > 0 ? formatDurationSec(avg) : "—",
+                        num: Math.round(avg),
+                        sub: a.thinkTurns > 0 ? `共 ${a.thinkTurns} 回合` : undefined,
+                    };
+                }),
+            });
+            tempoRows.push({
+                id: "tmp-think-max",
+                label: "单回合最长思考",
+                hint: "单次连续行动/决策花费的最长思考时间",
+                cells: seats.map((s) => {
+                    const a = accBySeat.get(s)!;
+                    const where = a.maxTurnThinkRound === 0 ? "开局" : `第 ${a.maxTurnThinkRound} 轮`;
+                    return {
+                        text: a.maxTurnThinkSec > 0 ? formatDurationSec(a.maxTurnThinkSec) : "—",
+                        num: Math.round(a.maxTurnThinkSec),
+                        sub: a.maxTurnThinkSec > 0 ? where : undefined,
+                    };
+                }),
+            });
+        }
     }
 
     const sections: StatSection[] = [
@@ -930,5 +1062,20 @@ export function computeGameStats(
         return [{ kind, label, series }];
     });
 
-    return { hasLog, seats, sections, curvePoints, curveSeries, buildingPoints, buildingCurves };
+    const thinkingPoints = ["开局", "第 1 轮", "第 2 轮", "第 3 轮", "第 4 轮", "第 5 轮", "第 6 轮"];
+    const thinkingSeries: CurveSeries[] | null = hasThinkTime
+        ? seats.map((seat) => {
+            const p = state.players[seat];
+            const scores = accBySeat.get(seat)!.thinkByRound.map((sec) => Math.round(sec));
+            const deltas = scores.map((v, i) => (i === 0 ? null : v - scores[i - 1]));
+            return {
+                seat,
+                color: CURVE_TERRAIN_COLOR[p.homeTerrain],
+                scores,
+                deltas,
+            };
+        })
+        : null;
+
+    return { hasLog, seats, sections, curvePoints, curveSeries, buildingPoints, buildingCurves, thinkingPoints, thinkingSeries };
 }

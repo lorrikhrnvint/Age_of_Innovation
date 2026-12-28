@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
     BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, activePalaceModule, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
@@ -8,6 +8,8 @@ import { useNow } from "../ui/waitingSetup.ts";
 import { AnimatedNumber } from "./anim.tsx";
 import { describeBundle } from "./describe.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
+import type { LogEntry } from "./GameLog.tsx";
+import { formatDurationSec } from "./gameStats.ts";
 import { BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon, UnlockIcon } from "./icons.tsx";
 import { BOOK_NAME, DISCIPLINE_NAME, FUTURIST_PROFIT_LABEL, TERRAIN_NAME, factionName } from "./labels.ts";
 import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./pieces.tsx";
@@ -56,6 +58,10 @@ interface Props {
     onView: (seat: Seat) => void;
     /** 联机超时提醒与房主 AI 接替状态（本地试玩、回放不传） */
     timeout?: PlayerCardTimeout;
+    /** 是否处于实时对局（联机或本地试玩）：为 true 时在当前行动玩家卡片上显示每回合思考计时 */
+    liveClock?: boolean;
+    /** 当前对局日志（用于鼠标悬停计时器时展示本局累计思考时间） */
+    log?: readonly LogEntry[];
 }
 
 function formatClock(totalSeconds: number): string {
@@ -73,8 +79,49 @@ function formatClock(totalSeconds: number): string {
  * 拿过的城市板块不在卡片上（在下面抽屉的"当前拥有"里）。未来人还没拿的利润板块在卡片最下面一行。
  * 点卡片在下面看 TA 的规划板
  */
-export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onView, timeout }: Props) {
-    const ticking = Boolean(timeout?.enabled && state.phase !== "ended" && (timeout.turnStartedAt > 0 || timeout.timedOutSeat !== null));
+export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onView, timeout, liveClock = false, log }: Props) {
+    const activeSeat = state.phase === "ended" ? null : (state.pending[0]?.seat ?? state.turn?.seat ?? null);
+    const [fallbackStart, setFallbackStart] = useState<number>(() => (liveClock && activeSeat !== null ? Date.now() : 0));
+    const prevActiveRef = useRef<{ seat: Seat | null; round: number }>({ seat: activeSeat, round: state.round });
+
+    useEffect(() => {
+        if (!liveClock || activeSeat === null || state.phase === "ended") {
+            setFallbackStart(0);
+            prevActiveRef.current = { seat: activeSeat, round: state.round };
+            return;
+        }
+        const prev = prevActiveRef.current;
+        if (prev.seat !== activeSeat || prev.round !== state.round || fallbackStart === 0) {
+            prevActiveRef.current = { seat: activeSeat, round: state.round };
+            setFallbackStart(Date.now());
+        }
+    }, [liveClock, activeSeat, state.round, state.phase, fallbackStart]);
+
+    // 从对局日志统计每位玩家截至当前已累计的思考时间（秒），悬停计时器时展示
+    const cumulativeThinkSec = useMemo(() => {
+        const totals = new Map<Seat, number>();
+        if (!log || log.length < 2) return totals;
+        let prevMs: number | null = null;
+        for (const entry of log) {
+            const curMs = entry.at ? Date.parse(entry.at) : Number.NaN;
+            if (!Number.isNaN(curMs)) {
+                if (prevMs !== null && entry.auto !== true) {
+                    const sec = Math.max(0, (curMs - prevMs) / 1000);
+                    totals.set(entry.seat, (totals.get(entry.seat) ?? 0) + sec);
+                }
+                prevMs = curMs;
+            }
+        }
+        return totals;
+    }, [log]);
+
+    const effectiveStart = timeout && timeout.turnStartedAt > 0 ? timeout.turnStartedAt : fallbackStart;
+    const ticking = Boolean(
+        state.phase !== "ended" && (
+            (liveClock && activeSeat !== null && effectiveStart > 0) ||
+            (timeout?.enabled && (timeout.turnStartedAt > 0 || timeout.timedOutSeat !== null))
+        ),
+    );
     const now = useNow(ticking);
     const [menuSeat, setMenuSeat] = useState<Seat | null>(null);
     const [aiKind, setAiKind] = useState<BotKind>("plus");
@@ -93,13 +140,26 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                 const status = p?.passed ? "已 pass" : active ? "正在行动" : deciding ? "在做决定" : "";
                 const color = p ? TERRAIN_COLOR[p.homeTerrain] : "#7d7362";
                 const takeover = timeout?.takeovers[seat];
-                const isTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && timeout.timedOutSeat === seat && takeover === undefined);
                 const thresholdSec = (timeout?.minutes ?? 3) * 60;
-                const elapsedSec = timeout && timeout.turnStartedAt > 0 ? Math.max(0, Math.floor((now - timeout.turnStartedAt) / 1000)) : 0;
+                const elapsedSec = isActing && effectiveStart > 0 ? Math.max(0, Math.floor((now - effectiveStart) / 1000)) : 0;
+                const serverTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && timeout.timedOutSeat === seat && takeover === undefined);
+                const clientTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && isActing && takeover === undefined && timeout.turnStartedAt > 0 && elapsedSec >= thresholdSec);
+                const isTimedOut = serverTimedOut || clientTimedOut;
                 const remainingSec = Math.max(0, thresholdSec - elapsedSec);
-                const showCountdown = Boolean(
-                    timeout?.enabled && state.phase !== "ended" && isActing && !isTimedOut && takeover === undefined && timeout.turnStartedAt > 0,
+                const showTimer = Boolean(
+                    liveClock && state.phase !== "ended" && isActing && takeover === undefined && effectiveStart > 0,
                 );
+                const timerSoon = Boolean(timeout?.enabled && !isTimedOut && timeout.turnStartedAt > 0 && remainingSec <= 30);
+                const prevCumSec = cumulativeThinkSec.get(seat) ?? 0;
+                const totalWithNow = prevCumSec + (showTimer ? elapsedSec : 0);
+                const timerHint = [
+                    `本回合思考时间：${formatClock(elapsedSec)}`,
+                    ...(timeout?.enabled ? [`超时提醒：${timeout.minutes} 分钟`] : []),
+                    ...(totalWithNow > 0 ? [`本局累计：${formatDurationSec(totalWithNow)}`] : []),
+                ].join(" · ");
+                const timerInfo = showTimer
+                    ? { text: formatClock(elapsedSec), soon: timerSoon, timedOut: isTimedOut, title: timerHint }
+                    : null;
                 const menuOpen = menuSeat === seat && isTimedOut;
 
                 return (
@@ -132,9 +192,15 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                 {p === undefined ? (
                                     <span className="pcard-sub">
                                         <span>还没选派系</span>
-                                        {showCountdown && (
-                                            <span className={remainingSec <= 30 ? "pcard-timer pcard-timer-soon num" : "pcard-timer num"} title={`超时提醒倒计时（设定 ${timeout!.minutes} 分钟）`}>
-                                                {formatClock(remainingSec)}
+                                        {timerInfo !== null && (
+                                            <span
+                                                className={
+                                                    "pcard-timer num"
+                                                    + (timerInfo.timedOut ? " pcard-timer-timeout" : timerInfo.soon ? " pcard-timer-soon" : "")
+                                                }
+                                                title={timerInfo.title}
+                                            >
+                                                {timerInfo.text}
                                             </span>
                                         )}
                                         {status && <span className={isActing ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}
@@ -142,7 +208,7 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                 ) : (
                                     <Holdings
                                         p={p} color={color} status={status} on={isActing}
-                                        countdown={showCountdown ? { text: formatClock(remainingSec), soon: remainingSec <= 30, minutes: timeout!.minutes } : null}
+                                        timer={timerInfo}
                                         area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)}
                                         bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} ships={nextIncomeShips(state, p)}
                                         milestone={milestoneOf(state, seat)}
@@ -301,9 +367,9 @@ function milestoneOf(state: GameState, seat: Seat): { total: number; next: numbe
 }
 
 /** 一位玩家手上的东西。收入 = 下一轮收入阶段拿的（nextIncome）+ 这一轮轮末的科学奖励 */
-function Holdings({ p, color, status, on, countdown, area, base, note, bonus, lastRound, ships, milestone, botLimit }: {
+function Holdings({ p, color, status, on, timer, area, base, note, bonus, lastRound, ships, milestone, botLimit }: {
     p: PlayerState; color: string; status: string; on: boolean;
-    countdown: { text: string; soon: boolean; minutes: number } | null;
+    timer: { text: string; soon: boolean; timedOut: boolean; title: string } | null;
     area: number; base: ResourceBundle; note: string; bonus: ResourceBundle | null;
     lastRound: boolean;
     /** 下一轮收入阶段拿到的帆船数（船扩：不在资源包里，单独算） */
@@ -331,9 +397,15 @@ function Holdings({ p, color, status, on, countdown, area, base, note, bonus, la
             <span className="pcard-sub">
                 <FactionToken faction={p.faction} name={factionName(p.faction)} color={color} size={26} />
                 <span>{factionName(p.faction)}（{TERRAIN_NAME[p.homeTerrain]}）</span>
-                {countdown !== null && (
-                    <span className={countdown.soon ? "pcard-timer pcard-timer-soon num" : "pcard-timer num"} title={`超时提醒倒计时（设定 ${countdown.minutes} 分钟）`}>
-                        {countdown.text}
+                {timer !== null && (
+                    <span
+                        className={
+                            "pcard-timer num"
+                            + (timer.timedOut ? " pcard-timer-timeout" : timer.soon ? " pcard-timer-soon" : "")
+                        }
+                        title={timer.title}
+                    >
+                        {timer.text}
                     </span>
                 )}
                 {status && <span className={on ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}

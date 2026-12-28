@@ -450,7 +450,18 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
 
     const players = (
-        <PlayerList state={state} name={name} me={me} meLabel={meLabel ?? (send ? "操作中" : "你")} offline={offline} viewed={viewed} onView={setViewed} timeout={timeout} />
+        <PlayerList
+            state={state}
+            name={name}
+            me={me}
+            meLabel={meLabel ?? (send ? "操作中" : "你")}
+            offline={offline}
+            viewed={viewed}
+            onView={setViewed}
+            timeout={timeout}
+            liveClock={send !== undefined || timeout !== undefined}
+            log={log}
+        />
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
