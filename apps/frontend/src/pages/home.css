@@ -263,6 +263,19 @@
     .home-console { max-width: 520px; }
     .home-lower { padding-top: 12px; }
 }
+@media (max-width: 640px) {
+    .home-lower { padding-bottom: 48px; gap: 32px; }
+    .home-heading { font-size: 18px; gap: 6px 8px; }
+    .home-waiting-row { flex-wrap: wrap; gap: 10px !important; padding: 14px 0 !important; }
+    .home-waiting-main { flex: 1 1 100%; }
+    .home-waiting-row > .ui-btn { width: 100%; height: 36px; margin-left: 0; }
+    .home-row-actions { width: 100%; justify-content: flex-end; margin-left: 0; }
+    .home-row-actions .ui-btn { height: 34px; padding: 0 14px; }
+    .home-seat-empty { width: 28px; height: 28px; font-size: 16px; }
+    .home-pager { gap: 8px; }
+    .home-pager .ui-btn { height: 34px; }
+    .home-filing { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+}
 @media (max-width: 520px) {
     .home-console { padding: 20px 16px; }
     .home-title { font-size: min(60px, 14vw); }
@@ -270,6 +283,7 @@
     .home-qq { margin-top: 20px; padding-top: 16px; }
     .home-qq img { display: none; }
     .home-qq-link { display: inline-flex; }
+    .home-github { margin-top: 14px; padding: 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     .hexcode-cell, .hexcode-cell::before { animation: none !important; }

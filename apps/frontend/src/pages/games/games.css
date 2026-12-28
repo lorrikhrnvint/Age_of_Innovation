@@ -229,7 +229,11 @@
 @media (max-width: 720px) {
     .games-head { flex-wrap: wrap; align-items: flex-start; gap: 10px; }
     .games-head h1 { font-size: 24px; }
-    .games-head-actions { width: 100%; justify-content: flex-end; }
+    .games-head-actions { width: 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+    .games-waiting-panel { padding: 12px; gap: 10px; }
+    .games-waiting-item { flex-direction: column; padding: 12px; gap: 10px; }
+    .games-waiting-main { flex: none; width: 100%; }
+    .games-waiting-item .games-actions { width: 100%; justify-content: flex-end; }
 
     /* 筛选：一行是搜索框 + "筛选"按钮，点开以后别的一项一行 */
     .games-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 10px; padding: 12px; margin-bottom: 10px; }

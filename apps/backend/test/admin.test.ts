@@ -430,6 +430,21 @@ describe("对局挂到账户下（M8-3）", () => {
 
         const incremental = (await call("GET", `/api/chat/global?after=${m1.seq}`, undefined, as.nobody)).data as unknown as GlobalChatList;
         expect(incremental.messages.map((m) => m.seq)).toEqual([m2.seq, m3.seq]);
+
+        // 离线未读提醒：Bob 上次读到 m2，离线期间 Alice 又发了 m3 → Bob 登录后拉取即收到 unread = 1；标记已读后归零
+        expect((await call("POST", "/api/chat/global/read", { seq: m2.seq }, as.bob)).status).toBe(200);
+        const bobOffline = (await call("GET", "/api/chat/global", undefined, as.bob)).data as unknown as GlobalChatList;
+        expect(bobOffline.lastReadSeq).toBe(m2.seq);
+        expect(bobOffline.unread).toBe(1);
+
+        // Alice 自己发了最新一条 m3，不给自己记未读
+        const aliceState = (await call("GET", "/api/chat/global", undefined, as.alice)).data as unknown as GlobalChatList;
+        expect(aliceState.unread).toBe(0);
+
+        // Bob 读完后标记已读到 m3，未读归零
+        expect((await call("POST", "/api/chat/global/read", { seq: m3.seq }, as.bob)).status).toBe(200);
+        const bobAfterRead = (await call("GET", "/api/chat/global", undefined, as.bob)).data as unknown as GlobalChatList;
+        expect(bobAfterRead.unread).toBe(0);
     });
 
     it("一键弃局过去只有 AI 玩家的未结束对局：仅弃掉本人单人+AI 对局，多人局与他人对局不受影响", async () => {

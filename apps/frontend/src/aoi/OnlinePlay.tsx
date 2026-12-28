@@ -27,7 +27,7 @@ export function OnlinePlay() {
     const state = useOnline((s) => s.state);
     const steps = useOnline((s) => s.steps);
     const chatCount = useOnline((s) => s.chat.length);
-    const globalChatCount = useGlobalChat((s) => s.messages.length);
+    const globalChatUnread = useGlobalChat((s) => s.unread);
     const hasNote = useOnline((s) => s.note.trim().length > 0);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
@@ -63,8 +63,8 @@ export function OnlinePlay() {
     const offline = seats.filter((p) => !p.connected).map((p) => p.seat);
     const sideBottomTabs: ExtraSideTab[] = [
         { key: "chat", label: "房间", mobileLabel: "房间聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
-        { key: "global", label: "全局", mobileLabel: "全局聊天", count: globalChatCount, fill: true, content: <GlobalChatPanel /> },
-        { key: "note", label: "笔记", mobileLabel: "笔记（仅自己可见）", dot: hasNote, fill: true, content: <RoomNotePanel /> },
+        { key: "global", label: "全局", mobileLabel: "全局聊天", unread: globalChatUnread, fill: true, content: <GlobalChatPanel /> },
+        { key: "note", label: "笔记", mobileLabel: "私密笔记", dot: hasNote, fill: true, content: <RoomNotePanel /> },
     ];
 
     // 旁观：只读的桌面（不传 send）。一开始看房主的玩家板，点玩家卡片换着看

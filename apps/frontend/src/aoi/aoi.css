@@ -273,7 +273,9 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .room-note-area:focus { outline: none; border-color: var(--accent); }
 .room-note-foot { flex: none; text-align: right; font-size: 10.5px; color: var(--text-3); font-weight: 400 !important; }
 .side-mobile-extra .room-chat-list { max-height: 240px; }
-.side-mobile-extra .room-note-area { min-height: 160px; }
+.side-mobile-extra .room-chat-input { font-size: 16px; height: 36px; }
+.side-mobile-extra .room-chat-send { height: 36px !important; padding: 0 14px !important; font-size: 13px; }
+.side-mobile-extra .room-note-area { min-height: 160px; font-size: 16px; }
 
 .players { display: grid; gap: 6px; }
 .pcard {

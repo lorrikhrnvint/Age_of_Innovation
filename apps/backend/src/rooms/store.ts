@@ -331,6 +331,11 @@ export class GameStore {
                 text TEXT NOT NULL,
                 created_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+            CREATE TABLE IF NOT EXISTS global_chat_reads (
+                account_id TEXT PRIMARY KEY,
+                last_seq INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
         `);
         // 老对局：每个真人座位补一行（只做一次）。M8-1 以后登录着坐下的，存档里本来就记着账户
         if (this.getMeta("game-players-filled") === null) {
@@ -1007,12 +1012,44 @@ export class GameStore {
 
     // ---------- 全服全局聊天（所有用户可见，记录永久保留） ----------
 
-    /** 写入一条全服聊天消息（永久保留，不做裁剪删除） */
+    /** 写入一条全服聊天消息（永久保留，不做裁剪删除），并自动推进发送者自己的已读游标 */
     appendGlobalChat(accountId: string, sender: string, text: string, at = new Date().toISOString()): GlobalChatEntry {
         const result = this.db
             .prepare("INSERT INTO global_chat (sender, account_id, text, created_at) VALUES (?, ?, ?, ?)")
             .run(sender, accountId, text, at);
-        return { seq: Number(result.lastInsertRowid), sender, text, at };
+        const seq = Number(result.lastInsertRowid);
+        this.setGlobalChatRead(accountId, seq);
+        return { seq, sender, text, at };
+    }
+
+    /** 读某个账户全局聊天已读到哪一条（没读过是 0） */
+    getGlobalChatRead(accountId: string): number {
+        const row = this.db
+            .prepare("SELECT last_seq FROM global_chat_reads WHERE account_id = ?")
+            .get(accountId) as { last_seq: number } | undefined;
+        return row?.last_seq ?? 0;
+    }
+
+    /** 更新某个账户全局聊天已读游标（只进不退） */
+    setGlobalChatRead(accountId: string, seq: number): number {
+        const safe = Math.max(0, Math.floor(seq));
+        this.db.prepare(`
+            INSERT INTO global_chat_reads (account_id, last_seq, updated_at)
+            VALUES (?, ?, datetime('now'))
+            ON CONFLICT(account_id) DO UPDATE SET
+                last_seq = MAX(global_chat_reads.last_seq, excluded.last_seq),
+                updated_at = datetime('now')
+        `).run(accountId, safe);
+        return this.getGlobalChatRead(accountId);
+    }
+
+    /** 统计某个账户离线/未读的全局聊天条数（不含自己发的消息） */
+    countGlobalChatUnread(accountId: string): { lastReadSeq: number; unread: number } {
+        const lastReadSeq = this.getGlobalChatRead(accountId);
+        const row = this.db
+            .prepare("SELECT COUNT(*) AS n FROM global_chat WHERE seq > ? AND account_id != ?")
+            .get(lastReadSeq, accountId) as { n: number };
+        return { lastReadSeq, unread: row.n };
     }
 
     /**

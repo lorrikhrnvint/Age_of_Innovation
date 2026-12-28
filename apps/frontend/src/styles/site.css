@@ -440,8 +440,61 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     .site-nav { gap: 10px; }
     .site-brand { font-size: 0; gap: 0; }
     .site-name small, .site-room-chip span { display: none; }
+    .site-main { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
     .setup-help-body dl > div { grid-template-columns: 1fr; gap: 2px; }
     .local-names { grid-template-columns: 1fr; }
+
+    /* 等候室手机端 */
+    .waitroom { gap: 14px; padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+    .waitroom-head-row { flex-direction: column; align-items: stretch; gap: 8px; }
+    .waitroom-countdown { text-align: left; }
+    .waitroom-guest { padding: 28px 14px; }
+    .invite input { min-width: 0; }
+
+    /* 全站左下角聊天框手机端（避让安全区与回放底部控制条，16px 输入防止 iOS 自动放大） */
+    .global-chat-dock {
+        left: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        width: calc(100vw - 24px);
+    }
+    .global-chat-dock.is-collapsed { width: auto; max-width: calc(100vw - 84px); }
+    .global-chat-body { height: min(56dvh, 340px); padding: 10px; }
+    .global-chat-body .room-chat-input { font-size: 16px; height: 36px; }
+    .global-chat-body .room-chat-send { height: 36px !important; padding: 0 14px !important; font-size: 13px; }
+    .global-chat-tab { padding: 6px 10px; font-size: 13px; }
+    body:has(.replay-dock) .global-chat-dock { bottom: calc(108px + env(safe-area-inset-bottom)); }
+
+    /* 各类弹窗手机端（使用 dvh 防止地址栏裁切底部按钮） */
+    .site-dialog {
+        width: calc(100vw - 20px);
+        max-height: calc(100dvh - 24px);
+        padding: 18px 16px;
+        border-radius: 14px;
+    }
+    .site-dialog.setup-help,
+    .site-dialog.update-announce-dialog,
+    .site-dialog.updates-dialog {
+        width: calc(100vw - 20px);
+        max-height: calc(100dvh - 24px);
+        padding: 0;
+    }
+    .setup-help-box { max-height: calc(100dvh - 26px); }
+    .setup-help-box header { padding: 14px 16px 12px; flex-wrap: wrap; gap: 8px; }
+    .setup-help-box h2 { font-size: 18px; }
+    .setup-help-body { padding: 14px 16px 18px; gap: 14px; -webkit-overflow-scrolling: touch; }
+    .updates-dialog-actions { margin-left: auto; }
+}
+@media (max-width: 520px) {
+    .waitroom-actions { flex-direction: column; }
+    .waitroom-actions .waitroom-leave-btn { width: 100%; }
+    .leave-dialog-actions { flex-direction: column-reverse; align-items: stretch; }
+    .leave-dialog-actions .ui-btn { width: 100%; justify-content: center; height: 40px; }
+    .update-announce-foot { flex-direction: column-reverse; align-items: stretch; }
+    .update-announce-foot .ui-btn { width: 100%; justify-content: center; height: 40px; }
+    .updates-history-list li { grid-template-columns: 1fr; gap: 3px; }
+}
+@media (max-height: 500px) and (min-width: 600px) {
+    body:has(.replay-dock) .global-chat-dock { bottom: calc(62px + env(safe-area-inset-bottom)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

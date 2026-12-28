@@ -42,6 +42,8 @@ export interface ExtraSideTab {
     mobileLabel?: string;
     /** 当前总条数（比如聊天消息条数）：不在这一页时新增的条数会显示成未读角标 */
     count?: number;
+    /** 直接指定的未读条数（比如服务端统计的全局聊天离线未读数）；传了它时优先于 count 差值 */
+    unread?: number;
     /** 页签角上亮一个小圆点（比如笔记里有字时） */
     dot?: boolean;
     /** 面板内容占满左边栏高度（聊天输入框贴底、笔记文本框撑满） */
@@ -582,7 +584,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                 </details>
                 {sideBottomTabs.length > 0 && activeBottom !== undefined && (() => {
                     const totalUnread = sideBottomTabs.reduce(
-                        (sum, t) => sum + Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0))),
+                        (sum, t) => sum + (t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)))),
                         0,
                     );
                     return (
@@ -597,7 +599,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                             <div className="side-log side-mobile-extra">
                                 <div className="seg side-bottom-mobile-tabs" role="tablist">
                                     {sideBottomTabs.map((t) => {
-                                        const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                        const tabUnread = t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
                                         const on = activeBottom.key === t.key;
                                         return (
                                             <button
@@ -676,7 +678,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         <div className="panel-head side-bottom-head">
                             <div className="seg seg-compact" role="tablist">
                                 {sideBottomTabs.map((t) => {
-                                    const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                    const tabUnread = t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
                                     const on = bottomOpen && activeBottom.key === t.key;
                                     return (
                                         <button
