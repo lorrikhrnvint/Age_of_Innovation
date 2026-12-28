@@ -3,7 +3,7 @@
 //  2. 仅包含已打完（status === "ended"）的对局；进行中、已弃局、坏存档均不计入
 //  3. 严格脱敏：不泄露玩家昵称、账户编号、座位令牌、自制派系图哈希与能力源码；禁旁观的对局隐去 code
 //  4. 准确区分座位类型 human / ai（不含无视资源或轨道的随机电脑） / random，以及 DIY 宫殿、民间派系版本链与持久化缓存
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
@@ -15,7 +15,7 @@ import { emptyRecord, normalizeRecord, recordId, registerRecord } from "@aoi/com
 import { GameStore, type SavedSeat } from "../src/rooms/store.js";
 import { AccountStore } from "../src/accounts/accountStore.js";
 import { SESSION_HEADER } from "../src/accounts/accountApi.js";
-import { statsRoutes, type PublicStatsResponse } from "../src/statsApi.js";
+import { clearStatsMemoryCache, recordEndedGameStats, statsRoutes, type PublicStatsResponse } from "../src/statsApi.js";
 
 const actingSeat = (state: GameState): Seat => state.pending[0]?.seat ?? state.turn!.seat;
 
@@ -189,5 +189,66 @@ describe("公开数据统计接口 /api/stats/public", () => {
         const afterDel = (await (await fetch(`${base}/api/stats/public`)).json()) as PublicStatsResponse;
         expect(afterDel.games).toHaveLength(1);
         expect(afterDel.games[0].code).toBe("END01");
+    });
+
+    it("进行中对局已知状态时跳过重放；终局写穿透后模拟重启零重放命中缓存", async () => {
+        // 1. 模拟 GameRoom 实时推进的一局未完结对局（带 outcome_steps === steps 且 outcome_status === 'playing'）
+        const liveOpts: SetupOptions = { playerCount: 2, mapId: "aoi-small", setupMode: { kind: "sets" } };
+        memStore.createGame("LIVE1", liveOpts, "seed-live1", [
+            { seat: 0, nickname: "Dave", seatToken: "secret-tok-dave", host: true },
+            { seat: 1, nickname: "电脑 1", seatToken: "", bot: true },
+        ]);
+        let st = createGame(liveOpts, "seed-live1");
+        for (let i = 1; i <= 5; i++) {
+            const s = actingSeat(st);
+            const mv = pickRandomMove(st, getLegalMoves(st, s));
+            st = applyMove(st, s, mv).state;
+            memStore.appendMove("LIVE1", i, s, mv);
+        }
+        memStore.saveOutcome("LIVE1", 5, "playing", JSON.stringify({ status: "playing" }));
+
+        const loadSpy = vi.spyOn(memStore, "load");
+        try {
+            const body1 = (await (await fetch(`${base}/api/stats/public`)).json()) as PublicStatsResponse;
+            expect(body1.games.some((g) => g.code === "LIVE1")).toBe(false);
+            // 已知 playing 且步数一致：不调用 store.load 重放
+            expect(loadSpy).not.toHaveBeenCalled();
+
+            // 再推进 2 步并同步写穿透 outcome_steps = 7，仍应零重放跳过
+            for (let i = 6; i <= 7; i++) {
+                const s = actingSeat(st);
+                const mv = pickRandomMove(st, getLegalMoves(st, s));
+                st = applyMove(st, s, mv).state;
+                memStore.appendMove("LIVE1", i, s, mv);
+            }
+            memStore.saveOutcome("LIVE1", 7, "playing", JSON.stringify({ status: "playing" }));
+            await fetch(`${base}/api/stats/public`);
+            expect(loadSpy).not.toHaveBeenCalled();
+        } finally {
+            loadSpy.mockRestore();
+        }
+
+        // 2. 新打完一局后立刻调用 recordEndedGameStats 写穿透，清空内存缓存模拟重启，拉取公开统计应零重放直接命中
+        playFullGameToStore(
+            memStore,
+            "END03",
+            { playerCount: 2, mapId: "aoi-small", setupMode: { kind: "sets" } },
+            [
+                { seat: 0, nickname: "Eve", seatToken: "secret-tok-eve", host: true },
+                { seat: 1, nickname: "AI 1", seatToken: "", bot: true, ai: true },
+            ],
+            true,
+        );
+        expect(recordEndedGameStats(memStore, "END03")).toBe(true);
+
+        clearStatsMemoryCache(memStore);
+        const restartLoadSpy = vi.spyOn(memStore, "load");
+        try {
+            const afterRestart = (await (await fetch(`${base}/api/stats/public`)).json()) as PublicStatsResponse;
+            expect(afterRestart.games.some((g) => g.code === "END03")).toBe(true);
+            expect(restartLoadSpy).not.toHaveBeenCalled();
+        } finally {
+            restartLoadSpy.mockRestore();
+        }
     });
 });

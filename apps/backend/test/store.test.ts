@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Move, SetupOptions } from "@aoi/engine/aoi";
 import { GameStore, type SavedSeat } from "../src/rooms/store.js";
 
@@ -298,5 +301,58 @@ describe("GameStore：房间聊天与仅自己可见的私密笔记", () => {
 
         store.createGame("CUS03", options, "seed-3", seats, true, true, 5);
         expect(store.timeoutConfig("CUS03")).toEqual({ enabled: true, minutes: 5 });
+    });
+
+    it("games.steps、last_move_at 与 outcome 缓存随走步/撤销原子维护，并支持老库一次性回填", () => {
+        const dir = mkdtempSync(join(tmpdir(), "aoi-store-v7-"));
+        const dbFile = join(dir, "aoi.sqlite");
+        try {
+            const store1 = new GameStore(dbFile);
+            store1.createGame("STP01", options, "seed-1", seats);
+            expect(store1.getGameRow("STP01")).toMatchObject({
+                code: "STP01",
+                steps: 0,
+                lastMoveAt: null,
+                outcomeSteps: -1,
+                outcomeStatus: null,
+                outcomeJson: null,
+            });
+
+            store1.appendMove("STP01", 1, 1, pick);
+            store1.appendMove("STP01", 2, 0, pass);
+            const afterTwo = store1.getGameRow("STP01")!;
+            expect(afterTwo.steps).toBe(2);
+            expect(afterTwo.lastMoveAt).not.toBeNull();
+
+            store1.saveOutcome("STP01", 2, "playing", JSON.stringify({ status: "playing" }));
+            expect(store1.listGamesByCodes(["STP01", "NOPE"])).toHaveLength(1);
+            expect(store1.getGameRow("STP01")).toMatchObject({
+                steps: 2,
+                outcomeSteps: 2,
+                outcomeStatus: "playing",
+            });
+
+            store1.removeLastMove("STP01", 2);
+            expect(store1.getGameRow("STP01")!.steps).toBe(1);
+            expect(store1.getGameRow("STP01")!.lastMoveAt).not.toBeNull();
+            store1.removeLastMove("STP01", 1);
+            expect(store1.getGameRow("STP01")!.steps).toBe(0);
+            expect(store1.getGameRow("STP01")!.lastMoveAt).toBeNull();
+
+            // 模拟老存档升级：写入一步后把 games.steps 清零并删掉回填标记，重开库时自动一次性回填
+            store1.appendMove("STP01", 1, 1, pick);
+            store1.db.prepare("UPDATE games SET steps = 0, last_move_at = NULL WHERE code = 'STP01'").run();
+            store1.db.prepare("DELETE FROM meta WHERE key = 'games-steps-filled'").run();
+            store1.db.close();
+
+            const store2 = new GameStore(dbFile);
+            const restored = store2.getGameRow("STP01")!;
+            expect(restored.steps).toBe(1);
+            expect(restored.lastMoveAt).not.toBeNull();
+            expect(store2.getMeta("games-steps-filled")).toBe("1");
+            store2.db.close();
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

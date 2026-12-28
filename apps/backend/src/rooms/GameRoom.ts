@@ -14,6 +14,8 @@ import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
 import { customFactionName, registerCustomFactions } from "../community.js"; // 登记民间派系
+import { outcomeFromState, recordGameOutcome } from "../admin.js";
+import { recordEndedGameStats } from "../statsApi.js";
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
 import { PlayerMeta, RoomMeta, SpectatorMeta } from "./schema/RoomMeta.js";
@@ -935,6 +937,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 if (entry.mode === "turn") this.clearTakeover(seat);
             }
             this.syncMeta();
+            this.persistOutcome();
             const undone: Undone = { state: toPublicState(state) };
             this.broadcast("undone", undone);
             this.scheduleBot();
@@ -1151,6 +1154,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.state.phase = "playing";
         this.lastActivity = Date.now();
         this.syncMeta();
+        this.persistOutcome();
         this.broadcastSnapshot(null);
         this.scheduleBot();
         this.scheduleTimeout();
@@ -1312,6 +1316,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.state.timeoutReminder = timeout.enabled;
         this.state.timeoutMinutes = timeout.minutes;
         this.syncMeta();
+        this.persistOutcome();
         this.scheduleBot();   // 轮到电脑的时候存的档：建回来以后电脑接着走
         this.scheduleTimeout();
         console.log(`房间 ${code} 从存档重建：${saved.moves.length} 步`);
@@ -1657,6 +1662,18 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         if (this.game.phase === "ended") this.state.phase = "ended";
     }
 
+    /** 把当前局面概要写穿透到 SQLite 与 admin 缓存，重启或拉列表时免重放 */
+    private persistOutcome() {
+        if (!this.game) return;
+        try {
+            const seats = [...this.state.players.values()].map((p) => ({ seat: p.seat }));
+            const outcome = outcomeFromState(this.game, seats, this.game.options.playerCount);
+            recordGameOutcome(this.roomId, this.game.version, outcome);
+        } catch (e) {
+            console.error(`持久化对局概要失败 (${this.roomId})`, e);
+        }
+    }
+
     // ---------- 走一步（人和电脑都从这里走） ----------
 
     /**
@@ -1686,9 +1703,17 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.steps.push(step);
         this.cleanupCompletedTakeovers(seat, move);
         this.syncMeta();
+        this.persistOutcome();
         this.broadcastSnapshot(step);
         this.scheduleBot();
         this.scheduleTimeout();
+        if (state.phase === "ended") {
+            try {
+                recordEndedGameStats(store, this.roomId);
+            } catch (e) {
+                console.error(`写入终局统计缓存失败 (${this.roomId})`, e);
+            }
+        }
         return null;
     }
 

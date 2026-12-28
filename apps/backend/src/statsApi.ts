@@ -580,10 +580,16 @@ class PublicStatsCache {
     private async sync(): Promise<void> {
         this.loadInitialSqlCache();
         const rows = this.gameStore.db.prepare(`
-            SELECT g.code, g.created_at, COUNT(m.seq) AS steps, MAX(m.created_at) AS last_move_at
-            FROM games g LEFT JOIN moves m ON m.code = g.code
-            GROUP BY g.code
-        `).all() as { code: string; created_at: string; steps: number; last_move_at: string | null }[];
+            SELECT code, created_at, steps, last_move_at, outcome_steps, outcome_status
+            FROM games
+        `).all() as {
+            code: string;
+            created_at: string;
+            steps: number;
+            last_move_at: string | null;
+            outcome_steps: number;
+            outcome_status: string | null;
+        }[];
 
         const activeCodes = new Set(rows.map((r) => r.code));
         // 清理已被删除的对局缓存
@@ -609,6 +615,16 @@ class PublicStatsCache {
             const cur = this.mem.get(row.code);
             if (cur !== undefined && cur.steps === row.steps) continue;
 
+            // 当前步数已由 GameRoom 写穿透或 admin 重放确认为未完结/已损坏：跳过重放，避免进行中的对局每走一步就被重放
+            if (row.outcome_steps === row.steps && row.outcome_status !== null && row.outcome_status !== "ended") {
+                const st: CacheEntry["status"] = row.outcome_status === "broken" ? "broken" : "playing";
+                if (cur !== undefined) {
+                    this.mem.set(row.code, { steps: row.steps, status: st, stats: null });
+                    upsertStmt.run(row.code, row.steps, STATS_SCHEMA_VERSION, st, null);
+                }
+                continue;
+            }
+
             if (row.steps === 0) {
                 const entry: CacheEntry = { steps: 0, status: "playing", stats: null };
                 this.mem.set(row.code, entry);
@@ -625,6 +641,36 @@ class PublicStatsCache {
             computedCount++;
             if (computedCount % 5 === 0) await yieldToOthers();
         }
+    }
+
+    /** 对局刚打完时立刻计算并落盘该局统计，后续 /api/stats/public 与重启后直接零重放命中 */
+    recordEndedGame(code: string): boolean {
+        const row = this.gameStore.db.prepare(
+            "SELECT created_at, steps, last_move_at FROM games WHERE code = ?",
+        ).get(code) as { created_at: string; steps: number; last_move_at: string | null } | undefined;
+        if (row === undefined) return false;
+        const result = computeForGame(this.gameStore, code, row.created_at, row.last_move_at);
+        if (result.status !== "ended") return false;
+        const jsonText = JSON.stringify(result.stats);
+        this.gameStore.db.prepare(`
+            INSERT INTO game_stats_cache (code, steps, schema_version, status, stats_json)
+            VALUES (?, ?, ?, 'ended', ?)
+            ON CONFLICT(code) DO UPDATE SET
+                steps = excluded.steps,
+                schema_version = excluded.schema_version,
+                status = excluded.status,
+                stats_json = excluded.stats_json
+        `).run(code, row.steps, STATS_SCHEMA_VERSION, jsonText);
+        if (this.loadedFromSql) {
+            this.mem.set(code, { steps: row.steps, status: "ended", stats: result.stats });
+        }
+        return true;
+    }
+
+    /** 清空内存缓存（测试模拟服务器重启时使用，不动 SQLite） */
+    clearMemoryCache(): void {
+        this.mem.clear();
+        this.loadedFromSql = false;
     }
 
     async query(accountStore: AccountStore, includeArt = false): Promise<PublicStatsResponse> {
@@ -672,6 +718,16 @@ export function queryPublicStats(
     includeArt = false,
 ): Promise<PublicStatsResponse> {
     return cacheFor(gameStore).query(accountStore, includeArt);
+}
+
+/** 对局完结时立即写穿透到 game_stats_cache，避免首次打开统计页或重启后重放 */
+export function recordEndedGameStats(gameStore: GameStore = defaultStore, code: string): boolean {
+    return cacheFor(gameStore).recordEndedGame(code);
+}
+
+/** 清空统计内存缓存（测试模拟服务器重启时使用，不动 SQLite） */
+export function clearStatsMemoryCache(gameStore: GameStore = defaultStore): void {
+    cacheFor(gameStore).clearMemoryCache();
 }
 
 export function statsRoutes(

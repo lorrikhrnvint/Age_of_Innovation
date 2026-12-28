@@ -557,6 +557,17 @@ describe("GameRoom", () => {
         expect(state.finalScores).toHaveLength(3);
         expect(room.state.phase).toBe("ended");
         expect(room.state.activeSeat).toBe(-1);
+        // 终局后立即写穿透 games.outcome_* 与 game_stats_cache，重启零重放
+        const row = store.getGameRow(room.roomId)!;
+        expect(row.steps).toBe(state.version);
+        expect(row.outcomeSteps).toBe(state.version);
+        expect(row.outcomeStatus).toBe("ended");
+        expect(row.outcomeJson).not.toBeNull();
+        const statsRow = store.db.prepare("SELECT steps, status, stats_json FROM game_stats_cache WHERE code = ?").get(room.roomId) as
+            | { steps: number; status: string; stats_json: string | null }
+            | undefined;
+        expect(statsRow).toMatchObject({ steps: state.version, status: "ended" });
+        expect(statsRow?.stats_json).not.toBeNull();
     }, 30000);
 
     it("开局和每一步都写进存档", async () => {
@@ -666,6 +677,7 @@ describe("GameRoom", () => {
         expect(sent.state).toEqual(before);   // 和走这一步之前一模一样
         expect(room.state.version).toBe(v);
         expect(store.load(room.roomId)!.moves).toHaveLength(v);
+        expect(store.getGameRow(room.roomId)).toMatchObject({ steps: v, outcomeSteps: v, outcomeStatus: "playing" });
         const reply: SyncReply = await other.request("sync");
         expect(reply.state).toEqual(before);
         expect(reply.steps).toHaveLength(v);
@@ -1995,13 +2007,18 @@ describe("GameRoom", () => {
             await waitCond(() => room.state.version > s0.version && room.state.activeSeat !== firstSeat);
             expect(room.state.version).toBeGreaterThan(s0.version);
 
-            // 另一位玩家走一步交回控制权后，离线托管玩家依然会自动继续走
-            const vAfterFirst = room.state.version;
-            const s1 = (await secondClient.request("sync")).state!;
-            const secondSeat = actingSeat(s1);
-            const legal = getLegalMoves(s1, secondSeat);
-            await secondClient.request("move", { move: legal[0], version: s1.version });
-            await waitCond(() => room.state.version >= vAfterFirst + 2);
+            // 另一位玩家走完连续轮到自己的步交回控制权后，离线托管玩家依然会自动继续走
+            let cur = (await secondClient.request("sync")).state!;
+            let lastSecondMoveVersion = cur.version;
+            while (cur.phase !== "ended" && actingSeat(cur) !== firstSeat) {
+                const seat = actingSeat(cur);
+                const legal = getLegalMoves(cur, seat);
+                lastSecondMoveVersion = cur.version + 1;
+                await secondClient.request("move", { move: legal[0], version: cur.version });
+                cur = (await secondClient.request("sync")).state!;
+                if (cur.version > lastSecondMoveVersion) break;
+            }
+            await waitCond(() => room.state.version > lastSecondMoveVersion);
 
             // 所有人离开后从存档重建房间：托管状态从 SQLite 恢复并继续生效
             await secondClient.leave();
@@ -2018,7 +2035,7 @@ describe("GameRoom", () => {
             expect(resumed.state.players.get(firstBack.sessionId)?.autoPlay).toBe("");
             await bobBack.leave();
             await firstBack.leave();
-        });
+        }, 30_000);
     });
 
     describe("超时提醒与房主 AI 接替", () => {

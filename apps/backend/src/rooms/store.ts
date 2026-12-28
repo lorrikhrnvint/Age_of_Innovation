@@ -16,8 +16,9 @@ import { nameKey } from "../accounts/names.js";
  *   4：新表 room_chat（房间聊天）、room_notes（每个账户在房间里仅自己可见的私密笔记）
  *   5：新表 waiting_rooms（开放/等待中的房间持久化、7 天超时自动弃局、房主同时开房上限）、global_chat（全服全局聊天，记录永久保留）；games 多一栏 abandon_reason（弃局原因：manual / timeout）
  *   6：games 多两栏 timeout_reminder（超时提醒开关，默认 1）、timeout_minutes（超时提醒时间，分钟，默认 3）
+ *   7：games 多五栏 steps、last_move_at、outcome_steps、outcome_status、outcome_json（持久化步数与重放结果缓存，免除重启全量重放和 LEFT JOIN moves 聚合）
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** 全服全局聊天里的一条消息（永久保留） */
 export interface GlobalChatEntry {
@@ -183,7 +184,7 @@ export interface FactionLogEntry {
 /** 修改记录最多留多少条，再多就把最老的去掉 */
 export const FACTION_LOG_KEEP = 5000;
 
-/** 存档列表里的一行（listGames） */
+/** 存档列表里的一行（listGames / listGamesByCodes / getGameRow） */
 export interface GameRow {
     code: string;
     options: SetupOptions;
@@ -199,6 +200,12 @@ export interface GameRow {
     abandonedAt: string | null;
     /** 弃局原因：主动弃局（manual）/ 超时（timeout）；没弃是 null */
     abandonReason: AbandonReason | null;
+    /** 持久化重放摘要对应的步数；-1 表示尚未缓存 */
+    outcomeSteps: number;
+    /** 持久化缓存的对局状态（playing / ended / broken）；尚未缓存是 null */
+    outcomeStatus: string | null;
+    /** 持久化缓存的 GameOutcome JSON；尚未缓存是 null */
+    outcomeJson: string | null;
 }
 
 export class GameStore {
@@ -285,6 +292,21 @@ export class GameStore {
         this.ensureColumn("games", "allow_spectate", "INTEGER NOT NULL DEFAULT 1");
         this.ensureColumn("games", "timeout_reminder", "INTEGER NOT NULL DEFAULT 1");
         this.ensureColumn("games", "timeout_minutes", "INTEGER NOT NULL DEFAULT 3");
+        this.ensureColumn("games", "steps", "INTEGER NOT NULL DEFAULT 0");
+        this.ensureColumn("games", "last_move_at", "TEXT");
+        this.ensureColumn("games", "outcome_steps", "INTEGER NOT NULL DEFAULT -1");
+        this.ensureColumn("games", "outcome_status", "TEXT");
+        this.ensureColumn("games", "outcome_json", "TEXT");
+        // 公开统计缓存表（statsApi.ts 读写，deleteGame 时同步清理）
+        this.db.exec(`
+            CREATE TABLE IF NOT EXISTS game_stats_cache (
+                code TEXT PRIMARY KEY,
+                steps INTEGER NOT NULL,
+                schema_version INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                stats_json TEXT
+            );
+        `);
         // 等待中的房间（房主选择开放房间离开后可跨连接/重启保留，支持 7 天超时弃局与房主开房上限统计）
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS waiting_rooms (
@@ -356,6 +378,17 @@ export class GameStore {
                 this.setMeta("game-players-filled", "1");
             });
         }
+        // 老对局一次性回填 steps 与 last_move_at，此后 appendMove / removeLastMove 实时维护
+        if (this.getMeta("games-steps-filled") === null) {
+            this.atomic(() => {
+                this.db.exec(`
+                    UPDATE games
+                    SET steps = COALESCE((SELECT COUNT(*) FROM moves WHERE moves.code = games.code), 0),
+                        last_move_at = (SELECT MAX(created_at) FROM moves WHERE moves.code = games.code)
+                `);
+                this.setMeta("games-steps-filled", "1");
+            });
+        }
         if (Number(this.getMeta("schema_version") ?? 0) < SCHEMA_VERSION) this.setMeta("schema_version", String(SCHEMA_VERSION));
     }
 
@@ -372,6 +405,24 @@ export class GameStore {
     /** 一局里每个真人座位归谁 */
     gamePlayers(code: string): GamePlayer[] {
         return (this.db.prepare("SELECT * FROM game_players WHERE code = ? ORDER BY seat").all(code) as unknown as PlayerRow[]).map(toPlayer);
+    }
+
+    /** 指定多局的真人座位（按房间码分组，供 /api/games/mine 精准查询） */
+    gamePlayersByCodes(codes: readonly string[]): Map<string, GamePlayer[]> {
+        const out = new Map<string, GamePlayer[]>();
+        const unique = [...new Set(codes)];
+        for (let i = 0; i < unique.length; i += 400) {
+            const chunk = unique.slice(i, i + 400);
+            const placeholders = chunk.map(() => "?").join(", ");
+            const rows = this.db
+                .prepare(`SELECT * FROM game_players WHERE code IN (${placeholders}) ORDER BY code, seat`)
+                .all(...chunk) as unknown as PlayerRow[];
+            for (const row of rows) {
+                const p = toPlayer(row);
+                out.set(p.code, [...(out.get(p.code) ?? []), p]);
+            }
+        }
+        return out;
     }
 
     /** 所有局的真人座位（列表用），按房间码分好 */
@@ -505,7 +556,7 @@ export class GameStore {
         }
     }
 
-    /** 真删一局：开局设置、每一步、座位、聊天、笔记、托管状态都删掉，回放和统计里都没有了 */
+    /** 真删一局：开局设置、每一步、座位、聊天、笔记、托管状态、统计缓存都删掉，回放和统计里都没有了 */
     deleteGame(code: string): boolean {
         return this.atomic(() => {
             this.db.prepare("DELETE FROM moves WHERE code = ?").run(code);
@@ -513,6 +564,7 @@ export class GameStore {
             this.db.prepare("DELETE FROM room_chat WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM room_notes WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM game_auto_play WHERE code = ?").run(code);
+            this.db.prepare("DELETE FROM game_stats_cache WHERE code = ?").run(code);
             return this.db.prepare("DELETE FROM games WHERE code = ?").run(code).changes === 1;
         });
     }
@@ -533,37 +585,50 @@ export class GameStore {
 
     /**
      * 记下一步。seq 是执行完这一步以后的版本号：第 1 步是 1，第 2 步是 2……
-     * 同一局同一个 seq 只能写一次，写第二次会抛错
+     * 同一局同一个 seq 只能写一次，写第二次会抛错；同时原子维护 games.steps 与 games.last_move_at
      */
     appendMove(code: string, seq: number, seat: Seat, move: Move): void {
-        this.db
-            .prepare("INSERT INTO moves (code, seq, seat, move) VALUES (?, ?, ?, ?)")
-            .run(code, seq, seat, JSON.stringify(move));
+        const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+        this.atomic(() => {
+            this.db
+                .prepare("INSERT INTO moves (code, seq, seat, move, created_at) VALUES (?, ?, ?, ?, ?)")
+                .run(code, seq, seat, JSON.stringify(move), now);
+            this.db
+                .prepare("UPDATE games SET steps = steps + 1, last_move_at = ? WHERE code = ?")
+                .run(now, code);
+        });
     }
 
     /**
      * 撤销用：删掉最后一步。seq 必须正好是最后一步的 seq（就是撤销前局面的版本号），
-     * 不是最后一步、或者没有这一步时抛错，什么都不删
+     * 不是最后一步、或者没有这一步时抛错，什么都不删；同时回算 games.steps 与 games.last_move_at
      */
     removeLastMove(code: string, seq: number): void {
-        const result = this.db
-            .prepare("DELETE FROM moves WHERE code = ? AND seq = ? AND seq = (SELECT MAX(seq) FROM moves WHERE code = ?)")
-            .run(code, seq, code);
-        if (result.changes !== 1) throw new Error(`${code} 的最后一步不是第 ${seq} 步`);
+        this.atomic(() => {
+            const result = this.db
+                .prepare("DELETE FROM moves WHERE code = ? AND seq = ? AND seq = (SELECT MAX(seq) FROM moves WHERE code = ?)")
+                .run(code, seq, code);
+            if (result.changes !== 1) throw new Error(`${code} 的最后一步不是第 ${seq} 步`);
+            this.db
+                .prepare(`
+                    UPDATE games
+                    SET steps = (SELECT COUNT(*) FROM moves WHERE code = ?),
+                        last_move_at = (SELECT MAX(created_at) FROM moves WHERE code = ?)
+                    WHERE code = ?
+                `)
+                .run(code, code, code);
+        });
     }
 
-    /**
-     * 所有存档的概要（管理页的对局列表用，admin.ts）：开局设置、座位、走了几步、什么时候开局、最后一步什么时候走的。
-     * 不读每一步的内容，几百局也很快。时间是 SQLite 记的 UTC，写成 "2026-12-08 03:23:25" 这样
-     */
-    listGames(): GameRow[] {
-        const rows = this.db.prepare(`
-            SELECT g.code, g.options, g.seats, g.contract_version, g.created_at, g.abandoned_at, g.abandon_reason,
-                   COUNT(m.seq) AS steps, MAX(m.created_at) AS last_move_at
-            FROM games g LEFT JOIN moves m ON m.code = g.code
-            GROUP BY g.code
-        `).all() as { code: string; options: string; seats: string; contract_version: number; created_at: string; abandoned_at: string | null; abandon_reason: string | null; steps: number; last_move_at: string | null }[];
-        return rows.map((r) => ({
+    /** 持久化写入一局在指定步数下的重放摘要（供重启与列表查询零重放读取） */
+    saveOutcome(code: string, steps: number, status: string, outcomeJson: string): void {
+        this.db
+            .prepare("UPDATE games SET outcome_steps = ?, outcome_status = ?, outcome_json = ? WHERE code = ?")
+            .run(steps, status, outcomeJson, code);
+    }
+
+    private toGameRow(r: RawGameRow): GameRow {
+        return {
             code: r.code,
             options: JSON.parse(r.options),
             seats: JSON.parse(r.seats),
@@ -573,7 +638,50 @@ export class GameStore {
             lastMoveAt: r.last_move_at,
             abandonedAt: r.abandoned_at,
             abandonReason: (r.abandon_reason as AbandonReason | null) ?? (r.abandoned_at !== null ? "manual" : null),
-        }));
+            outcomeSteps: r.outcome_steps,
+            outcomeStatus: r.outcome_status,
+            outcomeJson: r.outcome_json,
+        };
+    }
+
+    /**
+     * 所有存档的概要（管理页的对局列表用，admin.ts）：直接读 games 表上的步数与重放摘要缓存，
+     * 不再扫 moves 表做 LEFT JOIN GROUP BY。时间是 SQLite 记的 UTC，写成 "2026-12-08 03:23:25" 这样
+     */
+    listGames(): GameRow[] {
+        const rows = this.db.prepare(`
+            SELECT code, options, seats, contract_version, created_at, abandoned_at, abandon_reason,
+                   steps, last_move_at, outcome_steps, outcome_status, outcome_json
+            FROM games
+        `).all() as unknown as RawGameRow[];
+        return rows.map((r) => this.toGameRow(r));
+    }
+
+    /** 读取单局的概要行；不存在返回 null */
+    getGameRow(code: string): GameRow | null {
+        const row = this.db.prepare(`
+            SELECT code, options, seats, contract_version, created_at, abandoned_at, abandon_reason,
+                   steps, last_move_at, outcome_steps, outcome_status, outcome_json
+            FROM games WHERE code = ?
+        `).get(code) as unknown as RawGameRow | undefined;
+        return row === undefined ? null : this.toGameRow(row);
+    }
+
+    /** 批量读取指定房间码的概要行（/api/games/mine 等按需查询，避免扫描全服对局） */
+    listGamesByCodes(codes: readonly string[]): GameRow[] {
+        const unique = [...new Set(codes)];
+        const out: GameRow[] = [];
+        for (let i = 0; i < unique.length; i += 400) {
+            const chunk = unique.slice(i, i + 400);
+            const placeholders = chunk.map(() => "?").join(", ");
+            const rows = this.db.prepare(`
+                SELECT code, options, seats, contract_version, created_at, abandoned_at, abandon_reason,
+                       steps, last_move_at, outcome_steps, outcome_status, outcome_json
+                FROM games WHERE code IN (${placeholders})
+            `).all(...chunk) as unknown as RawGameRow[];
+            for (const r of rows) out.push(this.toGameRow(r));
+        }
+        return out;
     }
 
     /** 一局开局的时间（SQLite 记的 UTC）；没有这一局是 null */
@@ -1135,6 +1243,22 @@ export class GameStore {
             hasMore: rows.length > limit,
         };
     }
+}
+
+/** games 表概要行 */
+interface RawGameRow {
+    code: string;
+    options: string;
+    seats: string;
+    contract_version: number;
+    created_at: string;
+    abandoned_at: string | null;
+    abandon_reason: string | null;
+    steps: number;
+    last_move_at: string | null;
+    outcome_steps: number;
+    outcome_status: string | null;
+    outcome_json: string | null;
 }
 
 /** faction_log 表里的一行 */

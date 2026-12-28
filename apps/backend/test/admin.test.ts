@@ -3,13 +3,13 @@
 //
 // 不用 @colyseus/testing 的 boot()：它不管传什么端口都开在 2568，和 GameRoom.test.ts 同时跑（vitest 默认几个测试文件并行）
 // 会撞端口，后开的那个启动失败。这两个接口只是普通的 express 路由，所以单独开一个只挂它们的小服务，端口让系统随便给
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import express from "express";
 import { applyMove, clearFactions, createGame, getLegalMoves, pickRandomMove, type GameState, type Json, type Move, type Seat, type SetupOptions } from "@aoi/engine/aoi";
 import { emptyRecord, normalizeRecord, recordId, registerCommunity, registerRecord } from "@aoi/community";
-import { adminRoutes, type AdminGame, type AdminGameList } from "../src/admin.js";
+import { adminRoutes, clearOutcomeMemoryCache, type AdminGame, type AdminGameList } from "../src/admin.js";
 import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
 import { SESSION_HEADER } from "../src/accounts/accountApi.js";
@@ -470,5 +470,32 @@ describe("对局挂到账户下（M8-3）", () => {
         // 再次调用不再重复弃局
         const again = await call("POST", "/api/games/abandon-solo-ai", undefined, as.alice);
         expect(again.data).toEqual({ ok: true, count: 0, codes: [] });
+    });
+
+    it("重启后零重放命中 SQLite 摘要缓存，且 /api/games/mine 仅拉取本人对局不触发全服重放", async () => {
+        // 先让所有已有局通过一次列表拉取完成落盘，随后清空内存缓存模拟重启
+        await call("GET", "/api/admin/games", undefined, as.admin);
+        clearOutcomeMemoryCache();
+
+        const loadSpy = vi.spyOn(store, "load");
+        try {
+            const afterRestart = (await call("GET", "/api/admin/games", undefined, as.admin)).data as unknown as AdminGameList;
+            expect(afterRestart.games.length).toBeGreaterThan(0);
+            // 重启后全量列表零重放：一次 store.load 都不应调用
+            expect(loadSpy).not.toHaveBeenCalled();
+
+            // 新增一局仅属于 Bob 的未缓存对局，Alice 拉取 /api/games/mine 不应触发 Bob 对局的重放
+            saveSeats("BOBX9", ["Bob", "电脑 1"]);
+            accounts.claimSeats(bob);
+            expect(store.getGameRow("BOBX9")!.outcomeSteps).toBe(-1);
+
+            clearOutcomeMemoryCache();
+            const aliceMine = await mine(as.alice);
+            expect(aliceMine.some((g) => g.code === "BOBX9")).toBe(false);
+            expect(loadSpy).not.toHaveBeenCalled();
+            expect(store.getGameRow("BOBX9")!.outcomeSteps).toBe(-1);
+        } finally {
+            loadSpy.mockRestore();
+        }
     });
 });
