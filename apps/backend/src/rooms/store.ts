@@ -339,6 +339,13 @@ export class GameStore {
                 last_seq INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
+            CREATE TABLE IF NOT EXISTS game_auto_play (
+                code TEXT NOT NULL,
+                seat INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (code, seat)
+            );
         `);
         // 老对局：每个真人座位补一行（只做一次）。M8-1 以后登录着坐下的，存档里本来就记着账户
         if (this.getMeta("game-players-filled") === null) {
@@ -477,13 +484,35 @@ export class GameStore {
         return { enabled: row.timeout_reminder !== 0, minutes };
     }
 
-    /** 真删一局：开局设置、每一步、座位、聊天、笔记都删掉，回放和统计里都没有了 */
+    /** 读取一局里各座位保存的自动托管 AI 类型（seat -> kind） */
+    getAutoPlays(code: string): Map<Seat, string> {
+        const rows = this.db.prepare("SELECT seat, kind FROM game_auto_play WHERE code = ?").all(code) as { seat: number; kind: string }[];
+        const out = new Map<Seat, string>();
+        for (const r of rows) {
+            if (r.kind !== "") out.set(r.seat as Seat, r.kind);
+        }
+        return out;
+    }
+
+    /** 保存或清除某局某个座位的自动托管状态（kind 为 null 或空字符串表示关闭托管） */
+    setAutoPlay(code: string, seat: Seat, kind: string | null): void {
+        if (kind === null || kind === "") {
+            this.db.prepare("DELETE FROM game_auto_play WHERE code = ? AND seat = ?").run(code, seat);
+        } else {
+            this.db.prepare(
+                "INSERT INTO game_auto_play (code, seat, kind, updated_at) VALUES (?, ?, ?, datetime('now')) ON CONFLICT(code, seat) DO UPDATE SET kind = excluded.kind, updated_at = excluded.updated_at",
+            ).run(code, seat, kind);
+        }
+    }
+
+    /** 真删一局：开局设置、每一步、座位、聊天、笔记、托管状态都删掉，回放和统计里都没有了 */
     deleteGame(code: string): boolean {
         return this.atomic(() => {
             this.db.prepare("DELETE FROM moves WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM game_players WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM room_chat WHERE code = ?").run(code);
             this.db.prepare("DELETE FROM room_notes WHERE code = ?").run(code);
+            this.db.prepare("DELETE FROM game_auto_play WHERE code = ?").run(code);
             return this.db.prepare("DELETE FROM games WHERE code = ?").run(code).changes === 1;
         });
     }

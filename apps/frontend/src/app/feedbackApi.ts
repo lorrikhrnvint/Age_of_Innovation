@@ -1,14 +1,15 @@
 // 玩家反馈与管理员反馈表的前端接口封装（后端见 apps/backend/src/feedbackApi.ts）
 import type {
-    FeedbackList, FeedbackStatus, FeedbackSubmitted, FeedbackUnseen, FeedbackView,
-    MyFeedbackList, MyFeedbackView,
+    FeedbackList, FeedbackReplyView, FeedbackStatus, FeedbackSubmitted, FeedbackUnseen, FeedbackView,
+    MyFeedbackList, MyFeedbackUpdated, MyFeedbackView,
 } from "@aoi/backend/feedbackApi";
 import { ApiError, api, sessionToken } from "./account.ts";
 
-export type { FeedbackStatus, FeedbackView, MyFeedbackView };
+export type { FeedbackReplyView, FeedbackStatus, FeedbackView, MyFeedbackView };
 
 export const FEEDBACK_CONTENT_MAX = 300;
 export const FEEDBACK_NOTE_MAX = 500;
+export const FEEDBACK_REPLY_MAX = 500;
 export const FEEDBACK_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 
 export const FEEDBACK_STATUSES: readonly FeedbackStatus[] = ["received", "resolved", "pending"];
@@ -65,6 +66,12 @@ export async function fetchMyFeedbackImageUrl(id: string, signal?: AbortSignal):
     return URL.createObjectURL(blob);
 }
 
+/** 玩家在「我的反馈」中回复管理员 */
+export async function replyMyFeedback(id: string, content: string): Promise<MyFeedbackView> {
+    const res = await api<MyFeedbackUpdated>("POST", `/api/feedback/${encodeURIComponent(id)}/reply`, { content });
+    return res.feedback;
+}
+
 /** 管理员拉取全部反馈列表 */
 export async function listAllFeedback(): Promise<FeedbackView[]> {
     const res = await api<FeedbackList>("GET", "/api/admin/feedback");
@@ -86,6 +93,12 @@ export async function markAdminFeedbackSeen(ids?: string[]): Promise<number> {
 /** 管理员更新反馈状态与管理员备注留言 */
 export async function updateFeedback(id: string, status: FeedbackStatus, adminNote: string): Promise<FeedbackView> {
     const res = await api<FeedbackSubmitted>("POST", `/api/admin/feedback/${encodeURIComponent(id)}`, { status, adminNote });
+    return res.feedback;
+}
+
+/** 管理员在反馈表中追加回复给玩家 */
+export async function replyAdminFeedback(id: string, content: string): Promise<FeedbackView> {
+    const res = await api<FeedbackSubmitted>("POST", `/api/admin/feedback/${encodeURIComponent(id)}/reply`, { content });
     return res.feedback;
 }
 

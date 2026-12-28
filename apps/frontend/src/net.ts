@@ -714,7 +714,25 @@ export async function sendMoves(moves: Move[]) {
     }
 }
 
-/** "自动替我走"：让服务器用指定的 AI（随机 / AI / AI+ / NN / NN-Base）替你当前可操作的座位走一步 */
+/** 开启、切换或关闭本局持久化"自动替我走"托管状态（由服务器保存并代打，网页掉线或刷新后仍继续生效） */
+export async function setAutoPlay(kind: BotKind | null): Promise<boolean> {
+    const { room, reconnecting } = get();
+    if (!room) return false;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    set({ error: null });
+    try {
+        await room.request("setAutoPlay", { kind });
+        return true;
+    } catch (e) {
+        set({ error: requestErrorText(e) });
+        return false;
+    }
+}
+
+/** "自动替我走"（单步）：让服务器用指定的 AI（随机 / AI / AI+ / NN / NN-Base）替你当前可操作的座位走一步 */
 export async function sendAutoMove(kind: BotKind, version: number): Promise<boolean> {
     const { room, state, reconnecting } = get();
     if (!room || !state || state.version !== version) return false;

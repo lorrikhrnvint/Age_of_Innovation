@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
 import { playTurnSound, toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
-import { cancelAiTakeover, clearError, closeGameRoom, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, takeoverTimedOutPlayer, undoMove, useOnline, type BotKind } from "../net.ts";
+import { cancelAiTakeover, clearError, closeGameRoom, isSpectating, leaveRoom, sendMove, sendMoves, setAutoPlay, setSpectate, takeoverTimedOutPlayer, undoMove, useOnline, type BotKind } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
@@ -34,13 +34,15 @@ export function OnlinePlay() {
     const reconnecting = useOnline((s) => s.reconnecting);
     const clockOffset = useOnline((s) => s.clockOffset);
     const turnSound = useTurnSound((s) => s.on);
-    const [autoKind, setAutoKind] = useState<BotKind | null>(null);
     const [closingBusy, setClosingBusy] = useState(false);
     const leaveDialog = useRef<HTMLDialogElement>(null);
-    const autoPlay = autoKind !== null;
 
     const seats = meta ? Object.values(meta.players) : [];
-    const me = meta?.players[room.sessionId]?.seat ?? null;
+    const meMeta = meta?.players[room.sessionId];
+    const me = meMeta?.seat ?? null;
+    const rawAutoKind = meMeta?.autoPlay || "";
+    const autoKind: BotKind | null = rawAutoKind ? (rawAutoKind as BotKind) : null;
+    const autoPlay = autoKind !== null;
     const isHost = meta?.hostSessionId === room.sessionId;
     const humanCount = seats.filter((p) => !p.bot).length;
     const canCloseRoom = state !== null && state.phase !== "ended" && (isHost || humanCount <= 1);
@@ -62,7 +64,6 @@ export function OnlinePlay() {
     useTurnTitle(myTurn, myTimedOut, hostOtherTimedOut);
     useTurnAlertSound(myTurn && !autoPlay, turnSound);
     useTimeoutAlertSound(myTimedOut);
-    useAutoPlay(myTurn ? autoKind : null, actAs, () => setAutoKind(null));
 
     // 开局前的等人房间在 pages/RoomPage.tsx；这里只管开局以后
     if (meta === null || state === null || (me === null && !watching)) return <Loading text={meta === null ? "正在进入房间…" : "正在同步局面…"} />;
@@ -203,8 +204,12 @@ export function OnlinePlay() {
                             </button>
                         )}
                         {autoKind !== null && (
-                            <span className="online-status online-auto" role="status">
-                                {AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "电脑"} 替你走中
+                            <span
+                                className="online-status online-auto"
+                                role="status"
+                                title="托管已由服务器保存：网页掉线或刷新后仍会自动替你走，直到手动关闭"
+                            >
+                                托管中（{AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "AI"}）
                             </span>
                         )}
                     </>
@@ -225,7 +230,7 @@ export function OnlinePlay() {
                         {state.phase !== "ended" && (
                             <OnlineAutoPlayMenu
                                 active={autoKind}
-                                onSelect={setAutoKind}
+                                onSelect={(kind) => void setAutoPlay(kind)}
                             />
                         )}
                         {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
@@ -352,7 +357,7 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
                 <>
                     <button
                         type="button" className="btn btn-quiet autoplay-running"
-                        title={`正在由 ${currentShort} 替你自动操作，点一下立即停止`}
+                        title={`托管中（${currentShort}）：本局已保存托管状态，掉线后服务器仍会自动替你走；点一下关闭托管`}
                         onClick={() => { setOpen(false); onSelect(null); }}
                     >
                         停止自动走（{currentShort}）
@@ -368,7 +373,7 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
             ) : (
                 <button
                     type="button" className="btn btn-quiet" aria-expanded={open}
-                    title="轮到你时，选择由哪个 AI 玩家自动替你走"
+                    title="开启后由服务器保存本局托管状态：即使掉线或关闭网页也会自动替你走，直到手动关闭"
                     onClick={() => setOpen(!open)}
                 >
                     自动替我走 ▾
@@ -403,40 +408,6 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
             )}
         </span>
     );
-}
-
-/**
- * "自动替我走"：轮到我（或需要我替电脑摆初始建筑）时，请求服务器按所选 AI（随机 / AI / AI+ / NN / NN-Base）走一步。
- */
-function useAutoPlay(kind: BotKind | null, me: Seat | null, onStop: () => void) {
-    const state = useOnline((s) => s.state);
-    const reconnecting = useOnline((s) => s.reconnecting);
-    const stopRef = useRef(onStop);
-    stopRef.current = onStop;
-    // 每个 (局面版本 + AI 类型 + 座位) 只发一次；停止或断线重连时清空，确保撤销后再开也能继续走
-    const sentKey = useRef("");
-    useEffect(() => {
-        if (kind === null || reconnecting) {
-            sentKey.current = "";
-            return;
-        }
-        if (state === null || me === null) return;
-        const key = `${state.version}:${kind}:${me}`;
-        if (sentKey.current === key) return;
-        const version = state.version;
-        const timer = setTimeout(() => {
-            if (sentKey.current === key) return;
-            sentKey.current = key;
-            void sendAutoMove(kind, version).then((ok) => {
-                if (!ok) {
-                    const now = useOnline.getState();
-                    // 若局面未变且并非断线重连（说明服务器明确拒绝），自动停下免得循环重试
-                    if (!now.reconnecting && now.state?.version === version) stopRef.current();
-                }
-            });
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [kind, reconnecting, state, me]);
 }
 
 /** 进房间、同步局面的时候：桌面的位置先放一句话 */

@@ -8,6 +8,18 @@ import { store as defaultStore, type GameStore } from "./rooms/store.js";
 export const FEEDBACK_STATUSES = ["received", "resolved", "pending"] as const;
 export type FeedbackStatus = (typeof FEEDBACK_STATUSES)[number];
 
+/** 反馈追问/回复的发送方：玩家自己 / 管理员 */
+export type FeedbackReplySender = "user" | "admin";
+
+export interface FeedbackReplyRow {
+    id: number;
+    feedbackId: string;
+    sender: FeedbackReplySender;
+    nickname: string;
+    content: string;
+    createdAt: string;
+}
+
 export interface FeedbackRow {
     id: string;
     accountId: string;
@@ -19,9 +31,11 @@ export interface FeedbackRow {
     imageMime: string;
     status: FeedbackStatus;
     adminNote: string;
-    /** 管理员修改反馈状态或备注留言后、玩家还没看过时为 true */
+    /** 按时间顺序排列的追问与回复记录 */
+    replies: FeedbackReplyRow[];
+    /** 管理员修改反馈状态或备注留言/回复后、玩家还没看过时为 true */
     userUnseen: boolean;
-    /** 玩家提交新反馈后、管理员还没看过时为 true */
+    /** 玩家提交新反馈或回复管理员后、管理员还没看过时为 true */
     adminUnseen: boolean;
     createdAt: string;
     updatedAt: string;
@@ -54,13 +68,31 @@ interface DbRow {
     updated_at: string;
 }
 
+interface DbReplyRow {
+    id: number;
+    feedback_id: string;
+    sender: string;
+    nickname: string;
+    content: string;
+    created_at: string;
+}
+
 const COLUMNS = "id, account_id, source, email, nickname, content, (image_data IS NOT NULL AND length(image_data) > 0) AS has_image, image_mime, status, admin_note, user_unseen, admin_unseen, created_at, updated_at";
 
 const toStatus = (s: string): FeedbackStatus => (
     s === "resolved" || s === "pending" ? s : "received"
 );
 
-const toRow = (r: DbRow): FeedbackRow => ({
+const toReplyRow = (r: DbReplyRow): FeedbackReplyRow => ({
+    id: r.id,
+    feedbackId: r.feedback_id,
+    sender: r.sender === "admin" ? "admin" : "user",
+    nickname: r.nickname,
+    content: r.content,
+    createdAt: r.created_at,
+});
+
+const toRow = (r: DbRow, replies: FeedbackReplyRow[] = []): FeedbackRow => ({
     id: r.id,
     accountId: r.account_id,
     source: r.source,
@@ -71,6 +103,7 @@ const toRow = (r: DbRow): FeedbackRow => ({
     imageMime: r.image_mime,
     status: toStatus(r.status),
     adminNote: r.admin_note,
+    replies,
     userUnseen: r.user_unseen === 1,
     adminUnseen: r.admin_unseen === 1,
     createdAt: r.created_at,
@@ -106,6 +139,15 @@ export class FeedbackStore {
             );
             CREATE INDEX IF NOT EXISTS feedbacks_created ON feedbacks (created_at DESC);
             CREATE INDEX IF NOT EXISTS feedbacks_account ON feedbacks (account_id, created_at DESC);
+            CREATE TABLE IF NOT EXISTS feedback_replies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                feedback_id TEXT NOT NULL,
+                sender TEXT NOT NULL,
+                nickname TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE INDEX IF NOT EXISTS feedback_replies_feedback ON feedback_replies (feedback_id, id ASC);
         `);
         const columns = this.db.prepare("PRAGMA table_info(feedbacks)").all() as { name: string }[];
         if (!columns.some((c) => c.name === "user_unseen")) {
@@ -137,19 +179,38 @@ export class FeedbackStore {
         return this.byId(id)!;
     }
 
+    private repliesOf(ids: readonly string[]): Map<string, FeedbackReplyRow[]> {
+        const out = new Map<string, FeedbackReplyRow[]>();
+        if (ids.length === 0) return out;
+        const placeholders = ids.map(() => "?").join(", ");
+        const rows = this.db.prepare(
+            `SELECT id, feedback_id, sender, nickname, content, created_at FROM feedback_replies WHERE feedback_id IN (${placeholders}) ORDER BY id ASC`,
+        ).all(...ids) as unknown as DbReplyRow[];
+        for (const r of rows) {
+            const list = out.get(r.feedback_id);
+            const item = toReplyRow(r);
+            if (list === undefined) out.set(r.feedback_id, [item]);
+            else list.push(item);
+        }
+        return out;
+    }
+
     byId(id: string): FeedbackRow | null {
         const row = this.db.prepare(`SELECT ${COLUMNS} FROM feedbacks WHERE id = ?`).get(id) as DbRow | undefined;
-        return row === undefined ? null : toRow(row);
+        if (row === undefined) return null;
+        return toRow(row, this.repliesOf([id]).get(id) ?? []);
     }
 
     listAll(): FeedbackRow[] {
         const rows = this.db.prepare(`SELECT ${COLUMNS} FROM feedbacks ORDER BY created_at DESC, rowid DESC`).all() as unknown as DbRow[];
-        return rows.map(toRow);
+        const replies = this.repliesOf(rows.map((r) => r.id));
+        return rows.map((r) => toRow(r, replies.get(r.id) ?? []));
     }
 
     listOf(accountId: string): FeedbackRow[] {
         const rows = this.db.prepare(`SELECT ${COLUMNS} FROM feedbacks WHERE account_id = ? ORDER BY created_at DESC, rowid DESC`).all(accountId) as unknown as DbRow[];
-        return rows.map(toRow);
+        const replies = this.repliesOf(rows.map((r) => r.id));
+        return rows.map((r) => toRow(r, replies.get(r.id) ?? []));
     }
 
     unseenCountOf(accountId: string): number {
@@ -200,6 +261,26 @@ export class FeedbackStore {
             "UPDATE feedbacks SET status = ?, admin_note = ?, user_unseen = ?, admin_unseen = 0, updated_at = datetime('now') WHERE id = ?",
         ).run(status, adminNote, notifyUser, id);
         return result.changes > 0 ? this.byId(id) : null;
+    }
+
+    /** 追加一条玩家回复或管理员回复，并同步更新对方的未读提醒与 updated_at */
+    addReply(id: string, sender: FeedbackReplySender, nickname: string, content: string): FeedbackRow | null {
+        const before = this.byId(id);
+        if (before === null) return null;
+        this.db.prepare(
+            "INSERT INTO feedback_replies (feedback_id, sender, nickname, content) VALUES (?, ?, ?, ?)",
+        ).run(id, sender, nickname, content);
+        if (sender === "user") {
+            this.db.prepare(
+                "UPDATE feedbacks SET admin_unseen = 1, updated_at = datetime('now') WHERE id = ?",
+            ).run(id);
+        } else {
+            const notifyUser = before.accountId !== "" ? 1 : 0;
+            this.db.prepare(
+                "UPDATE feedbacks SET user_unseen = ?, admin_unseen = 0, updated_at = datetime('now') WHERE id = ?",
+            ).run(notifyUser, id);
+        }
+        return this.byId(id);
     }
 }
 

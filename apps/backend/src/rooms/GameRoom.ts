@@ -472,10 +472,15 @@ const UndoMessage = z.object({
     version: z.number().int().min(0),
 });
 
-/** 前端"自动替我走"：让指定的 AI 玩家（随机 / AI / AI+ / NN / NN-Base）替当前客户端可操作的座位走一步 */
+/** 前端"自动替我走"（单步兼容旧调用）：让指定的 AI 玩家（随机 / AI / AI+ / NN / NN-Base）替当前客户端可操作的座位走一步 */
 const AutoPlayMessage = z.object({
     kind: z.enum(["random", "ai", "plus", "nn", "nnBase"]),
     version: z.number().int().min(0),
+});
+
+/** 玩家开启、切换或关闭本局持久化"自动替我走"托管状态（掉线后服务器继续替该座位行动，直到本人更改） */
+const SetAutoPlayMessage = z.object({
+    kind: z.enum(["random", "ai", "plus", "nn", "nnBase"]).nullable(),
 });
 
 /** 房主让 AI 接替当前超时玩家的行动（仅本次行动 / 持续接替） */
@@ -585,6 +590,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private timeoutTimer: Delayed | null = null;
     /** 被房主指派由 AI 接替的真人座位：seat → AI 类型、接替模式与生效范围 */
     private takeovers = new Map<Seat, { kind: BotKind; mode: "turn" | "continuous"; scope: "decision" | "turn"; round: number }>();
+    /** 玩家自己开启的本局持久化自动托管：seat → AI 类型（同步保存到 SQLite，掉线/重启恢复后继续生效） */
+    private autoPlays = new Map<Seat, BotKind>();
     /** 旁观的人（M8-4）：sessionId → 是哪个账户、是不是管理员。名字在 state.spectators 里（同步给大家看） */
     private watchers = new Map<string, { accountId: string; admin: boolean }>();
     /** 刚被请出去、连接还没关完的旁观的人（onDrop、onLeave 里认出来，不当成玩家掉线） */
@@ -856,7 +863,32 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return { ok: true };
         }),
 
-        // 前端"自动替我走"：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base）替当前座位算一步并执行
+        // 玩家开启/切换/关闭本局持久化的“自动替我走”（托管）：保存在服务器与 SQLite 中，掉线或刷新后依然自动替该座位走棋
+        setAutoPlay: validate(SetAutoPlayMessage, (client, msg, ctx) => {
+            if (!this.game) return ctx.reject("not-started");
+            const player = this.state.players.get(client.sessionId);
+            if (!player || player.bot) return ctx.reject("not-seated");
+            const seat = player.seat;
+            if (msg.kind === null) {
+                this.autoPlays.delete(seat);
+            } else {
+                this.autoPlays.set(seat, msg.kind);
+                // 自己开启托管后，清掉可能存在的超时接替与超时标记
+                if (this.takeovers.has(seat)) this.clearTakeover(seat);
+                if (this.state.timedOutSeat === seat) this.clearTimeoutState();
+            }
+            try {
+                store.setAutoPlay(this.roomId, seat, msg.kind);
+            } catch (e) {
+                console.error(e);
+            }
+            this.syncAutoPlayMeta(seat);
+            this.scheduleBot(msg.kind !== null);
+            this.scheduleTimeout();
+            return { kind: msg.kind };
+        }),
+
+        // 前端"自动替我走"（单步）：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base）替当前座位算一步并执行
         autoPlay: validate(AutoPlayMessage, (client, msg, ctx) => {
             if (!this.game) return ctx.reject("not-started");
 
@@ -1113,6 +1145,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.detachedWaiting.clear();
         this.waitingNotes.clear();
         this.takeovers.clear();
+        this.autoPlays.clear();
         this.game = game;
         this.gameContractVersion = CONTRACT_VERSION;
         this.state.phase = "playing";
@@ -1248,6 +1281,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.steps = steps;
         this.chat = store.loadChat(code);
         this.chatSeq = this.chat.at(-1)?.seq ?? 0;
+        this.autoPlays.clear();
+        for (const [seat, kind] of store.getAutoPlays(code)) {
+            if (kind === "random" || kind === "ai" || kind === "plus" || kind === "nn" || kind === "nnBase") {
+                this.autoPlays.set(seat, kind);
+            }
+        }
         for (const seat of saved.seats) {
             if (seat.bot === true) {
                 // 开关在开局设置里存着，抄回来（对局中只是给人看的，规则看的是开局设置）
@@ -1258,6 +1297,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             player.nickname = seat.nickname;
             player.seat = seat.seat;
             player.connected = false;
+            player.autoPlay = this.autoPlays.get(seat.seat) ?? "";
             const placeholder = `saved-seat-${seat.seat}`;
             this.state.players.set(placeholder, player);
             this.tokens.set(seat.seatToken, placeholder);
@@ -1548,6 +1588,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         player.connected = true;
         player.aiTakeover = old.aiTakeover;
         player.aiTakeoverMode = old.aiTakeoverMode;
+        player.autoPlay = this.autoPlays.get(old.seat) ?? old.autoPlay;
         this.state.players.delete(oldSessionId);
         this.state.players.set(client.sessionId, player);
         this.tokens.set(seatToken, client.sessionId);
@@ -1771,6 +1812,20 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         if (this.takeovers.has(seat)) {
             const delay = GameRoom.botDelayMs ?? (immediateTakeover ? 150 : (BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal));
             this.botTimer = this.clock.setTimeout(() => this.takeoverMove(seat), delay);
+            return;
+        }
+        // 玩家自己开启的本局持久化自动托管：即使掉线也继续由所选 AI 代打，直到本人更改
+        if (this.autoPlays.has(seat)) {
+            const delay = GameRoom.botDelayMs ?? (immediateTakeover ? 150 : (BOT_DELAY[this.state.botSpeed as BotSpeed] ?? BOT_DELAY.normal));
+            this.botTimer = this.clock.setTimeout(() => this.autoPlayMove(seat), delay);
+        }
+    }
+
+    /** 把某个座位的持久化自动托管状态同步到 RoomMeta.players */
+    private syncAutoPlayMeta(seat: Seat) {
+        const kind = this.autoPlays.get(seat) ?? "";
+        for (const p of this.state.players.values()) {
+            if (!p.bot && p.seat === seat) p.autoPlay = kind;
         }
     }
 
@@ -1834,16 +1889,34 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         // 正等着自动吸能自动回应的 0.5 秒间隙不算人类超时等待
         if (this.autoMove() !== null) return;
         const seat = this.state.activeSeat;
-        if (seat < 0 || this.isBotSeat(seat) || this.takeovers.has(seat)) return;
+        if (seat < 0 || this.isBotSeat(seat) || this.takeovers.has(seat) || this.autoPlays.has(seat)) return;
         this.state.turnStartedAt = Date.now();
         const delayMs = GameRoom.timeoutDelayMs ?? this.state.timeoutMinutes * 60_000;
         this.timeoutTimer = this.clock.setTimeout(() => {
             this.timeoutTimer = null;
             if (!this.game || this.game.phase === "ended" || !this.state.timeoutReminder) return;
-            if (this.state.activeSeat !== seat || this.isBotSeat(seat) || this.takeovers.has(seat)) return;
+            if (this.state.activeSeat !== seat || this.isBotSeat(seat) || this.takeovers.has(seat) || this.autoPlays.has(seat)) return;
             this.state.turnTimedOut = true;
             this.state.timedOutSeat = seat;
         }, delayMs);
+    }
+
+    /** 持久化自动托管：替开启了“自动替我走”的真人座位走一步（即使该玩家掉线） */
+    private autoPlayMove(seat: Seat) {
+        this.botTimer = null;
+        const game = this.game;
+        const kind = this.autoPlays.get(seat);
+        if (!game || game.phase === "ended" || !kind || this.state.activeSeat !== seat) return;
+        const moves = getLegalMoves(game, seat);
+        if (moves.length === 0) return;
+        const move = this.aiMove(game, seat, moves, kind);
+        let error = this.play(seat, move, true);
+        if (error !== null && error !== "save-failed") {
+            console.error(`房间 ${this.roomId}：自动托管（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
+            error = this.play(seat, pickRandomMove(game, moves), true);
+        }
+        if (error === "save-failed") this.scheduleBot();
+        else if (error) console.error(`房间 ${this.roomId}：自动托管走的一步被拒绝了：${error}`);
     }
 
     /** AI 接替超时真人玩家走一步 */

@@ -16,6 +16,8 @@ export const PlayerMeta = schema({
     // 真人超时后被房主指派 AI 接替的状态（空字符串 = 未被接替）
     aiTakeover: t.string().default(""),          // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
     aiTakeoverMode: t.string().default(""),      // "" | "turn"（仅本次行动） | "continuous"（持续接替）
+    // 真人自己开启的“自动替我走”托管状态（持久化到本局，掉线/刷新后依然自动代打，直到本人关闭或切换）
+    autoPlay: t.string().default(""),            // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
 });
 
 export type PlayerMeta = SchemaType<typeof PlayerMeta>;

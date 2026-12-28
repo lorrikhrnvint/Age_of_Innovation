@@ -1966,6 +1966,59 @@ describe("GameRoom", () => {
             s4 = (await alice4p.request("sync")).state!;
             expect(s4.version).toBeGreaterThan(vBefore);
         }, 30_000);
+
+        it("持久化自动托管（setAutoPlay）：保存状态到数据库，玩家掉线与存档重建后仍自动替其行动，关闭后停止", async () => {
+            const waitCond = async (cond: () => boolean, timeoutMs = 5000) => {
+                const end = Date.now() + timeoutMs;
+                while (Date.now() < end) {
+                    if (cond()) return;
+                    await new Promise((r) => setTimeout(r, 10));
+                }
+                throw new Error("等待条件超时");
+            };
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets" });
+
+            const s0 = (await alice.request("sync")).state!;
+            const firstSeat = actingSeat(s0);
+            const firstClient = firstSeat === 0 ? alice : bob;
+            const secondClient = firstSeat === 0 ? bob : alice;
+
+            // 先手玩家开启持久化自动托管，并立刻掉线离开房间
+            expect(await firstClient.request("setAutoPlay", { kind: "plus" })).toEqual({ kind: "plus" });
+            expect(store.getAutoPlays(code).get(firstSeat)).toBe("plus");
+            expect([...room.state.players.values()].find((p) => p.seat === firstSeat)?.autoPlay).toBe("plus");
+            await firstClient.leave();
+
+            // 即使开启托管的玩家已掉线，服务器仍会自动替其完成行动
+            await waitCond(() => room.state.version > s0.version && room.state.activeSeat !== firstSeat);
+            expect(room.state.version).toBeGreaterThan(s0.version);
+
+            // 另一位玩家走一步交回控制权后，离线托管玩家依然会自动继续走
+            const vAfterFirst = room.state.version;
+            const s1 = (await secondClient.request("sync")).state!;
+            const secondSeat = actingSeat(s1);
+            const legal = getLegalMoves(s1, secondSeat);
+            await secondClient.request("move", { move: legal[0], version: s1.version });
+            await waitCond(() => room.state.version >= vAfterFirst + 2);
+
+            // 所有人离开后从存档重建房间：托管状态从 SQLite 恢复并继续生效
+            await secondClient.leave();
+            await waitUntilGone(code);
+            const bobBack = await colyseus.sdk.create("game", { ...join(firstSeat === 0 ? "Bob" : "Alice"), resume: code });
+            const resumed = colyseus.getRoomById<GameRoom>(code);
+            expect([...resumed.state.players.values()].find((p) => p.seat === firstSeat)?.autoPlay).toBe("plus");
+
+            // 原托管玩家重新连回并关闭托管
+            const firstBack = await colyseus.connectTo(resumed, join(firstSeat === 0 ? "Alice" : "Bob"));
+            expect(resumed.state.players.get(firstBack.sessionId)?.autoPlay).toBe("plus");
+            expect(await firstBack.request("setAutoPlay", { kind: null })).toEqual({ kind: null });
+            expect(store.getAutoPlays(code).has(firstSeat)).toBe(false);
+            expect(resumed.state.players.get(firstBack.sessionId)?.autoPlay).toBe("");
+            await bobBack.leave();
+            await firstBack.leave();
+        });
     });
 
     describe("超时提醒与房主 AI 接替", () => {
