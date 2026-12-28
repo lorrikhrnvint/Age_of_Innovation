@@ -647,8 +647,9 @@ void generate_macro_candidates(
     out_cands.clear();
     out_cands.reserve(64);
 
-    // 1. 直接非自由动作
-    std::vector<FastMove> direct_raw;
+    // 1. 直接非自由动作（线程本地复用缓冲，避免多线程大块堆分配在内核锁上排队）
+    thread_local std::vector<FastMove> direct_raw;
+    direct_raw.clear();
     direct_raw.reserve(n_legal);
     for (int i = 0; i < n_legal; ++i) {
         if (!is_free_move(legal_moves[i].kind)) direct_raw.push_back(legal_moves[i]);
@@ -689,7 +690,7 @@ void generate_macro_candidates(
 
     // 2. 回合起点：convertPlans + unlockPlans
     if (state.phase == PHASE_ACTIONS && state.num_pending == 0 && state.turn.active && state.turn.seat == seat && !state.turn.main_done) {
-        std::vector<ConvPlan> cplans;
+        thread_local std::vector<ConvPlan> cplans;
         generate_convert_plans(state, seat, legal_moves, n_legal, !cfg.is_legacy_nn_base && !fast_tree_mode, cplans);
         int cap_cp = fast_tree_mode ? std::min<int>(8, static_cast<int>(cplans.size())) : static_cast<int>(cplans.size());
         for (int i = 0; i < cap_cp; ++i) {
@@ -740,7 +741,7 @@ void generate_macro_candidates(
 
                 // 若解锁后差一点能量/书本（如爆碗 II 能量做已解锁的 6 能量双铲！），配自动转换！
                 if (emitted_for_u == 0) {
-                    std::vector<ConvPlan> u_cplans;
+                    thread_local std::vector<ConvPlan> u_cplans;
                     generate_convert_plans(after_u, seat, u_legals, n_ul, !fast_tree_mode, u_cplans);
                     for (const auto& ucp : u_cplans) {
                         if (!matches_unlocked_space(ucp.action)) continue;
@@ -859,7 +860,7 @@ void expand_tree_node(MctsNode& node, const NeuralModel& model, const AgentConfi
         return;
     }
 
-    std::vector<MacroCandidate> cands;
+    thread_local std::vector<MacroCandidate> cands;
     generate_macro_candidates(node.state, static_cast<uint8_t>(act), legals, n_leg, model, cfg, /*fast_tree_mode=*/true, cands);
     if (cands.empty()) {
         node.terminal = true;
@@ -969,7 +970,8 @@ RootGumbelResult run_gumbel_root_search(
     }
 
     // 构造根节点 K 条顶层边，并以精确 1-Turn 估值初始化 N=1 锚点（保证小模拟预算下严格单调不弱于 1-Turn！）
-    std::vector<MctsNode> pool;
+    thread_local std::vector<MctsNode> pool;
+    pool.clear();
     pool.reserve(num_sims + K + 8);
 
     struct RootArm {
@@ -1277,7 +1279,7 @@ FastMove pick_agent_move(
         return legals[random_int(rng, n_leg)];
     }
 
-    std::vector<MacroCandidate> cands;
+    thread_local std::vector<MacroCandidate> cands;
     generate_macro_candidates(state, seat, legals, n_leg, model, cfg, /*fast_tree_mode=*/false, cands);
     if (cands.empty()) return legals[random_int(rng, n_leg)];
     if (cands.size() == 1) {
@@ -1525,7 +1527,8 @@ int run_selfplay_games(
                         game_place.push_back(vs);
                     }
                 } else if (n_sims > 0 && st.phase == PHASE_ACTIONS && st.num_pending == 0) {
-                    std::vector<MacroCandidate> cands;
+                    thread_local std::vector<MacroCandidate> sp_cands;
+                    std::vector<MacroCandidate>& cands = sp_cands;
                     generate_macro_candidates(st, seat, legals, n_leg, model, cfg, /*fast_tree_mode=*/false, cands);
                     if (cands.size() > 1) {
                         RootGumbelResult gr = run_gumbel_root_search(st, seat, cands, model, cfg, n_sims, prng);

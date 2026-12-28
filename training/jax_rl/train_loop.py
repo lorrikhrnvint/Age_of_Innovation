@@ -336,8 +336,13 @@ def run_selfplay_rl_loop(
     num_threads: int = 0,
     cold_start_path: Optional[str] = None,
     force_numpy: bool = False,
+    resume: bool = False,
 ) -> Dict[str, Any]:
-    """执行 Stage 1 (Gumbel64) 或 Stage 2 (Gumbel128/256 + 双门禁晋升) 自对弈强化学习主循环。"""
+    """执行 Stage 1 (Gumbel64) 或 Stage 2 (Gumbel128/256 + 双门禁晋升) 自对弈强化学习主循环。
+
+    resume=True 时：若 out_dir 已有 train_log_stage{n}.json / latest.bin / champion.bin，
+    则从 latest.bin 与日志最后一轮的下一轮继续，保留已有 champion.bin（经验池重新积累）。
+    """
     os.makedirs(out_dir, exist_ok=True)
     search_mode = "gumbel64" if stage == 1 else "gumbel128"
     res_gate_base = 0.0 if stage == 1 else 0.05
@@ -349,12 +354,29 @@ def run_selfplay_rl_loop(
 
     champion_path = os.path.join(out_dir, "champion.bin")
     latest_path = os.path.join(out_dir, "latest.bin")
-    save_checkpoint_aoiw(
-        champion_path, params, base_meta, generation=base_gen, res_gate_base=res_gate_base, res_scale_exp=res_scale_exp
-    )
-    save_checkpoint_aoiw(
-        latest_path, params, base_meta, generation=base_gen, res_gate_base=res_gate_base, res_scale_exp=res_scale_exp
-    )
+    log_path = os.path.join(out_dir, f"train_log_stage{stage}.json")
+
+    log_rows: List[Dict[str, Any]] = []
+    start_it = 1
+    can_resume = resume and all(os.path.exists(p) for p in (log_path, latest_path, champion_path))
+    if can_resume:
+        with open(log_path, "r", encoding="utf-8") as lf:
+            log_rows = json.load(lf)
+        start_it = (int(log_rows[-1]["iter"]) + 1) if log_rows else 1
+        params, latest_meta = load_checkpoint_aoiw(latest_path)
+        base_gen = int(latest_meta.get("generation", base_gen + start_it - 1)) - (start_it - 1)
+        res_scale_exp = float(latest_meta.get("resScaleExp", res_scale_exp))
+        print(f"[Stage {stage}] Resuming from iter {start_it} (latest={latest_path}, champion kept)", flush=True)
+        if start_it > iterations:
+            print(f"[Stage {stage}] Already completed {start_it - 1}/{iterations} iterations, nothing to do.", flush=True)
+            return {"champion": champion_path, "latest": latest_path, "logs": log_rows}
+    else:
+        save_checkpoint_aoiw(
+            champion_path, params, base_meta, generation=base_gen, res_gate_base=res_gate_base, res_scale_exp=res_scale_exp
+        )
+        save_checkpoint_aoiw(
+            latest_path, params, base_meta, generation=base_gen, res_gate_base=res_gate_base, res_scale_exp=res_scale_exp
+        )
 
     replay = ReplayBuffer()
     if cold_start_path and os.path.exists(cold_start_path):
@@ -382,10 +404,9 @@ def run_selfplay_rl_loop(
         else NumpyAdamW(get_trainable_keys(params, train_setup_nets=True), lr=lr, weight_decay=1e-4)
     )
 
-    log_rows: List[Dict[str, Any]] = []
-    rng = np.random.RandomState(202600 + stage)
+    rng = np.random.RandomState(202600 + stage + 7919 * start_it)
 
-    for it in range(1, iterations + 1):
+    for it in range(start_it, iterations + 1):
         t_it = time.time()
         seed_off = stage * 1_000_000 + it * 10_000
         sp_batch, sp_records = run_selfplay_cpp(
@@ -484,7 +505,8 @@ def run_selfplay_rl_loop(
         print(
             f"[Stage {stage} Iter {it:03d}/{iterations}] sp={games_per_iter}g/{t_sp:.1f}s "
             f"train={train_steps_per_iter}st/{t_tr:.1f}s loss={train_loss:.4f} | "
-            f"mean_vp={mean_sp_vp:.1f} unlocks={unlocks_per_seat:.2f} span={max_span}"
+            f"mean_vp={mean_sp_vp:.1f} unlocks={unlocks_per_seat:.2f} span={max_span}",
+            flush=True,
         )
 
         # 双门禁评测（基础防遗忘门禁 + 扩展主战场晋升门禁）
@@ -550,11 +572,12 @@ def run_selfplay_rl_loop(
                 f"  [Dual Gate Arena ({eval_seeds * 8}g x 2, {time.time() - t_ev:.1f}s)] "
                 f"Base vs NN-Base: {base_margin:+.2f} VP ({base_win:.1f}% win) | "
                 f"Exp vs {'Champion' if stage == 2 else 'NN-Base'}: {exp_margin:+.2f} VP ({exp_win:.1f}% win, {exp_vp:.1f} VP) "
-                f"-> {'PROMOTED' if promoted else 'HELD'}"
+                f"-> {'PROMOTED' if promoted else 'HELD'}",
+                flush=True,
             )
 
         log_rows.append(row_info)
-        with open(os.path.join(out_dir, f"train_log_stage{stage}.json"), "w", encoding="utf-8") as lf:
+        with open(log_path, "w", encoding="utf-8") as lf:
             json.dump(log_rows, lf, indent=2, ensure_ascii=False)
 
     return {"champion": champion_path, "latest": latest_path, "logs": log_rows}
@@ -576,6 +599,7 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=0.0)
     parser.add_argument("--threads", type=int, default=0)
     parser.add_argument("--force-numpy", action="store_true")
+    parser.add_argument("--resume", action="store_true", help="Stage 1/2: continue from out_dir/latest.bin + train log")
     args = parser.parse_args()
 
     if args.stage == 0:
@@ -606,6 +630,7 @@ def main() -> None:
             num_threads=args.threads,
             cold_start_path=args.cold_start,
             force_numpy=args.force_numpy,
+            resume=args.resume,
         )
 
 
