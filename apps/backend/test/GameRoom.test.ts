@@ -1315,8 +1315,8 @@ describe("GameRoom", () => {
             // 管理员也只能看
             await expect(admin.request("undo", { version: 0 })).rejects.toMatchObject({ reason: "not-seated" });
 
-            // 首页的列表：别人看不到这一局，管理员和座位上的人自己看得到
-            expect(lobbyGames(viewer("Carol")).map((g) => g.code)).not.toContain(code);
+            // 首页的列表：所有玩家都能看到这一局（标记 allowSpectate: false），只是普通玩家进不来旁观
+            expect(lobbyGames(viewer("Carol")).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: false, spectators: 1 });
             expect(lobbyGames(viewer("管理员看看", true)).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: false, spectators: 1 });
             expect(lobbyGames(viewer("Alice")).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: true });
 

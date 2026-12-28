@@ -118,7 +118,7 @@ export interface LobbyGame {
     active: Seat | null;
     /** 几个人在看 */
     spectators: number;
-    /** 允许旁观吗。不允许的，只有管理员和座位上的人自己看得到这一行 */
+    /** 允许旁观吗。不允许的也会在列表里展示，但非座位上的人（除管理员外）不能进房间旁观 */
     allowSpectate: boolean;
     /** 看的这个人在这一局有座位（按钮是"回到房间"） */
     mine: boolean;
@@ -252,12 +252,12 @@ export function abandonWaitingRoom(code: string, actor: { id: string; admin: boo
 
 /**
  * 现在开着、正在打的对局（M8-4，首页"正在进行的对局"）：最近有人走的排前面。
- * 只列开了局、没打完、没弃局、座位上至少有一个真人在线的。不让旁观的局只有管理员和座位上的人自己看得到
+ * 只列开了局、没打完、没弃局、座位上至少有一个真人在线的。所有登录玩家都能看到全部进行中的对局（不让旁观的在前端标记"不让旁观"）
  */
 export function lobbyGames(viewer: { id: string; admin: boolean }): LobbyGame[] {
     return [...liveRooms.values()]
         .map((room) => ({ room, game: room.lobbyInfo(viewer.id) }))
-        .filter((x): x is { room: GameRoom; game: LobbyGame } => x.game !== null && (x.game.allowSpectate || x.game.mine || viewer.admin))
+        .filter((x): x is { room: GameRoom; game: LobbyGame } => x.game !== null)
         .sort((a, b) => b.room.lastActivity - a.room.lastActivity)
         .map((x) => x.game);
 }

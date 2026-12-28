@@ -6,7 +6,7 @@
 //   POST   /api/games/:code/abandon     弃局：只有一个真人的局是这个人；多人局是房主
 //   DELETE /api/games/:code             真删：只有一个真人的局，这个人能删；多人局只有管理员能删。房间开着时不能删
 //   POST   /api/account/claim-seats     凭浏览器里记着的座位令牌认领老对局：{ seats: [{ code, seatToken }] }
-//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。不让旁观的局只有管理员和座位上的人自己看得到
+//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。所有进行中的对局都会返回，不让旁观的通过 allowSpectate=false 标记
 //
 // 都要登录。管理员看所有对局走 admin.ts（/api/admin/…）。
 import express, { type Application, type Response } from "express";
