@@ -342,8 +342,8 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
  */
 function Owned({ p, color, options }: { p: PlayerState; color: string; options: SetupOptions }) {
     const ctx = useContext(PlayContext);
-    // 轮到这位玩家（看的是自己的板子）时，资源旁边出现转换的小按钮
-    const conv = ctx.check !== undefined && ctx.seat === p.seat;
+    // 轮到这位玩家（看的是自己的板子）时，资源旁边出现转换的小按钮（含本回合回应待决策期间）
+    const conv = ctx.check !== undefined && (ctx.convertSeat ?? ctx.seat) === p.seat;
     return (
         <div className="pboard-zone pboard-owned" aria-label="当前拥有">
             <h4 className="pboard-zone-title">当前拥有</h4>

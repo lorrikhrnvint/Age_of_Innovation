@@ -315,9 +315,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (wantedTab) scrollToTab(wantedTab);
     }, [wantedTab]);
 
+    // 自己回合的行动阶段里，即使正在回应本人的待决策（如拿完能力板块爬轨转魔后要用免费铲子建工坊、放中立建筑等），也允许随时牺牲魔力与资源转换
+    const canConvert = actor !== null && !passing && state.phase === "actions" && state.turn?.seat === actor
+        && (state.pending.length === 0 || (state.pending[0].seat === actor && state.pending[0].kind !== "leech"));
+
     // 桌面上直接点着做的东西（特殊行动的八边形、规划板上的航行轨和改造轨）：轮到操作的人、不在选 pass 板块时才亮
     const play = useMemo<PlayCtx>(() => ({
         seat: myTurn && !passing ? actor : null,
+        convertSeat: canConvert ? actor : null,
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
         pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
@@ -339,8 +344,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         },
         sendSeq: seq,
         bookPick, setBookPick,
-        check: myTurn && !passing && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
-    }), [myTurn, passing, actor, legal, send, seq, bookPick, state]);
+        check: canConvert && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
+    }), [myTurn, canConvert, passing, actor, legal, send, seq, bookPick, state]);
 
     const roundText = state.round === 0 ? "开局" : `第 ${state.round} 轮`;
     const actionPanel = (

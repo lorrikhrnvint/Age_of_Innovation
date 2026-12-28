@@ -8,8 +8,8 @@
 //  - shipPassTrade：pass 时 1 分，再每 3 个贸易标记 2 分
 import { describe, it, expect } from "vitest";
 import {
-    applyBookAction, applyCompetency, applyDecide, applyMove, applyPowerAction, applySpecialAction, applyTerraformAndBuild,
-    competencyPassVp, createGame, geometryOf, getLegalMoves, neighbors, validateMove, validateSpecialAction, applyShipMoveEnd,
+    applyBookAction, applyCompetency, applyDecide, applyDock, applyMove, applyPowerAction, applyShipPlace, applySpecialAction, applyTerraformAndBuild,
+    competencyPassVp, createGame, decisionGroup, dockOptions, dockRiverHexes, geometryOf, getLegalMoves, isCoastal, neighbors, validateMove, validateSpecialAction, applyShipMoveEnd,
     type CompetencyId, type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { SHIP_COMPETENCY_IDS } from "../../src/aoi/content/competencies.ts";
@@ -276,12 +276,53 @@ describe("帆船：特殊行动免费拿 1 艘", () => {
 });
 
 describe("箱子码头船：3 箱 + 1 船 + 1 码头标记", () => {
-    it("有临河建筑：箱子 +3，排一个压码头的决策（压好后接着下水）", () => {
+    it("还没有码头、但有临河建筑：箱子 +3，排一个压码头的决策（压好后接着下水）", () => {
         const s = offering(docked({ competencies: [], ships: 1, boxes: 5, dock: undefined, docks: [] }), "shipGoodsPort");
         const { state } = applyCompetency(s, seat, "shipGoodsPort");
         expect(state.players[seat].boxes).toBe((s.players[seat].boxes ?? 0) + 3);
         const dockDecision = state.pending.find((d) => d.kind === "dock");
         expect(dockDecision).toMatchObject({ seat, kind: "dock", thenShips: 1 });
+    });
+
+    it("已有码头且还有其他可压码头的临河建筑：同时排 dock 与 shipPlace，可自由选择先放码头或先放船，且新船可放在任意码头旁河格", () => {
+        const baseState = docked({ competencies: [], ships: 2, boxes: 5 });
+        const secondCoastal = Object.keys(baseState.hexes).find((hex) => hex !== coastal && baseState.hexes[hex].structure === null && isCoastal(baseState, hex))!;
+        const withSecond: GameState = {
+            ...baseState,
+            hexes: {
+                ...baseState.hexes,
+                [secondCoastal]: { terrain: baseState.players[seat].homeTerrain, structure: { owner: seat, type: "workshop", neutral: false, annex: false, city: null } },
+            },
+        };
+        const s = offering(withSecond, "shipGoodsPort");
+        const { state } = applyCompetency(s, seat, "shipGoodsPort");
+
+        // 两个决策并列在 decisionGroup 里，可自由选择先后顺序
+        const group = decisionGroup(state);
+        const dockD = group.find((d) => d.kind === "dock");
+        const shipD = group.find((d) => d.kind === "shipPlace");
+        expect(dockD).toBeDefined();
+        expect(shipD).toBeDefined();
+        expect(dockD!.kind === "dock" && dockD!.thenShips).toBeUndefined();
+        expect(dockOptions(state, seat)).toContain(secondCoastal);
+
+        // 路径 A：先放船（摆在旧码头旁河格），再放新码头
+        const shipFirst = applyMove(state, seat, { t: "decide", id: shipD!.id, choice: { kind: "shipPlace", hex: riverNear } }).state;
+        expect(shipFirst.players[seat].shipPos?.[0]).toBe(riverNear);
+        expect(shipFirst.pending.some((d) => d.kind === "dock")).toBe(true);
+        const dockSecond = applyMove(shipFirst, seat, { t: "decide", id: dockD!.id, choice: { kind: "dock", hex: secondCoastal } }).state;
+        expect(dockSecond.players[seat].docks).toContain(secondCoastal);
+
+        // 路径 B：先放新码头，放完后 shipPlace 选项刷新为包含新旧所有码头旁的河格，仍可摆在旧码头旁河格
+        const dockFirst = applyDock(state, seat, secondCoastal).state;
+        const refreshedShip = dockFirst.pending.find((d) => d.kind === "shipPlace");
+        expect(refreshedShip).toBeDefined();
+        const allRivers = dockRiverHexes(dockFirst, seat);
+        expect(refreshedShip!.kind === "shipPlace" ? refreshedShip!.options : []).toEqual(allRivers);
+        expect(allRivers).toContain(riverNear);
+        expect(validateMove(dockFirst, seat, { t: "decide", id: refreshedShip!.id, choice: { kind: "shipPlace", hex: riverNear } })).toBeNull();
+        const shipSecond = applyShipPlace(dockFirst, seat, riverNear).state;
+        expect(shipSecond.players[seat].shipPos?.[0]).toBe(riverNear);
     });
 
     it("一座临河建筑都没有：先记下要补的码头标记，箱子照拿", () => {
