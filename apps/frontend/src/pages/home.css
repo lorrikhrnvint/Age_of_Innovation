@@ -145,11 +145,11 @@
     margin-top: 14px; max-width: 560px;
 }
 
-/* ---------- 下面：等待中的对局、正在进行中的对局、我的对局三列并列 ---------- */
+/* ---------- 下面：等待中的对局、我的对局、正在进行中的对局三列并列 ---------- */
 .home-lower {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    grid-template-areas: "waiting live mine";
+    grid-template-areas: "waiting mine live";
     gap: 28px 32px; align-items: start;
     padding: 40px max(clamp(18px, 3vw, 40px), calc((100vw - 1440px) / 2)) 72px;
 }
@@ -254,7 +254,7 @@
 
 /* ---------- 中屏 / 窄屏：单列 ---------- */
 @media (max-width: 1120px) {
-    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "waiting" "live" "mine"; gap: 36px; padding-left: var(--gutter); padding-right: var(--gutter); }
+    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "waiting" "mine" "live"; gap: 36px; padding-left: var(--gutter); padding-right: var(--gutter); }
 }
 @media (max-width: 960px) {
     .home-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; padding-top: 36px; padding-bottom: 40px; }

@@ -101,8 +101,8 @@ export function HomePage() {
 
                 <div className="home-lower">
                     <WaitingGames rooms={waiting} loggedIn={account !== null} now={now} />
-                    <LiveGames games={live} loggedIn={account !== null} />
                     <HomeMyGames waiting={myWaiting} games={myActiveGames} loggedIn={account !== null} now={now} onChanged={refreshAll} />
+                    <LiveGames games={live} loggedIn={account !== null} />
                 </div>
 
                 <Filing />
