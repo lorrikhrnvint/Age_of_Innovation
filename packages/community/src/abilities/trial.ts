@@ -323,8 +323,9 @@ export async function checkAbilityCode(code: string, options: AbilityCheckOption
                 const module = factionModule(id);
                 if (module !== undefined) registerFaction(id, observeTexts(module, texts));
                 const base = i === 0 ? options.full ?? {} : options.light ?? LIGHT;
-                // 参数里填了"解锁"（扩展的东西）：这几局要开扩展
-                const expansion = JSON.stringify(trial.record).includes('"unlocks"') ? { expansion: true } : {};
+                // 参数里填了"解锁"或"时间旅行标记"（扩展的东西）：这几局要开扩展
+                const recordJson = JSON.stringify(trial.record);
+                const expansion = recordJson.includes('"unlocks"') || recordJson.includes('"chronos"') ? { expansion: true } : {};
                 const report = acceptFaction(id, {
                     ...base,
                     options: { ...expansion, ...base.options },

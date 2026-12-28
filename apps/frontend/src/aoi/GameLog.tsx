@@ -11,6 +11,8 @@ export interface LogEntry {
     auto?: true;
     /** 超时后房主指派 AI 接替执行的这一步：日志里标"AI 接替" */
     takeover?: true;
+    /** 由 AI 替该玩家执行的这一步（自动替我走 / 托管）：日志里标"AI 替走" */
+    aiPlay?: true;
     /** 这一步什么时候走的（ISO）。有就在这一步右边写出来；没有（比如很早以前的本地试玩存档）就不写 */
     at?: string;
 }
@@ -44,6 +46,7 @@ export function GameLog({ entries, state, namer }: { entries: LogEntry[]; state:
                         <strong>{namer.name(e.seat)}</strong>
                         {e.auto && <em className="log-auto" title="按这个人设的“自动吸能”替他回应的">自动</em>}
                         {e.takeover && <em className="log-auto log-takeover" title="玩家超时后由房主指派 AI 接替执行的这一步">AI 接替</em>}
+                        {e.aiPlay && <em className="log-auto log-ai-play" title="由 AI 替该玩家执行的这一步（自动替我走 / 托管）">AI 替走</em>}
                         {"　"}{describeMove(e.move, namer, state.players[e.seat]?.free?.resources === true, e.events)}
                         <LogTime at={e.at} />
                     </p>

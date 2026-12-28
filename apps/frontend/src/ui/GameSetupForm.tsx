@@ -29,6 +29,7 @@ export const SETUP_MODES: Record<StartMode, SetupMode> = {
 };
 
 const REVERSE_TEXT = "选了轮抽、全摆轮抽才有。后手玩家先拿：行动顺序最后的人第一个拿，再蛇形往回。不开就是起始玩家先拿。固定组合本来就是行动顺序倒过来选";
+const CUSTOM_SETUP_TEXT = "开启后，在进入轮抽 / 选开局组合前，由房主自主设置本局的回合计分板（含第 6 轮终局计分板及可选第 2 终局计分板）、创新板块、能力板块（含船扩额外底版）与书本行动";
 
 /**
  * "开局设置说明"按钮和它的弹窗：把每个选项的说明列出来。
@@ -39,7 +40,7 @@ export function SetupHelp({ playerCount = false, extra = [] }: { playerCount?: b
     const sections: HelpSection[] = [
         ...(playerCount ? [{ title: "人数", items: [{ name: "2 人", text: "双人局有一个中立派系，终局和你们一起排名区域和学科（它自己不得分）" }] }] : []),
         { title: "地图", items: MAP_CHOICES },
-        { title: "开局方式", items: [...MODES, { name: "逆序选择", text: REVERSE_TEXT }] },
+        { title: "开局方式", items: [...MODES, { name: "逆序选择", text: REVERSE_TEXT }, { name: "自主设置", text: CUSTOM_SETUP_TEXT }] },
         ...rulesHelp(),
         ...extra,
     ];
@@ -87,6 +88,9 @@ interface Props {
     /** 逆序选择：轮抽时后手玩家先拿 */
     reverse: boolean;
     onReverse: (reverse: boolean) => void;
+    /** 自主设置：开局轮抽前由房主亲自设置回合计分板、创新板、能力板、书本行动 */
+    customSetup?: boolean;
+    onCustomSetup?: (customSetup: boolean) => void;
     rules: FactionRules;
     onRules: (rules: FactionRules) => void;
     /** 派系不够摆时（aoi/FactionRulesField.tsx 的 factionShortage）传进来，在官方派系的名单下面提示；够就不传或传 null */
@@ -112,7 +116,7 @@ interface Props {
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, timeoutReminder, onTimeoutReminder, timeoutMinutes, onTimeoutMinutes, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
+export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, customSetup, onCustomSetup, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, timeoutReminder, onTimeoutReminder, timeoutMinutes, onTimeoutMinutes, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -167,6 +171,13 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
                             <input type="checkbox" role="switch" checked={reverse} onChange={(e) => onReverse(e.target.checked)} />
                             <span className="switch-track" aria-hidden />
                             <strong className="switch-text">逆序选择</strong>
+                        </label>
+                    )}
+                    {customSetup !== undefined && onCustomSetup && (
+                        <label className="switch" title={CUSTOM_SETUP_TEXT}>
+                            <input type="checkbox" role="switch" checked={customSetup} onChange={(e) => onCustomSetup(e.target.checked)} />
+                            <span className="switch-track" aria-hidden />
+                            <strong className="switch-text">自主设置</strong>
                         </label>
                     )}
                 </div>

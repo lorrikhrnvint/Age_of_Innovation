@@ -25,6 +25,7 @@ import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus, typ
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
+import { CustomSetupPanel } from "./CustomSetupPanel.tsx";
 import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
@@ -127,6 +128,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     // 游戏结束时盖在桌面上的计分表。收起以后，点提示条上的"看终局计分"再打开
     const ended = state.phase === "ended" && state.finalScores !== null;
     const [showFinal, setShowFinal] = useState(true);
+    // 自主开局设置弹窗（房主可收起查看地图后再重新打开）
+    const [showCustomSetup, setShowCustomSetup] = useState(true);
     // 右边公共版图看哪一页；底部抽屉开着还是收起
     const [tab, setTab] = useState<PublicTab>("science");
     const [drawerOpen, setDrawerOpen] = useState(true);
@@ -258,8 +261,12 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         return ships.length > 0 ? { seat: actor, ships } : undefined;
     }, [myTurn, actor, legal, state]);
     const viewedPlayer = state.players[viewed];
-    // 船扩的“挑船厂技能板块”也在开局阶段挑，所以同样把底栏换成选牌面板
-    const choosingSetup = d !== undefined && (d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    // 船扩的“挑船厂技能板块”与“自主开局设置”也在开局阶段，同样把底栏换成开局面板
+    const choosingSetup = d !== undefined && (d.kind === "customSetup" || d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    const myCustomSetup = myDecision?.kind === "customSetup" ? myDecision : null;
+    useEffect(() => {
+        if (myCustomSetup !== null) setShowCustomSetup(true);
+    }, [myCustomSetup?.id]);
     // 现在等操作的人做事（抽屉收起时，把手上提醒一下）
     const isMyMove = actor !== null && (d !== undefined ? d.seat === actor : state.turn?.seat === actor);
 
@@ -354,6 +361,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             legal={legal} menu={menu} onMenu={setMenu} sendSeq={seq}
             passing={passing && canAct} onPassing={(on) => { setPassing(on); setMenu(NO_MENU); }}
             onShowFinal={ended ? () => setShowFinal(true) : undefined}
+            onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined}
             onFocus={(d) => { setFocus({ id: d.id, key: decisionKey(d) }); setSelected(null); }}
             queue={queue}
         />
@@ -434,6 +442,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const overlays = (
         <>
             {ended && showFinal && <FinalScoreSheet state={state} name={name} log={log} onClose={() => setShowFinal(false)} />}
+            {myCustomSetup !== null && send !== undefined && showCustomSetup && (
+                <CustomSetupPanel state={state} decisionId={myCustomSetup.id} send={send} onMinimize={() => setShowCustomSetup(false)} />
+            )}
 
             {(notice || missing.length > 0) && (
                 <div className="toasts">
@@ -569,7 +580,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     // 抽屉左边那块：开局时是选组合 / 轮抽，之后是正在看的那位玩家的规划板
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
-        ? <SetupPanel state={state} actor={actor} name={name} send={send} />
+        ? <SetupPanel state={state} actor={actor} name={name} send={send} onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
             income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
             ships={nextIncomeShips(state, viewedPlayer)} />;

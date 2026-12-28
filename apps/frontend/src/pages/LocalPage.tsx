@@ -26,7 +26,7 @@ function LocalStart() {
     const notice = useLocalGame((s) => s.notice);
     // 人数、地图、开局方式、派系规则：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
-    const { playerCount, mapId, mode, reverse, rules } = prefs;
+    const { playerCount, mapId, mode, reverse, customSetup, rules } = prefs;
     // 种子决定这一局的随机结果（派系、板块怎么摆）。同一个种子开出来的局一模一样，方便重现问题
     const [seed, setSeed] = useState(() => `试玩-${Math.floor(Math.random() * 100000)}`);
     const [names, setNames] = useState(["", "", "", "", ""]);
@@ -39,7 +39,7 @@ function LocalStart() {
         // 逆序选择：轮抽的顺序换成逆序蛇形（后手先拿）
         const base = SETUP_MODES[mode];
         const setupMode: SetupMode = base.kind === "draft" && reverse ? { ...base, order: "reverseSnake" } : base;
-        startLocalGame({ kind: "new", options: { playerCount, mapId, setupMode, ...rulesToOptions(rules) }, seed }, finalNames);
+        startLocalGame({ kind: "new", options: { playerCount, mapId, setupMode, ...(customSetup ? { customSetup: true, customSetupSeat: 0 } : {}), ...rulesToOptions(rules) }, seed }, finalNames);
     };
 
     return (
@@ -61,10 +61,12 @@ function LocalStart() {
                     </div>
                     <GameSetupForm
                         mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
-                        reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
+                        reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
+                        customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
+                        rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                         shortage={shortage}
                         playerCount={playerCount} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
-                        onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "rules"])}
+                        onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules"])}
                     />
                 </section>
 

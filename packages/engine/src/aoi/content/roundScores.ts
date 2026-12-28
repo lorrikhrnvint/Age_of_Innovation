@@ -157,13 +157,22 @@ export function pickRoundScores(shuffled: readonly RoundScoreId[]): RoundScoreId
 }
 
 /** id 能不能放在第 round 轮（rounds 里是已经摆好的，没摆的是 null） */
-function fitsRound(id: RoundScoreId, round: number, rounds: (RoundScoreId | null)[]): boolean {
+export function fitsRound(id: RoundScoreId, round: number, rounds: readonly (RoundScoreId | null)[]): boolean {
     const tile = ROUND_SCORE_TILES[id];
     if (round >= 5 && tile.action === "spade") return false;
     if (round <= 5) {
         const discipline = tile.science.discipline;
-        const same = rounds.slice(0, 5).filter((other) => other !== null && ROUND_SCORE_TILES[other].science.discipline === discipline);
+        const same = rounds.slice(0, 5).filter((other, idx) => idx !== round - 1 && other !== null && ROUND_SCORE_TILES[other].science.discipline === discipline);
         if (same.length >= 2) return false;
+    }
+    return true;
+}
+
+/** 一组 6 轮的回合计分板块是否符合开局摆放规则（互不重复、铲子板不在第 5/6 轮、第 1~5 轮同学科最多 2 块） */
+export function isValidRoundScores(rounds: readonly RoundScoreId[]): boolean {
+    if (rounds.length !== 6 || new Set(rounds).size !== 6) return false;
+    for (let r = 1; r <= 6; r++) {
+        if (!fitsRound(rounds[r - 1], r, rounds)) return false;
     }
     return true;
 }

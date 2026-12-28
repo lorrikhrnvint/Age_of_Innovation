@@ -220,6 +220,7 @@ export async function setWaitingSetup(patch: {
     reverse?: boolean;
     ships?: boolean;
     secondFinalScore?: boolean;
+    customSetup?: boolean;
     expansion?: boolean;
     diyBalance?: boolean;
     diyPyc?: boolean;
@@ -628,7 +629,7 @@ export async function startGame(
     reverse = false, botSpeed: BotSpeed = "normal",
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
-    timeoutReminder = true, timeoutMinutes = 3,
+    timeoutReminder = true, timeoutMinutes = 3, customSetup = false,
 ) {
     const { diyBalance, diyPyc, expansion, ships } = rules;
     const enhanced = true;
@@ -638,7 +639,7 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
     }));
 }
 

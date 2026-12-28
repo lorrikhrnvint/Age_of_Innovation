@@ -11,13 +11,13 @@ import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
 import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
-    FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, FINAL_ROUND_SCORE_IDS_SHIP_LEGACY,
-    ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_V84,
-    SECOND_FINAL_SCORE_IDS, pickFinalRoundScore, pickRoundScores,
+    FINAL_ROUND_SCORE_CONFLICTS, FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, FINAL_ROUND_SCORE_IDS_SHIP_LEGACY,
+    ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_V84, ROUND_SCORE_TILES,
+    SECOND_FINAL_SCORE_IDS, isValidRoundScores, pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
-import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, layInnovations } from "./content/innovations.js";
+import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, innovationCosts, layInnovations } from "./content/innovations.js";
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { setupDockDecisions } from "./docks.js";
@@ -33,11 +33,11 @@ import { neutralFaction, startingScholarSpaces } from "./twoPlayer.js";
 import { drawShipSkills, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_IDS } from "./shipSkills.js";
 import {
     CONTRACT_VERSION,
-    type BonusTileId, type BuildingType, type CityTileId, type CompetencyId, type Decision, type DraftCategory, type DraftItem, type DraftPicks, type DraftPool,
-    type Discipline, type FactionId,
+    type BonusTileId, type BuildingType, type CityTileId, type CompetencyId, type Decision, type DecisionChoice, type DraftCategory, type DraftItem, type DraftPicks, type DraftPool,
+    type Discipline, type FactionId, type FinalRoundScoreId,
     type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
-    type GameState, type HexId, type HexState, type OfficialFactionId, type PalaceTileId, type PlayerState, type RuleError,
-    type Seat, type SetupOptions, type SetupSet, type SetupSetId, type StructureType, type BookActionId,
+    type GameState, type HexId, type HexState, type InnovationId, type OfficialFactionId, type PalaceTileId, type PlayerState, type RoundScoreId, type RuleError,
+    type Seat, type SecondFinalScoreId, type SetupOptions, type SetupSet, type SetupSetId, type StructureType, type BookActionId,
 } from "./types.js";
 
 /**
@@ -286,8 +286,188 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         },
         finalScores: null,
     };
-    const first = options.setupMode.kind === "sets" ? nextPickSet(state) : nextDraftPick(state);
+    const first = options.customSetup === true && contractVersion >= 88
+        ? ({ id: "customSetup", seat: customSetupSeatOf(options), kind: "customSetup" } as Decision)
+        : options.setupMode.kind === "sets" ? nextPickSet(state) : nextDraftPick(state);
     return { ...state, rng, pending: [first!] };
+}
+
+// ---------- 自主设置（88 版起：轮抽 / 选开局组合前由房主设置版图板块） ----------
+
+export type CustomSetupChoice = Extract<DecisionChoice, { kind: "customSetup" }>;
+
+function customSetupSeatOf(options: SetupOptions): Seat {
+    const seat = options.customSetupSeat ?? 0;
+    return Number.isInteger(seat) && seat >= 0 && seat < options.playerCount ? seat : 0;
+}
+
+/** 本局可用的回合计分板块池 */
+export function availableRoundScores(options: Pick<SetupOptions, "ships">, contractVersion = CONTRACT_VERSION): RoundScoreId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const shipPool = contractVersion === 84 || contractVersion === 85 ? ROUND_SCORE_IDS_SHIP_V84 : ROUND_SCORE_IDS_SHIP;
+    return [...ROUND_SCORE_IDS_BASE, ...(ships ? shipPool : [])];
+}
+
+/** 本局可用的第 6 轮终局回合计分板块池 */
+export function availableFinalRoundScores(options: Pick<SetupOptions, "ships">, contractVersion = CONTRACT_VERSION): FinalRoundScoreId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const shipPool = contractVersion >= 84 ? FINAL_ROUND_SCORE_IDS_SHIP : FINAL_ROUND_SCORE_IDS_SHIP_LEGACY;
+    return [...FINAL_ROUND_SCORE_IDS_BASE, ...(ships ? shipPool : [])];
+}
+
+/** 本局可用的第 2 终局计分板块池（未开启时返回空数组） */
+export function availableSecondFinalScores(options: Pick<SetupOptions, "ships" | "secondFinalScore">, contractVersion = CONTRACT_VERSION): SecondFinalScoreId[] {
+    return contractVersion >= 84 && shipsEnabled(options, contractVersion) && options.secondFinalScore === true
+        ? [...SECOND_FINAL_SCORE_IDS]
+        : [];
+}
+
+/** 本局可用的创新板块池 */
+export function availableInnovations(options: Pick<SetupOptions, "expansion" | "ships">, contractVersion = CONTRACT_VERSION): InnovationId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const expansion = expansionEnabled(options, contractVersion);
+    const shipPool = contractVersion >= 81 ? SHIP_INNOVATION_IDS : SHIP_INNOVATION_IDS_LEGACY;
+    return [
+        ...INNOVATION_IDS,
+        ...(expansion ? EXPANSION_INNOVATION_IDS : []),
+        ...(contractVersion >= 68 && ships ? shipPool : []),
+    ];
+}
+
+/** 本局可用的能力板块池 */
+export function availableCompetencies(options: Pick<SetupOptions, "expansion" | "ships">, contractVersion = CONTRACT_VERSION): CompetencyId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const expansion = expansionEnabled(options, contractVersion);
+    return [
+        ...COMPETENCY_IDS,
+        ...(expansion ? EXPANSION_COMPETENCY_IDS : []),
+        ...(contractVersion >= 71 && ships ? SHIP_COMPETENCY_IDS : []),
+    ];
+}
+
+/** 本局可用的书本行动池 */
+export function availableBookActions(options: Pick<SetupOptions, "expansion" | "ships">, contractVersion = CONTRACT_VERSION): BookActionId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const expansion = expansionEnabled(options, contractVersion);
+    return [
+        ...BOOK_ACTION_IDS,
+        ...(expansion ? EXPANSION_BOOK_ACTION_IDS : []),
+        ...(contractVersion >= 70 && ships ? SHIP_BOOK_ACTION_IDS : []),
+    ];
+}
+
+/** 从当前局面版图提取一份合法的默认自主设置方案（供随机兜底和前端初始化） */
+export function defaultCustomSetupChoice(state: GameState): CustomSetupChoice {
+    const extra = (state.board.extraCompetencySlots ?? []).map((s) => s.tile);
+    return {
+        kind: "customSetup",
+        roundScores: [...state.board.roundScores],
+        finalRoundScore: state.board.finalRoundScore,
+        ...(state.board.secondFinalScore !== undefined && state.board.secondFinalScore !== null
+            ? { secondFinalScore: state.board.secondFinalScore }
+            : {}),
+        innovations: state.board.innovationDisplay.map((s) => s.tile),
+        competencies: DISCIPLINES.flatMap((d) => state.board.competencyGrid[d]),
+        ...(extra.length > 0 ? { extraCompetencies: extra } : {}),
+        bookActions: [...state.board.bookActions],
+    };
+}
+
+export function validateCustomSetup(state: GameState, seat: Seat, choice: CustomSetupChoice): RuleError | null {
+    const d = state.pending[0];
+    if (state.phase !== "setup" || d === undefined || d.kind !== "customSetup") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    const opts = state.options;
+    const ships = shipsEnabled(opts, cv);
+
+    // 1. 回合计分板（6 块）+ 终局回合计分板（1 块）+ 可选第 2 终局计分板
+    const roundPool = new Set(availableRoundScores(opts, cv));
+    if (!Array.isArray(choice.roundScores) || choice.roundScores.length !== 6) return "invalid-choice";
+    if (choice.roundScores.some((id) => !roundPool.has(id))) return "invalid-choice";
+    if (!isValidRoundScores(choice.roundScores)) return "invalid-choice";
+
+    const finalPool = new Set(availableFinalRoundScores(opts, cv));
+    if (!finalPool.has(choice.finalRoundScore)) return "invalid-choice";
+    if (FINAL_ROUND_SCORE_CONFLICTS[choice.finalRoundScore].includes(ROUND_SCORE_TILES[choice.roundScores[5]].action)) {
+        return "invalid-choice";
+    }
+
+    const secondPool = availableSecondFinalScores(opts, cv);
+    if (secondPool.length > 0) {
+        if (!choice.secondFinalScore || !secondPool.includes(choice.secondFinalScore)) return "invalid-choice";
+    } else if (choice.secondFinalScore !== undefined && choice.secondFinalScore !== null) {
+        return "invalid-choice";
+    }
+
+    // 2. 创新板块（按人数精确数量，互不重复）
+    const needInnov = innovationCosts(opts.playerCount).length;
+    const innovPool = new Set(availableInnovations(opts, cv));
+    if (!Array.isArray(choice.innovations) || choice.innovations.length !== needInnov) return "invalid-choice";
+    if (new Set(choice.innovations).size !== needInnov || choice.innovations.some((id) => !innovPool.has(id))) return "invalid-choice";
+
+    // 3. 能力板块（展示区 12 格 + 船扩额外底版 4 格，全部互不重复）
+    const compPool = new Set(availableCompetencies(opts, cv));
+    if (!Array.isArray(choice.competencies) || choice.competencies.length !== COMPETENCY_SLOTS) return "invalid-choice";
+    if (new Set(choice.competencies).size !== COMPETENCY_SLOTS || choice.competencies.some((id) => !compPool.has(id))) return "invalid-choice";
+    const needExtra = cv >= 74 && ships ? DISCIPLINES.length : 0;
+    const extra = choice.extraCompetencies ?? [];
+    if (extra.length !== needExtra) return "invalid-choice";
+    if (extra.some((id) => !compPool.has(id))) return "invalid-choice";
+    const allChosenComp = [...choice.competencies, ...extra];
+    if (new Set(allChosenComp).size !== allChosenComp.length) return "invalid-choice";
+
+    // 4. 书本行动（3 块，互不重复，满足互斥规则）
+    const bookPool = new Set(availableBookActions(opts, cv));
+    if (!Array.isArray(choice.bookActions) || choice.bookActions.length !== 3) return "invalid-choice";
+    if (new Set(choice.bookActions).size !== 3 || choice.bookActions.some((id) => !bookPool.has(id))) return "invalid-choice";
+    for (const id of choice.bookActions) {
+        if ((BOOK_ACTION_CONFLICTS[id] ?? []).some((other) => choice.bookActions.includes(other))) return "invalid-choice";
+    }
+    return null;
+}
+
+/** 应用房主自主设置的版图板块，并进入正常的选组合 / 轮抽。调用前先用 validateCustomSetup 检查 */
+export function applyCustomSetup(state: GameState, choice: CustomSetupChoice): GameState {
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    const opts = state.options;
+    const n = opts.playerCount;
+    const ships = shipsEnabled(opts, cv);
+    const copies = cv >= 85 ? (ships ? competencyCopies(n) : COMPETENCY_COPIES) : COMPETENCY_COPIES;
+
+    const compOrder = [...choice.competencies, ...(choice.extraCompetencies ?? [])];
+    const compPool = availableCompetencies(opts, cv);
+    const compUsed = new Set(compOrder);
+    const competenciesOut = compPool.filter((id) => !compUsed.has(id));
+    const competenciesLeft = Object.fromEntries(
+        compPool.map((id) => [id, compUsed.has(id) ? copies : 0]),
+    ) as Partial<Record<CompetencyId, number>>;
+
+    const extraCompetencySlots = cv >= 74 && ships
+        ? DISCIPLINES.map((discipline, i) => ({ discipline, tile: choice.extraCompetencies![i] }))
+        : [];
+
+    const neutral = state.board.neutral === null
+        ? null
+        : { ...neutralFaction(state.board.neutral.area ?? 0, choice.roundScores), area: state.board.neutral.area };
+
+    const board = {
+        ...state.board,
+        roundScores: [...choice.roundScores],
+        finalRoundScore: choice.finalRoundScore,
+        ...(ships && opts.secondFinalScore === true ? { secondFinalScore: choice.secondFinalScore ?? null } : {}),
+        innovationDisplay: layInnovations(choice.innovations, n),
+        competencyGrid: layCompetencies(choice.competencies),
+        extraCompetencySlots,
+        competenciesLeft,
+        competenciesOut,
+        bookActions: [...choice.bookActions],
+        neutral,
+    };
+    const next: GameState = { ...state, board };
+    const first = opts.setupMode.kind === "sets" ? nextPickSet(next) : nextDraftPick(next);
+    return { ...next, pending: first === null ? [] : [first] };
 }
 
 // ---------- 方式一：固定组合 ----------
@@ -816,6 +996,10 @@ function finishSetup(state: GameState): GameState {
         const p = state.players[seat];
         const display = PLANNING_DISPLAYS[p.planning];
         const faction = factionOf(state, seat);
+        const startChronos = (display.start.chronos ?? 0) + (faction.start.chronos ?? 0);
+        for (let i = 0; i < startChronos; i++) {
+            pending.push(chronoDecision(`setup-start-chrono-${seat}-${i}`, seat));
+        }
         const books = (display.start.books?.gray ?? 0) + (faction.start.books?.gray ?? 0);
         if (books > 0) pending.push({ id: `setup-book-${seat}`, seat, kind: "bookColor", count: books });
         for (let i = 0; i < faction.scienceChoices; i++) {

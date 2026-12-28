@@ -55,7 +55,7 @@ const COPYABLE: OfficialFactionId[] = ALL_FACTION_IDS.filter((id) => defToRecord
 
 /** 一份资源里每一样的短名字（表头、紧凑的一行用；完整的名字在鼠标说明里） */
 const BUNDLE_SHORT: Record<(typeof BUNDLE_KEYS)[number], string> = {
-    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分", unlocks: "解锁",
+    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分", unlocks: "解锁", chronos: "时间旅行",
 };
 
 /** 一个整数输入框。空着当 0；填的数超出范围不在这里拦，由上面的问题列表说出来。能填的范围写在鼠标说明里 */
@@ -487,7 +487,7 @@ export function WorkshopPage() {
     };
 
     /** 派系用到"解锁"（扩展的东西）：试玩、自检都要开扩展 */
-    const needsExpansion = ready !== null && JSON.stringify(ready.record).includes('"unlocks"');
+    const needsExpansion = ready !== null && (JSON.stringify(ready.record).includes('"unlocks"') || JSON.stringify(ready.record).includes('"chronos"'));
 
     /** 不用保存，直接用现在填的开一局本地试玩：2 人、全摆轮抽，所有派系都摆出来，这个派系一定在里面 */
     const tryOut = () => {

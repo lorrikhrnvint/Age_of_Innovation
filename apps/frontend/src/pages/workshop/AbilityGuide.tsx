@@ -122,7 +122,7 @@ function GuideReference({ sample }: { sample: string }) {
                     <tbody>
                         <tr><th><code>int</code></th><td>一个整数。写 <code>min</code>、<code>max</code>、<code>default</code>（0~99）</td></tr>
                         <tr><th><code>bool</code></th><td>勾选</td></tr>
-                        <tr><th><code>bundle</code></th><td>一份资源。<code>max</code> 里写每样最多几个：<code>coins</code> 金币、<code>tools</code> 工具、<code>scholars</code> 学者、<code>power</code> 能量、<code>books</code> 书、<code>vp</code> 分、<code>unlocks</code> 解锁</td></tr>
+                        <tr><th><code>bundle</code></th><td>一份资源。<code>max</code> 里写每样最多几个：<code>coins</code> 金币、<code>tools</code> 工具、<code>scholars</code> 学者、<code>power</code> 能量、<code>books</code> 书、<code>vp</code> 分、<code>unlocks</code> 解锁、<code>chronos</code> 时间旅行标记</td></tr>
                         <tr><th><code>byCount</code></th><td>按人数填的数（2、3、4、5 人各一个）。写 <code>min</code>、<code>max</code>、<code>default</code></td></tr>
                         <tr><th><code>pick</code></th><td>下拉框。<code>options</code> 里写 2~20 个 <code>{"{ value, label }"}</code>，<code>default</code> 是其中一个 value</td></tr>
                         <tr><th><code>multi</code></th><td>多选：<code>min</code>~<code>max</code> 里挑几个整数</td></tr>

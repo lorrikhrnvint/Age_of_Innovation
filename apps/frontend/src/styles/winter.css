@@ -1343,6 +1343,10 @@ html[data-theme="winter"] .aoi-root .log-takeover {
     color: #FFFFFF;
     background: #C25E00;
 }
+html[data-theme="winter"] .aoi-root .log-ai-play {
+    color: #FFFFFF;
+    background: #0E7490;
+}
 html[data-theme="winter"] .aoi-root .pcard-order {
     text-shadow: 0 1px 2px rgba(0, 0, 0, .48);
 }
@@ -1734,3 +1738,58 @@ html[data-theme="winter"] .aoi-root .fs-curve-table tbody tr:hover {
 html[data-theme="winter"] .aoi-root .fs-curve-table tbody tr.is-focus {
     background: rgba(27, 110, 194, .10);
 }
+
+html[data-theme="winter"] .aoi-root .cs-dialog {
+    background: rgba(244, 249, 255, .98);
+    color: #0F2238;
+    border-color: rgba(27, 110, 194, .32);
+    box-shadow: 0 24px 64px rgba(15, 34, 56, .28);
+}
+html[data-theme="winter"] .aoi-root .cs-dialog::backdrop {
+    background: rgba(15, 34, 56, .45);
+}
+html[data-theme="winter"] .aoi-root .cs-head,
+html[data-theme="winter"] .aoi-root .cs-tabs,
+html[data-theme="winter"] .aoi-root .cs-foot {
+    border-color: rgba(27, 110, 194, .18);
+    background: rgba(226, 238, 252, .55);
+}
+html[data-theme="winter"] .aoi-root .cs-tab {
+    border-color: rgba(27, 110, 194, .22);
+    background: rgba(255, 255, 255, .75);
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .cs-tab.is-on {
+    background: #1B6EC2;
+    border-color: #1B6EC2;
+    color: #FFFFFF;
+}
+html[data-theme="winter"] .aoi-root .cs-tab em {
+    color: #164E8A;
+    background: rgba(27, 110, 194, .14);
+}
+html[data-theme="winter"] .aoi-root .cs-tab.is-done em {
+    color: #1D4ED8;
+    background: rgba(37, 99, 235, .18);
+}
+html[data-theme="winter"] .aoi-root .cs-tab.is-on em,
+html[data-theme="winter"] .aoi-root .cs-tab.is-on.is-done em {
+    color: #EFF6FF;
+    background: rgba(255, 255, 255, .24);
+}
+html[data-theme="winter"] .aoi-root .cs-sub-title { color: #164E8A; }
+html[data-theme="winter"] .aoi-root .cs-col-head { color: #0F2238; background: rgba(27, 110, 194, .12); }
+html[data-theme="winter"] .aoi-root .cs-slot,
+html[data-theme="winter"] .aoi-root .cs-tile {
+    background: rgba(255, 255, 255, .82);
+    border-color: rgba(27, 110, 194, .22);
+    color: #0F2238;
+}
+html[data-theme="winter"] .aoi-root .cs-slot.is-active,
+html[data-theme="winter"] .aoi-root .cs-tile.is-here {
+    border-color: #1B6EC2;
+    background: rgba(27, 110, 194, .14);
+}
+html[data-theme="winter"] .aoi-root .cs-slot-head strong { color: #0F2238; }
+html[data-theme="winter"] .aoi-root .cs-slot-empty { color: rgba(15, 34, 56, .48); border-color: rgba(27, 110, 194, .28); }
+html[data-theme="winter"] .aoi-root .cs-warn { color: #B91C1C; }

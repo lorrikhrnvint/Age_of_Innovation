@@ -98,7 +98,7 @@ export function isLive(code: string): boolean {
 }
 
 /** 首页"正在进行的对局"里携带的开局设置摘要 */
-export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
 
 /** 首页"正在进行的对局"里的一局（M8-4） */
 export interface LobbyGame {
@@ -134,6 +134,7 @@ export interface WaitingRoomSetup {
     reverse: boolean;
     ships: boolean;
     secondFinalScore: boolean;
+    customSetup: boolean;
     expansion: boolean;
     diyBalance: boolean;
     diyPyc: boolean;
@@ -151,6 +152,7 @@ const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
     reverse: false,
     ships: false,
     secondFinalScore: false,
+    customSetup: false,
     expansion: false,
     diyBalance: false,
     diyPyc: false,
@@ -390,6 +392,8 @@ const StartMessage = z.object({
     excludedFactions: z.array(z.enum(ALL_FACTION_IDS)).max(ALL_FACTION_IDS.length).optional(),
     /** 允许旁观（M8-4）。不写就照房间里现在的（默认允许） */
     allowSpectate: z.boolean().optional(),
+    /** 自主设置：开局后在轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动 */
+    customSetup: z.boolean().optional(),
     /** 超时提醒开关（默认开启） */
     timeoutReminder: z.boolean().optional(),
     /** 超时提醒时间（分钟，默认 3 分钟） */
@@ -410,6 +414,7 @@ const SetWaitingSetupMessage = z.object({
     reverse: z.boolean().optional(),
     ships: z.boolean().optional(),
     secondFinalScore: z.boolean().optional(),
+    customSetup: z.boolean().optional(),
     expansion: z.boolean().optional(),
     diyBalance: z.boolean().optional(),
     diyPyc: z.boolean().optional(),
@@ -512,10 +517,12 @@ export interface LoggedStep {
     seat: Seat;
     move: Move;
     events: GameEvent[];
-    /** 房间按他的设置替他走的（自动吸能）。只在这一次开着的房间里有：存档里不记，服务器重启、看回放时就没有了 */
+    /** 房间按他的设置替他走的（自动吸能） */
     auto?: true;
-    /** 超时后房主指派 AI 接替执行的这一步。只在实时对局里有 */
+    /** 超时后房主指派 AI 接替执行的这一步 */
     takeover?: true;
+    /** 由 AI 替该玩家执行的这一步（自动替我走 / 托管） */
+    aiPlay?: true;
     /** 这一步什么时候走的（ISO，UTC）。日志里每一步旁边写的时间。从存档重放出来的精确到秒 */
     at?: string;
 }
@@ -698,6 +705,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const ships = msg.ships ?? this.waitingSetup.ships;
             const expansion = ships || (msg.expansion ?? this.waitingSetup.expansion);
             const secondFinalScore = ships && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
+            const customSetup = msg.customSetup ?? this.waitingSetup.customSetup;
             const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
             const communityCount = msg.communityFactions !== undefined ? msg.communityFactions.length : (msg.communityCount ?? this.waitingSetup.communityCount);
             const diyPalacesCount = msg.communityPalaces !== undefined ? msg.communityPalaces.length : (msg.diyPalacesCount ?? this.waitingSetup.diyPalacesCount);
@@ -710,6 +718,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 reverse: msg.reverse ?? this.waitingSetup.reverse,
                 ships,
                 secondFinalScore,
+                customSetup,
                 expansion,
                 diyBalance: msg.diyBalance ?? this.waitingSetup.diyBalance,
                 diyPyc: msg.diyPyc ?? this.waitingSetup.diyPyc,
@@ -727,6 +736,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ships,
                 expansion,
                 secondFinalScore,
+                customSetup,
                 diyBalance: this.waitingSetup.diyBalance,
                 diyPyc: this.waitingSetup.diyPyc,
                 timeoutReminder,
@@ -903,9 +913,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (moves.length === 0) return ctx.reject("not-your-turn");
 
             const move = this.aiMove(this.game, seat, moves, msg.kind);
-            let error = this.play(seat, move);
+            let error = this.play(seat, move, false, false, true);
             if (error !== null && error !== "save-failed") {
-                error = this.play(seat, pickRandomMove(this.game, moves));
+                error = this.play(seat, pickRandomMove(this.game, moves), false, false, true);
             }
             if (error) return ctx.reject(error);
             return { version: this.game.version };
@@ -1115,10 +1125,15 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             ?? (ships && msg.diyBalance !== true ? {} : undefined);
         // 开了开关的电脑写进开局设置（规则和电脑的挑法都看它）；一个都没开就不写
         const bots = this.botOptions();
+        const hostSeat = this.state.players.get(this.state.hostSessionId)?.seat
+            ?? [...this.state.players.values()].find((p) => !p.bot)?.seat
+            ?? 0;
+        const customSetup = msg.customSetup === true;
         const options: SetupOptions = {
             playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
             enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
             ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
+            ...(customSetup ? { customSetup: true, customSetupSeat: hostSeat } : {}),
             ...(diyFactions !== undefined ? { diyFactions } : {}),
             ...(bots.length > 0 ? { bots } : {}),
             // 不要的官方派系：一个都没去掉就不写
@@ -1547,10 +1562,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
                 vp: game.players[p.seat]?.vp ?? null,
             }));
-        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = game.options;
+        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
         return {
             code: this.roomId, round: game.round, steps: game.version,
-            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces },
+            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces },
             contractVersion: this.gameContractVersion,
             players,
             active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,
@@ -1680,23 +1695,29 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * seat 走一步 move：引擎检查、执行，存档，广播。走不了返回拒绝原因，什么都不变。
      * 走完如果轮到电脑了，排上电脑的下一步
      */
-    private play(seat: Seat, move: Move, auto = false, takeover = false): RuleError | "save-failed" | null {
+    private play(seat: Seat, move: Move, auto = false, takeover = false, aiPlay = false): RuleError | "save-failed" | null {
         const game = this.game!;
         const error = validateMove(game, seat, move);
         if (error) return error;
 
         const { state, events } = applyMove(game, seat, move);
+        const meta = (auto || takeover || aiPlay)
+            ? {
+                ...(auto ? { auto: true as const } : {}),
+                ...(takeover ? { takeover: true as const } : {}),
+                ...(aiPlay ? { aiPlay: true as const } : {}),
+            }
+            : undefined;
         // 先存档，存成功了这一步才算数；存不了就当没发生过
         try {
-            store.appendMove(this.roomId, state.version, seat, move);
+            store.appendMove(this.roomId, state.version, seat, move, meta);
         } catch (e) {
             console.error(e);
             return "save-failed";
         }
         const step: LoggedStep = {
             seat, move, events, at: new Date().toISOString(),
-            ...(auto ? { auto: true as const } : {}),
-            ...(takeover ? { takeover: true as const } : {}),
+            ...meta,
         };
         this.game = state;
         this.lastActivity = Date.now();
@@ -1935,10 +1956,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const moves = getLegalMoves(game, seat);
         if (moves.length === 0) return;
         const move = this.aiMove(game, seat, moves, kind);
-        let error = this.play(seat, move, true);
+        let error = this.play(seat, move, false, false, true);
         if (error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：自动托管（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
-            error = this.play(seat, pickRandomMove(game, moves), true);
+            error = this.play(seat, pickRandomMove(game, moves), false, false, true);
         }
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：自动托管走的一步被拒绝了：${error}`);

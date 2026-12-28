@@ -84,6 +84,19 @@ describe("GameStore：存档", () => {
         expect(store.load("ABCDE")!.moves).toHaveLength(2);
     });
 
+    it("每一步的自动吸能 / 超时接替 / AI 替走标记会持久化并在读档时还原", () => {
+        const store = new GameStore(":memory:");
+        store.createGame("AIMRK", options, "seed-ai", seats);
+        store.appendMove("AIMRK", 1, 1, pick, { aiPlay: true });
+        store.appendMove("AIMRK", 2, 0, pass, { takeover: true });
+        store.appendMove("AIMRK", 3, 1, pass, { auto: true });
+        const loaded = store.load("AIMRK")!;
+        expect(loaded.moves[0].aiPlay).toBe(true);
+        expect(loaded.moves[0].takeover).toBeUndefined();
+        expect(loaded.moves[1].takeover).toBe(true);
+        expect(loaded.moves[2].auto).toBe(true);
+    });
+
     it("撤销：不是最后一步、没有这一步，都抛错，什么都不删", () => {
         const store = new GameStore(":memory:");
         store.createGame("ABCDE", options, "seed-1", seats);

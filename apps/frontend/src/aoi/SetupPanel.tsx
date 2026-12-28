@@ -17,6 +17,8 @@ interface Props {
     actor: Seat | null;
     name: (seat: Seat) => string;
     send?: (move: Move) => void;
+    /** 自主设置阶段时，打开自主设置弹窗的回调（仅房主有效） */
+    onOpenCustomSetup?: () => void;
 }
 
 /**
@@ -48,9 +50,31 @@ function communityNote(options: SetupOptions): string {
     ].join("");
 }
 
-function SetupChoices({ state, actor, name, send }: Props) {
+function SetupChoices({ state, actor, name, send, onOpenCustomSetup }: Props) {
     const d = state.pending[0];
     const myDecision = d !== undefined && d.seat === actor && send !== undefined;
+
+    if (d?.kind === "customSetup") {
+        return (
+            <section className="setup" aria-label="自主开局设置">
+                <p className="setup-title">
+                    {myDecision
+                        ? "请完成本局的自主开局设置（回合计分板、创新板块、能力板块、书本行动）"
+                        : `等待房主（${name(d.seat)}）完成自主开局设置…`}
+                    <small className="setup-rules">
+                        完成后将进入{state.options.setupMode.kind === "sets" ? "选开局组合" : "轮抽"}。
+                    </small>
+                </p>
+                {myDecision && onOpenCustomSetup && (
+                    <p>
+                        <button type="button" className="btn btn-primary" onClick={onOpenCustomSetup}>
+                            打开自主开局设置面板
+                        </button>
+                    </p>
+                )}
+            </section>
+        );
+    }
 
     // 船扩：船厂技能板块。这局翻开 5 块（5 人 6 块、全摆轮抽 10 块），
     // 选完轮抽 / 开局组合以后按行动顺序每人挑 1 块，挂在自己的船厂面板上

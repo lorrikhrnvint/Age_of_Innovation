@@ -52,7 +52,7 @@ export const GIVE_PAY_DOCS: Record<Extract<keyof Kit, "give" | "pay">, { call: s
 /** 一份资源里能写的几样 */
 export const RESOURCE_DOCS: Record<BundleKey, string> = {
     coins: "金币", tools: "工具", scholars: "学者（从自己的供应区拿，拿光了就拿不到）", power: "能量（照能量碗的规矩流动）",
-    books: "书（写数字是任选颜色，玩家自己挑）", vp: "分", unlocks: "解锁（过去与未来扩展）",
+    books: "书（写数字是任选颜色，玩家自己挑）", vp: "分", unlocks: "解锁（过去与未来扩展）", chronos: "时间旅行标记（过去与未来扩展）",
 };
 
 export const STRUCTURE_DOCS: Record<StructureType, string> = {
@@ -88,6 +88,7 @@ type EventDocs = {
 const WHO = "谁（座位号）";
 const HEX = "哪一格";
 export const EVENT_DOCS: EventDocs = {
+    customSetupApplied: { what: "房主完成了自主开局设置（回合计分板、创新板块、能力板块、书本行动）", fields: { seat: WHO } },
     built: { what: "建了一座建筑（开局摆放的也算，见表下面的说明）", common: true, fields: { seat: WHO, hex: HEX, structure: "建筑的种类" } },
     upgraded: { what: "升级了一座建筑", common: true, fields: { seat: WHO, hex: HEX, from: "原来是什么", to: "升成了什么" } },
     terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形", spades: "实际消耗了多少把铲子（缺省按 1 计；如边D宫殿省铲为 0）" } },

@@ -68,6 +68,16 @@ describe("MoveSchema：指令的格式检查", () => {
         }
     });
 
+    it("自主开局设置（customSetup）", () => {
+        const state = createGame({
+            playerCount: 3, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" },
+            expansion: true, ships: true, secondFinalScore: true, customSetup: true, customSetupSeat: 0,
+        }, "schema-custom");
+        const legal = getLegalMoves(state, 0);
+        expect(legal).toHaveLength(1);
+        expect(MoveSchema.parse(legal[0])).toEqual(legal[0]);
+    });
+
     it("用解锁（过去与未来扩展）", () => {
         const good: Move[] = [
             { t: "unlock", space: { kind: "power", id: "coins7" } },

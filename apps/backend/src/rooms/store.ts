@@ -17,8 +17,9 @@ import { nameKey } from "../accounts/names.js";
  *   5：新表 waiting_rooms（开放/等待中的房间持久化、7 天超时自动弃局、房主同时开房上限）、global_chat（全服全局聊天，记录永久保留）；games 多一栏 abandon_reason（弃局原因：manual / timeout）
  *   6：games 多两栏 timeout_reminder（超时提醒开关，默认 1）、timeout_minutes（超时提醒时间，分钟，默认 3）
  *   7：games 多五栏 steps、last_move_at、outcome_steps、outcome_status、outcome_json（持久化步数与重放结果缓存，免除重启全量重放和 LEFT JOIN moves 聚合）
+ *   8：moves 多一栏 meta（记录该步是否由自动吸能 auto / 超时接替 takeover / AI 替走 aiPlay 执行，供重连、重启与回放日志显示）
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** 全服全局聊天里的一条消息（永久保留） */
 export interface GlobalChatEntry {
@@ -115,6 +116,12 @@ export interface SavedSeat {
 }
 
 /** 存下来的一局 */
+export interface SavedMoveMeta {
+    auto?: true;
+    takeover?: true;
+    aiPlay?: true;
+}
+
 export interface SavedGame {
     code: string;
     options: SetupOptions;
@@ -123,7 +130,7 @@ export interface SavedGame {
     /** 开局时的接口版本。以后规则改了，靠它认出旧存档 */
     contractVersion: number;
     /** 从开局到现在的每一步，按顺序。at：这一步存进来的时间（ISO，UTC，精确到秒；load 读出来的都有） */
-    moves: { seat: Seat; move: Move; at?: string }[];
+    moves: ({ seat: Seat; move: Move; at?: string } & SavedMoveMeta)[];
 }
 
 /**
@@ -297,6 +304,7 @@ export class GameStore {
         this.ensureColumn("games", "outcome_steps", "INTEGER NOT NULL DEFAULT -1");
         this.ensureColumn("games", "outcome_status", "TEXT");
         this.ensureColumn("games", "outcome_json", "TEXT");
+        this.ensureColumn("moves", "meta", "TEXT");
         // 公开统计缓存表（statsApi.ts 读写，deleteGame 时同步清理）
         this.db.exec(`
             CREATE TABLE IF NOT EXISTS game_stats_cache (
@@ -587,12 +595,13 @@ export class GameStore {
      * 记下一步。seq 是执行完这一步以后的版本号：第 1 步是 1，第 2 步是 2……
      * 同一局同一个 seq 只能写一次，写第二次会抛错；同时原子维护 games.steps 与 games.last_move_at
      */
-    appendMove(code: string, seq: number, seat: Seat, move: Move): void {
+    appendMove(code: string, seq: number, seat: Seat, move: Move, meta?: SavedMoveMeta): void {
         const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+        const metaJson = meta !== undefined && (meta.auto || meta.takeover || meta.aiPlay) ? JSON.stringify(meta) : null;
         this.atomic(() => {
             this.db
-                .prepare("INSERT INTO moves (code, seq, seat, move, created_at) VALUES (?, ?, ?, ?, ?)")
-                .run(code, seq, seat, JSON.stringify(move), now);
+                .prepare("INSERT INTO moves (code, seq, seat, move, created_at, meta) VALUES (?, ?, ?, ?, ?, ?)")
+                .run(code, seq, seat, JSON.stringify(move), now, metaJson);
             this.db
                 .prepare("UPDATE games SET steps = steps + 1, last_move_at = ? WHERE code = ?")
                 .run(now, code);
@@ -844,8 +853,8 @@ export class GameStore {
             .get(code) as { options: string; seed: string; seats: string; contract_version: number } | undefined;
         if (row === undefined) return null;
         const moves = this.db
-            .prepare("SELECT seat, move, created_at FROM moves WHERE code = ? ORDER BY seq")
-            .all(code) as { seat: number; move: string; created_at: string }[];
+            .prepare("SELECT seat, move, created_at, meta FROM moves WHERE code = ? ORDER BY seq")
+            .all(code) as { seat: number; move: string; created_at: string; meta: string | null }[];
         return {
             code,
             options: JSON.parse(row.options),
@@ -853,7 +862,22 @@ export class GameStore {
             seats: JSON.parse(row.seats),
             contractVersion: row.contract_version,
             // created_at 是 SQLite 的 "2026-12-17 10:05:12"（UTC），写成 ISO
-            moves: moves.map((m) => ({ seat: m.seat, move: JSON.parse(m.move), at: m.created_at.replace(" ", "T") + "Z" })),
+            moves: moves.map((m) => {
+                let flags: SavedMoveMeta = {};
+                if (m.meta) {
+                    try {
+                        const parsed = JSON.parse(m.meta) as SavedMoveMeta;
+                        if (parsed && typeof parsed === "object") {
+                            flags = {
+                                ...(parsed.auto === true ? { auto: true as const } : {}),
+                                ...(parsed.takeover === true ? { takeover: true as const } : {}),
+                                ...(parsed.aiPlay === true ? { aiPlay: true as const } : {}),
+                            };
+                        }
+                    } catch { /* 忽略格式异常 */ }
+                }
+                return { seat: m.seat, move: JSON.parse(m.move), at: m.created_at.replace(" ", "T") + "Z", ...flags };
+            }),
         };
     }
 

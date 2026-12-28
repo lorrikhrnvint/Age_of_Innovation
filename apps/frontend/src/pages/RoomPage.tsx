@@ -204,7 +204,7 @@ function WaitingRoom() {
     // 地图、开局方式、派系规则、电脑速度、人数、允许旁观、超时提醒：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
     const turnSound = useTurnSound((s) => s.on);
-    const { playerCount, mode, reverse, rules, botSpeed, mapId, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
+    const { playerCount, mode, reverse, customSetup, rules, botSpeed, mapId, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
     const [copied, setCopied] = useState<string | null>(null);
     const [leavingBusy, setLeavingBusy] = useState(false);
     const now = useNow(Boolean(meta.expiresAt));
@@ -243,6 +243,7 @@ function WaitingRoom() {
             reverse: mode !== "sets" && reverse,
             ships: rules.ships,
             secondFinalScore: rules.ships && rules.secondFinalScore,
+            customSetup,
             expansion: rules.expansion || rules.ships,
             diyBalance: rules.diyBalance,
             diyPyc: rules.diyPyc,
@@ -259,7 +260,7 @@ function WaitingRoom() {
             timeoutMinutes,
         });
     }, [
-        isHost, meta.phase, targetPlayers, mapId, mode, reverse, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
+        isHost, meta.phase, targetPlayers, mapId, mode, reverse, customSetup, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
         rules.ships, rules.secondFinalScore, rules.expansion, rules.diyBalance, rules.diyPyc,
         diyPicksKey, excludedKey, communityKey, diyPalacesKey,
     ]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -426,12 +427,14 @@ function WaitingRoom() {
                         <GameSetupForm
                             playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
                             mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
-                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
+                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
+                            customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
+                            rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                             shortage={shortage}
                             timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
                             timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
                             allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
+                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
                         />
                         {botCount > 0 && (
                             <section className="bot-speed">
@@ -449,7 +452,7 @@ function WaitingRoom() {
                             <button
                                 type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
                                 disabled={seats.length < 2 || shortage !== null}
-                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes)}
+                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup)}
                             >
                                 {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
                                     : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`

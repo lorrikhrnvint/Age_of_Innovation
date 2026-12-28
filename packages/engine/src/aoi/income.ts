@@ -1,4 +1,5 @@
 import { BUILDINGS_TOTAL, DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL } from "./constants.js";
+import { chronoDecision } from "./chrono.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { factionDef } from "./content/factions.js";
@@ -110,6 +111,9 @@ export function collectIncome(state: GameState): GameState {
         const bookChoices = gained.bookChoices;
         if (bookChoices > 0) {
             pending.push({ id: `income-${state.round}-${p.seat}`, seat: p.seat, kind: "bookColor", count: bookChoices });
+        }
+        for (let i = 0; i < gained.chronos; i++) {
+            pending.push(chronoDecision(`income-${state.round}-${p.seat}-chrono-${i}`, p.seat));
         }
         for (const c of p.competencies) {
             for (let i = 0; i < (COMPETENCIES[c].incomeLevels ?? 0); i++) {
