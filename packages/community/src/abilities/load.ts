@@ -81,6 +81,7 @@ const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions",
 const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
     structurePower: true, cityMinBuildings: true, cityBridgePower: true, cityBridgeCount: true, sailingValue: true, canUpgrade: true,
     upgradeCost: true, trackCost: true, scholarLevels: true, powerActionCost: true, innovationCost: true,
+    leechDisabled: true, lockedHexes: true,
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

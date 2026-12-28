@@ -4,7 +4,7 @@
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
-    activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
+    activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
@@ -211,8 +211,8 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const h = state.hexes[hex];
     const p = state.players[seat];
 
-    // 别人的时间旅行板块（过去与未来扩展）：不能改造、建造，只剩鼹鼠建桥
-    if (h.structure === null && h.chrono !== undefined && h.chrono !== seat) return toolBridgeChoices(state, seat, hex, hexName);
+    // 别人的时间旅行板块（过去与未来扩展）或领域封锁（无量空处）：不能改造、建造，只剩鼹鼠建桥
+    if (h.structure === null && ((h.chrono !== undefined && h.chrono !== seat) || isHexLocked(state, hex))) return toolBridgeChoices(state, seat, hex, hexName);
     if (h.structure === null) {
         const distance = terrainDistance(h.terrain, p.homeTerrain);
         const discount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });

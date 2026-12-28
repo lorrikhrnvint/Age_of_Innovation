@@ -5,6 +5,12 @@ import { registerAbility } from "./register.js";
 import bookColorGain from "./bookColorGain.js";
 import godOfContract from "./godOfContract.js";
 import godOfGold from "./godOfGold.js";
+import gojoBlue from "./gojoBlue.js";
+import gojoInfiniteVoid from "./gojoInfiniteVoid.js";
+import gojoLimitless from "./gojoLimitless.js";
+import gojoPurple from "./gojoPurple.js";
+import gojoRed from "./gojoRed.js";
+import gojoSixEyes from "./gojoSixEyes.js";
 import houseOfWisdom from "./houseOfWisdom.js";
 import myAnastasyaGift from "./myAnastasyaGift.js";
 import myAnnexGift from "./myAnnexGift.js";
@@ -33,7 +39,7 @@ import splitBuilding from "./splitBuilding.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, godOfContract, godOfGold, houseOfWisdom, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience, splitBuilding] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, spadesByScience, splitBuilding] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

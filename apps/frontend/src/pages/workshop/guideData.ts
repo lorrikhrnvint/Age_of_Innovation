@@ -72,6 +72,8 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     scholarLevels: { what: "派一个学者，那门学科前进几级", shape: "base 是数字；ctx.discipline 哪门学科" },
     powerActionCost: { what: "能量行动花多少能量、得几分", shape: "base 是 { power, vp }；ctx.id 是哪个能量行动" },
     innovationCost: { what: "研发创新板块的费用", shape: "base 是 { books, coins }；ctx.space 是哪一格" },
+    leechDisabled: { what: "是否禁用常规建筑/升级吸能", shape: "base 是 { give: false, receive: false }；give 为 true 不给别人吸能，receive 为 true 自己不吸能" },
+    lockedHexes: { what: "当前被领域/能力封锁的格子列表（禁止改造、新建建筑与放附楼，不影响升级与建桥）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

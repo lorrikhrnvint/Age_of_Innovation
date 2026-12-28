@@ -1,5 +1,5 @@
 import {
-    neighbors, toolsPerSpade,
+    isHexLocked, neighbors, toolsPerSpade,
     type GameState, type HexId, type MapGeometry, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { describeBundle } from "./describe.ts";
@@ -63,9 +63,12 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
                         : "空地"}
                 <span className="muted">　相邻 {near.join(" ")}</span>
             </p>
+            {isHexLocked(state, hex) && (
+                <p className="hexpanel-line muted">领域封锁（无量空处）：本轮无法改造、新增建筑或放置附楼（不影响建筑升级与建桥）</p>
+            )}
 
             {/* 改造预览：从现在的地形开始，每多一铲变成什么，一直到正在查看的这位玩家的家园地形 */}
-            {h.structure === null && (h.chrono === undefined || h.chrono === viewed) && p !== undefined && h.terrain !== p.homeTerrain && (
+            {h.structure === null && !isHexLocked(state, hex) && (h.chrono === undefined || h.chrono === viewed) && p !== undefined && h.terrain !== p.homeTerrain && (
                 <div className="steps" aria-label={`改造成${name(viewed)}的家园地形`}>
                     <ol>
                         {terraformSteps(h.terrain, p.homeTerrain).map((t, i) => (
