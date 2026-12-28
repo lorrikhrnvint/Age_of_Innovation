@@ -421,9 +421,17 @@ function WaitingRoom() {
                     </p>
                 )}
                 <p className="muted waitroom-note">
-                    {watching
-                        ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : "强度：基础局 AI+ < fast-v14 < NN-Base；扩展局 AI+ / NN-Base < fast-v14（vnext-v3 为实验性架构）"}
+                    {watching ? (
+                        "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
+                    ) : (
+                        <>
+                            基础局强度：AI+ &lt; fast-v14 &lt; NN-Base
+                            <br />
+                            扩展局强度：AI+ / NN-Base &lt; fast-v14
+                            <br />
+                            注：vnext-v3 为实验性架构
+                        </>
+                    )}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">
