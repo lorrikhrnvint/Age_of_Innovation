@@ -108,6 +108,10 @@ export interface SavedSeat {
     nn?: boolean;
     /** AI 电脑是 NN-Base（baseLambda=1 纯原味 AoI-Value）；不写不是 NN-Base */
     nnBase?: boolean;
+    /** AI 电脑是 fast-v14（外置纯神经宏动作策略+价值网络）；不写不是 fast-v14 */
+    fastV14?: boolean;
+    /** AI 电脑是 vnext-v3（外置实验性语义张量 Afterstate 价值架构）；不写不是 vnext-v3 */
+    vnextV3?: boolean;
     /** 坐下时登录着的账户（M8-1 起）。没登录、电脑、以前的存档都没有这一项 */
     accountId?: string;
     /** 房主（重建房间时房主还是他）；以前的存档没有这一项 */

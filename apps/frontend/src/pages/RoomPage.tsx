@@ -36,15 +36,19 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味） */
-const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean } }[] = [
-    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false } },
-    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false } },
-    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false } },
-    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true } },
+const AI_FAST_V14_TEXT = "fast-v14（外置双权重主力）：纯神经宏动作策略+价值网络 + MaxN-PUCT 树搜索，支持 2～5 人与大/小地图；基础局强于 AI+、略逊于 NN-Base，官方扩展「过去与未来」强于 AI+ 与 NN-Base；遇到船扩 / DIY / 民间派系自动回退 NN-Base";
+const AI_VNEXT_V3_TEXT = "vnext-v3（实验性架构）：外置变长语义集合编码 Afterstate TD(λ) 价值集成网络，支持 2～5 人与大/小地图；目前为实验性权重，遇到船扩 / DIY / 民间派系自动回退 NN-Base";
+/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、fast-v14、vnext-v3（实验） */
+const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; fastV14?: boolean; vnextV3?: boolean } }[] = [
+    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, fastV14: false, vnextV3: false } },
+    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, fastV14: false, vnextV3: false } },
+    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false, fastV14: false, vnextV3: false } },
+    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true, fastV14: false, vnextV3: false } },
+    { id: "fastV14", name: "fast-v14", tag: "fast-v14", text: AI_FAST_V14_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, fastV14: true, vnextV3: false } },
+    { id: "vnextV3", name: "vnext-v3", tag: "vnext-v3（实验）", text: AI_VNEXT_V3_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, fastV14: false, vnextV3: true } },
 ];
-const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean }): BotKind => (
-    !p.ai ? "random" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
+const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean; fastV14?: boolean; vnextV3?: boolean }): BotKind => (
+    !p.ai ? "random" : p.vnextV3 ? "vnextV3" : p.fastV14 ? "fastV14" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
 );
 
 /** "AI玩家声明"按钮与弹窗：说明 NN-Base 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
@@ -86,6 +90,20 @@ function AiDeclarationDialog() {
                                 <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，<strong>NN-Base</strong>{" "}
                                 <strong>支持 2～5 人局（基础地图与小地图均支持）</strong>。
                                 在非 4 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
+                            </p>
+                        </section>
+                        <section>
+                            <h3 className="ui-kicker">外置双权重模型（fast-v14 & vnext-v3）</h3>
+                            <p>
+                                房间内同时提供 <strong>fast-v14</strong>（旧架构主力，纯神经宏动作策略+价值网络与 MaxN-PUCT 树搜索）与{" "}
+                                <strong>vnext-v3</strong>（实验性新架构，变长语义集合编码 Afterstate TD(λ) 价值集成），来自开源仓库{" "}
+                                <a href="https://github.com/vivi-shiki/age-of-innovation-ai" target="_blank" rel="noreferrer">vivi-shiki/age-of-innovation-ai</a>（MIT 许可），
+                                通过独立零导入 WASM 中间件接入，不修改本站规则引擎内核。
+                            </p>
+                            <p>
+                                强度参考：<strong>基础局</strong> <code>AI+ &lt; fast-v14 &lt; NN-Base</code>；
+                                <strong>官方扩展「过去与未来」</strong> <code>AI+ / NN-Base &lt; fast-v14</code>；
+                                <code>vnext-v3</code> 为实验性架构。两款权重原生支持 2～5 人基础与官方扩展局，遇到船扩、DIY 或民间派系时自动平滑回退到 <code>NN-Base</code>。
                             </p>
                         </section>
                     </div>
@@ -388,6 +406,10 @@ function WaitingRoom() {
                                 title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
                             <button type="button" className="ui-btn add-bot"
                                 title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_FAST_V14_TEXT} onClick={() => void addBot("fastV14")}>＋ 加一个 fast-v14</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_VNEXT_V3_TEXT} onClick={() => void addBot("vnextV3")}>＋ 加一个 vnext-v3</button>
                         </>
                     )}
                     <AiDeclarationDialog />
@@ -401,7 +423,7 @@ function WaitingRoom() {
                 <p className="muted waitroom-note">
                     {watching
                         ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : "强度：AI+<NN-Base"}
+                        : "强度：基础局 AI+ < fast-v14 < NN-Base；扩展局 AI+ / NN-Base < fast-v14（vnext-v3 为实验性架构）"}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">

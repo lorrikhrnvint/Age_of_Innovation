@@ -4,6 +4,7 @@ import {
     DEFAULT_AOI_VALUE_BLEND, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, createAoiValuePlayer,
     evaluateAoiValueRelative, getDefaultAoiValueModels, type AoiValueBlendParams,
 } from "./aoiValue/index.js";
+import { createExternalAoiAiPlayer } from "./externalAoiAi/index.js";
 import type { Weights } from "./evaluate/weights.js";
 import {
     createNeuralSetupPicker, createPlacementPicker, getDefaultNeuralBundle, lastRoundCleanupHybrid, pickBestTurn,
@@ -258,6 +259,47 @@ function withAutoShipsPatch(basePlayer: Player, shipsPlayer: Player): Player {
 /** 线上房间里的 NN-Base（baseLambda=1）用哪一个。speed.ts --ai nnBase 量它 */
 export const SERVER_AI_NN_BASE: Player = withAutoShipsPatch(nnBaseV1, nnBaseShipsV1);
 
+/** 外置双权重之一：fast-v14（AI-35 Iter 0150，策略+价值宏动作网络 + MaxN-PUCT 树搜索） */
+export const fastV14V1: Player = createExternalAoiAiPlayer({
+    variant: "fastV14",
+    name: "fastV14",
+    description: "fast-v14：外置纯神经宏动作策略+价值网络与 MaxN-PUCT 搜索（基础强于 AI+，扩展「过去与未来」强于 AI+ 与 NN-Base；不支持的变体自动回退 NN-Base）",
+    fallback: SERVER_AI_NN_BASE,
+});
+
+/** 带 BP 兜底表的 fast-v14 */
+export function fastV14Bp(table: BpTable): Player {
+    return createExternalAoiAiPlayer({
+        variant: "fastV14",
+        name: "fastV14Bp",
+        description: "fast-v14：外置纯神经宏动作策略+价值网络与 MaxN-PUCT 搜索（不支持的变体自动回退 NN-Base）",
+        fallback: withAutoShipsPatch(nnBaseBp(table), nnBaseShipsBp(table)),
+    });
+}
+
+/** 外置双权重之二：vnext-v3（AI-37 Iter 0005，实验性语义张量 Afterstate TD(λ) 价值集成架构） */
+export const vnextV3V1: Player = createExternalAoiAiPlayer({
+    variant: "vnextV3",
+    name: "vnextV3",
+    description: "vnext-v3（实验性架构）：外置变长语义集合编码 Afterstate TD(λ) 价值网络（不支持的变体自动回退 NN-Base）",
+    fallback: SERVER_AI_NN_BASE,
+});
+
+/** 带 BP 兜底表的 vnext-v3 */
+export function vnextV3Bp(table: BpTable): Player {
+    return createExternalAoiAiPlayer({
+        variant: "vnextV3",
+        name: "vnextV3Bp",
+        description: "vnext-v3（实验性架构）：外置变长语义集合编码 Afterstate TD(λ) 价值网络（不支持的变体自动回退 NN-Base）",
+        fallback: withAutoShipsPatch(nnBaseBp(table), nnBaseShipsBp(table)),
+    });
+}
+
+/** 线上房间里的 fast-v14 用哪一个 */
+export const SERVER_AI_FAST_V14: Player = fastV14V1;
+/** 线上房间里的 vnext-v3（实验）用哪一个 */
+export const SERVER_AI_VNEXT_V3: Player = vnextV3V1;
+
 /** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
     return table === null ? SERVER_AI : turnAheadBp(table);
@@ -283,6 +325,16 @@ export function serverAiNnBase(table: BpTable | null): Player {
     return table === null ? SERVER_AI_NN_BASE : withAutoShipsPatch(nnBaseBp(table), nnBaseShipsBp(table));
 }
 
+/** 线上房间里的 fast-v14（外置纯神经宏动作网络 + MaxN-PUCT；未支持变体平滑回退 NN-Base） */
+export function serverAiFastV14(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_FAST_V14 : fastV14Bp(table);
+}
+
+/** 线上房间里的 vnext-v3（外置实验性语义张量 Afterstate 价值网络；未支持变体平滑回退 NN-Base） */
+export function serverAiVnextV3(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_VNEXT_V3 : vnextV3Bp(table);
+}
+
 const registry = new Map<string, Player>([
     [randomPlayer.name, randomPlayer],
     [onePlyV1.name, onePlyV1],
@@ -292,6 +344,8 @@ const registry = new Map<string, Player>([
     [nnV1.name, nnV1],
     [nnBaseV1.name, nnBaseV1],
     [nnBaseShipsV1.name, nnBaseShipsV1],
+    [fastV14V1.name, fastV14V1],
+    [vnextV3V1.name, vnextV3V1],
 ]);
 
 /** 现在能拿来对打的电脑 */

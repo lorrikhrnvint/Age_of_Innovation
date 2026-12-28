@@ -642,12 +642,14 @@ export async function startGame(
     }));
 }
 
-/** 联机支持的五种电脑 / AI 玩家类型 */
-export type BotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+/** 联机支持的电脑 / AI 玩家类型 */
+export type BotKind = "random" | "ai" | "plus" | "nn" | "nnBase" | "fastV14" | "vnextV3";
 
-/** 房主加一个电脑（坐到第一个空座位上）：随机电脑、AI 电脑（M9-3）、AI+（M9-7）、NN / NN-Base（AoI-Value） */
+/** 房主加一个电脑（坐到第一个空座位上）：随机电脑、AI 电脑、AI+、NN / NN-Base、fast-v14、vnext-v3 */
 export async function addBot(kind: BotKind = "random") {
     const payload =
+        kind === "vnextV3" ? { ai: true, vnextV3: true } :
+        kind === "fastV14" ? { ai: true, fastV14: true } :
         kind === "nnBase" ? { ai: true, nnBase: true } :
         kind === "nn" ? { ai: true, nn: true } :
         kind === "plus" ? { ai: true, plus: true } :
@@ -664,8 +666,8 @@ export async function removeBot(seat: number) {
 /** 电脑的强度：开了"无视资源"才有用，决定它每轮做几个主行动（引擎 bot.ts 的 BOT_ACTIONS_PER_ROUND） */
 export type BotStrength = "low" | "mid" | "high";
 
-/** 房主改坐在 seat 号座位上的电脑：随机 / AI / AI+ / NN / NN-Base、开关、强度（只写要改的那几项）。换成 AI 时服务器把开关关掉 */
-export async function setBot(seat: number, patch: { ai?: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
+/** 房主改坐在 seat 号座位上的电脑：随机 / AI / AI+ / NN / NN-Base / fast-v14 / vnext-v3、开关、强度（只写要改的那几项）。换成 AI 时服务器把开关关掉 */
+export async function setBot(seat: number, patch: { ai?: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; fastV14?: boolean; vnextV3?: boolean; freeResources?: boolean; freeTracks?: boolean; strength?: BotStrength }) {
     await request((room) => room.request("setBot", { seat, ...patch }));
 }
 

@@ -17,6 +17,8 @@ import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./piece
 const TAKEOVER_AI_OPTIONS: { id: BotKind; name: string }[] = [
     { id: "plus", name: "AI+" },
     { id: "nnBase", name: "NN-Base" },
+    { id: "fastV14", name: "fast-v14" },
+    { id: "vnextV3", name: "vnext-v3（实验）" },
 ];
 
 const TAKEOVER_AI_NAME: Record<BotKind, string> = {
@@ -25,6 +27,8 @@ const TAKEOVER_AI_NAME: Record<BotKind, string> = {
     plus: "AI+",
     nn: "NN",
     nnBase: "NN-Base",
+    fastV14: "fast-v14",
+    vnextV3: "vnext-v3",
 };
 
 export interface PlayerCardTimeout {

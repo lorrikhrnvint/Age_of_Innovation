@@ -30,11 +30,13 @@ export interface Step {
 }
 
 /** 本地试玩「自动替我走」可选的 AI 玩家（与联机保持一致） */
-export type LocalAiKind = "plus" | "nnBase";
+export type LocalAiKind = "plus" | "nnBase" | "fastV14" | "vnextV3";
 
 export const LOCAL_AI_OPTIONS: { id: LocalAiKind; name: string; short: string }[] = [
     { id: "plus", name: "AI+", short: "AI+" },
     { id: "nnBase", name: "NN-Base", short: "NN-Base" },
+    { id: "fastV14", name: "fast-v14", short: "fast-v14" },
+    { id: "vnextV3", name: "vnext-v3（实验）", short: "vnext-v3" },
 ];
 
 /** 自动替我走到哪里停：走一步 / 走到下一轮 / 走到游戏结束 */
@@ -73,7 +75,7 @@ function savedSpeed(): AutoSpeed {
 function savedAi(): LocalAiKind {
     try {
         const v = localStorage.getItem(AI_KEY);
-        return v === "plus" || v === "nnBase" ? v : "plus";
+        return v === "plus" || v === "nnBase" || v === "fastV14" || v === "vnextV3" ? v : "plus";
     } catch {
         return "plus";
     }
