@@ -942,7 +942,11 @@ describe("GameRoom", () => {
         }
         expect(state.players[botSeat].free).toEqual({ resources: true, tracks: true });
         expect(state.round).toBe(2);
-        const main = ["terraformAndBuild", "upgrade", "powerAction", "bookAction", "developInnovation", "sendScholar", "advanceTrack", "specialAction"];
+        const main = [
+            "terraformAndBuild", "upgrade", "powerAction", "bookAction", "developInnovation",
+            "sendScholar", "advanceTrack", "specialAction", "placeAnnex", "toolBridge",
+            "factionAction", "palaceAction", "shipMoveStart",
+        ];
         const botMain = store.load(code)!.moves.filter((m) => m.seat === botSeat && main.includes(m.move.t));
         expect(botMain.length).toBeGreaterThanOrEqual(4);
 
