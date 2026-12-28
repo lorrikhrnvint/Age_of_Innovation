@@ -12,10 +12,10 @@ export interface NavItem {
 
 export const NAV_ITEMS: NavItem[] = [
     { label: "首页", route: { name: "home" }, active: ["home", "room"] },
-    { label: "本地试玩", route: { name: "local" }, active: ["local"] },
-    { label: "组件图鉴", route: { name: "codex", category: null, item: null }, active: ["codex"] },
-    { label: "派系工坊", route: { name: "workshop" }, active: ["workshop"] },
-    { label: "规则速查", route: { name: "rules", book: null, page: null }, active: ["rules"] },
-    { label: "BP 模拟器", route: { name: "bp" }, active: ["bp"] },
     { label: "数据统计", route: { name: "stats" }, active: ["stats"] },
+    { label: "组件图鉴", route: { name: "codex", category: null, item: null }, active: ["codex"] },
+    { label: "规则速查", route: { name: "rules", book: null, page: null }, active: ["rules"] },
+    { label: "派系工坊", route: { name: "workshop" }, active: ["workshop"] },
+    { label: "本地试玩", route: { name: "local" }, active: ["local"] },
+    { label: "BP 模拟器", route: { name: "bp" }, active: ["bp"] },
 ];
