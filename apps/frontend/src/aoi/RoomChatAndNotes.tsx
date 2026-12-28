@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import type { GameState } from "@aoi/engine/aoi";
 import { CHAT_TEXT_MAX, NOTE_TEXT_MAX, sendChat, setRoomNote, useOnline, type ChatEntry } from "../net.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
@@ -28,20 +28,39 @@ export function RoomChatPanel({ state }: { state?: GameState | null }) {
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
     const listRef = useRef<HTMLOListElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
 
     useEffect(() => {
         const el = listRef.current;
         if (el) el.scrollTop = el.scrollHeight;
     }, [chat.length]);
 
-    const onSubmit = async (e: FormEvent) => {
-        e.preventDefault();
+    useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+    }, [draft]);
+
+    const submit = async () => {
         const text = draft.trim();
         if (text === "" || sending || reconnecting) return;
         setSending(true);
         const ok = await sendChat(text);
         setSending(false);
         if (ok) setDraft("");
+    };
+
+    const onSubmit = (e: FormEvent) => {
+        e.preventDefault();
+        void submit();
+    };
+
+    const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+        }
     };
 
     return (
@@ -65,9 +84,10 @@ export function RoomChatPanel({ state }: { state?: GameState | null }) {
                     })}
                 </ol>
             )}
-            <form className="room-chat-form" onSubmit={(e) => void onSubmit(e)}>
-                <input
-                    type="text"
+            <form className="room-chat-form" onSubmit={onSubmit}>
+                <textarea
+                    ref={inputRef}
+                    rows={1}
                     className="room-chat-input"
                     value={draft}
                     maxLength={CHAT_TEXT_MAX}
@@ -75,6 +95,7 @@ export function RoomChatPanel({ state }: { state?: GameState | null }) {
                     placeholder={reconnecting ? "重连中…" : "发消息给房间所有人…"}
                     aria-label="聊天消息"
                     onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={onKeyDown}
                 />
                 <button type="submit" className="btn room-chat-send" disabled={sending || reconnecting || draft.trim() === ""}>
                     发送

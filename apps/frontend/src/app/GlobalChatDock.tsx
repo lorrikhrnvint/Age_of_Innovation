@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { create } from "zustand";
 import type { GlobalChatEntry, GlobalChatList, GlobalChatPostReply } from "@aoi/backend/globalChatApi";
 import { api, openAccountDialog, useAccount } from "./account.ts";
@@ -200,6 +200,7 @@ export function GlobalChatPanel() {
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
     const listRef = useRef<HTMLOListElement>(null);
+    const inputRef = useRef<HTMLTextAreaElement>(null);
 
     const latestSeq = messages.at(-1)?.seq ?? 0;
 
@@ -208,6 +209,13 @@ export function GlobalChatPanel() {
         const el = listRef.current;
         if (el) el.scrollTop = el.scrollHeight;
     }, [latestSeq]);
+
+    useEffect(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.style.height = "auto";
+        el.style.height = `${el.scrollHeight}px`;
+    }, [draft]);
 
     const onLoadOlder = async () => {
         const el = listRef.current;
@@ -220,8 +228,7 @@ export function GlobalChatPanel() {
         }
     };
 
-    const onSubmit = async (e: FormEvent) => {
-        e.preventDefault();
+    const submit = async () => {
         const text = draft.trim();
         if (text === "" || sending) return;
         if (account === null) {
@@ -232,6 +239,18 @@ export function GlobalChatPanel() {
         const ok = await sendGlobalChatMessage(text);
         setSending(false);
         if (ok) setDraft("");
+    };
+
+    const onSubmit = (e: FormEvent) => {
+        e.preventDefault();
+        void submit();
+    };
+
+    const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            void submit();
+        }
     };
 
     return (
@@ -268,15 +287,17 @@ export function GlobalChatPanel() {
                 </ol>
             )}
             {account !== null ? (
-                <form className="room-chat-form" onSubmit={(e) => void onSubmit(e)}>
-                    <input
-                        type="text"
+                <form className="room-chat-form" onSubmit={onSubmit}>
+                    <textarea
+                        ref={inputRef}
+                        rows={1}
                         className="room-chat-input"
                         value={draft}
                         maxLength={CHAT_TEXT_MAX}
                         placeholder="全局喊话，留言式聊天～"
                         aria-label="全局聊天消息"
                         onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={onKeyDown}
                     />
                     <button type="submit" className="btn room-chat-send" disabled={sending || draft.trim() === ""}>
                         发送

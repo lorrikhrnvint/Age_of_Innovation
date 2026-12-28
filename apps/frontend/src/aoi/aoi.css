@@ -250,11 +250,11 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .room-chat-tag { padding: 0 5px; border-radius: 3px; font: 10.5px/1.4 var(--sans); font-style: normal; color: var(--text-2); background: rgba(255, 255, 255, .08); }
 .room-chat-time { margin-left: auto; font-size: 10.5px; color: var(--text-3); font-weight: 400 !important; }
 .room-chat-text { margin: 0; color: var(--text); line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-.room-chat-form { flex: none; display: flex; gap: 6px; }
+.room-chat-form { flex: none; display: flex; align-items: flex-end; gap: 6px; }
 .room-chat-input {
-    flex: 1; min-width: 0; height: 30px; padding: 0 9px; border-radius: 6px;
+    flex: 1; min-width: 0; min-height: 30px; max-height: 112px; padding: 6px 9px; border-radius: 6px;
     border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .32); color: var(--text);
-    font: 12px/1 var(--sans);
+    font: 12px/1.45 var(--sans); resize: none; overflow-y: auto; display: block;
 }
 .room-chat-input::placeholder { color: var(--text-3); }
 .room-chat-input:focus { outline: none; border-color: var(--accent); }
@@ -273,7 +273,7 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .room-note-area:focus { outline: none; border-color: var(--accent); }
 .room-note-foot { flex: none; text-align: right; font-size: 10.5px; color: var(--text-3); font-weight: 400 !important; }
 .side-mobile-extra .room-chat-list { max-height: 240px; }
-.side-mobile-extra .room-chat-input { font-size: 16px; height: 36px; }
+.side-mobile-extra .room-chat-input { font-size: 16px; min-height: 36px; max-height: 120px; padding: 7px 10px; line-height: 1.4; }
 .side-mobile-extra .room-chat-send { height: 36px !important; padding: 0 14px !important; font-size: 13px; }
 .side-mobile-extra .room-note-area { min-height: 160px; font-size: 16px; }
 

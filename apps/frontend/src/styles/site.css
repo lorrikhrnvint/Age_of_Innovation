@@ -459,7 +459,7 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     }
     .global-chat-dock.is-collapsed { width: auto; max-width: calc(100vw - 84px); }
     .global-chat-body { height: min(56dvh, 340px); padding: 10px; }
-    .global-chat-body .room-chat-input { font-size: 16px; height: 36px; }
+    .global-chat-body .room-chat-input { font-size: 16px; min-height: 36px; max-height: 120px; padding: 7px 10px; line-height: 1.4; }
     .global-chat-body .room-chat-send { height: 36px !important; padding: 0 14px !important; font-size: 13px; }
     .global-chat-tab { padding: 6px 10px; font-size: 13px; }
     body:has(.replay-dock) .global-chat-dock { bottom: calc(108px + env(safe-area-inset-bottom)); }
