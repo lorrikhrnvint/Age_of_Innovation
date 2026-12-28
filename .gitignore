@@ -40,6 +40,16 @@ packages/bot/src/test/
 logs
 AoI-Value-main
 
+# 扩展 AI 训练生成的数据集、编译产物、评测输出与检查点（源码正常纳入版本控制）
+training/data/
+training/runs/
+training/checkpoints/
+training/arena/*_report/
+training/cpp_engine/build/
+training/**/*.dylib
+training/**/*.so
+training/**/*.npz
+
 game-assets含船扩
 大创造时代图包
 大创造时代图包-WEBP
