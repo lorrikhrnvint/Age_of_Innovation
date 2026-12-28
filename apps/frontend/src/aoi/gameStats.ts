@@ -873,10 +873,11 @@ export function computeGameStats(
         powerRows.push(numRow("pow-sac", "牺牲能量（爆能）", (s) => accBySeat.get(s)!.sacrifices, { keepZero: true, hint: "手动牺牲能量的总次数（不含第 6 轮 pass 自动爆能）" })!);
         powerRows.push(numRow("pow-act", "能量行动次数", (s) => accBySeat.get(s)!.powerActions, { highlight: "max", keepZero: true })!);
         for (const pa of POWER_ACTIONS_ORDER) {
-            if (pa.ships === true && state.options.ships === false) continue;
-            powerRows.push(numRow(`pow-act-${pa.id}`, `· ${pa.label}`, (s) => accBySeat.get(s)!.powerActionsById[pa.id] ?? 0, {
+            if (pa.ships === true && state.options.ships !== true) continue;
+            const row = numRow(`pow-act-${pa.id}`, `· ${pa.label}`, (s) => accBySeat.get(s)!.powerActionsById[pa.id] ?? 0, {
                 indent: true, highlight: "max", keepZero: pa.ships !== true,
-            })!);
+            });
+            if (row !== null) powerRows.push(row);
         }
     }
 
@@ -894,7 +895,7 @@ export function computeGameStats(
             cells: seats.map((s) => {
                 const b = accBySeat.get(s)!.builtCount;
                 const sum = b.workshop + b.guild + b.school + b.university + b.palace + b.shipyard + accBySeat.get(s)!.neutralBuilt;
-                const shipText = state.options.ships !== false || b.shipyard > 0 ? ` 船${b.shipyard}` : "";
+                const shipText = state.options.ships === true || b.shipyard > 0 ? ` 船${b.shipyard}` : "";
                 const extra = accBySeat.get(s)!.neutralBuilt > 0 ? ` +中立${accBySeat.get(s)!.neutralBuilt}` : "";
                 return {
                     text: `${sum} 次`,
