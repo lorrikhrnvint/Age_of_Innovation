@@ -662,7 +662,7 @@ function TestGroup() {
                 </div>
             </section>
             <p className="home-github">
-                <span>GitHub</span>
+                <span>GitHub（期待🌟 & pr）</span>
                 <a href={GITHUB_URL} target="_blank" rel="noreferrer">{GITHUB_URL}</a>
             </p>
             <div className="home-updates-entry">
