@@ -1,7 +1,7 @@
 // 决策：玩家回应待决策队列里的第一个决定。按决策的种类分给各自的函数处理。
 // 这里还放着两种决策：选书的颜色、免费铲子（沙漠开局、能量行动、书本行动、特殊行动都会给）。
 import { applyBridge, validateBridge } from "./bridge.js";
-import { paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
+import { buildSpadeDiscount, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTileCopy, applyTravelMark, validateCityTileCopy, validateTravelMark } from "./rebuild.js";
 import {
@@ -362,12 +362,15 @@ export function validateSpades(
     if (d.seat !== seat) return "not-your-decision";
     if (build && !d.canBuild) return "invalid-choice";
     const p = state.players[seat];
+    // 规划板上没有工坊了就不能建。直接选"就在这一格建"这条路以前不查数量，派系能力一次给 1 铲加免费工坊时
+    // 会把 buildingsLeft.workshop 减成负数，到收入阶段按"建了几座"取收入格就越界了
+    if (build && p.buildingsLeft.workshop < 1) return "limit-reached";
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move";
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块
     if (occupied !== null) return occupied;
     const distance = terrainDistance(h.terrain, p.homeTerrain);
-    const discount = build ? palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build }) : 0;
+    const discount = build ? buildSpadeDiscount(state, p, hex, build) : 0;
     const needed = build ? Math.max(0, distance - discount) : distance;
     // 多的铲子都用完了：只剩在第一格建工坊（那一格当初怎么够着的不再查）
     const lastBuild = d.firstHex !== undefined && d.spades === 0;
@@ -447,7 +450,7 @@ export function applySpades(
     const p = state.players[seat];
     const h = state.hexes[hex];
     const distance = terrainDistance(h.terrain, p.homeTerrain);
-    const discount = build ? palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build }) : 0;
+    const discount = build ? buildSpadeDiscount(state, p, hex, build) : 0;
     const needed = build ? Math.max(0, distance - discount) : distance;
     const steps = build ? needed : spadesSteps(d.spades, distance, false, how);
     const used = Math.min(d.spades, steps); // 用掉几把免费铲子；不够的（建工坊、toHome）付工具/金币

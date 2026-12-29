@@ -2,6 +2,7 @@
 import { BUILD_WORKSHOP_COST, FREE_TRACKS_TERRAFORMING, TOOLS_PER_SPADE } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { occupiedError } from "./chrono.js";
+import { modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { palaceModified } from "./palaceExtension.js";
@@ -13,6 +14,15 @@ import { terrainDistance, terraformToward } from "./terrain.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { CONTRACT_VERSION, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
+
+/**
+ * 铲并建造工坊时能减免几把铲子：先算宫殿板块那一层（边D：边缘格减 1），再问登记的派系（水行族：连着这一格的每座
+ * 自己的桥减 1 把）。validate、apply、铲子决策、可选指令列表都用这一个函数，四处算出来的数才一样
+ */
+export function buildSpadeDiscount(state: GameState, p: PlayerState, hex: HexId, build: boolean): number {
+    const base = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build });
+    return modified("buildSpadeDiscount", p, base, { state, player: p, hex, build });
+}
 
 /** 这位玩家每把铲子要几个工具：看改造轨等级；开了"无视航行轨 / 改造轨"的电脑按推到头算（1 个工具） */
 export function toolsPerSpade(p: PlayerState): number {
@@ -93,7 +103,7 @@ export function validateTerraformAndBuild(
     }
 
     const distance = terrainDistance(h.terrain, p.homeTerrain);
-    const discount = build ? palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build }) : 0;
+    const discount = build ? buildSpadeDiscount(state, p, hex, build) : 0;
     const needed = build ? Math.max(0, distance - discount) : distance;
     if (!Number.isInteger(spades) || spades < 0 || spades > needed) return "bad-move";
     if (spades === 0 && !build) return "bad-move"; // 什么都不做

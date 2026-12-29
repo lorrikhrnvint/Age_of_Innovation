@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 85; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件；51：登记宫殿扩展（palaceExtension）、SetupOptions.communityPalaces、Structure.scholarAnnex、Move.palaceAction/coinSpades、Decision.palace、terraformed.spades；52：船扩——玩家加 boxes（箱子），指令加 shipExchange（船厂兑换）；53：船扩——玩家加 shipyard（船坞建好没有）、ships（供应区里的帆船）；54：船扩——船厂成为第 6 种可升级建筑（行会 4 工具 6 金币升成船厂，能量值 3，每人 1 座），去掉玩家上的 shipyard 开关（改看 buildingsLeft.shipyard）；55：船扩——船只移动特殊行动（玩家加 shipPos、marks，格子加 mark，指令加 shipMove、shipMoveEnd，回合加 shipMoveActive）；56：船扩——码头标记（玩家加 dock，事件加 dockPlaced）；57：船扩——开局码头按行动顺序自己挑（dock 决策），船厂兑换第 3 项实装（4 箱换 1 船 / 拿掉船只移动的叉，指令加 shipPlace 决策与 shipPlaced 事件），船只移动改成八边形玩法（指令加 shipMoveStart，点一下就先占主行动、盖叉）；58：船扩——4 箱拿掉"船只移动"上的叉（回合曾加 shipMoveReopened）；59：船扩——一艘船可以分几步走（回合加 shipWalk、shipPower、shipDone，替掉 shipMoved）；60：船扩——帆船当起点（旁边的地形格能改造 / 建造），建工坊时可以退一艘相邻的帆船免掉工坊花费（指令 terraformAndBuild 加 shipPay）；61：船扩——一栋建筑能被其他玩家各放一个贸易标记，格子的 mark（一个座位）换成 marks（座位数组）；62：船扩——城市板块多了"3 分 + 1 钥匙 + 2 艘帆船"和"5 分 + 1 钥匙 + 航行轨前进 1 格"两种（每种 3 张）；63：船扩——主版图下面新增 3 个公共行动（4 能量：建桥（可以是陆地桥）/ 获得 1 艘帆船 / 做一次船只移动），建桥决策加 overLand；64：船扩——船换成贸易标记时船的主人按建筑类型拿箱子与分（指令加 tradeBox 决策与 tradeBonus / tradeBox 事件），被贸易的建筑所有者可以 -1 分换 1 箱；65：船扩——船厂技能板块（10 块，每局抽 5 块，开局每人选 1 块）：玩家加 shipSkill / shipSkillDone、版图加 shipSkills，开局加 shipSkill 决策，事件加 shipSkillUsed；66：船厂技能板块改成一类轮抽项（DraftCategory 加 shipSkill、DraftPool / DraftPicks 加 shipSkill）；67：船厂技能板块 2~4 人 5 块、5 人 6 块、全摆轮抽 10 块，10 号降 4 级学科（决策 scienceDrop、事件 scienceDropped），09 号自选颜色付书（决策 bookPay），船只移动不再要求先有船厂；68：船扩新增创新板块 22~24、26~29；69：再补 25 贸易船队（docks、shipSlots、dock.thenShips）与 30 迁都；70：船扩新增 3 个书本行动（shipMove2、tradeMarkVp、shipPlusAnnex）；71：船扩新增 7 种能力板块与 pendingDocks，能力板块张数随人数；72：用帆船抵工坊建造费后可选失 1 分换 1 箱（决策与事件 shipPayBox）；73：三处船只移动按钮分开盖叉；74：能力板块额外底版 4 格（extraCompetencySlots）；75：回合计分板块新增 4 块；76：终局回合计分板块新增 2 块；77：回合奖励板块「大建筑」算上船厂；78：回合奖励板块新增 7 块；79：贵族建大建筑算上船厂；80：SetupOptions 加 ships 开关（开船扩必开过去与未来扩展）；81：船扩创新板块定为 22~26 五块；82：船厂面板第 3 项（4 箱）改为只拿掉一处「船只移动」上的叉（决策 clearShipMoveX）；83：主版图 E7、E8 之间加运河（MapDef.canals）；84：自制扩展「拆城与重建」——SetupOptions 加 rebuild 开关、创新板块 27~35（9 块）、格子加 travel（时间旅行标记）、决策加 travelMark / cityTileCopy、事件加 travelMarkPlaced / travelMarkResolved；85：拆城与重建第二批——回合奖励板块 21~27、能力板块 25~31、书本行动 13~21、公共行动 3 个（rebuildBridge4 / rebuildSailing6 / rebuildCompetency6），决策加 bonusSwap / order / scienceThree（cityTileCopy 加 minus），拆城与船扩互斥、拆城强制带上过去与未来
+export const CONTRACT_VERSION = 87; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件；51：登记宫殿扩展（palaceExtension）、SetupOptions.communityPalaces、Structure.scholarAnnex、Move.palaceAction/coinSpades、Decision.palace、terraformed.spades；52：船扩——玩家加 boxes（箱子），指令加 shipExchange（船厂兑换）；53：船扩——玩家加 shipyard（船坞建好没有）、ships（供应区里的帆船）；54：船扩——船厂成为第 6 种可升级建筑（行会 4 工具 6 金币升成船厂，能量值 3，每人 1 座），去掉玩家上的 shipyard 开关（改看 buildingsLeft.shipyard）；55：船扩——船只移动特殊行动（玩家加 shipPos、marks，格子加 mark，指令加 shipMove、shipMoveEnd，回合加 shipMoveActive）；56：船扩——码头标记（玩家加 dock，事件加 dockPlaced）；57：船扩——开局码头按行动顺序自己挑（dock 决策），船厂兑换第 3 项实装（4 箱换 1 船 / 拿掉船只移动的叉，指令加 shipPlace 决策与 shipPlaced 事件），船只移动改成八边形玩法（指令加 shipMoveStart，点一下就先占主行动、盖叉）；58：船扩——4 箱拿掉"船只移动"上的叉（回合曾加 shipMoveReopened）；59：船扩——一艘船可以分几步走（回合加 shipWalk、shipPower、shipDone，替掉 shipMoved）；60：船扩——帆船当起点（旁边的地形格能改造 / 建造），建工坊时可以退一艘相邻的帆船免掉工坊花费（指令 terraformAndBuild 加 shipPay）；61：船扩——一栋建筑能被其他玩家各放一个贸易标记，格子的 mark（一个座位）换成 marks（座位数组）；62：船扩——城市板块多了"3 分 + 1 钥匙 + 2 艘帆船"和"5 分 + 1 钥匙 + 航行轨前进 1 格"两种（每种 3 张）；63：船扩——主版图下面新增 3 个公共行动（4 能量：建桥（可以是陆地桥）/ 获得 1 艘帆船 / 做一次船只移动），建桥决策加 overLand；64：船扩——船换成贸易标记时船的主人按建筑类型拿箱子与分（指令加 tradeBox 决策与 tradeBonus / tradeBox 事件），被贸易的建筑所有者可以 -1 分换 1 箱；65：船扩——船厂技能板块（10 块，每局抽 5 块，开局每人选 1 块）：玩家加 shipSkill / shipSkillDone、版图加 shipSkills，开局加 shipSkill 决策，事件加 shipSkillUsed；66：船厂技能板块改成一类轮抽项（DraftCategory 加 shipSkill、DraftPool / DraftPicks 加 shipSkill）；67：船厂技能板块 2~4 人 5 块、5 人 6 块、全摆轮抽 10 块，10 号降 4 级学科（决策 scienceDrop、事件 scienceDropped），09 号自选颜色付书（决策 bookPay），船只移动不再要求先有船厂；68：船扩新增创新板块 22~24、26~29；69：再补 25 贸易船队（docks、shipSlots、dock.thenShips）与 30 迁都；70：船扩新增 3 个书本行动（shipMove2、tradeMarkVp、shipPlusAnnex）；71：船扩新增 7 种能力板块与 pendingDocks，能力板块张数随人数；72：用帆船抵工坊建造费后可选失 1 分换 1 箱（决策与事件 shipPayBox）；73：三处船只移动按钮分开盖叉；74：能力板块额外底版 4 格（extraCompetencySlots）；75：回合计分板块新增 4 块；76：终局回合计分板块新增 2 块；77：回合奖励板块「大建筑」算上船厂；78：回合奖励板块新增 7 块；79：贵族建大建筑算上船厂；80：SetupOptions 加 ships 开关（开船扩必开过去与未来扩展）；81：船扩创新板块定为 22~26 五块；82：船厂面板第 3 项（4 箱）改为只拿掉一处「船只移动」上的叉（决策 clearShipMoveX）；83：主版图 E7、E8 之间加运河（MapDef.canals）；84：自制扩展「拆城与重建」——SetupOptions 加 rebuild 开关、创新板块 27~35（9 块）、格子加 travel（时间旅行标记）、决策加 travelMark / cityTileCopy、事件加 travelMarkPlaced / travelMarkResolved；85：拆城与重建第二批——回合奖励板块 21~27、能力板块 25~31、书本行动 13~21、公共行动 3 个（rebuildBridge4 / rebuildSailing6 / rebuildCompetency6），决策加 bonusSwap / order / scienceThree（cityTileCopy 加 minus），拆城与船扩互斥、拆城强制带上过去与未来；86：占卜师（DIY）——格子加 seer（放在格上的派系学者，学者总数也数它）；87：女巫（DIY）——玩家加 stashed（升级时放在角色板上的建筑，不算规划板剩下的）
 
 // ---------- 基础 ----------
 
@@ -392,6 +392,12 @@ export interface HexState {
      * 放着时别人不能在这格改造、建造；放的人以后在这格建了建筑，板块拿走、学者回到他手上
      */
     chrono?: Seat;
+    /**
+     * 占卜师（DIY）放在这一格上的学者：哪位玩家的。放着时这一格不是他的原生地形，
+     * 新的一个大轮开始时直接变成他的原生地形；谁在这格建了工坊，学者回到放的人手上（自己建的）
+     * 或他的供应区（别人建的）。没有时不写这一项
+     */
+    seer?: Seat;
     /** 登记进来的派系放在这一格上的东西（extension.ts）。没有时不写这一项 */
     ext?: Record<string, Json>;
     /**
@@ -461,6 +467,12 @@ export interface PlayerState {
 
     /** 规划板上还没建出去的建筑；空出来的格子决定收入 */
     buildingsLeft: Record<BuildingType, number>;
+    /**
+     * 女巫（DIY）：升级时换下来、放在角色板上的建筑（每种各几座，不写就是没有）。
+     * 这些不算"规划板上剩下"的：不能再建出去，规划板上的格子照旧算空的（收入照算）。
+     * 角色板上攒到 4 座时由能力一次放回，见 packages/community/src/abilities/witchBoard.js
+     */
+    stashed?: Partial<Record<BuildingType, number>>;
 
     /** 宫殿板块。固定组合开局：升级宫殿时才选；轮抽开局：一开始就有，宫殿建好后才生效 */
     palaceTile: PalaceTileId | null;

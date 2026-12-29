@@ -8,6 +8,7 @@ import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { activePalace } from "./palace.js";
 import { CONVERSIONS } from "./convert.js";
+import { buildSpadeDiscount } from "./build.js";
 import { bridgeOptions } from "./bridge.js";
 import { factionOf, swapTowerOptions, upgradeWorkshopOptions } from "./faction.js";
 import { futuristSetups } from "./futurist.js";
@@ -257,7 +258,7 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         const h = state.hexes[hex];
         if (occupiedError(state, seat, hex) !== null) continue;
         const distance = terrainDistance(h.terrain, p.homeTerrain);
-        const buildDiscount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
+        const buildDiscount = buildSpadeDiscount(state, p, hex, true);
         const buildSpades = Math.max(0, distance - buildDiscount);
         const hasShip = shipNextTo(state, seat, hex) !== null;
         const pushWays = (spades: number, build: boolean) => {

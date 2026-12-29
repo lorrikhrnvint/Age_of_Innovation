@@ -257,6 +257,25 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })}
             </g>
 
+            {/* 第 6.2c 层：占卜师（DIY）放在格子上的学者。躺下的学者，颜色是占卜师的颜色；这格上还没有建筑、没有别的标记 */}
+            <g aria-hidden className="seer-tokens">
+                {land.map((h) => {
+                    const seat = state.hexes[h.id]?.seer;
+                    if (seat === undefined) return null;
+                    const c = hexCenter(h.row, h.col);
+                    // 学者贴图的中心在锚点上方 0.23 个图宽：先把中心摆到格子中心，再整体转 90 度躺下
+                    const w = 26 / 0.465;
+                    return (
+                        <g key={`${h.id}-seer`} className={justChanged.has(h.id) ? "piece-drop" : undefined}>
+                            <title>{`${name(seat)}的占卜师学者：新的大轮开始时这一格变成${name(seat)}的原生地形`}</title>
+                            <g transform={`rotate(90 ${c.x} ${c.y})`}>
+                                <Scholar color={color(seat)} x={c.x} y={c.y + 0.23 * w} h={26} />
+                            </g>
+                        </g>
+                    );
+                })}
+            </g>
+
             {/* 第 6.2b 层：时间旅行标记（拆城与重建扩展 35）。和上面那个板块用同一张圆片，只是没有学者，边上写谁放的 */}
             <g aria-hidden className="travel-tokens">
                 {land.map((h) => {

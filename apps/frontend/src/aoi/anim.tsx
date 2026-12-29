@@ -34,7 +34,7 @@ export function useChangedHexes(state: GameState): Set<HexId> {
             const sa = a.structure, sb = b.structure;
             const structureChanged = (sa === null) !== (sb === null)
                 || (sa !== null && sb !== null && (sa.type !== sb.type || sa.owner !== sb.owner || sa.annex !== sb.annex));
-            if (a.terrain !== b.terrain || structureChanged || a.chrono !== b.chrono || a.travel !== b.travel) out.add(id);
+            if (a.terrain !== b.terrain || structureChanged || a.chrono !== b.chrono || a.travel !== b.travel || a.seer !== b.seer) out.add(id);
         }
         return out.size > 6 ? new Set<HexId>() : out;
     }, [state]);

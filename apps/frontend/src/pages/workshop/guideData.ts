@@ -72,6 +72,7 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     scholarLevels: { what: "派一个学者，那门学科前进几级", shape: "base 是数字；ctx.discipline 哪门学科" },
     powerActionCost: { what: "能量行动花多少能量、得几分", shape: "base 是 { power, vp }；ctx.id 是哪个能量行动" },
     innovationCost: { what: "研发创新板块的费用", shape: "base 是 { books, coins }；ctx.space 是哪一格" },
+    buildSpadeDiscount: { what: "铲并建造工坊时要几把铲子，减免几把", shape: "base 是数字（已经减过宫殿板块那一层）；ctx.hex 哪一格、ctx.build 是不是要建工坊" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

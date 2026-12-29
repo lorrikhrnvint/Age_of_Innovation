@@ -6,7 +6,7 @@
 //  - 开局：摆放单 setup（setup.ts 的放置顺序）、setupDone（开局摆放结束时）
 //  - 流程：afterMove（move.ts，每一步做完）、roundStart（round.ts，每轮发收入之前）
 //  - 专属行动 actions / applyAction（指令 factionAction）、专属决策 choices / applyChoice（决策 faction）
-//  - 数字 modify：建筑能量值、组城、航行、升级路线、几种费用（见 Modifiers，一共 11 个）
+//  - 数字 modify：建筑能量值、组城、航行、升级路线、几种费用（见 Modifiers，一共 12 个）
 import type { FactionDef } from "./content/factions.js";
 import { checkFreeAction, checkMainAction, type Applied } from "./turn.js";
 import type {
@@ -69,6 +69,11 @@ export interface Modifiers {
     upgradeCost(base: ResourceBundle, ctx: { state: GameState; player: PlayerState; hex: HexId; to: BuildingType }): ResourceBundle;
     /** 升航行轨、改造轨的费用 */
     trackCost(base: ResourceBundle, ctx: { player: PlayerState; track: "sailing" | "terraforming" }): ResourceBundle;
+    /**
+     * 铲并建造工坊时要几把铲子：减免几把（水行族：连着这一格的每座自己的桥减 1 把）。
+     * 宫殿板块（边D）那一层减免先算，这里拿到的 base 是减过一轮的数
+     */
+    buildSpadeDiscount(base: number, ctx: { state: GameState; player: PlayerState; hex: HexId; build: boolean }): number;
     /** 派一个学者前进几级 */
     scholarLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; space: number | "return" }): number;
     /** 能量行动花多少能量、得几分 */

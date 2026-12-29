@@ -65,6 +65,12 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
                 <span className="muted">　相邻 {near.join(" ")}</span>
             </p>
 
+            {h.seer !== undefined && (
+                <p className="hexpanel-line muted">
+                    {name(h.seer)}的占卜师学者躺在这里（新的大轮开始时这一格变成{name(h.seer)}的原生地形；谁在这格建建筑——中立也算——或者放时间旅行板块 / 标记，学者就回到{name(h.seer)}的供应区）
+                </p>
+            )}
+
             {/* 改造预览：从现在的地形开始，每多一铲变成什么，一直到正在查看的这位玩家的家园地形 */}
             {h.structure === null && (h.chrono === undefined || h.chrono === viewed) && p !== undefined && h.terrain !== p.homeTerrain && (
                 <div className="steps" aria-label={`改造成${name(viewed)}的家园地形`}>
