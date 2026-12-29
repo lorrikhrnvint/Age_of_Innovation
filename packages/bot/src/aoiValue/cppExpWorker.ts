@@ -13,7 +13,7 @@ import {
     EXPANSION_BOOK_ACTION_IDS, EXPANSION_BONUS_TILE_IDS, EXPANSION_COMPETENCY_IDS,
     EXPANSION_FACTION_IDS, EXPANSION_INNOVATION_IDS, EXPANSION_PALACE_TILE_IDS,
     FACTION_IDS, INNOVATION_IDS, MAPS, PALACE_TILE_IDS,
-    expansionOf, validateMove,
+    expansionOf, shipsOf, validateMove,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type Decision,
     type Discipline, type FinalRoundScoreId, type GameState, type HexId, type InnovationId,
     type LibellasTileId, type Move, type OfficialFactionId, type PalaceTileId, type PowerActionId,
@@ -126,8 +126,8 @@ export function isCppExpWorkerSupported(state: GameState): boolean {
     if (opts.playerCount !== 4) return false;
     if (state.players.length !== 0 && state.players.length !== 4) return false;
     if (opts.mapId !== "aoi-base") return false;
-    if (opts.ships === true) return false;
-    if (opts.diyBalance === true || opts.diyTiles === true || opts.diyPyc === true) return false;
+    if (shipsOf(state)) return false;
+    if (opts.diyBalance === true || opts.diyTiles === true || (opts.diyFactions !== undefined && Object.keys(opts.diyFactions).length > 0)) return false;
     if (opts.secondFinalScore === true) return false;
     if (opts.customFactions && opts.customFactions.length > 0) return false;
     if (opts.communityFactions && opts.communityFactions.length > 0) return false;
@@ -432,7 +432,10 @@ export function serializeFastStateInts(state: GameState): number[] | null {
 
     for (const d of DISCIPLINES) {
         const sp = state.board.scholarSpaces[d];
-        for (let i = 0; i < 4; i++) out.push(sp[i] ?? -1);
+        for (let i = 0; i < 4; i++) {
+            const v = sp[i];
+            out.push(v === null || v === undefined ? -1 : v === "neutral" ? 99 : v);
+        }
     }
     for (const d of DISCIPLINES) out.push(state.board.level12[d] ?? -1);
     for (let r = 0; r < 6; r++) out.push(ROUND_SCORE_MAP.get(state.board.roundScores[r]) ?? 0);
@@ -561,13 +564,14 @@ export function serializeFastStateInts(state: GameState): number[] | null {
     // Turn
     const trn = state.turn;
     if (trn) {
-        const built = trn.built ?? [];
-        if (built.length > 12) return null;
-        out.push(1, trn.seat, trn.mainActionDone ? 1 : 0, trn.unlockUsed ? 1 : 0, built.length);
-        for (const b of built) {
-            const hi = LAND_INDEX.get(b.hex);
+        const builtHexes = trn.builtHexes ?? [];
+        const builtBridges = trn.builtBridges ?? [];
+        if (builtHexes.length > 12) return null;
+        out.push(1, trn.seat, trn.mainActionDone ? 1 : 0, trn.unlockUsed ? 1 : 0, builtHexes.length);
+        for (let i = 0; i < builtHexes.length; i++) {
+            const hi = LAND_INDEX.get(builtHexes[i]);
             if (hi === undefined) return null;
-            out.push(hi, b.bridges !== undefined ? b.bridges : 255);
+            out.push(hi, builtBridges[i] !== undefined ? builtBridges[i] : 255);
         }
     } else {
         out.push(0, 0, 0, 0, 0);
@@ -613,7 +617,7 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         if (d.pack) {
             packPart = d.pack.part === "spades" ? 1 : d.pack.part === "bridges" ? 2 : 3;
             if (d.pack.started) dflags |= 1 << 6;
-            groupId = allocGroup(`pack:${d.pack.setId}`);
+            groupId = allocGroup(`pack:${d.pack.set}`);
         } else if (d.id.startsWith("city-")) {
             groupId = 60000 + d.seat;
         } else {
