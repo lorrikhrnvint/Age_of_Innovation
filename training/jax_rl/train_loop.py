@@ -337,6 +337,10 @@ def run_selfplay_rl_loop(
     cold_start_path: Optional[str] = None,
     force_numpy: bool = False,
     resume: bool = False,
+    res_gate_base_override: float = -1.0,
+    res_scale_exp_override: float = -1.0,
+    base_anchor_weight_override: float = -1.0,
+    search_mode_override: str = "",
 ) -> Dict[str, Any]:
     """执行 Stage 1 (Gumbel64) 或 Stage 2 (Gumbel128/256 + 双门禁晋升) 自对弈强化学习主循环。
 
@@ -344,13 +348,31 @@ def run_selfplay_rl_loop(
     则从 latest.bin 与日志最后一轮的下一轮继续，保留已有 champion.bin（经验池重新积累）。
     """
     os.makedirs(out_dir, exist_ok=True)
-    search_mode = "gumbel64" if stage == 1 else "gumbel128"
-    res_gate_base = 0.0 if stage == 1 else 0.05
+    search_mode = search_mode_override if search_mode_override else ("gumbel64" if stage == 1 else "gumbel128")
+    res_gate_base = (
+        float(res_gate_base_override)
+        if res_gate_base_override >= 0.0
+        else (0.0 if stage == 1 else 0.05)
+    )
+    base_anchor_weight = (
+        float(base_anchor_weight_override)
+        if base_anchor_weight_override >= 0.0
+        else (0.50 if res_gate_base <= 0.05 else 0.05)
+    )
 
     params, base_meta = load_checkpoint_aoiw(init_ckpt_path)
     init_anchor = {k: v.copy() for k, v in params.items()}
     base_gen = int(base_meta.get("generation", 1))
-    res_scale_exp = float(base_meta.get("resScaleExp", 0.35 if stage == 1 else 0.55))
+    res_scale_exp = (
+        float(res_scale_exp_override)
+        if res_scale_exp_override >= 0.0
+        else float(base_meta.get("resScaleExp", 0.35 if stage == 1 else 0.55))
+    )
+    print(
+        f"[Stage {stage}] mode={search_mode} resGateBase={res_gate_base:.2f} "
+        f"resScaleExp={res_scale_exp:.2f} baseAnchorW={base_anchor_weight:.2f} expRatio={expansion_ratio:.2f}",
+        flush=True,
+    )
 
     champion_path = os.path.join(out_dir, "champion.bin")
     latest_path = os.path.join(out_dir, "latest.bin")
@@ -365,7 +387,8 @@ def run_selfplay_rl_loop(
         start_it = (int(log_rows[-1]["iter"]) + 1) if log_rows else 1
         params, latest_meta = load_checkpoint_aoiw(latest_path)
         base_gen = int(latest_meta.get("generation", base_gen + start_it - 1)) - (start_it - 1)
-        res_scale_exp = float(latest_meta.get("resScaleExp", res_scale_exp))
+        if res_scale_exp_override < 0.0:
+            res_scale_exp = float(latest_meta.get("resScaleExp", res_scale_exp))
         print(f"[Stage {stage}] Resuming from iter {start_it} (latest={latest_path}, champion kept)", flush=True)
         if start_it > iterations:
             print(f"[Stage {stage}] Already completed {start_it - 1}/{iterations} iterations, nothing to do.", flush=True)
@@ -394,6 +417,7 @@ def run_selfplay_rl_loop(
             use_bfloat16=True,
             res_gate_base=res_gate_base,
             res_scale_exp=res_scale_exp,
+            base_anchor_weight=base_anchor_weight,
         )
         if use_jax
         else None
@@ -443,6 +467,7 @@ def run_selfplay_rl_loop(
                     replay.store["val_ms"][iv],
                     res_gate_base=res_gate_base,
                     res_scale_exp=res_scale_exp,
+                    base_anchor_weight=base_anchor_weight,
                 )
                 step_l = v_m["val_total"]
                 if sz["pri"] > 0:
@@ -512,12 +537,14 @@ def run_selfplay_rl_loop(
         # 双门禁评测（基础防遗忘门禁 + 扩展主战场晋升门禁）
         if it % eval_every == 0 or it == iterations:
             t_ev = time.time()
+            # 放开 res_gate_base (>0.05) 时，Gate 1 严格以纯 one_turn 检验基础局零遗忘且同步提分！
+            base_eval_mode = "one_turn" if (stage == 1 or res_gate_base > 0.05) else search_mode
             base_recs = run_arena_cpp(
                 iter_ckpt,
                 base_nn_path,
                 num_seeds=eval_seeds,
                 expansion=False,
-                candidate_mode="one_turn" if stage == 1 else search_mode,
+                candidate_mode=base_eval_mode,
                 candidate_legacy=False,
                 baseline_mode="one_turn",
                 baseline_legacy=True,
@@ -556,6 +583,7 @@ def run_selfplay_rl_loop(
                     generation=gen_now,
                     res_gate_base=res_gate_base,
                     res_scale_exp=res_scale_exp,
+                    base_anchor_weight=base_anchor_weight,
                 )
 
             row_info.update(
@@ -600,6 +628,10 @@ def main() -> None:
     parser.add_argument("--threads", type=int, default=0)
     parser.add_argument("--force-numpy", action="store_true")
     parser.add_argument("--resume", action="store_true", help="Stage 1/2: continue from out_dir/latest.bin + train log")
+    parser.add_argument("--res-gate-base", type=float, default=-1.0, help="Override base residual gate (e.g. 0.30 for V2 base+exp Q_root distillation)")
+    parser.add_argument("--res-scale-exp", type=float, default=-1.0, help="Override expansion residual scale (default: inherit from init ckpt)")
+    parser.add_argument("--base-anchor-weight", type=float, default=-1.0, help="Override L_BaseAnchor weight (auto 0.05 when res-gate-base > 0.05)")
+    parser.add_argument("--search-mode", type=str, default="", choices=["", "gumbel32", "gumbel64", "gumbel128", "gumbel256"], help="Override self-play search mode")
     args = parser.parse_args()
 
     if args.stage == 0:
@@ -628,9 +660,13 @@ def main() -> None:
             expansion_ratio=args.expansion_ratio,
             lr=lr,
             num_threads=args.threads,
-            cold_start_path=args.cold_start,
+            cold_start_path=args.cold_start if args.cold_start else None,
             force_numpy=args.force_numpy,
             resume=args.resume,
+            res_gate_base_override=args.res_gate_base,
+            res_scale_exp_override=args.res_scale_exp,
+            base_anchor_weight_override=args.base_anchor_weight,
+            search_mode_override=args.search_mode,
         )
 
 

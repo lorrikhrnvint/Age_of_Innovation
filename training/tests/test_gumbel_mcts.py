@@ -110,6 +110,22 @@ class TestGumbelMctsAndTraining(unittest.TestCase):
         np.testing.assert_array_equal(params["td50.fc0.weight"], before_td50_w0)
         np.testing.assert_array_equal(params["td52.fc2.weight"], before_td52_w2)
 
+        # 验证解锁 res_gate_base=0.30 + base_anchor_weight=0.05 时，纯基础局样本能为残差塔产生有效梯度并降低 loss
+        vm_base = vm.copy()
+        vm_base[:, 2] = 0.0  # 全部设为纯基础局 (is_exp == 0)
+        m_b0, g_b0 = np_value_loss_and_grads(
+            params, vf, vm_base, vbd, vms, res_gate_base=0.30, res_scale_exp=0.35, base_anchor_weight=0.05
+        )
+        self.assertGreater(float(np.linalg.norm(g_b0["res.fc0.weight"])), 0.0)
+        params_b = {k: v.copy() for k, v in params.items()}
+        opt_b = NumpyAdamW(get_trainable_keys(params_b), lr=3e-3)
+        opt_b.step(params_b, g_b0)
+        m_b1, _ = np_value_loss_and_grads(
+            params_b, vf, vm_base, vbd, vms, res_gate_base=0.30, res_scale_exp=0.35, base_anchor_weight=0.05
+        )
+        self.assertLess(m_b1["val_total"], m_b0["val_total"])
+        np.testing.assert_array_equal(params_b["td50.fc0.weight"], before_td50_w0)
+
         # AOIW v1 保存后 C++ NeuralModel 可正常加载推理
         with tempfile.TemporaryDirectory() as tmpdir:
             ckpt = os.path.join(tmpdir, "step1.bin")
@@ -119,7 +135,7 @@ class TestGumbelMctsAndTraining(unittest.TestCase):
                 self.assertTrue(np.isfinite(val))
 
     def test_cross_round_gumbel_mcts_and_unlock_plans(self) -> None:
-        """验证 Gumbel64 跨轮次穿透 (max_search_round_span >= 1)、策略分布归一化以及 unlockPlans 解锁消耗对比。"""
+        """验证 Gumbel64 跨轮次穿透 (max_search_round_span >= 1)、Q_root 混合目标、策略分布归一化以及 unlockPlans 解锁消耗对比。"""
         batch, sp_recs = run_selfplay_cpp(
             self.init_bin,
             num_games=6,
@@ -133,6 +149,15 @@ class TestGumbelMctsAndTraining(unittest.TestCase):
         self.assertEqual(len(sp_recs), 24)
         self.assertGreater(batch["val_feat"].shape[0], 100)
         self.assertGreater(batch["pri_feat"].shape[0], 50)
+
+        # 验证 Q_root 价值蒸馏混合目标：val_meta[:, 4] 有限、尺度合理，且在 Gumbel64 下明显区别于纯终局分 val_meta[:, 5]
+        val_meta = batch["val_meta"]
+        td_qroot = val_meta[:, 4]
+        final_tot = val_meta[:, 5]
+        self.assertTrue(np.all(np.isfinite(td_qroot)))
+        self.assertTrue(np.all((td_qroot > -50.0) & (td_qroot < 400.0)))
+        diff_ratio = float(np.mean(np.abs(td_qroot - final_tot) > 1e-2))
+        self.assertGreater(diff_ratio, 0.50, "Gumbel64 self-play must blend Q_root into TD value targets")
 
         # 验证跨轮次 MCTS 穿透了 Pass -> ScienceBonus -> Income -> R+1 行动阶段
         max_span = int(np.max(sp_recs["max_search_round_span"]))

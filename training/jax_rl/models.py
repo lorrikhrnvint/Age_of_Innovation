@@ -578,12 +578,14 @@ class JaxFusedTrainer:
         use_bfloat16: bool = True,
         res_gate_base: float = 0.0,
         res_scale_exp: float = 1.0,
+        base_anchor_weight: float = 0.50,
     ):
         if not HAS_JAX:
             raise RuntimeError("JAX is not installed in this Python environment")
         self.compute_dtype = jnp.bfloat16 if use_bfloat16 else jnp.float32
         self.res_gate_base = float(res_gate_base)
         self.res_scale_exp = float(res_scale_exp)
+        self.base_anchor_weight = float(base_anchor_weight)
         self.lr = float(lr)
         self.weight_decay = float(weight_decay)
 
@@ -728,7 +730,7 @@ class JaxFusedTrainer:
         aux_out = h1_f32 @ tp["aux.head.weight"].T + tp["aux.head.bias"]
         l_bd = self._huber_jax(aux_out[:, :5], vbd, 0.5, sw)
         l_ms = self._huber_jax(aux_out[:, 5:], vms, 0.5, sw)
-        return l_td + 0.50 * l_anchor + 0.20 * l_bd + 0.20 * l_ms
+        return l_td + self.base_anchor_weight * l_anchor + 0.20 * l_bd + 0.20 * l_ms
 
     def _setup_anchor_l2_jax(self, tp: Any) -> Any:
         pen = jnp.asarray(0.0, dtype=jnp.float32)

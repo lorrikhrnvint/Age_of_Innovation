@@ -917,6 +917,8 @@ struct RootGumbelResult {
     float improved_probs[8] = {};
     int num_top = 0;
     uint8_t max_round_span = 0;
+    bool has_root_q = false;
+    float root_q_4[MAX_PLAYERS] = {};
 };
 
 RootGumbelResult run_gumbel_root_search(
@@ -966,6 +968,8 @@ RootGumbelResult run_gumbel_root_search(
     if (K == 1) {
         res.chosen_cand_idx = rank[0];
         res.improved_probs[0] = 1.0f;
+        res.has_root_q = true;
+        for (int p = 0; p < MAX_PLAYERS; ++p) res.root_q_4[p] = cands[rank[0]].scores_4[p];
         return res;
     }
 
@@ -1154,6 +1158,12 @@ RootGumbelResult run_gumbel_root_search(
         if (arms[k].visits > max_n) max_n = arms[k].visits;
     }
     res.chosen_cand_idx = arms[winner_k].cand_idx;
+    if (arms[winner_k].visits > 0) {
+        res.has_root_q = true;
+        for (int p = 0; p < MAX_PLAYERS; ++p) {
+            res.root_q_4[p] = arms[winner_k].value_sum[p] / static_cast<float>(arms[winner_k].visits);
+        }
+    }
 
     float q_span = std::max(2.0f, q_max - q_min);
     float sigma_coef = (cfg.c_visit + static_cast<float>(max_n)) * cfg.c_scale * 0.08f;
@@ -1430,9 +1440,11 @@ int run_selfplay_games(
     out_buf.num_place = 0;
 
     struct SnapEntry {
-        uint8_t round;
-        bool is_round_start;
-        FastState state;
+        uint8_t round = 0;
+        bool is_round_start = false;
+        FastState state{};
+        bool has_q_root = false;
+        float q_root_4[MAX_PLAYERS] = {};
     };
     struct PriSample {
         int valid_k;
@@ -1536,6 +1548,25 @@ int run_selfplay_games(
                         RootGumbelResult gr = run_gumbel_root_search(st, seat, cands, model, cfg, n_sims, prng);
                         if (gr.max_round_span > max_span[seat]) max_span[seat] = gr.max_round_span;
 
+                        // 记录根节点 4 人 Gumbel Q_root 搜索价值，供后续 TD(λ) + Q_root 联合蒸馏训练
+                        if (gr.has_root_q) {
+                            if (!snaps.empty() && snaps.back().state.phase == PHASE_ACTIONS
+                                && snaps.back().state.round == st.round
+                                && snaps.back().state.turn.active && snaps.back().state.turn.seat == seat
+                                && !snaps.back().has_q_root) {
+                                snaps.back().has_q_root = true;
+                                std::memcpy(snaps.back().q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
+                            } else {
+                                SnapEntry qse{};
+                                qse.round = st.round;
+                                qse.is_round_start = false;
+                                qse.state = st;
+                                qse.has_q_root = true;
+                                std::memcpy(qse.q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
+                                snaps.push_back(qse);
+                            }
+                        }
+
                         PriSample ps{};
                         ps.valid_k = gr.num_top;
                         for (int k = 0; k < gr.num_top; ++k) {
@@ -1618,13 +1649,29 @@ int run_selfplay_games(
                 float g_next = final_tot;
                 constexpr float LAMBDA = 0.85f;
 
+                auto safe_q_root = [&](const SnapEntry* sn, float cur_vp_val, float fallback_val) -> float {
+                    if (!sn || !sn->has_q_root) return fallback_val;
+                    float qv = sn->q_root_4[s_i];
+                    if (!std::isfinite(qv)) return fallback_val;
+                    float lo = cur_vp_val - 25.0f;
+                    float hi = cur_vp_val + 240.0f;
+                    return std::max(lo, std::min(hi, qv));
+                };
+
                 for (int t = static_cast<int>(s_list.size()) - 1; t >= 0; --t) {
                     const auto& cur_it = s_list[t];
-                    float v_boot = (t + 1 < static_cast<int>(s_list.size())) ? s_list[t + 1].v_net : final_tot;
+                    float v_boot = (t + 1 < static_cast<int>(s_list.size()))
+                        ? safe_q_root(s_list[t + 1].sn, s_list[t + 1].vp, s_list[t + 1].v_net)
+                        : final_tot;
                     float g_now = (t + 1 == static_cast<int>(s_list.size()))
                         ? final_tot
                         : ((1.0f - LAMBDA) * v_boot + LAMBDA * g_next);
                     g_next = g_now;
+
+                    // Gumbel Q_root 价值蒸馏：有根节点搜索价值时按 50% Q_root + 50% TD(λ) 混合，大幅降低方差
+                    float val_target = cur_it.sn->has_q_root
+                        ? (0.50f * safe_q_root(cur_it.sn, cur_it.vp, g_now) + 0.50f * g_now)
+                        : g_now;
 
                     LocalValRow row{};
                     std::memcpy(row.feat, cur_it.feat, sizeof(float) * 512);
@@ -1633,7 +1680,7 @@ int run_selfplay_games(
                     row.meta[1] = cur_it.vp;
                     row.meta[2] = is_exp ? 1.0f : 0.0f;
                     row.meta[3] = w;
-                    row.meta[4] = g_now;
+                    row.meta[4] = val_target;
                     row.meta[5] = final_tot;
 
                     row.bd[0] = (static_cast<float>(fb.game) - cur_it.vp) / 20.0f;
