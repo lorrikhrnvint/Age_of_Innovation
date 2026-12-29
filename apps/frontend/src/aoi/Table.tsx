@@ -479,7 +479,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     const players = (
         <PlayerList
-            state={state}
+            state={real}
             name={name}
             me={me}
             meLabel={meLabel ?? (send ? "操作中" : "你")}

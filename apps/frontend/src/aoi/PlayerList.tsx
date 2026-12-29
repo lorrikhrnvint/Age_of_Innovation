@@ -100,8 +100,16 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
         elapsedMs: number;
         runningSince: number | null;
         prevSeat: Seat | null;
-        prevDecisionId: string | null;
-    }>({ turnId, elapsedMs: 0, runningSince: liveClock && activeSeat !== null && turnId !== null && activeSeat === turnSeat ? Date.now() : null, prevSeat: activeSeat, prevDecisionId: state.pending[0]?.id ?? null });
+        prevPhase: GameState["phase"] | null;
+        prevRound: number;
+    }>({
+        turnId,
+        elapsedMs: 0,
+        runningSince: liveClock && activeSeat !== null && turnId !== null && activeSeat === turnSeat ? Date.now() : null,
+        prevSeat: activeSeat,
+        prevPhase: state.phase,
+        prevRound: state.round,
+    });
 
     useEffect(() => {
         const now = Date.now();
@@ -111,7 +119,8 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
             ref.elapsedMs = 0;
             ref.runningSince = null;
             ref.prevSeat = null;
-            ref.prevDecisionId = null;
+            ref.prevPhase = null;
+            ref.prevRound = -1;
             setFallbackStart(0);
             return;
         }
@@ -126,21 +135,23 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
             ref.elapsedMs = 0;
         }
         const isOwnActionTurn = turnId !== null && activeSeat === turnSeat;
-        const decisionId = state.pending[0]?.id ?? null;
         if (isOwnActionTurn) {
             ref.runningSince = now;
             ref.prevSeat = activeSeat;
-            ref.prevDecisionId = decisionId;
+            ref.prevPhase = state.phase;
+            ref.prevRound = state.round;
             setFallbackStart(now - ref.elapsedMs);
             return;
         }
-        // 非行动回合（开局、收入或他人蹭魔力豆等独立决策）：仅在换人或新决策时重新计时
-        if (ref.prevSeat !== activeSeat || ref.prevDecisionId !== decisionId || fallbackStart === 0) {
+        // 非行动回合（开局、收入、轮末或他人蹭魔力豆等）：仅在换人、换阶段或换轮次时重新计时，
+        // 同一玩家在多个待决策之间切换或连续结算不重置计时
+        if (ref.prevSeat !== activeSeat || ref.prevPhase !== state.phase || ref.prevRound !== state.round || fallbackStart === 0) {
             ref.prevSeat = activeSeat;
-            ref.prevDecisionId = decisionId;
+            ref.prevPhase = state.phase;
+            ref.prevRound = state.round;
             setFallbackStart(now);
         }
-    }, [liveClock, activeSeat, turnSeat, turnId, state.phase, state.pending[0]?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [liveClock, activeSeat, turnSeat, turnId, state.phase, state.round]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 从对局日志统计每位玩家截至当前已累计的思考时间（秒），悬停计时器时展示
     const cumulativeThinkSec = useMemo(() => {

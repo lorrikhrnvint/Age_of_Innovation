@@ -602,8 +602,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private timeoutTimer: Delayed | null = null;
     /** 当前回合的序号：每次进入新回合或新阶段自增；同回合内多步操作、撤销或他人吸能中断后返回均不变 */
     private turnSeq = 0;
-    /** 当前行动回合的累计计时（用于撤销不重置计时、以及他人吸能期间暂停而不计入行动玩家时长） */
-    private activeTurnClock: { seq: number; seat: Seat; elapsedMs: number; runningSince: number | null } | null = null;
+    /** 当前行动回合或同座位连续决策的累计计时（用于撤销/切换并列决策不重置计时、以及他人吸能期间暂停而不计入行动玩家时长） */
+    private activeTurnClock: { seq: number; seat: Seat; phase: GameState["phase"]; round: number; elapsedMs: number; runningSince: number | null } | null = null;
     /** 被房主指派由 AI 接替的真人座位：seat → AI 类型、接替模式与生效范围 */
     private takeovers = new Map<Seat, { kind: BotKind; mode: "turn" | "continuous"; scope: "decision" | "turn"; round: number }>();
     /** 玩家自己开启的本局持久化自动托管：seat → AI 类型（同步保存到 SQLite，掉线/重启恢复后继续生效） */
@@ -1835,7 +1835,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);
-        if (events.some((e) => e.type === "turn" || e.type === "phase") || state.phase !== "actions" || state.turn === null) {
+        const prevActiveSeat = game.phase === "ended" ? null : (game.pending[0]?.seat ?? game.turn?.seat ?? null);
+        const nextActiveSeat = state.phase === "ended" ? null : (state.pending[0]?.seat ?? state.turn?.seat ?? null);
+        const turnOrPhaseChanged = events.some((e) => e.type === "turn" || e.type === "phase");
+        const nonActionActorChanged = (state.phase !== "actions" || state.turn === null)
+            && (nextActiveSeat !== prevActiveSeat || state.phase !== game.phase || state.round !== game.round);
+        if (turnOrPhaseChanged || nonActionActorChanged) {
             this.resetTurnClock();
         }
         this.cleanupCompletedTakeovers(seat, move);
@@ -2074,12 +2079,20 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const seat = this.state.activeSeat;
         if (seat < 0 || this.isBotSeat(seat) || this.takeovers.has(seat) || this.autoPlays.has(seat)) return;
 
-        // 行动阶段轮到当前回合玩家自己操作时，沿用本回合累计耗时（撤回不重置，他人吸能期间暂停不累加）
+        // 行动阶段轮到当前回合玩家自己操作，或非行动阶段同一玩家连续结算多个待决策时，沿用累计耗时
+        // （撤回不重置，并列决策间切换/连续结算不重置，他人吸能期间暂停不累加且不覆盖回合玩家时钟）
         const isOwnActionTurn = this.game.phase === "actions" && this.game.turn !== null && this.game.turn.seat === seat;
+        const isNonActionDecision = this.game.phase !== "actions" || this.game.turn === null;
         let elapsedMs = 0;
-        if (isOwnActionTurn) {
-            if (this.activeTurnClock === null || this.activeTurnClock.seq !== this.turnSeq || this.activeTurnClock.seat !== seat) {
-                this.activeTurnClock = { seq: this.turnSeq, seat, elapsedMs: 0, runningSince: now };
+        if (isOwnActionTurn || isNonActionDecision) {
+            if (
+                this.activeTurnClock === null
+                || this.activeTurnClock.seq !== this.turnSeq
+                || this.activeTurnClock.seat !== seat
+                || this.activeTurnClock.phase !== this.game.phase
+                || this.activeTurnClock.round !== this.game.round
+            ) {
+                this.activeTurnClock = { seq: this.turnSeq, seat, phase: this.game.phase, round: this.game.round, elapsedMs: 0, runningSince: now };
             } else {
                 this.activeTurnClock.runningSince = now;
                 elapsedMs = this.activeTurnClock.elapsedMs;
