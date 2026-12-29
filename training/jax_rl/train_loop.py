@@ -583,7 +583,7 @@ def run_selfplay_rl_loop(
                     generation=gen_now,
                     res_gate_base=res_gate_base,
                     res_scale_exp=res_scale_exp,
-                    base_anchor_weight=base_anchor_weight,
+                    extra_meta={"baseAnchorWeight": base_anchor_weight},
                 )
 
             row_info.update(
