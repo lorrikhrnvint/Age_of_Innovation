@@ -6,12 +6,12 @@
 //   POST   /api/games/:code/abandon     弃局：只有一个真人的局是这个人；多人局是房主
 //   DELETE /api/games/:code             真删：只有一个真人的局，这个人能删；多人局只有管理员能删。房间开着时不能删
 //   POST   /api/account/claim-seats     凭浏览器里记着的座位令牌认领老对局：{ seats: [{ code, seatToken }] }
-//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。不让旁观的局只有管理员和座位上的人自己看得到
+//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。所有进行中的对局都会返回，不让旁观的通过 allowSpectate=false 标记
 //
 // 都要登录。管理员看所有对局走 admin.ts（/api/admin/…）。
 import express, { type Application, type Response } from "express";
 import type { Seat } from "@aoi/engine/aoi";
-import { gameDetail, listGames, type AdminGameSummary } from "./admin.js";
+import { evictGameOutcome, gameDetail, gameSummary, listGamesByCodes, type AdminGameSummary } from "./admin.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
 import { abandonWaitingRoom, isLive, lobbyGames, lobbyWaitingRooms, myWaitingRooms, type LobbyGame, type LobbyWaitingRoom, type MyWaitingRoom, type WaitingRoomSetup } from "./rooms/GameRoom.js";
@@ -69,17 +69,17 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
     const json = express.json({ limit: "16kb" });
     const auth = [siteGuard(guard), requireAccount(accounts)];
     const me = (res: Response) => res.locals.account as Account;
-    /** 找到这一局（列表里的概要）；没有回 404 */
-    const find = async (code: string) => (await listGames()).games.find((g) => g.code === code) ?? null;
+    /** 找到这一局（单局精准读取，不扫描全服对局）；没有回 null */
+    const find = (code: string) => gameSummary(code, accounts);
 
     api.get("/api/games/mine", ...auth, async (_req, res) => {
         const who = me(res);
         const hidden = new Map(store.gamesOf(who.id).map((p) => [p.code, p.hidden]));
         const games: MyGame[] = [];
-        for (const g of (await listGames()).games) {
-            if (!hidden.has(g.code)) continue;
+        for (const g of await listGamesByCodes([...hidden.keys()], accounts)) {
             const r = rights(g, who);
-            games.push({ ...g, mySeat: r.mine!.seat, hidden: hidden.get(g.code)!, live: r.live, humans: r.humans, canAbandon: r.canAbandon, canDelete: r.canDelete });
+            if (r.mine === undefined) continue;
+            games.push({ ...g, mySeat: r.mine.seat, hidden: hidden.get(g.code)!, live: r.live, humans: r.humans, canAbandon: r.canAbandon, canDelete: r.canDelete });
         }
         const body: MyGameList = { games, waiting: myWaitingRooms(who.id) };
         res.json(body);
@@ -105,10 +105,9 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
 
     api.post("/api/games/abandon-solo-ai", ...auth, async (_req, res) => {
         const who = me(res);
-        const myCodes = new Set(store.gamesOf(who.id).map((p) => p.code));
+        const myCodes = store.gamesOf(who.id).map((p) => p.code);
         const codes: string[] = [];
-        for (const g of (await listGames()).games) {
-            if (!myCodes.has(g.code)) continue;
+        for (const g of await listGamesByCodes(myCodes, accounts)) {
             if (g.outcome.status !== "playing" || g.abandonedAt !== null) continue;
             const humanSeats = g.seats.filter((s) => s.bot !== true);
             const hasBot = g.seats.some((s) => s.bot === true);
@@ -155,6 +154,7 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         if (r.live) return fail(res, 409, "房间还开着：等大家都离开以后再删");
         if (!r.canDelete) return fail(res, 403, r.humans > 1 ? "多人局不能自己删：可以弃局、隐藏；真要删找管理员" : "你不在这一局里");
         store.deleteGame(code);
+        evictGameOutcome(code);
         console.log(`${me(res).nickname} 删了对局 ${code}`);
         res.json({ ok: true });
     });

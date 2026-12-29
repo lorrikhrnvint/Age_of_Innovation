@@ -116,12 +116,15 @@
 .home-other-wide { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; }
 .home-console .ui-notice { margin: 0 0 16px; }
 
-/* ---------- 标题下面的测试群：白底二维码（扫码要留白边），右边群名、群号 ---------- */
+/* ---------- 标题下面的交流群：QQ 群 & 微信群白底二维码（扫码要留白边），右边群号与说明 ---------- */
 .home-qq {
-    display: flex; align-items: center; gap: 16px; margin-top: 28px; padding-top: 22px; max-width: 560px;
+    display: flex; align-items: center; gap: 16px; margin-top: 28px; padding-top: 22px; max-width: 600px;
     border-top: 1px solid rgba(184, 135, 90, .35);
 }
-.home-qq img { flex: none; width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #FFFFFF; }
+.home-qq-qrs { display: flex; align-items: flex-start; gap: 10px; flex: none; }
+.home-qr-card { margin: 0; display: grid; gap: 5px; justify-items: center; }
+.home-qr-card img { flex: none; width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #FFFFFF; object-fit: contain; }
+.home-qr-card figcaption { font-size: 11.5px; line-height: 1.2; color: var(--text-2); }
 .home-qq-info { min-width: 0; display: grid; gap: 6px; }
 .home-qq-title { font-size: 15px; font-weight: 600; color: var(--paper); }
 .home-qq-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-2); }
@@ -250,6 +253,7 @@
 .home-rows .home-live-info > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 .home-live-info small { font-size: 12px; color: var(--text-3); }
 .home-rows .home-live-locked { color: #F5C451; }
+.home-btn-locked:disabled { color: #F5C451; border-color: rgba(245, 196, 81, .35); opacity: .8; }
 
 
 /* ---------- 中屏 / 窄屏：单列 ---------- */
@@ -279,9 +283,9 @@
 @media (max-width: 520px) {
     .home-console { padding: 20px 16px; }
     .home-title { font-size: min(60px, 14vw); }
-    /* 手机上扫不了自己屏幕上的码：不放二维码，换成"打开 QQ 加群" */
-    .home-qq { margin-top: 20px; padding-top: 16px; }
-    .home-qq img { display: none; }
+    /* 窄屏下二维码与文案折行排布，保留二维码便于长按/截图扫码，同时显示"打开 QQ 加群" */
+    .home-qq { flex-wrap: wrap; gap: 14px; margin-top: 20px; padding-top: 16px; }
+    .home-qr-card img { width: 88px; height: 88px; }
     .home-qq-link { display: inline-flex; }
     .home-github { margin-top: 14px; padding: 12px 0; }
 }

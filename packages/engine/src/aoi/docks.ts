@@ -97,20 +97,36 @@ export function validateDock(state: GameState, seat: Seat, hex: HexId): RuleErro
 export function applyDock(state: GameState, seat: Seat, hex: HexId): Applied {
     const placed = placeDock(state, seat, hex);
     const d = state.pending[0];
-    // 船扩创新板块 25 贸易船队：码头放好后，接着让那 2 艘新帆船下水
-    if (d.kind !== "dock" || d.thenShips === undefined) return placed;
+    const v87 = (state.contractVersion ?? CONTRACT_VERSION) >= 87;
+    const allRivers = dockRiverHexes(placed.state, seat);
+    // 87 版起：放好新码头后，顺手刷新队列里该玩家已有的 shipPlace 选项，使新码头与所有旧码头旁的河格均可选
+    let nextPending = v87 && allRivers.length > 0
+        ? placed.state.pending.map((x) => (x.seat === seat && x.kind === "shipPlace" ? { ...x, options: allRivers } : x))
+        : placed.state.pending;
+    // 船扩创新板块 25 贸易船队 / 首次放码头时的箱子码头船：码头放好后，接着让新帆船下水
+    if (d.kind !== "dock" || d.thenShips === undefined) {
+        return nextPending === placed.state.pending
+            ? placed
+            : { state: { ...placed.state, pending: nextPending }, events: placed.events };
+    }
     const geo = geometryOf(placed.state);
-    const rivers = around(geo, hex).filter((n) => geo.byId[n]?.river === true);
-    if (rivers.length === 0) return placed;
+    // 87 版起：新船可摆放在任意一个码头旁边的河流格（不再局限于刚放下的这个码头）
+    const rivers = v87 ? allRivers : around(geo, hex).filter((n) => geo.byId[n]?.river === true);
+    if (rivers.length === 0) {
+        return nextPending === placed.state.pending
+            ? placed
+            : { state: { ...placed.state, pending: nextPending }, events: placed.events };
+    }
     const p = placed.state.players[seat];
-    const queued = placed.state.pending.filter((x) => x.seat === seat && x.kind === "shipPlace").length;
+    const queued = nextPending.filter((x) => x.seat === seat && x.kind === "shipPlace").length;
     const slots = Math.max(SHIPS_TOTAL, p.shipSlots ?? SHIPS_TOTAL);
     const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length - queued);
     const ships = Math.min(d.thenShips, Math.max(0, (p.ships ?? 0) - queued), free);
     const decisions: Decision[] = Array.from({ length: ships }, (_, i): Decision => ({
         id: `${d.id}-ship-${i}`, seat, kind: "shipPlace", options: rivers,
     }));
-    return { state: { ...placed.state, pending: [...decisions, ...placed.state.pending] }, events: placed.events };
+    nextPending = [...decisions, ...nextPending];
+    return { state: { ...placed.state, pending: nextPending }, events: placed.events };
 }
 
 /** 把码头记到这个人身上（不动决策队列）：追加到 docks，第一个同时写进 dock（老字段） */

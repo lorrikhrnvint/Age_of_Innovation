@@ -58,7 +58,7 @@ describe("kit.give：给一份资源", () => {
     it("写错了当场报：拼错的资源名、不是 0 以上的整数、书写成了颜色、没写编号、座位不对、不是一份资源", () => {
         const t = start();
         const bad = (gain: unknown, id: unknown = "brick-1-x", seat: unknown = t.seat) => () => KIT.give(t.state, seat as never, gain as never, id as never);
-        expect(bad({ coin: 2 })).toThrow(/^kit\.give：一份资源里不认识“coin”，能写的是 coins、tools、scholars、power、books、vp、unlocks$/);
+        expect(bad({ coin: 2 })).toThrow(/^kit\.give：一份资源里不认识“coin”，能写的是 coins、tools、scholars、power、books、vp、unlocks、chronos$/);
         expect(bad({ spades: 1 })).toThrow(/kit\.give：一份资源里不认识“spades”/);
         expect(bad({ coins: -1 })).toThrow(/kit\.give：coins 要是 0 以上的整数，现在是 -1/);
         expect(bad({ coins: 1.5 })).toThrow(/kit\.give：coins 要是 0 以上的整数/);

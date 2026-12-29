@@ -1,6 +1,6 @@
 // 触发器共用的东西（M7-3）：给"效果"（一份资源、几个附楼、任选学科前进几次），数版图上的东西，写说明。
 import {
-    competencyOptions, gainResources, isAdjacent, geometryOf, structuresOn,
+    chronoDecision, competencyOptions, gainResources, isAdjacent, geometryOf, structuresOn,
     type Applied, type Decision, type GameEvent, type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { toEngineBundle, type CompetencyTake, type Params, type RecordBundle } from "../catalog/index.js";
@@ -57,6 +57,7 @@ export function giveEffect(state: GameState, seat: Seat, effect: Effect, id: str
         player = gained.player;
         events.push({ type: "resources", seat, delta: bundle, reason: "faction" });
         if (gained.bookChoices > 0) decisions.push({ id: `${id}-books`, seat, kind: "bookColor", count: gained.bookChoices });
+        for (let i = 0; i < gained.chronos; i++) decisions.push(chronoDecision(`${id}-chrono-${i}`, seat));
     }
     if (effect.annexes > 0) {
         player = { ...player, annexes: player.annexes + effect.annexes };
@@ -101,7 +102,7 @@ export function othersAdjacent(state: GameState, seat: Seat, hex: HexId): boolea
 // ---------- 说明 ----------
 
 const UNIT: Record<keyof RecordBundle, string> = {
-    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "本任选颜色的书", vp: "分", unlocks: "解锁",
+    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "本任选颜色的书", vp: "分", unlocks: "解锁", chronos: "个时间旅行标记",
 };
 
 /** 一份资源写成"3 金币、1 工具" */

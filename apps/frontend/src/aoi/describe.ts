@@ -41,6 +41,7 @@ export function describeBundle(b: ResourceBundle): string {
     add(b.power, "能量");
     add(b.spades, "铲");
     add(b.unlocks, "解锁");
+    add(b.chronos, "个时间旅行标记");
     add(b.boxes, "箱");
     for (const color of BOOK_ORDER) {
         const n = b.books?.[color];
@@ -176,6 +177,7 @@ function draftItemName(item: DraftItem): string {
 /** 把一条待决策写成一句话。state 传了的话，民间派系的专属决策、开局放的不是工坊时，能写得更具体 */
 export function describeDecision(d: Decision, name: (seat: Seat) => string, state?: GameState): string {
     switch (d.kind) {
+        case "customSetup": return "自主设置本局的回合计分板、创新板块、能力板块和书本行动";
         case "pickSet": return "选择开局组合（派系、规划板、回合奖励板块）";
         case "initialWorkshop": {
             // 民间派系开局放的可能不是工坊（看它的摆放单）；能挑的（圣禽族，M7-4）写成"工坊或行会"
@@ -317,6 +319,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "decide": {
             const c = m.choice;
             switch (c.kind) {
+                case "customSetup": return "完成自主开局设置（回合计分板、创新板块、能力板块、书本行动）";
                 case "pickSet": return `选了第 ${c.set + 1} 组`;
                 case "draftPick": return `轮抽拿了${DRAFT_CATEGORY_NAME[c.item.category]}：${draftItemName(c.item)}`;
 
@@ -421,6 +424,7 @@ function factionRewardText(r: FactionReward, orInstead?: string): string {
 /** 把一个事件写成一句话 */
 export function describeEvent(e: GameEvent, n: Namer): string {
     switch (e.type) {
+        case "customSetupApplied": return `${n.name(e.seat)}完成了自主开局设置`;
         case "phase": return `第 ${e.round} 轮：${PHASE_NAME[e.phase]}`;
         case "areaTileRevealed": return `翻开区域计分板块：中立派系的最大区域算 ${e.area} 座`;
         case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;

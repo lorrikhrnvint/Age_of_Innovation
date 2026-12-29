@@ -51,4 +51,21 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
             template: null,
         },
     },
+    {
+        from: "c-gojo",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "五条悟", art: null,
+            start: {}, startScience: { banking: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [
+                { item: "gojoLimitless", params: {} },
+                { item: "gojoSixEyes", params: { tokens: 3 } },
+                { item: "gojoBlue", params: {} },
+                { item: "gojoRed", params: {} },
+                { item: "gojoPurple", params: {} },
+                { item: "gojoInfiniteVoid", params: {} },
+            ],
+            template: null,
+        },
+    },
 ];

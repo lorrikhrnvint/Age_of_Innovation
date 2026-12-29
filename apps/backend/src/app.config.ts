@@ -22,6 +22,7 @@ import { proposalHookRoutes } from "./proposalHookApi.js";
 import { feedbackRoutes } from "./feedbackApi.js";
 import { localAiRoutes } from "./localAiApi.js";
 import { globalChatRoutes } from "./globalChatApi.js";
+import { statsRoutes } from "./statsApi.js";
 import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
@@ -98,6 +99,11 @@ const server = defineServer({
      * 全服全局聊天：所有用户可见，聊天记录永久保留在 SQLite，见 globalChatApi.ts
      */
     globalChatRoutes(app);
+
+    /**
+     * 公开数据统计（顶部导航「数据统计」Tab）：仅聚合已完结对局的脱敏分数与板块数据，持久化缓存在 SQLite，见 statsApi.ts
+     */
+    statsRoutes(app);
 
     /**
      * 本地试玩「自动替我走」AI 算步接口：复用服务端已加载的 AI+ / NN-Base 权重为本地对局计算一步，见 localAiApi.ts

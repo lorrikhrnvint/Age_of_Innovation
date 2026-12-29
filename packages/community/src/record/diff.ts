@@ -5,7 +5,7 @@ import type { FactionRecord, RecordAbility } from "./index.js";
 
 const DISCIPLINE_LABEL: Record<string, string> = { banking: "银行", law: "法律", engineering: "工程", medicine: "医学" };
 /** 资源的短名字（清单里的 BUNDLE_LABEL 带括号说明，这里用不着） */
-const BUNDLE_SHORT: Record<string, string> = { coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分数", unlocks: "解锁" };
+const BUNDLE_SHORT: Record<string, string> = { coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分数", unlocks: "解锁", chronos: "时间旅行标记" };
 
 /** 能力的名字太长时截短 */
 const LABEL_MAX = 18;

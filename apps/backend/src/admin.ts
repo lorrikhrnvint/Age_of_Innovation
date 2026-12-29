@@ -86,7 +86,7 @@ export interface AdminGame {
     seed: string;
     seats: AdminSeat[];
     /** at：这一步的时间（ISO，UTC），回放页的日志里写出来 */
-    moves: { seat: Seat; move: Move; at?: string }[];
+    moves: { seat: Seat; move: Move; at?: string; auto?: true; takeover?: true; aiPlay?: true }[];
 }
 
 /** SQLite 的 "2026-12-08 03:23:25"（UTC）写成 "2026-12-08T03:23:25Z" */
@@ -103,6 +103,29 @@ export function stripSeats(seats: GameRow["seats"], players: GamePlayer[] = [], 
             return { seat, nickname, ...(bot ? { bot } : {}), ...(host ? { host } : {}), ...(accountId !== null ? { accountId } : {}), ...(account !== null ? { account } : {}) };
         })
         .sort((a, b) => a.seat - b.seat);
+}
+
+/** 从当前引擎局面提取列表展示用的概要结果（GameRoom 实时写穿透和重放兜底共用同一套格式） */
+export function outcomeFromState(
+    state: GameState,
+    seats: readonly { seat: Seat }[],
+    playerCount: number,
+    broken?: { brokenAt: number; error: string },
+): GameOutcome {
+    const count = Math.max(playerCount, ...seats.map((s) => s.seat + 1));
+    const bySeat = <T>(f: (seat: Seat) => T): T[] => Array.from({ length: count }, (_, seat) => f(seat));
+    const final = state.finalScores;
+    return {
+        status: broken !== undefined ? "broken" : final !== null ? "ended" : "playing",
+        round: state.round,
+        phase: state.phase,
+        ...(broken !== undefined ? { brokenAt: broken.brokenAt, error: broken.error } : {}),
+        factions: bySeat((seat) => state.players[seat]?.faction ?? null),
+        // 上面开局前登记过这一局的快照，这里问到的就是这一局用的那一份
+        names: bySeat((seat) => customFactionName(state.players[seat]?.faction)),
+        scores: bySeat((seat) => final?.find((f) => f.seat === seat)?.total ?? state.players[seat]?.vp ?? null),
+        active: broken !== undefined || final !== null ? null : state.pending[0]?.seat ?? state.turn?.seat ?? null,
+    };
 }
 
 /** 重放一局，得出结果。不认的那一步停下，不抛错 */
@@ -136,61 +159,102 @@ function outcomeOf(code: string): GameOutcome {
             break;
         }
     }
-    const seats = saved.seats.map((s) => s.seat);
-    const count = Math.max(saved.options.playerCount, ...seats.map((s) => s + 1));
-    const bySeat = <T>(f: (seat: Seat) => T): T[] => Array.from({ length: count }, (_, seat) => f(seat));
-    const final = state.finalScores;
-    return {
-        status: brokenAt !== undefined ? "broken" : final !== null ? "ended" : "playing",
-        round: state.round,
-        phase: state.phase,
-        ...(brokenAt !== undefined ? { brokenAt, error } : {}),
-        factions: bySeat((seat) => state.players[seat]?.faction ?? null),
-        // 上面开局前登记过这一局的快照，这里问到的就是这一局用的那一份
-        names: bySeat((seat) => customFactionName(state.players[seat]?.faction)),
-        scores: bySeat((seat) => final?.find((f) => f.seat === seat)?.total ?? state.players[seat]?.vp ?? null),
-        active: brokenAt !== undefined || final !== null ? null : state.pending[0]?.seat ?? state.turn?.seat ?? null,
-    };
+    return outcomeFromState(
+        state,
+        saved.seats,
+        saved.options.playerCount,
+        brokenAt !== undefined ? { brokenAt, error: error ?? "" } : undefined,
+    );
 }
 
 /**
- * 重放的结果记在内存里：同一局步数没变就不用再算。服务器重启以后第一次打开列表要把所有局重放一遍
- * （500 多局、8 万多步，大约几秒）。每算完一局让出一下，不耽误正在打的人
+ * 重放的结果同时记在内存和 SQLite（games.outcome_*）里：
+ *  - 同一局步数没变：先命中内存，重启后直接命中 SQLite，零重放。
+ *  - 只有尚未落盘或步数落后于存档的旧局才会触发一次重放，算完立刻回写 SQLite。
  */
 const outcomes = new Map<string, { steps: number; outcome: GameOutcome }>();
 let running: Promise<AdminGameList> | null = null;
 
 const yieldToOthers = () => new Promise<void>((resolve) => setImmediate(resolve));
 
-async function buildList(): Promise<AdminGameList> {
-    const rows = store.listGames();
-    const players = store.allGamePlayers();
+/** 写穿透：GameRoom 在开局、走步、撤销后把最新摘要直接落盘并更新内存缓存 */
+export function recordGameOutcome(code: string, steps: number, outcome: GameOutcome): void {
+    store.saveOutcome(code, steps, outcome.status, JSON.stringify(outcome));
+    outcomes.set(code, { steps, outcome });
+}
+
+/** 删除对局后顺手清掉内存缓存 */
+export function evictGameOutcome(code: string): void {
+    outcomes.delete(code);
+}
+
+/** 清空内存缓存（测试模拟服务器重启时使用，不动 SQLite） */
+export function clearOutcomeMemoryCache(): void {
+    outcomes.clear();
+}
+
+function resolveOutcome(row: GameRow): { outcome: GameOutcome; replayed: boolean } {
+    const mem = outcomes.get(row.code);
+    if (mem !== undefined && mem.steps === row.steps) {
+        return { outcome: mem.outcome, replayed: false };
+    }
+    if (row.outcomeSteps === row.steps && row.outcomeJson !== null) {
+        try {
+            const parsed = JSON.parse(row.outcomeJson) as GameOutcome;
+            outcomes.set(row.code, { steps: row.steps, outcome: parsed });
+            return { outcome: parsed, replayed: false };
+        } catch {
+            // 落盘 JSON 异常时回退到重放并覆盖修复
+        }
+    }
+    const outcome = outcomeOf(row.code);
+    store.saveOutcome(row.code, row.steps, outcome.status, JSON.stringify(outcome));
+    outcomes.set(row.code, { steps: row.steps, outcome });
+    return { outcome, replayed: true };
+}
+
+function toSummary(
+    row: GameRow,
+    outcome: GameOutcome,
+    players: GamePlayer[] | undefined,
+    name: (id: string) => string | null,
+): AdminGameSummary {
+    const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = row.options;
+    return {
+        code: row.code,
+        createdAt: iso(row.createdAt),
+        lastMoveAt: row.lastMoveAt === null ? null : iso(row.lastMoveAt),
+        steps: row.steps,
+        contractVersion: row.contractVersion,
+        options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces },
+        seats: stripSeats(row.seats, players, name),
+        outcome,
+        abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),
+        abandonReason: row.abandonReason,
+    };
+}
+
+function makeNameLookup(accounts: AccountStore): (id: string) => string | null {
     const names = new Map<string, string | null>();
-    const name = (id: string) => {
-        if (!names.has(id)) names.set(id, defaultAccounts.byId(id)?.nickname ?? null);
+    return (id: string) => {
+        if (!names.has(id)) names.set(id, accounts.byId(id)?.nickname ?? null);
         return names.get(id)!;
     };
+}
+
+async function buildList(): Promise<AdminGameList> {
+    const rows = store.listGames();
+    const activeCodes = new Set(rows.map((r) => r.code));
+    for (const code of [...outcomes.keys()]) {
+        if (!activeCodes.has(code)) outcomes.delete(code);
+    }
+    const players = store.allGamePlayers();
+    const name = makeNameLookup(defaultAccounts);
     const games: AdminGameSummary[] = [];
     for (const row of rows) {
-        let cached = outcomes.get(row.code);
-        if (cached === undefined || cached.steps !== row.steps) {
-            cached = { steps: row.steps, outcome: outcomeOf(row.code) };
-            outcomes.set(row.code, cached);
-            await yieldToOthers();
-        }
-        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = row.options;
-        games.push({
-            code: row.code,
-            createdAt: iso(row.createdAt),
-            lastMoveAt: row.lastMoveAt === null ? null : iso(row.lastMoveAt),
-            steps: row.steps,
-            contractVersion: row.contractVersion,
-            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces },
-            seats: stripSeats(row.seats, players.get(row.code), name),
-            outcome: cached.outcome,
-            abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),
-            abandonReason: row.abandonReason,
-        });
+        const { outcome, replayed } = resolveOutcome(row);
+        if (replayed) await yieldToOthers();
+        games.push(toSummary(row, outcome, players.get(row.code), name));
     }
     games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { games };
@@ -200,6 +264,32 @@ async function buildList(): Promise<AdminGameList> {
 export function listGames(): Promise<AdminGameList> {
     running ??= buildList().finally(() => { running = null; });
     return running;
+}
+
+/** 按指定房间码集合读取对局概要（/api/games/mine 等按需拉取，绝不触发全服扫描和重放） */
+export async function listGamesByCodes(codes: readonly string[], accounts: AccountStore = defaultAccounts): Promise<AdminGameSummary[]> {
+    if (codes.length === 0) return [];
+    const rows = store.listGamesByCodes(codes);
+    if (rows.length === 0) return [];
+    const players = store.gamePlayersByCodes(rows.map((r) => r.code));
+    const name = makeNameLookup(accounts);
+    const games: AdminGameSummary[] = [];
+    for (const row of rows) {
+        const { outcome, replayed } = resolveOutcome(row);
+        if (replayed) await yieldToOthers();
+        games.push(toSummary(row, outcome, players.get(row.code), name));
+    }
+    games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return games;
+}
+
+/** 读取单局概要（弃局/删局权限校验用，避免扫描全服对局） */
+export async function gameSummary(code: string, accounts: AccountStore = defaultAccounts): Promise<AdminGameSummary | null> {
+    const row = store.getGameRow(code);
+    if (row === null) return null;
+    const { outcome } = resolveOutcome(row);
+    const name = makeNameLookup(accounts);
+    return toSummary(row, outcome, store.gamePlayers(code), name);
 }
 
 /** 一局的存档（回放用）；没有是 null */

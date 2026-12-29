@@ -185,4 +185,47 @@ describe("M1-6 的四个主行动", () => {
         expect(state.turn!.seat).toBe(order[0]);
         expect(state.players.every((p) => !p.passed)).toBe(true);
     });
+
+    it("自己回合存在本人待决策（如拿能力板块/爬轨转魔后的免费铲子建造）时，可爆 2 区魔力并转换资源后再建造；吸能与别人决策时禁止", () => {
+        // 模拟：自己回合刚拿完能力板块、爬轨转魔进 2 区，手里缺工具和金币，正等着回应免费铲子（可建工坊）决策
+        const seat = plains;
+        const target = Object.keys(game.hexes).find((h) => game.hexes[h].structure === null && game.hexes[h].terrain === game.players[seat].homeTerrain && h !== "E7")!;
+        const s0: GameState = {
+            ...game,
+            turn: { seat, mainActionDone: true, builtHexes: [] },
+            players: game.players.map((p) => (p.seat === seat
+                ? { ...p, power: [0, 10, 0], tools: 0, coins: 0 }
+                : p)),
+            pending: [{ id: "spades-fav", seat, kind: "spades", spades: 0, firstHex: target, canBuild: true }],
+        };
+        // 未爆魔换资源前买不起工坊
+        expect(validateMove(s0, seat, { t: "decide", id: "spades-fav", choice: { kind: "spades", hex: target, build: true } })).toBe("insufficient-resources");
+        // 允许在本人待决策期间牺牲 2 区魔力（10 颗 → 爆 5 次进 3 区 5 颗）并换成 1 工具 + 2 金币
+        expect(validateMove(s0, seat, { t: "sacrificePower", times: 5 })).toBeNull();
+        const s1 = applyMove(s0, seat, { t: "sacrificePower", times: 5 }).state;
+        expect(s1.players[seat].power).toEqual([0, 0, 5]);
+        expect(s1.pending).toHaveLength(1);
+        const s2 = applyMove(s1, seat, { t: "convert", conversion: "power3ToTool", times: 1 }).state;
+        const s3 = applyMove(s2, seat, { t: "convert", conversion: "power1ToCoin", times: 2 }).state;
+        expect(s3.players[seat].tools).toBe(1);
+        expect(s3.players[seat].coins).toBe(2);
+        // 换完资源即可顺利完成建造
+        expect(validateMove(s3, seat, { t: "decide", id: "spades-fav", choice: { kind: "spades", hex: target, build: true } })).toBeNull();
+        const s4 = applyMove(s3, seat, { t: "decide", id: "spades-fav", choice: { kind: "spades", hex: target, build: true } }).state;
+        expect(s4.hexes[target].structure).toMatchObject({ owner: seat, type: "workshop" });
+
+        // 吸能决策或别人待决策时，依然禁止爆魔与转换
+        const leeching: GameState = {
+            ...s0,
+            pending: [{ id: "leech-1", seat, kind: "leech", from: forest, power: 2, vpCost: 1 }],
+        };
+        expect(validateMove(leeching, seat, { t: "sacrificePower", times: 1 })).toBe("decision-pending");
+        const otherPending: GameState = {
+            ...s0,
+            pending: [{ id: "other-1", seat: forest, kind: "bookColor", count: 1 }],
+        };
+        expect(validateMove(otherPending, seat, { t: "sacrificePower", times: 1 })).toBe("decision-pending");
+        // 老存档（contractVersion < 87）保持原有行为
+        expect(validateMove({ ...s0, contractVersion: 86 }, seat, { t: "sacrificePower", times: 1 })).toBe("decision-pending");
+    });
 });

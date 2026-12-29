@@ -147,6 +147,8 @@ export interface PlayCtx {
      */
     bookPick: BookMove | null;
     setBookPick: (move: BookMove | null) => void;
+    /** 现在允许在玩家板上点资源转换 / 牺牲魔力的座位（自己回合处理本人待决策时也开放） */
+    convertSeat?: Seat | null;
     /** 轮到操作的人时：引擎觉得这一步现在能不能走（资源转换的小按钮用） */
     check?: (move: Move) => RuleError | null;
 }

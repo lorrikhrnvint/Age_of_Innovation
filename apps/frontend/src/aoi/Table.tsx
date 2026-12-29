@@ -21,10 +21,11 @@ import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMove
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { PlayContext, type BookMove, type PlayCtx } from "./specials.tsx";
 import { PieceFilters } from "./pieces.tsx";
-import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } from "./PlayerList.tsx";
+import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus, type PlayerCardTimeout } from "./PlayerList.tsx";
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
+import { CustomSetupPanel } from "./CustomSetupPanel.tsx";
 import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
@@ -80,6 +81,8 @@ interface Props {
     meLabel?: string;
     /** 联机时掉线了的座位，玩家卡片上标"离线" */
     offline?: readonly Seat[];
+    /** 联机超时提醒与房主 AI 接替状态（本地试玩、回放不传） */
+    timeout?: PlayerCardTimeout;
     /** 「⋯」菜单里要不要"回首页"的链接。联机时离开房间要点"离开房间"，就不要这个链接 */
     lobbyLink?: boolean;
     /** 左下角独立可收起、可调高度的面板页签（联机房间的聊天、仅自己可见的笔记），和左边栏同宽 */
@@ -96,7 +99,7 @@ interface Props {
  * 手机（窄屏、横过来的矮屏）换一种排法：一列往下滚，行动面板吸在顶上（见下面 mobile 那一段）
  * 预览页、本地试玩、联机共用这一个组件：预览页没有 send；本地试玩的 send 交给浏览器里的引擎；联机的 send 发给服务器
  */
-export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, lobbyLink = true, sideBottomTabs = [] }: Props) {
+export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, timeout, lobbyLink = true, sideBottomTabs = [] }: Props) {
     // 同一个人的几个待决定并列，可以挑先做哪个：记住操作的人点了哪个（focus）。
     // 把它挪到队列最前面以后的局面叫 state，下面各块（地图高亮、学科板、板块区、行动面板）都照它画；
     // 发出去的回应带着决定的编号，引擎认并列里的任意一个，所以不用另外告诉引擎
@@ -125,6 +128,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     // 游戏结束时盖在桌面上的计分表。收起以后，点提示条上的"看终局计分"再打开
     const ended = state.phase === "ended" && state.finalScores !== null;
     const [showFinal, setShowFinal] = useState(true);
+    // 自主开局设置弹窗（房主可收起查看地图后再重新打开）
+    const [showCustomSetup, setShowCustomSetup] = useState(true);
     // 右边公共版图看哪一页；底部抽屉开着还是收起
     const [tab, setTab] = useState<PublicTab>("science");
     const [drawerOpen, setDrawerOpen] = useState(true);
@@ -256,8 +261,12 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         return ships.length > 0 ? { seat: actor, ships } : undefined;
     }, [myTurn, actor, legal, state]);
     const viewedPlayer = state.players[viewed];
-    // 船扩的“挑船厂技能板块”也在开局阶段挑，所以同样把底栏换成选牌面板
-    const choosingSetup = d !== undefined && (d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    // 船扩的“挑船厂技能板块”与“自主开局设置”也在开局阶段，同样把底栏换成开局面板
+    const choosingSetup = d !== undefined && (d.kind === "customSetup" || d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    const myCustomSetup = myDecision?.kind === "customSetup" ? myDecision : null;
+    useEffect(() => {
+        if (myCustomSetup !== null) setShowCustomSetup(true);
+    }, [myCustomSetup?.id]);
     // 现在等操作的人做事（抽屉收起时，把手上提醒一下）
     const isMyMove = actor !== null && (d !== undefined ? d.seat === actor : state.turn?.seat === actor);
 
@@ -313,9 +322,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (wantedTab) scrollToTab(wantedTab);
     }, [wantedTab]);
 
+    // 自己回合的行动阶段里，即使正在回应本人的待决策（如拿完能力板块爬轨转魔后要用免费铲子建工坊、放中立建筑等），也允许随时牺牲魔力与资源转换
+    const canConvert = actor !== null && !passing && state.phase === "actions" && state.turn?.seat === actor
+        && (state.pending.length === 0 || (state.pending[0].seat === actor && state.pending[0].kind !== "leech"));
+
     // 桌面上直接点着做的东西（特殊行动的八边形、规划板上的航行轨和改造轨）：轮到操作的人、不在选 pass 板块时才亮
     const play = useMemo<PlayCtx>(() => ({
         seat: myTurn && !passing ? actor : null,
+        convertSeat: canConvert ? actor : null,
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
         pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
@@ -337,8 +351,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         },
         sendSeq: seq,
         bookPick, setBookPick,
-        check: myTurn && !passing && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
-    }), [myTurn, passing, actor, legal, send, seq, bookPick, state]);
+        check: canConvert && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
+    }), [myTurn, canConvert, passing, actor, legal, send, seq, bookPick, state]);
 
     const roundText = state.round === 0 ? "开局" : `第 ${state.round} 轮`;
     const actionPanel = (
@@ -347,6 +361,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             legal={legal} menu={menu} onMenu={setMenu} sendSeq={seq}
             passing={passing && canAct} onPassing={(on) => { setPassing(on); setMenu(NO_MENU); }}
             onShowFinal={ended ? () => setShowFinal(true) : undefined}
+            onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined}
             onFocus={(d) => { setFocus({ id: d.id, key: decisionKey(d) }); setSelected(null); }}
             queue={queue}
         />
@@ -427,6 +442,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const overlays = (
         <>
             {ended && showFinal && <FinalScoreSheet state={state} name={name} log={log} onClose={() => setShowFinal(false)} />}
+            {myCustomSetup !== null && send !== undefined && showCustomSetup && (
+                <CustomSetupPanel state={state} decisionId={myCustomSetup.id} send={send} onMinimize={() => setShowCustomSetup(false)} />
+            )}
 
             {(notice || missing.length > 0) && (
                 <div className="toasts">
@@ -448,7 +466,18 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
 
     const players = (
-        <PlayerList state={state} name={name} me={me} meLabel={meLabel ?? (send ? "操作中" : "你")} offline={offline} viewed={viewed} onView={setViewed} />
+        <PlayerList
+            state={state}
+            name={name}
+            me={me}
+            meLabel={meLabel ?? (send ? "操作中" : "你")}
+            offline={offline}
+            viewed={viewed}
+            onView={setViewed}
+            timeout={timeout}
+            liveClock={send !== undefined || timeout !== undefined}
+            log={log}
+        />
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
@@ -551,7 +580,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     // 抽屉左边那块：开局时是选组合 / 轮抽，之后是正在看的那位玩家的规划板
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
-        ? <SetupPanel state={state} actor={actor} name={name} send={send} />
+        ? <SetupPanel state={state} actor={actor} name={name} send={send} onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
             income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
             ships={nextIncomeShips(state, viewedPlayer)} />;
@@ -648,6 +677,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         <div className="seg" role="tablist">
                             <button type="button" role="tab" aria-selected={sideTab === "players"} className={sideTab === "players" ? "seg-on" : undefined} onClick={() => setSideTab("players")}>
                                 玩家
+                                {sideTab !== "players" && timeout?.enabled && timeout.timedOutSeat !== null && (
+                                    <i className="seg-dot seg-dot-warn" aria-label="有玩家已超时" />
+                                )}
                             </button>
                             <button type="button" role="tab" aria-selected={sideTab === "log"} className={sideTab === "log" ? "seg-on" : undefined} onClick={() => setSideTab("log")}>
                                 日志

@@ -1,4 +1,4 @@
-import { dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
+import { allLockedHexes, dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
 import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME } from "./labels.ts";
@@ -256,6 +256,25 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                     );
                 })}
             </g>
+
+            {/* 第 6.25 层：被派系领域能力（如无量空处）封锁的格子 */}
+            {(() => {
+                const locked = allLockedHexes(state);
+                if (locked.size === 0) return null;
+                return (
+                    <g aria-hidden className="locked-hexes">
+                        {land.filter((h) => locked.has(h.id)).map((h) => {
+                            const c = hexCenter(h.row, h.col);
+                            return (
+                                <g key={`locked-${h.id}`}>
+                                    <polygon points={hexPoints(c.x, c.y, HEX_R - 2.5)} />
+                                    <text x={c.x} y={c.y + HEX_R * 0.56}>封</text>
+                                </g>
+                            );
+                        })}
+                    </g>
+                );
+            })()}
 
             {/* 第 6.3 层：船扩。帆船停在河流格上；贸易标记是地形色的小剪影，各家一个并排摆在别人的建筑头顶；码头标记（锚）压在自己那座临河建筑下面 */}
             <g aria-hidden className="ship-tokens">

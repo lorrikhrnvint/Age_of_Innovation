@@ -7,9 +7,9 @@
 import z from "zod";
 import {
     ALL_BONUS_TILE_IDS, ALL_BOOK_ACTION_IDS, ALL_CITY_TILE_IDS, ALL_FACTION_IDS, COMMUNITY_FACTION_ID, CONVERSIONS, DISCIPLINES,
-    EVERY_COMPETENCY_IDS,
+    EVERY_COMPETENCY_IDS, FINAL_ROUND_SCORE_IDS,
     FUTURIST_INCOME_IDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, LIBELLAS_TILE_IDS,
-    ALL_INNOVATION_IDS, POWER_ACTION_COST, TERRAIN_WHEEL, UPGRADE_FROM,
+    ALL_INNOVATION_IDS, POWER_ACTION_COST, ROUND_SCORE_IDS, SECOND_FINAL_SCORE_IDS, TERRAIN_WHEEL, UPGRADE_FROM,
     type ConversionId, type FactionId, type Json, type Move, type PowerActionId,
 } from "@aoi/engine/aoi";
 
@@ -47,6 +47,16 @@ const DraftItem = z.discriminatedUnion("category", [
  * 所以用 z.union 一个个试，而不是按 kind 直接分
  */
 const DecisionChoice = z.union([
+    z.object({
+        kind: z.literal("customSetup"),
+        roundScores: z.array(z.enum(ROUND_SCORE_IDS)).length(6),
+        finalRoundScore: z.enum(FINAL_ROUND_SCORE_IDS),
+        secondFinalScore: z.enum(SECOND_FINAL_SCORE_IDS).nullable().optional(),
+        innovations: z.array(z.enum(ALL_INNOVATION_IDS)).min(6).max(12),
+        competencies: z.array(z.enum(EVERY_COMPETENCY_IDS)).length(12),
+        extraCompetencies: z.array(z.enum(EVERY_COMPETENCY_IDS)).max(4).optional(),
+        bookActions: z.array(z.enum(ALL_BOOK_ACTION_IDS)).length(3),
+    }),
     z.object({ kind: z.literal("pickSet"), set: z.number().int() }),
     // structure（M7-4）：这次放哪种（奥马尔的中立塔写 "tower"；圣禽族挑工坊还是行会）。tower 是老写法
     z.object({

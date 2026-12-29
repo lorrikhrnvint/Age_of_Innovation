@@ -25,8 +25,8 @@ import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
-    applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
-    validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
+    applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -137,6 +137,7 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
     const d = state.pending[0];
     if (d.kind !== choice.kind) return "bad-move";
     switch (choice.kind) {
+        case "customSetup": return validateCustomSetup(state, seat, choice);
         case "pickSet": return validatePickSet(state, seat, choice.set);
         case "draftPick": return validateDraftPick(state, seat, choice.item);
         case "shipSkill": return validateShipSkillPick(state, seat, choice.tile);
@@ -200,6 +201,7 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
 /** 执行决策：回应的是队列第一个（applyMove 会先用 focusDecision 把选中的挪到最前面）。调用前先用 validateDecide 检查 */
 export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice): Applied {
     switch (choice.kind) {
+        case "customSetup": return { state: applyCustomSetup(state, choice), events: [{ type: "customSetupApplied", seat }] };
         case "pickSet": return { state: applyPickSet(state, seat, choice.set), events: [] };
         case "draftPick": return { state: applyDraftPick(state, seat, choice.item), events: [] };
         case "shipSkill": {
@@ -573,12 +575,15 @@ export function applySplit(state: GameState, seat: Seat, first: number): Applied
     if (d.kind !== "split") throw new Error("队列第一个不是几份奖励各挑一样");
     const total = addBundles(scaleBundle(d.options[0], first), scaleBundle(d.options[1], d.count - first));
     const gained = gainResources(state.players[seat], total);
-    const books: Decision[] = gained.bookChoices > 0 ? [{ id: `${d.id}-books`, seat, kind: "bookColor", count: gained.bookChoices }] : [];
+    const extra: Decision[] = [
+        ...(gained.bookChoices > 0 ? [{ id: `${d.id}-books`, seat, kind: "bookColor" as const, count: gained.bookChoices }] : []),
+        ...Array.from({ length: gained.chronos }, (_, i): Decision => ({ id: `${d.id}-chrono-${i}`, seat, kind: "chrono" })),
+    ];
     return {
         state: {
             ...state,
             players: state.players.map((p) => (p.seat === seat ? gained.player : p)),
-            pending: [...books, ...state.pending.slice(1)],
+            pending: [...extra, ...state.pending.slice(1)],
         },
         events: Object.keys(total).length > 0 ? [{ type: "resources", seat, delta: total, reason: "faction" }] : [],
     };

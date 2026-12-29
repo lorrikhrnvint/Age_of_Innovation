@@ -3,9 +3,17 @@
 import { api, ApiError } from "../../app/account.ts";
 import type { AdminGame, AdminGameList } from "@aoi/backend/admin";
 import type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup } from "@aoi/backend/gamesApi";
+import type {
+    PublicEndedGame, PublicEndedSeat, PublicFactionChainItem, PublicGamePool, PublicGameSwitches, PublicStatsResponse,
+    SeatActorKind, SetupModeKind,
+} from "@aoi/backend/statsApi";
 
 export type { AdminGame, AdminGameList, AdminGameSummary, AdminSeat, GameOutcome } from "@aoi/backend/admin";
 export type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup };
+export type {
+    PublicEndedGame, PublicEndedSeat, PublicFactionChainItem, PublicGamePool, PublicGameSwitches, PublicStatsResponse,
+    SeatActorKind, SetupModeKind,
+};
 
 export type Fetched<T> =
     | { ok: true; data: T }
@@ -23,6 +31,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 /** 所有对局（管理员） */
 export const fetchGameList = () => request<AdminGameList>("GET", "/api/admin/games");
+/** 公开完结局统计（所有访客可见） */
+export const fetchPublicStats = () => request<PublicStatsResponse>("GET", "/api/stats/public");
 /** 我坐过的对局 */
 export const fetchMyGames = () => request<MyGameList>("GET", "/api/games/mine");
 /** 现在开着、正在打的对局（M8-4，首页"正在进行的对局"） */

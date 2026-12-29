@@ -183,6 +183,7 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         player = gained.player;
         events.push({ type: "resources", seat, delta: bundle, reason });
         if (gained.bookChoices > 0) pending.push({ id: `${id}-books`, seat, kind: "bookColor", count: gained.bookChoices });
+        for (let i = 0; i < gained.chronos; i++) pending.push(chronoDecision(`${id}-chrono-${i}`, seat));
     };
     /** hex 上自己的建筑换成行会：from 放回规划板，行会从规划板上拿走，算建了一座行会（邻居吸能） */
     const toGuild = (at: HexId): HexState => {

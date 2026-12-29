@@ -33,7 +33,7 @@ import {
     applyShipMove, applyShipMoveEnd, applyShipMoveStart, validateShipMove, validateShipMoveEnd, validateShipMoveStart,
 } from "./ships.js";
 import { applyAdvanceTrack, validateAdvanceTrack } from "./tracks.js";
-import { checkFreeAction, type Applied } from "./turn.js";
+import { checkFreeConversion, type Applied } from "./turn.js";
 import { applyUnlock, limitUnlocks, validateUnlock } from "./unlock.js";
 import { applyUpgrade, validateUpgrade } from "./upgrade.js";
 import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type Move, type RuleError, type Seat } from "./types.js";
@@ -247,7 +247,7 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
 type ConvertMove = Extract<Move, { t: "convert" }>;
 
 function validateConvert(state: GameState, seat: Seat, move: ConvertMove): RuleError | null {
-    const error = checkFreeAction(state, seat);
+    const error = checkFreeConversion(state, seat);
     if (error !== null) return error;
     if (!Number.isInteger(move.times) || move.times < 1) return "bad-move";
     const needsColor = move.conversion === "power5ToBook" || move.conversion === "bookToCoin";
@@ -265,7 +265,7 @@ function applyConvert(state: GameState, seat: Seat, move: ConvertMove): Applied 
 }
 
 function validateSacrifice(state: GameState, seat: Seat, times: number): RuleError | null {
-    const error = checkFreeAction(state, seat);
+    const error = checkFreeConversion(state, seat);
     if (error !== null) return error;
     if (!Number.isInteger(times) || times < 1) return "bad-move";
     if (sacrificePower(state.players[seat].power, times) === null) return "insufficient-power";

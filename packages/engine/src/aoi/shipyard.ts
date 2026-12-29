@@ -24,7 +24,7 @@ import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type P
 export const SHIP_EXCHANGES: Record<ShipOption, { boxes: number; text: string }> = {
     1: { boxes: 2, text: "4 点能量" },
     2: { boxes: 3, text: "1 工具 + 1 门任选学科前进 1 级" },
-    3: { boxes: 4, text: "重置航运面板的船只移动" },
+    3: { boxes: 4, text: "拿掉一处船只移动上的叉" },
     4: { boxes: 5, text: "1 把铲子 + 1 本任选学科的书" },
     5: { boxes: 6, text: "1 学者 + 6 金币" },
     6: { boxes: 12, text: "1 块能力板块" },
@@ -43,15 +43,16 @@ export function clearXOnly(state: GameState): boolean {
     return (state.contractVersion ?? CONTRACT_VERSION) >= 82;
 }
 
-/** 84 版起第 3 项（4 箱）严格按规则书仅重置航运面板的「船只移动」（直接清叉，不再扩展到奖励板/创新板） */
+/** 84~87 版老存档兼容：仅重置航运面板的「船只移动」（直接清叉）；88 版起恢复允许选择其他板件提供的船只移动上的叉 */
 function onlyResetShipyardMove(state: GameState): boolean {
-    return (state.contractVersion ?? CONTRACT_VERSION) >= 84;
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    return cv >= 84 && cv < 88;
 }
 
 /**
  * 现在盖着叉、可以用 4 箱拿掉的那几处"船只移动"：
- *  - 84 版起严格按规则书：仅限 "shipyard"（航运面板最下面那块"移动帆船"八边形）
- *  - 82~83 版老存档兼容：含 "shipyard"、"bonus:shipMoveBonus"、"innovation:tradeFleet"
+ *  - 88 版起与 82~83 版：含 "shipyard"（航运面板下方）、"bonus:shipMoveBonus"（回合奖励板）、"innovation:tradeFleet"（25 号创新板）
+ *  - 84~87 版老存档兼容：仅限 "shipyard"
  * 额外公共行动条上"4 能量做一次船只移动"不记在 specialsUsed 里，永远不会出现在这里
  */
 export function shipMoveXSources(state: GameState, seat: Seat): string[] {
@@ -146,11 +147,17 @@ export function applyShipExchange(state: GameState, seat: Seat, option: ShipOpti
             break;
         case 3:
             if (onlyResetShipyardMove(state)) {
-                // 84 版起：规则书规定 4 交易点仅重置航运面板的"移动帆船"特殊行动，直接清掉该叉
+                // 84~87 版老存档兼容：仅重置航运面板的"移动帆船"特殊行动，直接清掉该叉
                 player = { ...player, specialsUsed: player.specialsUsed.filter((s) => s !== SHIP_MOVE_SOURCE) };
             } else if (clearXOnly(state)) {
-                // 82~83 版老存档兼容：挑一处"船只移动"清叉
-                decisions.push({ id: id("clearX"), seat, kind: "clearShipMoveX", options: shipMoveXSources(state, seat) });
+                // 88 版起：只有 1 处船只移动盖着叉时直接清掉；2 处及以上时排 clearShipMoveX 决策由玩家挑
+                // 82~83 版老存档兼容：总是排 clearShipMoveX 决策
+                const sources = shipMoveXSources(state, seat);
+                if ((state.contractVersion ?? CONTRACT_VERSION) >= 88 && sources.length === 1) {
+                    player = { ...player, specialsUsed: player.specialsUsed.filter((s) => s !== sources[0]) };
+                } else {
+                    decisions.push({ id: id("clearX"), seat, kind: "clearShipMoveX", options: sources });
+                }
             } else if (pick === "clearX") {
                 // 80 版及更早：拿掉船厂面板下方"船只移动"上的叉（这一轮又能做一次这个特殊行动）
                 player = { ...player, specialsUsed: player.specialsUsed.filter((s) => s !== SHIP_MOVE_SOURCE) };

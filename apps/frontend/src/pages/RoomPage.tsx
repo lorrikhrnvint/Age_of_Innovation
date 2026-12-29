@@ -99,6 +99,17 @@ function AiDeclarationDialog() {
 const FREE_RESOURCES_TEXT ="无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
 const FREE_TRACKS_TEXT = "无视航行轨 / 改造轨：这个电脑的这两条轨一直按推到头算：航行 3 级（够得着的范围、终局区域计分都按 3 级），每把铲子 1 个工具；它不用花行动去推轨道，建造时多半挑挨着别人建筑的格子。不是哪里都能建";
 const strengthText = (id: BotStrength) => `强度${BOT_STRENGTHS.find((s) => s.id === id)!.name}：每轮做 ${BOT_ACTIONS_PER_ROUND[id]} 个主行动就 pass`;
+/** "开局设置说明"里超时提醒那一组 */
+const TIMEOUT_HELP = {
+    title: "超时提醒",
+    items: [
+        {
+            name: "超时提醒",
+            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+ 或 NN-Base 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
+        },
+    ],
+};
+
 /** "开局设置说明"里旁观那一组（M8-4） */
 const SPECTATE_HELP = {
     title: "旁观",
@@ -192,10 +203,10 @@ function WaitingRoom() {
     const meta = useOnline((s) => s.meta)!;
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
-    // 地图、开局方式、派系规则、电脑速度、人数、允许旁观：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
+    // 地图、开局方式、派系规则、电脑速度、人数、允许旁观、超时提醒：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
     const turnSound = useTurnSound((s) => s.on);
-    const { playerCount, mode, reverse, rules, botSpeed, mapId, allowSpectate } = prefs;
+    const { playerCount, mode, reverse, customSetup, rules, botSpeed, mapId, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
     const [copied, setCopied] = useState<string | null>(null);
     const [leavingBusy, setLeavingBusy] = useState(false);
     const now = useNow(Boolean(meta.expiresAt));
@@ -234,6 +245,7 @@ function WaitingRoom() {
             reverse: mode !== "sets" && reverse,
             ships: rules.ships,
             secondFinalScore: rules.ships && rules.secondFinalScore,
+            customSetup,
             expansion: rules.expansion || rules.ships,
             diyBalance: rules.diyBalance,
             diyPyc: rules.diyPyc,
@@ -246,9 +258,11 @@ function WaitingRoom() {
             excludedCount: excluded.length,
             communityCount: community.length,
             diyPalacesCount: diyPalaces.length,
+            timeoutReminder,
+            timeoutMinutes,
         });
     }, [
-        isHost, meta.phase, targetPlayers, mapId, mode, reverse, botSpeed, allowSpectate,
+        isHost, meta.phase, targetPlayers, mapId, mode, reverse, customSetup, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
         rules.ships, rules.secondFinalScore, rules.expansion, rules.diyBalance, rules.diyPyc,
         diyPicksKey, excludedKey, communityKey, diyPalacesKey,
     ]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -412,15 +426,19 @@ function WaitingRoom() {
                     <>
                         <div className="panel-heading-row">
                             <h2 className="panel-heading">开局设置</h2>
-                            <SetupHelp playerCount extra={[SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
+                            <SetupHelp playerCount extra={[TIMEOUT_HELP, SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
                         </div>
                         <GameSetupForm
                             playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
                             mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
-                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
+                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
+                            customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
+                            rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
                             shortage={shortage}
+                            timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
+                            timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
                             allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate"])}
+                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
                         />
                         {botCount > 0 && (
                             <section className="bot-speed">
@@ -438,7 +456,7 @@ function WaitingRoom() {
                             <button
                                 type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
                                 disabled={seats.length < 2 || shortage !== null}
-                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces)}
+                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup)}
                             >
                                 {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
                                     : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
@@ -474,6 +492,7 @@ function WaitingRoom() {
                                 <p className="waitroom-guest-meta">
                                     <span>目标人数：{guestSetup.maxPlayers} 人</span>
                                     <span>{waitingModeLine(guestSetup)}</span>
+                                    <span>超时提醒：{guestSetup.timeoutReminder ? `${guestSetup.timeoutMinutes} 分钟` : "关"}</span>
                                     <span>{meta.openRoom ? "开放房间" : "仅邀请加入"}</span>
                                 </p>
                                 <div className="waitroom-tags">

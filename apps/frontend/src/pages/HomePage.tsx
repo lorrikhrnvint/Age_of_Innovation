@@ -14,11 +14,12 @@ import { formatCountdown, useNow, waitingModeLine, waitingSwitchTags } from "../
 import { PastUpdatesDialog, UpdateAnnouncementDialog } from "../app/UpdateDialogs.tsx";
 // 二维码图片走 Vite 打包（不放 public/）：打包时重新写出一份带哈希的文件，换了图浏览器也不会用旧缓存
 import qqGroupQr from "./qq-group.png";
+import wechatGroupQr from "./wechat-group.jpg";
 
 /**
- * 首页：上面是铺满宽度的版图横幅，左边大标题、下面测试群与 GitHub，右边"开一个房间"的框（创建、房间码加入、我的对局）；
+ * 首页：上面是铺满宽度的版图横幅，左边大标题、下面交流群（QQ 群 / 微信群）与 GitHub，右边"开一个房间"的框（创建、房间码加入、我的对局）；
  * 下面是三个板块：「我的对局」（作为房主创建的房间与已加入的房间、进行中对局）、「等待中的对局」（展示开放房间的开局设置、人数与超时倒计时，可直接加入）、
- * 「正在进行中的对局」（展示允许旁观的对局及房间开局设置信息）。
+ * 「正在进行中的对局」（向所有玩家展示全部进行中的对局及房间开局设置信息，不让旁观的在按钮位标记"不让旁观"）。
  */
 export function HomePage() {
     const joining = useOnline((s) => s.joining);
@@ -102,7 +103,7 @@ export function HomePage() {
                 <div className="home-lower">
                     <WaitingGames rooms={waiting} loggedIn={account !== null} now={now} />
                     <HomeMyGames waiting={myWaiting} games={myActiveGames} loggedIn={account !== null} now={now} onChanged={refreshAll} />
-                    <LiveGames games={live} loggedIn={account !== null} />
+                    <LiveGames games={live} loggedIn={account !== null} isAdmin={account?.admin === true} />
                 </div>
 
                 <Filing />
@@ -197,7 +198,7 @@ const LOBBY_EVERY_MS = 10_000;
 
 /**
  * 现在开着的房间（等待中的开放房间 + 正在打的对局）：登录了才问，每 10 秒问一次；页面切到后台时不问，切回来马上问一次。
- * 不开放 / 不让旁观的房间服务器只发给管理员和座位上的人
+ * 不开放的等待房间服务器只发给管理员和座位上的人；进行中的对局会发给所有登录玩家
  */
 function useLobby(accountId: string | null): { lobby: { games: LobbyGame[]; waiting: LobbyWaitingRoom[] }; reload: () => Promise<void> } {
     const [lobby, setLobby] = useState<{ games: LobbyGame[]; waiting: LobbyWaitingRoom[] }>({ games: [], waiting: [] });
@@ -565,7 +566,7 @@ function liveFaction(id: NonNullable<LobbyGame["players"][number]["faction"]>): 
     return name === id ? "自制派系" : name;
 }
 
-function LiveGames({ games, loggedIn }: { games: LobbyGame[]; loggedIn: boolean }) {
+function LiveGames({ games, loggedIn, isAdmin }: { games: LobbyGame[]; loggedIn: boolean; isAdmin: boolean }) {
     const joining = useOnline((s) => s.joining);
     const room = useOnline((s) => s.room);
     return (
@@ -576,14 +577,15 @@ function LiveGames({ games, loggedIn }: { games: LobbyGame[]; loggedIn: boolean 
             </h2>
             {!loggedIn ? (
                 <p className="home-waiting-empty">
-                    <button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后查看正在进行中的对局并旁观")}>登录</button>
-                    后可查看允许旁观的进行中对局。
+                    <button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后查看正在进行中的对局")}>登录</button>
+                    后可查看所有进行中的对局。
                 </p>
             ) : games.length === 0 ? (
-                <p className="home-waiting-empty">当前没有允许旁观的进行中对局。</p>
+                <p className="home-waiting-empty">当前没有进行中的对局。</p>
             ) : (
                 <ul className="home-rows home-waiting-list">
                     {games.map((g) => {
+                        const inThisRoom = room?.roomId === g.code;
                         const switchLabels = gameSwitchLabels(g);
                         const summary = ruleSwitchSummary(g);
                         const playersText = g.players.map((p) => `${p.nickname}${p.faction ? `（${liveFaction(p.faction)}）` : ""}`).join("、");
@@ -602,23 +604,34 @@ function LiveGames({ games, loggedIn }: { games: LobbyGame[]; loggedIn: boolean 
                                                 ...(g.spectators > 0 ? [`${g.spectators} 人在看`] : []),
                                             ].join(" · ")}
                                         </span>
-                                        {!g.allowSpectate && <em className="home-live-locked" title="房主关了旁观：只有管理员和座位上的人看得到">不让旁观</em>}
-                                        {room?.roomId === g.code && <em>连着</em>}
+                                        {!g.allowSpectate && (inThisRoom || g.mine || isAdmin) && (
+                                            <em className="home-live-locked" title={isAdmin && !g.mine ? "房主关闭了旁观（管理员仍可旁观）" : "房主关闭了旁观"}>
+                                                不让旁观
+                                            </em>
+                                        )}
+                                        {inThisRoom && <em>连着</em>}
                                     </div>
                                     <p className="home-waiting-players home-live-players" title={playersText}>{playersText}</p>
                                 </div>
-                                <button
-                                    type="button" className="ui-btn ui-btn-sm" disabled={joining}
-                                    onClick={() => (
-                                        room?.roomId === g.code
-                                            ? navigate({ name: "room", code: g.code })
-                                            : g.mine
-                                                ? void continueGame(g.code)
-                                                : void spectateRoom(g.code)
-                                    )}
-                                >
-                                    {g.mine ? "回到房间" : "旁观"}
-                                </button>
+                                {inThisRoom || g.mine ? (
+                                    <button
+                                        type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                        onClick={() => (inThisRoom ? navigate({ name: "room", code: g.code }) : void continueGame(g.code))}
+                                    >
+                                        回到房间
+                                    </button>
+                                ) : g.allowSpectate || isAdmin ? (
+                                    <button
+                                        type="button" className="ui-btn ui-btn-sm" disabled={joining}
+                                        onClick={() => void spectateRoom(g.code)}
+                                    >
+                                        旁观
+                                    </button>
+                                ) : (
+                                    <button type="button" className="ui-btn ui-btn-sm home-btn-locked" disabled title="房主关闭了旁观">
+                                        不让旁观
+                                    </button>
+                                )}
                             </li>
                         );
                     })}
@@ -628,9 +641,9 @@ function LiveGames({ games, loggedIn }: { games: LobbyGame[]; loggedIn: boolean 
     );
 }
 
-// ---------- 测试群 ----------
+// ---------- 交流群（QQ 群 & 微信群） ----------
 
-/** 测试群（标题下面）：QQ 群的二维码、群号（点了复制）、手机上直接打开 QQ 的加群链接（电脑上扫码，不显示这个按钮） */
+/** 交流群（标题下面）：QQ 群与微信群二维码、QQ 群号（点了复制）、手机上直接打开 QQ 的加群链接（电脑上扫码，不显示这个按钮） */
 const QQ_GROUP = { name: "大创aoi测试群", number: "2169073891", link: "https://qm.qq.com/q/O8KLyl9d6e" };
 const GITHUB_URL = "https://github.com/tangqiuyuan724/Age_of_Innovation";
 
@@ -649,16 +662,25 @@ function TestGroup() {
     };
     return (
         <>
-            <section className="home-qq" aria-label="测试群">
-                <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
+            <section className="home-qq" aria-label="交流群">
+                <div className="home-qq-qrs">
+                    <figure className="home-qr-card">
+                        <img src={qqGroupQr} alt={`QQ 群「${QQ_GROUP.name}」的二维码`} width={96} height={96} />
+                        <figcaption>QQ 群</figcaption>
+                    </figure>
+                    <figure className="home-qr-card">
+                        <img src={wechatGroupQr} alt="微信群的二维码" width={96} height={96} />
+                        <figcaption>微信群</figcaption>
+                    </figure>
+                </div>
                 <div className="home-qq-info">
-                    <p className="home-qq-title">加入测试群「{QQ_GROUP.name}」，获取邀请码</p>
+                    <p className="home-qq-title">加入 QQ 群 / 微信群，获取邀请码</p>
                     <p className="home-qq-number">
                         QQ 群号 <span className="num">{QQ_GROUP.number}</span>
                         <button type="button" className="ui-btn ui-btn-sm" onClick={() => void copy()}>{copied ? "已复制" : "复制"}</button>
                         <a className="ui-btn ui-btn-sm home-qq-link" href={QQ_GROUP.link} target="_blank" rel="noreferrer">打开 QQ 加群</a>
                     </p>
-                    <p className="home-qq-note">遇到 bug、想要的功能都可以在群里说。</p>
+                    <p className="home-qq-note">微信可直接扫码加群；遇到 bug、想要的功能都可以在群里说。</p>
                 </div>
             </section>
             <p className="home-github">

@@ -90,10 +90,12 @@ interface Online {
     reconnecting: boolean;
     /** 最近一次的提示（服务器拒绝了指令、加入失败……） */
     error: string | null;
+    /** 服务器时间与本机时间的偏移（serverNow - Date.now()），用于对齐超时倒计时 */
+    clockOffset: number;
 }
 
 export const useOnline = create<Online>(() => ({
-    room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, joining: false, reconnecting: false, error: null,
+    room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, joining: false, reconnecting: false, error: null, clockOffset: 0,
 }));
 
 const set = useOnline.setState;
@@ -218,6 +220,7 @@ export async function setWaitingSetup(patch: {
     reverse?: boolean;
     ships?: boolean;
     secondFinalScore?: boolean;
+    customSetup?: boolean;
     expansion?: boolean;
     diyBalance?: boolean;
     diyPyc?: boolean;
@@ -230,6 +233,8 @@ export async function setWaitingSetup(patch: {
     excludedCount?: number;
     communityCount?: number;
     diyPalacesCount?: number;
+    timeoutReminder?: boolean;
+    timeoutMinutes?: number;
 }) {
     const { room, reconnecting } = get();
     if (!room || reconnecting) return;
@@ -378,7 +383,7 @@ function writeLocalNote(code: string, text: string) {
 /** 离开房间：store 回到不在房间里的样子，error 是要给玩家看的提示 */
 function outOfRoom(error: string | null) {
     clearNoteTimer();
-    set({ room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, reconnecting: false, error });
+    set({ room: null, meta: null, state: null, steps: [], chat: [], note: "", noteSaving: false, reconnecting: false, error, clockOffset: 0 });
 }
 
 export function leaveRoom() {
@@ -565,7 +570,8 @@ async function sync() {
         }
         // 这局用到的自制派系：照局面里带的快照先登记上，界面才认得它们
         registerSnapshot(reply.state?.options);
-        set({ state: reply.state, steps: reply.steps, chat: mergedChat, note: nextNote });
+        const clockOffset = typeof reply.serverNow === "number" ? reply.serverNow - Date.now() : get().clockOffset;
+        set({ state: reply.state, steps: reply.steps, chat: mergedChat, note: nextNote, clockOffset });
     } catch {
         // 正好断线了：重连以后会再 sync
     }
@@ -623,6 +629,7 @@ export async function startGame(
     reverse = false, botSpeed: BotSpeed = "normal",
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
+    timeoutReminder = true, timeoutMinutes = 3, customSetup = false,
 ) {
     const { diyBalance, diyPyc, expansion, ships } = rules;
     const enhanced = true;
@@ -632,7 +639,7 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
     }));
 }
 
@@ -709,7 +716,25 @@ export async function sendMoves(moves: Move[]) {
     }
 }
 
-/** "自动替我走"：让服务器用指定的 AI（随机 / AI / AI+ / NN / NN-Base）替你当前可操作的座位走一步 */
+/** 开启、切换或关闭本局持久化"自动替我走"托管状态（由服务器保存并代打，网页掉线或刷新后仍继续生效） */
+export async function setAutoPlay(kind: BotKind | null): Promise<boolean> {
+    const { room, reconnecting } = get();
+    if (!room) return false;
+    if (reconnecting) {
+        set({ error: RECONNECTING_TEXT });
+        return false;
+    }
+    set({ error: null });
+    try {
+        await room.request("setAutoPlay", { kind });
+        return true;
+    } catch (e) {
+        set({ error: requestErrorText(e) });
+        return false;
+    }
+}
+
+/** "自动替我走"（单步）：让服务器用指定的 AI（随机 / AI / AI+ / NN / NN-Base）替你当前可操作的座位走一步 */
 export async function sendAutoMove(kind: BotKind, version: number): Promise<boolean> {
     const { room, state, reconnecting } = get();
     if (!room || !state || state.version !== version) return false;
@@ -727,6 +752,16 @@ export async function sendAutoMove(kind: BotKind, version: number): Promise<bool
         set({ error: requestErrorText(e) });
         return false;
     }
+}
+
+/** 房主选择让 AI 接替当前超时玩家的行动（turn = 仅本次行动；continuous = 持续接替直到取消） */
+export async function takeoverTimedOutPlayer(seat: number, kind: BotKind = "plus", mode: "turn" | "continuous" = "turn") {
+    await request((room) => room.request("aiTakeover", { seat, kind, mode }));
+}
+
+/** 取消某个座位的 AI 接替（房主可取消任意座位，被接替的玩家本人也可恢复手动操作） */
+export async function cancelAiTakeover(seat: number) {
+    await request((room) => room.request("cancelTakeover", { seat }));
 }
 
 /** 撤销自己这一回合里走的最后一步。能不能撤由引擎的 validateUndo 判断，服务器会再查一遍 */
@@ -824,6 +859,10 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "save-failed": "服务器存档失败，刚才这一下没有算数。请再点一次；一直这样的话，看看服务器窗口里的报错",
     "unknown-faction": "勾的民间派系里有服务器不认识的。刷新一下页面再试；还不行的话，服务器和网页不是同一个版本",
     "too-few-factions": "去掉的官方派系太多，剩下的不够这种开局方式摆。多勾几个，或者换一种开局方式",
+    "timeout-disabled": "本局未开启超时提醒",
+    "not-timed-out": "该玩家当前未超时",
+    "already-bot": "该座位已经是电脑玩家",
+    "not-taken-over": "该玩家当前未被 AI 接替",
 };
 
 const RECONNECTING_TEXT = "连接断了，正在重连。连上以后再点";

@@ -28,6 +28,7 @@ export function waitingSwitchTags(s: WaitingRoomSetup): WaitingSwitchTag[] {
     const tags: WaitingSwitchTag[] = [];
     if (s.ships) tags.push({ key: "ships", label: "船扩", group: "ext", title: "扩展：船扩（帆船与贸易）" });
     if (s.ships && s.secondFinalScore) tags.push({ key: "secondFinalScore", label: "第 2 终局", group: "ext", title: "扩展：第 2 终局计分（第二大链）" });
+    if (s.customSetup) tags.push({ key: "customSetup", label: "自主设置", group: "diy", title: "自主设置：轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动" });
     if (s.expansion || s.ships) tags.push({ key: "expansion", label: "过去与未来", group: "ext", title: "扩展：过去与未来扩展" });
     if (s.diyBalance) tags.push({ key: "diyBalance", label: DIY_SET_NAME.luorui, group: "diy", title: `DIY：${DIY_SET_NAME.luorui}` });
     if (s.diyPyc) tags.push({ key: "diyPyc", label: DIY_SET_NAME.pyc, group: "diy", title: `DIY：${DIY_SET_NAME.pyc}` });
@@ -51,12 +52,17 @@ export function parseWaitingSetup(raw: string | undefined): WaitingRoomSetup | n
             reverse: parsed.reverse === true,
             ships: parsed.ships === true,
             secondFinalScore: parsed.ships === true && parsed.secondFinalScore === true,
+            customSetup: parsed.customSetup === true,
             expansion: parsed.expansion === true || parsed.ships === true,
             diyBalance: parsed.diyBalance === true,
             diyPyc: parsed.diyPyc === true,
             excludedCount: typeof parsed.excludedCount === "number" ? parsed.excludedCount : 0,
             communityCount: typeof parsed.communityCount === "number" ? parsed.communityCount : 0,
             diyPalacesCount: typeof parsed.diyPalacesCount === "number" ? parsed.diyPalacesCount : 0,
+            timeoutReminder: parsed.timeoutReminder !== false,
+            timeoutMinutes: typeof parsed.timeoutMinutes === "number" && Number.isInteger(parsed.timeoutMinutes) && parsed.timeoutMinutes >= 1 && parsed.timeoutMinutes <= 120
+                ? parsed.timeoutMinutes
+                : 3,
         };
     } catch {
         return null;

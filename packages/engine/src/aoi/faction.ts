@@ -5,6 +5,7 @@
 // 别的派系能力写在用到它的地方：圣者在 round.ts（科学奖励），魔术师在 powerActions.ts，
 // 哲学家、通灵者的特殊行动在 specialActions.ts。
 import { bonusTileBook, competencyOptions, competencyPosition } from "./competency.js";
+import { chronoDecision } from "./chrono.js";
 import { BUILDINGS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { innovationDef } from "./content/innovations.js";
@@ -58,14 +59,16 @@ export function factionTriggers(state: GameState, events: GameEvent[], beforePha
     };
     const gain = (seat: Seat, bundle: ResourceBundle, id: string) => {
         const gained = gainResources(next.players[seat], bundle);
-        const pending: Decision[] = gained.bookChoices > 0
-            ? [{ id: `${id}-books`, seat, kind: "bookColor", count: gained.bookChoices }, ...next.pending]
-            : next.pending;
+        const added: Decision[] = [
+            ...(gained.bookChoices > 0 ? [{ id: `${id}-books`, seat, kind: "bookColor" as const, count: gained.bookChoices }] : []),
+            ...Array.from({ length: gained.chronos }, (_, i) => chronoDecision(`${id}-chrono-${i}`, seat)),
+        ];
+        const pending: Decision[] = added.length > 0 ? [...added, ...next.pending] : next.pending;
         next = { ...next, players: next.players.map((p) => (p.seat === seat ? gained.player : p)), pending };
         out.push({ type: "resources", seat, delta: bundle, reason: "faction" });
     };
     for (const [index, e] of events.entries()) {
-        if (!("seat" in e)) continue;
+        if (!("seat" in e) || next.players[e.seat] === undefined) continue;
         const def = factionOf(next, e.seat);
         const id = `faction-${state.version}-${out.length}`;
         if (e.type === "terraformed" && def.perSpade !== undefined) {
