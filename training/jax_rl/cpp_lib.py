@@ -659,12 +659,12 @@ def run_hex_dataset_cpp(
     if num_threads <= 0:
         num_threads = max(1, os.cpu_count() or 4)
 
-    max_boards = max(512, int(num_games) * 140)
-    max_pri = max(512, int(num_games) * 130)
+    max_boards = max(512, int(num_games) * 160)
+    max_pri = max(512, int(num_games) * 150)
 
     hex_feat = np.zeros((max_boards, 81, 40), dtype=np.float32)
     dyn_bits = np.zeros((max_boards, 2, 81, 2), dtype=np.uint64)
-    player_feat = np.zeros((max_boards, 4, 144), dtype=np.float32)
+    player_feat = np.zeros((max_boards, 4, 160), dtype=np.float32)
     global_feat = np.zeros((max_boards, 128), dtype=np.float32)
     td_base_v = np.zeros((max_boards, 4), dtype=np.float32)
     td_base_h = np.zeros((max_boards, 4, 224), dtype=np.float32)

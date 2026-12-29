@@ -11,7 +11,7 @@ namespace aoi {
 // ---------------- AOIW-v2 固定架构维度常量（C++ 与 JAX 逐位对齐） ----------------
 constexpr int HEX_NODE_DIM = 40;
 constexpr int HEX_EDGE_CHANNELS = 4;      // 0=A_land(静), 1=A_bridge_pot(静), 2=A_built_bridge(动), 3=A_sail_tunnel_flight(动)
-constexpr int HEX_PLAYER_DIM = 144;
+constexpr int HEX_PLAYER_DIM = 160;       // 含显式时间旅行消标记铲数/工具缺口/工坊死锁(10d) + 实时收入/排行/跨轮投射状态
 constexpr int HEX_GLOBAL_DIM = 128;       // 含完整公共创新板(21) + 能力板(17) + 在场奖励板及金币(13) + 宫殿池/全局统计
 constexpr int HEX_TD_HID_DIM = 224;       // h50(112) + h52(112)
 
@@ -20,7 +20,7 @@ constexpr int HEX_GNN_LAYERS = 5;
 constexpr int HEX_GNN_FFN_DIM = 160;      // 2 * HEX_GNN_DIM
 
 constexpr int HEX_POOL_DIM = 240;         // own_mean(80) + reach_max(80) + global_mean(80)
-constexpr int HEX_TOKEN_IN_DIM = HEX_POOL_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM; // 736
+constexpr int HEX_TOKEN_IN_DIM = HEX_POOL_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM; // 752
 constexpr int HEX_ATTN_DIM = 192;
 constexpr int HEX_ATTN_HEADS = 4;
 constexpr int HEX_ATTN_LAYERS = 3;
@@ -34,9 +34,9 @@ constexpr int HEX_PRIOR_HID_DIM = 128;
 // 一盘一算编码结果（POD 栈结构，单盘面只编码 1 次，同时覆盖全部 4 个座位！）
 struct HexGraphEncoded {
     float hex_feat[NUM_LAND * HEX_NODE_DIM] = {};       // [81, 40]
-    Bit81 dyn_adj[2][NUM_LAND] = {};                    // [0]=A_built_bridge, [1]=A_sail_dyn
-    float player_feat[MAX_PLAYERS * HEX_PLAYER_DIM] = {}; // [4, 144]
-    float global_feat[HEX_GLOBAL_DIM] = {};             // [64]
+    Bit81 dyn_adj[2][NUM_LAND] = {};                    // [0]=A_built_bridge, [1]=A_sail_tunnel_flight
+    float player_feat[MAX_PLAYERS * HEX_PLAYER_DIM] = {}; // [4, 160]
+    float global_feat[HEX_GLOBAL_DIM] = {};             // [128]
     float td_base_v[MAX_PLAYERS] = {};                  // 冻结 td50+td52 基准预测分 [4]
     float td_base_h[MAX_PLAYERS * HEX_TD_HID_DIM] = {}; // 冻结 [h50, h52] [4, 224]
     int round = 1;
@@ -123,8 +123,8 @@ struct HexDatasetOutput {
     int num_boards = 0;
     float* hex_feat = nullptr;      // [max_boards, 81, 40]
     uint64_t* dyn_bits = nullptr;   // [max_boards, 2, 81, 2] (lo, hi)
-    float* player_feat = nullptr;   // [max_boards, 4, 144]
-    float* global_feat = nullptr;   // [max_boards, 64]
+    float* player_feat = nullptr;   // [max_boards, 4, 160]
+    float* global_feat = nullptr;   // [max_boards, 128]
     float* td_base_v = nullptr;     // [max_boards, 4]
     float* td_base_h = nullptr;     // [max_boards, 4, 224]
     float* seat_meta = nullptr;     // [max_boards, 4, 6]: round, cur_vp, is_exp, weight, val_target, final_tot

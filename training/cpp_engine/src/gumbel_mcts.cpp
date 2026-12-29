@@ -1881,9 +1881,10 @@ int run_hex_dataset_games(
 
             // KataGo Forked Rollout 混桌机制：
             //   - 非混桌局 (r_switch = 1)：全程 4 座均为低噪主力老师，从 R1 起全程采样；
-            //   - 混桌局 (r_switch ∈ {2,3,4,5})：在 round < r_switch 期间用混桌/高温探索走出多样化非对称真人感残局（此阶段不入库），
-            //     一旦进入 round >= r_switch，4 座全部切回主力老师认真收官并开始采样入库，彻底消除“后续乱走拉低终局分”的策略混淆偏差！
-            const uint8_t r_switch = is_mixed ? static_cast<uint8_t>(2 + (g % 4)) : 1;
+            //   - 混桌局 (r_switch ∈ {2,3,4,5,6})：在 round < r_switch 期间用混桌/高温探索走出多样化非对称真人感残局
+            //     （特别是 r_switch=5/6 时由 NN-Base 与高温探索位带入未消时间旅行标记、工具紧缺的高压残局！），
+            //     一旦进入 round >= r_switch，4 座全部切回主力老师最优收官并入库，既消除策略混淆又补齐终局 -5/-10VP 消标记罚分因果样本！
+            const uint8_t r_switch = is_mixed ? static_cast<uint8_t>(2 + (g % 5)) : 1;
 
             AgentConfig teacher_play_cfg{};
             teacher_play_cfg.mode = teacher_mode;
@@ -1906,8 +1907,8 @@ int run_hex_dataset_games(
                 mixed_cfg[leg_seat].opp_weight = 0.0f;
                 mixed_cfg[leg_seat].gumbel_scale = 0.0f;
 
-                mixed_cfg[exp_seat].mode = SEARCH_GUMBEL_64;
-                mixed_cfg[exp_seat].gumbel_scale = 1.25f;
+                mixed_cfg[exp_seat].mode = SEARCH_GUMBEL_32;
+                mixed_cfg[exp_seat].gumbel_scale = 1.45f;
             }
 
             FastState st = create_game(4, SETUP_DRAFT_REVERSE_SNAKE, false, true, is_exp, seed_str.c_str());
@@ -1963,11 +1964,18 @@ int run_hex_dataset_games(
                     generate_macro_candidates(st, seat, legals, n_leg, smdl, scfg, /*fast_tree_mode=*/false, cands_buf);
                     if (cands_buf.size() > 1) {
                         RootGumbelResult gr = run_gumbel_root_search(st, seat, cands_buf, smdl, scfg, n_sims, prng);
-                        // 每 3 个主回合或每轮起点记录 1 个无偏棋盘样本（~55-70 盘面/局，低自相关且 100% 处于主力老师策略期）
+                        // R5/R6 场上存在未消时间旅行标记时加密到每 2 个主回合采样 1 次（其余每 3 个主回合），强化消标记临界决策监督
+                        bool any_chr_late = false;
+                        if (st.round >= 5) {
+                            for (int cp = 0; cp < 4; ++cp) {
+                                if (st.seat_chrono[cp].any()) { any_chr_late = true; break; }
+                            }
+                        }
+                        const int sample_stride = any_chr_late ? 2 : 3;
                         bool keep_this = record_active && (
                             (!boards.empty() && boards.back().is_round_start && !boards.back().has_q_root
                              && boards.back().enc.round == st.round)
-                            || (turn_counter % 3 == 0)
+                            || (turn_counter % sample_stride == 0)
                         );
                         int b_idx = -1;
                         if (keep_this) {

@@ -4,7 +4,7 @@
   - 81 格节点 Stem: 40 -> 80 (LN + SiLU)
   - 5 层多关系残差 Hex-GNN: 4 类行归一化邻接通道 [A_land, A_bridge_pot, A_built_bridge, A_sail_dyn]
       cat [81, 400] -> msg_fc(400->80) -> LN+SiLU + skip -> FFN(80->160->80) + skip -> LN
-  - 4 座空间池化: [own_mean(80), reach_max(80), global_mean(80), player(144), global(64), td_h(224)] = 672
+  - 4 座空间池化: [own_mean(80), reach_max(80), global_mean(80), player(160), global(128), td_h(224)] = 752
   - 3 层 Pre-LN 4 人 Multi-Head Cross-Attention (d=192, 4 heads x 48, FFN=384) + final_ln
   - 共享 4 座联合价值残差头: 192 -> 64 (LN+SiLU) -> 1, 65 * tanh(20 * raw / 65) 叠加冻结 td50+td52
   - 15 维训练专用辅助头 (5d 终局拆解 + 10d R+1/R+2 里程碑)
@@ -37,13 +37,13 @@ except Exception:  # pragma: no cover
 
 NUM_LAND = 81
 HEX_NODE_DIM = 40
-HEX_PLAYER_DIM = 144
+HEX_PLAYER_DIM = 160
 HEX_GLOBAL_DIM = 128
 HEX_TD_HID_DIM = 224
 HEX_GNN_DIM = 80
 HEX_GNN_LAYERS = 5
 HEX_GNN_FFN_DIM = 160
-HEX_TOKEN_IN_DIM = 3 * HEX_GNN_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM  # 736
+HEX_TOKEN_IN_DIM = 3 * HEX_GNN_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM  # 752
 HEX_ATTN_DIM = 192
 HEX_ATTN_HEADS = 4
 HEX_ATTN_LAYERS = 3
@@ -210,8 +210,8 @@ def hex_gnn_forward_jax(
     params: Dict[str, Any],
     hex_feat: Any,         # [B, 81, 40]
     adj4_norm: Any,        # [B, 4, 81, 81]
-    player_feat: Any,      # [B, 4, 144]
-    global_feat: Any,      # [B, 64]
+    player_feat: Any,      # [B, 4, 160]
+    global_feat: Any,      # [B, 128]
     td_base_v: Any,        # [B, 4]
     td_base_h: Any,        # [B, 4, 224]
     is_exp: Any,           # [B] float32 (0.0 or 1.0)

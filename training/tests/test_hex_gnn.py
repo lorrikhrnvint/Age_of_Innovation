@@ -50,21 +50,28 @@ class TestHexGnnAoiwV2(unittest.TestCase):
         batch = run_hex_dataset_cpp(
             teacher_model_path=self.champ_bin,
             base_model_path=self.base_bin,
-            num_games=4,
+            num_games=8,
             teacher_mode="gumbel32",
             seed_offset=12345,
-            expansion_ratio=0.50,
-            mixed_table_ratio=0.50,
+            expansion_ratio=0.75,
+            mixed_table_ratio=0.60,
             num_threads=4,
         )
         nb = int(batch["hex_feat"].shape[0])
         np_cnt = int(batch["pri_board_idx"].shape[0])
-        self.assertGreater(nb, 40, "4 games must emit >40 board states")
-        self.assertLess(nb, 4 * 140, "Must never saturate HexDatasetOutput buffer")
+        self.assertGreater(nb, 80, "8 games must emit >80 board states")
+        self.assertLess(nb, 8 * 160, "Must never saturate HexDatasetOutput buffer")
+        self.assertEqual(batch["player_feat"].shape, (nb, 4, 160), "player_feat must be 160d with Chrono debt features")
         self.assertEqual(batch["global_feat"].shape, (nb, 128), "global_feat must be 128d with full public market")
         # 验证第 1 轮盘面未被错误快进到第 2 轮（P0 回归断言！）
         rounds_seen = set(np.round(batch["seat_meta"][:, 0, 0]).astype(int).tolist())
         self.assertIn(1, rounds_seen, "Non-mixed games must preserve genuine Round 1 states (no premature R2 projection)")
+        # 验证 R1~R5 盘面的 pf[28] (r6_passed) 恒为 0（消除先手 Pass 幸存者偏置！）
+        r15_mask = batch["global_feat"][:, 5] < 0.5
+        self.assertEqual(float(np.sum(batch["player_feat"][r15_mask, :, 28])), 0.0)
+        # 验证显式时间旅行负债特征 [150..159] 已非空编码，且混桌收官包含真实终局未消标记负罚分因果样本
+        self.assertGreater(float(np.sum(np.abs(batch["player_feat"][:, :, 150:160]))), 5.0)
+        self.assertTrue(bool(np.any(batch["seat_bd"][:, :, 4] < -0.05)), "Dataset must include unresolved Chrono -5VP penalty samples")
         # 验证公共创新板/能力板/奖励板展示区特征 [64..127] 已非空编码
         self.assertGreater(float(np.sum(np.abs(batch["global_feat"][:, 64:]))), 10.0)
         self.assertGreater(np_cnt, 10, "4 games must emit >10 spatial prior decisions")

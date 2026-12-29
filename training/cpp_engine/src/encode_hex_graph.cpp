@@ -16,6 +16,60 @@ inline float clamp_f(float v, float lo = -10.0f, float hi = 10.0f) noexcept {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
+void calc_rank_prizes_4(const int vals[4], const int prizes[3], int out_pts[4]) noexcept {
+    for (int i = 0; i < 4; ++i) {
+        out_pts[i] = 0;
+        if (vals[i] < 1) continue;
+        int higher = 0, tied = 0;
+        for (int j = 0; j < 4; ++j) {
+            if (vals[j] > vals[i]) higher++;
+            else if (vals[j] == vals[i]) tied++;
+        }
+        int psum = 0;
+        for (int k = higher; k < std::min(3, higher + tied); ++k) psum += prizes[k];
+        out_pts[i] = (tied > 0) ? (psum / tied) : 0;
+    }
+}
+
+float calc_income_scalar_est(const FastState& s, uint8_t seat) noexcept {
+    ResourceBundle inc = compute_player_income(s, seat);
+    int books = inc.gray_books + inc.books[0] + inc.books[1] + inc.books[2] + inc.books[3];
+    return static_cast<float>(inc.coins + inc.tools * 2.0f + inc.power * 0.5f + inc.scholars * 3.5f + books * 2.5f + inc.vp * 1.2f);
+}
+
+float calc_city_progress_est(const FastState& s, uint8_t seat) noexcept {
+    Bit81 free_mask{};
+    Bit81 tmp = s.seat_struct[seat];
+    while (tmp.any()) {
+        int hx = tmp.pop_lsb();
+        if (s.city_id[hx] < 0) free_mask.set(hx);
+    }
+    if (free_mask.empty()) return 0.0f;
+    Bit81 visited{};
+    float best = 0.0f;
+    Bit81 iter = free_mask;
+    while (iter.any()) {
+        int start = iter.pop_lsb();
+        if (visited.test(start)) continue;
+        int pwr = 0;
+        int cnt = 0;
+        Bit81 frontier = Bit81::single(start);
+        visited.set(start);
+        while (frontier.any()) {
+            int cur = frontier.pop_lsb();
+            pwr += hex_structure_power(s, cur);
+            cnt += (s.struct_flags[cur] & STRUCT_FLAG_ANNEX) ? 2 : 1;
+            Bit81 nbs = (G_TOPO.adj_land[cur] | seat_bridge_neighbors(s, seat, cur)) & free_mask & (~visited);
+            visited |= nbs;
+            frontier |= nbs;
+        }
+        float min_pwr = (active_palace(s.players[seat]) == 8) ? 6.0f : 7.0f;
+        float prog = std::min({1.0f, static_cast<float>(pwr) / min_pwr, static_cast<float>(cnt) / 4.0f});
+        if (prog > best) best = prog;
+    }
+    return best;
+}
+
 // 计算某玩家当前一步可达的空陆地格掩码（直邻 + 已建桥 + 当前航行跨河 + 鼹鼠挖洞/飞行）
 Bit81 compute_seat_reachable_empty(const FastState& s, uint8_t seat) noexcept {
     const FastPlayer& p = s.players[seat];
@@ -174,71 +228,170 @@ bool encode_hex_graph_state(
         f[39] = std::min(1.0f, static_cast<float>(bridge_deg[h]) / 3.0f);
     }
 
-    // 4. 编码 4 人玩家特征 [4, 144]（零压缩无损编码所有资源/建筑/派系/宫殿/能力/创新/未来人）
+    // 3.5 预计算 R1~R5 已 Pass 座位的下一轮收入后状态 proj（与 td50/td52 基线严格一致，彻底消除 R1~R5 passed=1 先手幸存者偏置！）
+    bool any_passed = false;
+    for (int p_i = 0; p_i < 4; ++p_i) if (s.players[p_i].passed) any_passed = true;
+
+    FastState proj{};
+    bool has_proj = false;
+    FinalBreakdown r6_fb[MAX_PLAYERS]{};
+    if (any_passed) {
+        if (s.round < LAST_ROUND) {
+            proj = project_passed_to_next_round(s);
+            has_proj = true;
+        } else {
+            compute_final_scores(s, r6_fb);
+        }
+    }
+
+    int areas_now[4] = {};
+    int area_prizes[4] = {};
+    static constexpr int AREA_P[3] = {18, 12, 6};
+    static constexpr int SCI_P[3] = {8, 4, 2};
+    int tot_chr_board = 0;
     for (uint8_t p_i = 0; p_i < 4; ++p_i) {
-        const FastPlayer& p = s.players[p_i];
+        areas_now[p_i] = largest_area(s, p_i);
+        tot_chr_board += s.seat_chrono[p_i].count();
+    }
+    calc_rank_prizes_4(areas_now, AREA_P, area_prizes);
+
+    int sci_prizes[4] = {};
+    for (int d = 0; d < 4; ++d) {
+        int svals[4] = {};
+        int dpts[4] = {};
+        for (int p_i = 0; p_i < 4; ++p_i) {
+            const bool is_proj_seat = (s.players[p_i].passed && has_proj && proj.phase != PHASE_ENDED);
+            svals[p_i] = is_proj_seat ? proj.players[p_i].science[d] : s.players[p_i].science[d];
+        }
+        calc_rank_prizes_4(svals, SCI_P, dpts);
+        for (int p_i = 0; p_i < 4; ++p_i) sci_prizes[p_i] += dpts[p_i];
+    }
+    const int chr_left_global = std::max(0, CHRONO_TOTAL - tot_chr_board);
+
+    // 4. 编码 4 人玩家特征 [4, 160]（无损编码资源/建筑/派系/宫殿/能力/创新/未来人 + 显式时间旅行消标记负债与跨轮投射状态）
+    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+        const bool is_proj_seat = (s.players[p_i].passed && has_proj && proj.phase != PHASE_ENDED);
+        const bool is_r6_passed = (s.round >= LAST_ROUND && s.players[p_i].passed);
+        const FastState& pst = is_proj_seat ? proj : s;
+        const FastPlayer& p = pst.players[p_i];
+        out_enc.cur_vp[p_i] = is_r6_passed ? static_cast<float>(r6_fb[p_i].game) : static_cast<float>(p.vp);
+
         float* pf = out_enc.player_feat + p_i * HEX_PLAYER_DIM;
         int k = 0;
-        pf[k++] = clamp_f(static_cast<float>(p.vp - 20) / 100.0f);
-        pf[k++] = clamp_f(static_cast<float>(p.coins) / 25.0f);
-        pf[k++] = clamp_f(static_cast<float>(p.tools) / 10.0f);
-        pf[k++] = static_cast<float>(p.scholars) / 5.0f;
-        pf[k++] = static_cast<float>(p.scholars_in_supply) / 7.0f;
-        for (int d = 0; d < 4; ++d) pf[k++] = static_cast<float>(p.books[d]) / 6.0f;
-        for (int b = 0; b < 3; ++b) pf[k++] = static_cast<float>(p.power[b]) / 12.0f;
-        pf[k++] = static_cast<float>(p.bridges_left) / 3.0f;
-        pf[k++] = static_cast<float>(sailing_value(p)) / 4.0f;
-        pf[k++] = static_cast<float>(p.terraforming) / 2.0f;
-        for (int d = 0; d < 4; ++d) pf[k++] = static_cast<float>(p.science[d]) / 12.0f;
-        pf[k++] = static_cast<float>(p.keys) / 4.0f;
-        for (int st_i = 1; st_i <= 5; ++st_i) pf[k++] = static_cast<float>(p.buildings_left[st_i]) / 9.0f;
-        pf[k++] = (p.buildings_left[STRUCT_PALACE] == 0) ? 1.0f : 0.0f;
-        pf[k++] = static_cast<float>(p.annexes) / 3.0f;
-        pf[k++] = static_cast<float>(p.unlocks) / 4.0f;
-        pf[k++] = p.passed ? 1.0f : 0.0f;
-        pf[k++] = static_cast<float>(largest_area(s, p_i)) / 18.0f;
-        pf[k++] = static_cast<float>(p.num_city_tiles) / 4.0f;
-        pf[k++] = static_cast<float>(p.num_innovations) / 3.0f;
-        pf[k++] = static_cast<float>(p.num_competencies) / 6.0f;
-        pf[k++] = static_cast<float>(s.seat_chrono[p_i].count()) / 4.0f;
-        // 顺位信息 (turn_order 4d + next_order 1d) -> 33 + 5 = 38
-        for (int o = 0; o < 4; ++o) pf[k++] = (s.turn_order[o] == p_i) ? 1.0f : 0.0f;
+        pf[k++] = clamp_f(static_cast<float>(p.vp - 20) / 100.0f);               // [0]
+        pf[k++] = clamp_f(static_cast<float>(p.coins) / 25.0f);                  // [1]
+        pf[k++] = clamp_f(static_cast<float>(p.tools) / 10.0f);                  // [2]
+        pf[k++] = static_cast<float>(p.scholars) / 5.0f;                         // [3]
+        pf[k++] = static_cast<float>(p.scholars_in_supply) / 7.0f;               // [4]
+        for (int d = 0; d < 4; ++d) pf[k++] = static_cast<float>(p.books[d]) / 6.0f;   // [5..8]
+        for (int b = 0; b < 3; ++b) pf[k++] = static_cast<float>(p.power[b]) / 12.0f;  // [9..11]
+        pf[k++] = static_cast<float>(p.bridges_left) / 3.0f;                     // [12]
+        pf[k++] = static_cast<float>(sailing_value(p)) / 4.0f;                   // [13]
+        pf[k++] = static_cast<float>(p.terraforming) / 2.0f;                     // [14]
+        for (int d = 0; d < 4; ++d) pf[k++] = static_cast<float>(p.science[d]) / 12.0f;// [15..18]
+        pf[k++] = static_cast<float>(p.keys) / 4.0f;                             // [19]
+        for (int st_i = 1; st_i <= 5; ++st_i) pf[k++] = static_cast<float>(p.buildings_left[st_i]) / 9.0f; // [20..24]
+        pf[k++] = (p.buildings_left[STRUCT_PALACE] == 0) ? 1.0f : 0.0f;          // [25]
+        pf[k++] = static_cast<float>(p.annexes) / 3.0f;                          // [26]
+        pf[k++] = static_cast<float>(p.unlocks) / 4.0f;                          // [27]
+        // [28]: 仅在第 6 轮真正终局已 Pass 时置 1（供 C++/JAX 同步屏蔽残差）；R1~R5 已 Pass 座位已投射到 R+1 起点故为 0
+        pf[k++] = is_r6_passed ? 1.0f : 0.0f;                                    // [28]
+        pf[k++] = static_cast<float>(areas_now[p_i]) / 18.0f;                    // [29]
+        pf[k++] = static_cast<float>(p.num_city_tiles) / 4.0f;                   // [30]
+        pf[k++] = static_cast<float>(p.num_innovations) / 3.0f;                  // [31]
+        pf[k++] = static_cast<float>(p.num_competencies) / 6.0f;                 // [32]
+        const int my_chr_cnt = s.seat_chrono[p_i].count();
+        pf[k++] = static_cast<float>(my_chr_cnt) / 4.0f;                         // [33]
+        // 顺位信息 (turn_order 4d + next_order 1d) -> [34..38]
+        for (int o = 0; o < 4; ++o) pf[k++] = (pst.turn_order[o] == p_i) ? 1.0f : 0.0f;
         float next_ord_f = 0.0f;
-        for (int o = 0; o < s.next_order_len; ++o) {
-            if (s.next_order[o] == p_i) next_ord_f = static_cast<float>(4 - o) / 4.0f;
+        for (int o = 0; o < pst.next_order_len; ++o) {
+            if (pst.next_order[o] == p_i) next_ord_f = static_cast<float>(4 - o) / 4.0f;
         }
-        pf[k++] = next_ord_f;
-        // 蜻蜓人 4 块特技状态 (4d) -> 42
+        pf[k++] = next_ord_f;                                                    // [38]
+        // 蜻蜓人 4 块特技状态 (4d) -> [39..42]
         for (int lb = 0; lb < 4; ++lb) pf[k++] = ((p.libellas_mask >> lb) & 1u) ? 1.0f : 0.0f;
-        // 未来人状态 (3d) -> 45
+        // 未来人状态 (3d) -> [43..45] (k reaches 46, 修复此前 pf[45] 与 FAC_BLESSED 的 1 位重叠)
         pf[k++] = p.has_futurist ? 1.0f : 0.0f;
         pf[k++] = (p.futurist_p30 != FP30_NONE) ? (static_cast<float>(p.futurist_p30 + 1) / 3.0f) : 0.0f;
         pf[k++] = (p.futurist_p40 != FP40_NONE) ? (static_cast<float>(p.futurist_p40 + 1) / 4.0f) : 0.0f;
 
-        // 派系 one-hot (18d: 45..62)
-        if (p.faction < NUM_FACTIONS) pf[45 + p.faction] = 1.0f;
-        // 家园地形 one-hot (7d: 63..69)
-        if (p.home_terrain < NUM_TERRAINS) pf[63 + p.home_terrain] = 1.0f;
-        // 宫殿 one-hot (20d: 70..89, palace_tile 1..20)
-        if (p.palace_tile >= 1 && p.palace_tile <= 20) pf[70 + (p.palace_tile - 1)] = 1.0f;
-        // 当前奖励板 one-hot (13d: 90..102)
-        if (p.bonus_tile >= 0 && p.bonus_tile < NUM_BONUSES) pf[90 + p.bonus_tile] = 1.0f;
-        // 已持有能力板 multi-hot (17d: 103..119)
+        // 派系 one-hot (18d: [46..63])
+        if (p.faction < NUM_FACTIONS) pf[46 + p.faction] = 1.0f;
+        // 家园地形 one-hot (7d: [64..70])
+        if (p.home_terrain < NUM_TERRAINS) pf[64 + p.home_terrain] = 1.0f;
+        // 宫殿 one-hot (20d: [71..90], palace_tile 1..20)
+        if (p.palace_tile >= 1 && p.palace_tile <= 20) pf[71 + (p.palace_tile - 1)] = 1.0f;
+        // 当前奖励板 one-hot (13d: [91..103])
+        if (p.bonus_tile >= 0 && p.bonus_tile < NUM_BONUSES) pf[91 + p.bonus_tile] = 1.0f;
+        // 已持有能力板 multi-hot (17d: [104..120])
         for (int ci = 0; ci < p.num_competencies; ++ci) {
             uint8_t cid = p.competencies[ci];
-            if (cid < NUM_COMPETENCIES) pf[103 + cid] = 1.0f;
+            if (cid < NUM_COMPETENCIES) pf[104 + cid] = 1.0f;
         }
-        // 已持有创新板 multi-hot (21d: 120..140)
+        // 已持有创新板 multi-hot (21d: [121..141])
         for (int ii = 0; ii < p.num_innovations; ++ii) {
             uint8_t iid = p.innovations[ii];
-            if (iid < NUM_INNOVATIONS) pf[120 + iid] = 1.0f;
+            if (iid < NUM_INNOVATIONS) pf[121 + iid] = 1.0f;
         }
-        // 剩余 3 维 [141..143]：总建筑已建数/18、总书本数/12、剩余总魔力容量/24
+
+        // [142..149] (8d)：总建筑/书本/魔力容量 + 玩家有效轮次 + 持续收入引擎 + 下一城进度 + 实时区域/学科排行分
         int built_cnt = s.seat_struct[p_i].count();
         int book_sum = p.books[0] + p.books[1] + p.books[2] + p.books[3];
-        pf[141] = static_cast<float>(built_cnt) / 18.0f;
-        pf[142] = static_cast<float>(book_sum) / 12.0f;
-        pf[143] = static_cast<float>(power_capacity(p.power)) / 24.0f;
+        pf[142] = static_cast<float>(built_cnt) / 18.0f;
+        pf[143] = static_cast<float>(book_sum) / 12.0f;
+        pf[144] = static_cast<float>(power_capacity(p.power)) / 24.0f;
+        pf[145] = static_cast<float>(pst.round) / 6.0f;
+        pf[146] = clamp_f(calc_income_scalar_est(pst, p_i) / 30.0f);
+        pf[147] = calc_city_progress_est(s, p_i);
+        pf[148] = static_cast<float>(area_prizes[p_i]) / 18.0f;
+        pf[149] = static_cast<float>(sci_prizes[p_i]) / 32.0f;
+
+        // [150..159] (10d)：显式时间旅行标记消除成本、工具偿付缺口、工坊死锁与残局紧迫度特征
+        int total_sp_res = 0;
+        int zero_sp_chr = 0;
+        Bit81 mc = s.seat_chrono[p_i];
+        while (mc.any()) {
+            int hx = mc.pop_lsb();
+            int dist = terrain_distance(s.terrain[hx], p.home_terrain);
+            total_sp_res += dist;
+            if (dist == 0) zero_sp_chr++;
+        }
+        int area_no_chr = areas_now[p_i];
+        if (my_chr_cnt > 0 && s.seat_struct[p_i].any()) {
+            FastState tmp_s = s;
+            tmp_s.seat_chrono[p_i] = {};
+            for (int hx = 0; hx < NUM_LAND; ++hx) if (tmp_s.chrono_owner[hx] == p_i) tmp_s.chrono_owner[hx] = -1;
+            area_no_chr = largest_area(tmp_s, p_i);
+        }
+        int chr_area_gain = std::max(0, areas_now[p_i] - area_no_chr);
+        int sp_rate = tools_per_spade(p);
+        int req_chr_tools = total_sp_res * sp_rate + my_chr_cnt;
+        int avail_tools_est = static_cast<int>(p.tools)
+            + (static_cast<int>(p.power[2]) + static_cast<int>(p.power[1]) / 2) / 3
+            + static_cast<int>(p.scholars);
+        float chr_tool_cov = (my_chr_cnt > 0)
+            ? std::min(1.0f, static_cast<float>(avail_tools_est) / static_cast<float>(std::max(1, req_chr_tools)))
+            : 1.0f;
+        float chr_tool_def = (my_chr_cnt > 0)
+            ? clamp_f(static_cast<float>(std::max(0, req_chr_tools - avail_tools_est)) / 12.0f)
+            : 0.0f;
+        float chr_ws_def = static_cast<float>(std::max(0, my_chr_cnt - static_cast<int>(p.buildings_left[STRUCT_WORKSHOP]))) / 3.0f;
+        float late_urg = (pst.round >= 6 ? 1.0f : (pst.round == 5 ? 0.55f : 0.15f)) * (static_cast<float>(my_chr_cnt) / 3.0f);
+        bool has_chr_src = (p.bonus_tile == BON_TIME_TRAVEL)
+            && (((p.specials_used_mask >> (static_cast<int>(SPEC_BONUS_BASE) + static_cast<int>(BON_TIME_TRAVEL))) & 1u) == 0);
+        bool can_place_chr = has_chr_src && (chr_left_global > 0) && (p.scholars_in_supply > 0);
+
+        pf[150] = static_cast<float>(my_chr_cnt * 5) / 15.0f;
+        pf[151] = static_cast<float>(zero_sp_chr) / 3.0f;
+        pf[152] = clamp_f(static_cast<float>(total_sp_res) / 8.0f);
+        pf[153] = clamp_f(static_cast<float>(req_chr_tools) / 18.0f);
+        pf[154] = chr_tool_cov;
+        pf[155] = chr_tool_def;
+        pf[156] = chr_ws_def;
+        pf[157] = late_urg;
+        pf[158] = static_cast<float>(chr_area_gain) / 6.0f;
+        pf[159] = can_place_chr ? 1.0f : 0.0f;
     }
 
     // 5. 编码全局公共上下文 [64]
@@ -318,21 +471,7 @@ bool encode_hex_graph_state(
     }
 
     // 6. 复用冻结原版 AoI-Value (td50 + td52) 为 4 个座位计算基准预测分与 224d 隐层表征
-    //    严格对齐 gumbel_mcts.cpp：未 Pass 座位在当前轮 s 上计算，已 Pass 座位才投射到下一轮 proj（R6 已 Pass 取实时终局分）！
-    bool any_passed = false;
-    for (int p_i = 0; p_i < 4; ++p_i) if (s.players[p_i].passed) any_passed = true;
-
-    FastState proj{};
-    bool has_proj = false;
-    FinalBreakdown r6_fb[MAX_PLAYERS]{};
-    if (any_passed) {
-        if (s.round < LAST_ROUND) {
-            proj = project_passed_to_next_round(s);
-            has_proj = true;
-        } else {
-            compute_final_scores(s, r6_fb);
-        }
-    }
+    //    严格对齐步骤 3.5：未 Pass 座位在当前轮 s 上计算，已 Pass 座位投射到下一轮 proj（R6 已 Pass 取实时终局分）！
 
     auto eval_td_on = [&](const FastState& st_eval, uint8_t p_i, float& out_v, float* out_h224) -> bool {
         alignas(32) float f512[512];
