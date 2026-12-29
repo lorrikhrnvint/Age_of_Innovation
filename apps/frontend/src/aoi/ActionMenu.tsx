@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-    BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, innovationCost, innovationSpace,
+    BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, innovationBookDiscountOf, innovationCost, innovationSpace,
     powerActionCost, shipReach, terrainDistance, validateMove,
     type BookActionId, type Discipline, type GameState, type HexId, type InnovationId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -526,7 +526,9 @@ function InnovationForm({ state, me, tile, legal, send, onCancel }: InnovationFo
     if (space === undefined) return null;
 
     const cost = innovationCost(p, space, state.hexes);
-    const need = Object.values(cost.books).reduce((sum, n) => sum + n, 0);
+    const rawNeed = Object.values(cost.books).reduce((sum, n) => sum + n, 0);
+    const discount = Math.min(rawNeed, innovationBookDiscountOf(p, state.options));
+    const need = rawNeed - discount;
     const total = DISCIPLINES.reduce((sum, x) => sum + books[x], 0);
     const payment = Object.fromEntries(DISCIPLINES.filter((x) => books[x] > 0).map((x) => [x, books[x]]));
     const move: Move = { t: "developInnovation", tile, books: payment };
@@ -539,8 +541,8 @@ function InnovationForm({ state, me, tile, legal, send, onCancel }: InnovationFo
         <div className="popover bookform innovform" role="dialog" aria-label={`研发「${label.name}」：付哪几本书`}>
             <p className="popover-title">研发「{label.name}」</p>
             <p className="innovform-text">{label.text}</p>
-            <p className="innovform-cost">付：{innovationCostText(cost)}</p>
-            <BookStepper books={books} max={(x) => Math.min(p.books[x], books[x] + need - total)} onChange={(x, by) => setBooks({ ...books, [x]: books[x] + by })} />
+            <p className="innovform-cost">付：{innovationCostText(cost)}{discount > 0 ? `（回合奖励板少付 ${discount} 本书）` : ""}</p>
+            <BookStepper books={books} max={(x) => Math.min(p.books[x], books[x] + Math.max(0, need - total))} onChange={(x, by) => setBooks({ ...books, [x]: books[x] + by })} />
             <p className="bookform-row">
                 <button type="button" className="btn btn-primary" disabled={error !== null} title={why ?? undefined} onClick={() => send(move)}>
                     确定（{total} / {need}）

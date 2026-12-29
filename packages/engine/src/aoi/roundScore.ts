@@ -2,7 +2,8 @@
 // 不在每个行动里各写一遍，而是看这一步发生了哪些事件：建了工坊、升了行会、学科前进了几级……
 // 每种事件算成"做了几次哪种行动"，再按板块加分。
 import { bonusTileDef } from "./content/bonusTiles.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { COMPETENCIES, hasExtraRoundScore, hasNearbyScore } from "./content/competencies.js";
+import { nearbyPlayerCount } from "./rebuildExtra.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { activePalace } from "./palace.js";
 import { activePalaceModule } from "./palaceExtension.js";
@@ -13,7 +14,7 @@ import { geometryOf } from "./reach.js";
 import { shipDecisions } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
 import type { Applied } from "./turn.js";
-import type { GameEvent, GameState, HexId, MapGeometry, PlayerState, Seat, StructureType } from "./types.js";
+import type { Decision, GameEvent, GameState, HexId, MapGeometry, PlayerState, Seat, StructureType } from "./types.js";
 
 /** 河边：至少有一个邻居是河流格 */
 export function isRiverside(geo: MapGeometry, hex: HexId): boolean {
@@ -90,6 +91,8 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
     const scored: GameEvent[] = [];
     /** 船扩"城市得船"：拿着这块回合奖励板块组出城市时，要下水几艘帆船（按座位汇总，避免同一步组 2 座城生成重复决策编号） */
     const shipsWanted = new Map<Seat, number>();
+    /** 拆城扩 24 起城得分：组出城市时按座位汇总"任选学科前进几级"（同样按座位汇总，避免重复编号） */
+    const cityLevels = new Map<Seat, { count: number; levels: number }>();
     for (const e of events) {
         if (!("seat" in e)) continue;
         // 回合奖励板块"城市得船"（船扩）：每组成一座城市 2 分 + 1 艘帆船（不算进 ScoreAction）
@@ -103,17 +106,48 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
                 }
                 if (cityFound.ships > 0) shipsWanted.set(e.seat, (shipsWanted.get(e.seat) ?? 0) + cityFound.ships);
             }
+            // 拆城扩 24 起城得分：每组成一座城市，再选 1 门学科前进 2 级
+            const levels = cityTile === null ? undefined : bonusTileDef(cityTile, state.options).cityFoundLevels;
+            if (levels !== undefined && levels > 0) {
+                const now = cityLevels.get(e.seat);
+                cityLevels.set(e.seat, { count: (now?.count ?? 0) + 1, levels });
+            }
         }
         const done = scoreActions(geo, e);
         const fromTile = (done[tile.action] ?? 0) * tile.vp;
         if (fromTile > 0) {
             players = addVp(players, e.seat, fromTile);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromTile }, reason: "roundScore" });
+            // 拆城扩 28 额外得分：按回合计分板得分时再得「该分数 -1」，
+            // 只有"每推进 1 级学科得 1 分"那种计分板不给额外分（用户的口径）
+            if (tile.action !== "level" && hasExtraRoundScore(players[e.seat])) {
+                const extra = fromTile - 1;
+                if (extra > 0) {
+                    players = addVp(players, e.seat, extra);
+                    scored.push({ type: "resources", seat: e.seat, delta: { vp: extra }, reason: "competencyAction" });
+                }
+            }
+        }
+        // 拆城扩 29 附近得分：紧邻其他玩家的格子上建 / 升级建筑，按相邻的不同玩家数得分（和计分板无关）
+        if (hasNearbyScore(players[e.seat]) && (e.type === "built" || e.type === "upgraded")) {
+            const near = nearbyPlayerCount(state, e.seat, e.hex);
+            if (near > 0) {
+                players = addVp(players, e.seat, near);
+                scored.push({ type: "resources", seat: e.seat, delta: { vp: near }, reason: "competencyAction" });
+            }
         }
         const fromFinal = final === null ? 0 : (done[final.action] ?? 0) * final.vp;
         if (fromFinal > 0) {
             players = addVp(players, e.seat, fromFinal);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromFinal }, reason: "finalRoundScore" });
+            // 拆城扩 28：第 6 轮的终局回合计分板也算（终局那几块都不是"每推进 1 级学科得 1 分"）
+            if (final !== null && final.action !== "level" && hasExtraRoundScore(players[e.seat])) {
+                const extra = fromFinal - 1;
+                if (extra > 0) {
+                    players = addVp(players, e.seat, extra);
+                    scored.push({ type: "resources", seat: e.seat, delta: { vp: extra }, reason: "competencyAction" });
+                }
+            }
         }
         const bonusTile = players[e.seat].bonusTile;
         const bonus = bonusTile === null ? undefined : bonusTileDef(bonusTile, state.options).action;
@@ -143,15 +177,20 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             }
         }
     }
-    if (scored.length === 0 && shipsWanted.size === 0) return { state, events: [] };
+    if (scored.length === 0 && shipsWanted.size === 0 && cityLevels.size === 0) return { state, events: [] };
     const after: GameState = { ...state, players };
     // 船扩"城市得船"：船照通常规则摆到码头旁边的河流格，一艘一个决策；放不下（没码头、河格占满、供应堆没船）
     // 就一艘也不下水，分数照样拿
     const ships = [...shipsWanted.entries()].flatMap(([seat, count]) => shipDecisions(
         { ...after, players }, seat, count, `cityShip-${state.version}-${seat}`,
     ));
+    // 拆城扩 24 起城得分：每座城市一次"任选学科前进 2 级"
+    const levels = [...cityLevels.entries()].flatMap(([seat, { count, levels }]) => Array.from({ length: count }, (_, i): Decision => ({
+        id: `cityScore-${state.version}-${seat}-${i}`, seat, kind: "scienceLevels", levels,
+    })));
+    const pending = [...levels, ...ships];
     return {
-        state: ships.length === 0 ? after : { ...after, pending: [...after.pending, ...ships] },
+        state: pending.length === 0 ? after : { ...after, pending: [...after.pending, ...pending] },
         events: scored,
     };
 }

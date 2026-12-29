@@ -72,6 +72,8 @@ export function isOfficialUnmodifiedCompetency(tile: CompetencyId, options: Setu
 export function isOfficialUnmodifiedInnovation(tile: InnovationId, options: SetupOptions): boolean {
     if (!BASE_INNOV_SET.has(tile)) return false;
     if (options.diyBalance === true && tile in INNOVATIONS_BASE) return false;
+    // 高等学院（学院）：碰了任何一个 DIY 包（含只开 DIY@pyc）就不是官方那 5 分了，算"改过"
+    if (tile === "colleges" && options.diyFactions !== undefined) return false;
     return true;
 }
 

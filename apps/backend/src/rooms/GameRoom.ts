@@ -100,7 +100,7 @@ export function isLive(code: string): boolean {
 }
 
 /** 首页"正在进行的对局"里携带的开局设置摘要 */
-export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
 
 /** 首页"正在进行的对局"里的一局（M8-4） */
 export interface LobbyGame {
@@ -136,6 +136,7 @@ export interface WaitingRoomSetup {
     reverse: boolean;
     ships: boolean;
     secondFinalScore: boolean;
+    rebuild?: boolean;
     customSetup: boolean;
     expansion: boolean;
     diyBalance: boolean;
@@ -154,6 +155,7 @@ const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
     reverse: false,
     ships: false,
     secondFinalScore: false,
+    rebuild: false,
     customSetup: false,
     expansion: false,
     diyBalance: false,
@@ -383,6 +385,8 @@ const StartMessage = z.object({
     ships: z.boolean().optional(),
     /** 船扩可选子开关：开启第 2 终局计分（第二大链，6 选 1）；仅在 ships 开启时生效 */
     secondFinalScore: z.boolean().optional(),
+    /** 自制扩展《拆城与重建》（与船扩互斥，开启时自动带上过去与未来扩展） */
+    rebuild: z.boolean().optional(),
     /** 地图：基础地图 aoi-base（版图 3~5 人那一面）/ 小地图 aoi-small（1~3 人那一面），不写是基础地图 */
     mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
     /** 电脑走得多快，不写是中速 */
@@ -417,6 +421,7 @@ const SetWaitingSetupMessage = z.object({
     reverse: z.boolean().optional(),
     ships: z.boolean().optional(),
     secondFinalScore: z.boolean().optional(),
+    rebuild: z.boolean().optional(),
     customSetup: z.boolean().optional(),
     expansion: z.boolean().optional(),
     diyBalance: z.boolean().optional(),
@@ -711,8 +716,9 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ? Math.min(MAX_PLAYERS, Math.max(2, this.state.players.size, msg.maxPlayers))
                 : this.seatLimit();
             this.state.maxPlayers = nextMax;
-            const ships = msg.ships ?? this.waitingSetup.ships;
-            const expansion = ships || (msg.expansion ?? this.waitingSetup.expansion);
+            const rebuild = msg.rebuild ?? (this.waitingSetup.rebuild === true);
+            const ships = !rebuild && (msg.ships ?? this.waitingSetup.ships);
+            const expansion = ships || rebuild || (msg.expansion ?? this.waitingSetup.expansion);
             const secondFinalScore = ships && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
             const customSetup = msg.customSetup ?? this.waitingSetup.customSetup;
             const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
@@ -727,6 +733,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 reverse: msg.reverse ?? this.waitingSetup.reverse,
                 ships,
                 secondFinalScore,
+                rebuild,
                 customSetup,
                 expansion,
                 diyBalance: msg.diyBalance ?? this.waitingSetup.diyBalance,
@@ -743,6 +750,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 reverse: this.waitingSetup.reverse,
                 mapId: this.waitingSetup.mapId,
                 ships,
+                rebuild,
                 expansion,
                 secondFinalScore,
                 customSetup,
@@ -1061,10 +1069,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                     mapId: opts.mapId === "aoi-small" ? "aoi-small" : "aoi-base",
                     setupMode,
                     reverse,
-                    ships: opts.ships === true,
-                    secondFinalScore: opts.secondFinalScore === true,
+                    ships: opts.rebuild !== true && opts.ships === true,
+                    secondFinalScore: opts.rebuild !== true && opts.secondFinalScore === true,
+                    rebuild: opts.rebuild === true,
                     customSetup: opts.customSetup === true,
-                    expansion: opts.expansion === true || opts.ships === true,
+                    expansion: opts.expansion === true || opts.ships === true || opts.rebuild === true,
                     diyBalance: opts.diyBalance === true,
                     diyPyc: opts.diyFactions !== undefined && Object.values(opts.diyFactions).includes("pyc"),
                     excludedCount: opts.excludedFactions?.length ?? 0,
@@ -1138,9 +1147,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const base = SETUP_MODES[msg.setupMode];
         const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
         // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
-        // 船扩绑在过去与未来扩展上：开了船扩，扩展一律跟着开（rules.ts 也这么算）
-        const ships = msg.ships === true;
-        const expansion = msg.expansion === true || ships;
+        // 船扩与拆城与重建互斥，且两者都绑在过去与未来扩展上：开了其一，扩展一律跟着开
+        const rebuild = msg.rebuild === true;
+        const ships = !rebuild && msg.ships === true;
+        const expansion = msg.expansion === true || ships || rebuild;
         const off = new Set<string>(msg.excludedFactions ?? []);
         const excluded = factionPoolOf({ expansion, ships }).filter((id): id is OfficialFactionId => off.has(id));
         // 去掉太多、剩下的不够这种开局方式摆：不开局
@@ -1175,6 +1185,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const options: SetupOptions = {
             playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
             enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
+            ...(rebuild ? { rebuild: true } : {}),
             ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
             ...(customSetup ? { customSetup: true, customSetupSeat: hostSeat } : {}),
             ...(diyFactions !== undefined ? { diyFactions } : {}),
@@ -1675,10 +1686,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
                 vp: game.players[p.seat]?.vp ?? null,
             }));
-        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
+        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
         return {
             code: this.roomId, round: game.round, steps: game.version,
-            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces },
+            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces },
             contractVersion: this.gameContractVersion,
             players,
             active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,

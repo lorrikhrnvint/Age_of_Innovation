@@ -38,7 +38,7 @@ export interface HotGameItem {
     options: Pick<
         SetupOptions,
         "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions"
-        | "expansion" | "ships" | "secondFinalScore" | "customSetup"
+        | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "customSetup"
         | "excludedFactions" | "communityFactions" | "communityPalaces"
     >;
     /** 按先后手顺序（turnOrder）排列的各顺位颜色（地形）与派系 */
@@ -176,7 +176,7 @@ function buildHotGameItem(rec: ReturnType<typeof store.listHotGames>[number], ac
     const info = replayForHotView(saved, accounts);
     const {
         playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions,
-        expansion, ships, secondFinalScore, customSetup,
+        expansion, ships, secondFinalScore, rebuild, customSetup,
         excludedFactions, communityFactions, communityPalaces,
     } = saved.options;
     // 自制派系名（若最高分使用自制派系，尽量从最佳对局存档解析其名称）
@@ -196,7 +196,7 @@ function buildHotGameItem(rec: ReturnType<typeof store.listHotGames>[number], ac
         contractVersion: saved.contractVersion,
         options: {
             playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions,
-            expansion, ships, secondFinalScore, customSetup,
+            expansion, ships, secondFinalScore, rebuild, customSetup,
             excludedFactions, communityFactions, communityPalaces,
         },
         lineup: info.lineup,

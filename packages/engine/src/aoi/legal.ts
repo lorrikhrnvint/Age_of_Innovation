@@ -15,11 +15,13 @@ import { riverCityOptions } from "./city.js";
 import { isStacked } from "./stack.js";
 import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
+import { travelMarkOptions } from "./rebuild.js";
 import { decisionGroup, focusDecision } from "./decide.js";
 import { factionActions, factionChoices } from "./extension.js";
 import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
-import { innovationCost } from "./innovation.js";
+import { innovationCost, innovationCostVariants } from "./innovation.js";
+import { innovationBookDiscountOf } from "./content/bonusTiles.js";
 import { validateMove } from "./move.js";
 import { SHIP_OPTION_IDS, clearXOnly, shipExchangePicks, shipMoveXSources } from "./shipyard.js";
 import { spendPower } from "./power.js";
@@ -193,6 +195,29 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                 ...chronoOptions(state, d.seat).map((hex) => decide({ kind: "chrono", hex })),
                 decide({ kind: "chrono", skip: true }), // 有能放的格子时 validateMove 会把它筛掉
             ];
+        case "travelMark":
+            return [
+                ...travelMarkOptions(state, d.seat).map((hex) => decide({ kind: "travelMark", hex })),
+                decide({ kind: "travelMark", skip: true }), // 有能放的格子时 validateMove 会把它筛掉
+            ];
+        case "cityTileCopy":
+            return d.options.map((tile) => decide({ kind: "cityTileCopy", tile }));
+        case "bonusSwap":
+            return d.options.map((tile) => decide({ kind: "bonusSwap", tile }));
+        case "order":
+            return d.steps.map((_, first) => decide({ kind: "order", first }));
+        case "trackStep":
+            return [decide({ kind: "trackStep" })];
+        case "scienceThree": {
+            // 3 门各不相同的学科：4 门里取 3 门的全部组合（按学科顺序排）
+            const combos: Discipline[][] = [];
+            for (let a = 0; a < DISCIPLINES.length; a++) {
+                for (let b = a + 1; b < DISCIPLINES.length; b++) {
+                    for (let c = b + 1; c < DISCIPLINES.length; c++) combos.push([DISCIPLINES[a], DISCIPLINES[b], DISCIPLINES[c]]);
+                }
+            }
+            return combos.map((triple) => decide({ kind: "scienceThree", disciplines: triple as [Discipline, Discipline, Discipline] }));
+        }
         case "faction":
             return factionChoices(state, d).map((c) => decide({ kind: "faction", value: c.value }));
         case "dock":
@@ -325,19 +350,26 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
             if (id === "freeGuild") for (const hex of workshops) moves.push({ t: "bookAction", id, books, hex, ...occupied });
         }
     }
-    // 研发创新：展示区上每一块，每一种付法
+    // 研发创新：展示区上每一块，每一种付法（拆城扩 27：拿着那块回合奖励板块时还能少付 1 本）
     for (const space of state.board.innovationDisplay) {
         if (space.takenBy !== null) continue;
-        const total = Object.values(innovationCost(p, space, state.hexes).books).reduce((sum, n) => sum + n, 0);
+        const cost = innovationCost(p, space, state.hexes).books;
+        const total = Object.values(cost).reduce((sum, n) => sum + n, 0);
         if (p.free?.resources === true) {
             // 不用真的付：指定颜色的照数写，任选的那几本算在第一种指定的颜色上（没有指定颜色就算银行）
-            const { gray = 0, ...colored } = innovationCost(p, space, state.hexes).books;
+            const { gray = 0, ...colored } = cost;
             const first = (Object.keys(colored)[0] ?? "banking") as Discipline;
             const books = { ...colored, [first]: ((colored as BookPayment)[first] ?? 0) + gray } as BookPayment;
             moves.push({ t: "developInnovation", tile: space.tile, books });
             continue;
         }
-        for (const books of bookSplits(total, p.books)) moves.push({ t: "developInnovation", tile: space.tile, books });
+        const totals = new Set<number>([total]);
+        for (const variant of innovationCostVariants(cost, innovationBookDiscountOf(p, state.options))) {
+            totals.add(Object.values(variant).reduce((sum, n) => sum + n, 0));
+        }
+        for (const n of totals) {
+            for (const books of bookSplits(n, p.books)) moves.push({ t: "developInnovation", tile: space.tile, books });
+        }
     }
     if (p.bonusTile !== null) moves.push({ t: "specialAction", source: `bonus:${p.bonusTile}` });
     moves.push({ t: "specialAction", source: "faction" });

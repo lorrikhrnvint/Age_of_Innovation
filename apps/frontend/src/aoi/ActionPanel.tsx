@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, swapTowerOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
-    type GameState, type HexId, type Move, type Seat,
+    type GameState, type HexId, type Move, type OrderStep, type Seat,
 } from "@aoi/engine/aoi";
 import { MyTurn } from "./ActionMenu.tsx";
 import { BookStepper } from "./ActionRow.tsx";
@@ -11,7 +11,7 @@ import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
 import { PowerIcon } from "./icons.tsx";
-import { DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, reasonText, shipMoveXLabel } from "./labels.ts";
+import { CITY_TILE_LABEL, DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, bonusTileLabel, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
 interface Props {
@@ -383,6 +383,70 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
                     )}
                 </span>
             );
+        case "travelMark": {
+            // 拆城扩 35 时间旅行：放一个时间旅行标记。地图上没有空的陆地格才能跳过
+            const none = travelMarkOptions(state, d.seat).length === 0;
+            return (
+                <span className="prompt-buttons">
+                    {none ? hint("版图上没有空格子，放不了")
+                        : hint("在地图上点一个亮框格子放时间旅行标记（以后在这格建工坊得 1 金币、1 本书）")}
+                    {none && option("skip", { kind: "travelMark", skip: true }, "放不了，跳过")}
+                </span>
+            );
+        }
+        case "cityTileCopy": {
+            // 拆城扩 34 城市建设：挑一张自己已经拿到的城市板块，领它的分数和资源
+            return (
+                <span className="prompt-buttons">
+                    {hint("挑一张自己的城市板块，领它的分数和资源（不拿钥匙）")}
+                    {d.options.map((tile) => option(tile, { kind: "cityTileCopy", tile }, CITY_TILE_LABEL[tile], true))}
+                </span>
+            );
+        }
+        case "bonusSwap": {
+            // 拆城扩 27「换板块」：公共区的每一块回合奖励板块一个按钮
+            return (
+                <span className="prompt-buttons prompt-buttons-wrap">
+                    {hint("手上这块与公共区的哪一块交换？旧板块的跳过奖励照结算，新板块当场生效")}
+                    {d.options.map((tile) => option(tile, { kind: "bonusSwap", tile }, bonusTileLabel(tile, state.options).short, true))}
+                </span>
+            );
+        }
+        case "order": {
+            // 拆城扩 书行动 16、21：两件事先做哪一件。点哪个就先做哪一步
+            return (
+                <span className="prompt-buttons">
+                    {hint("两件事先做哪一件由你定")}
+                    {d.steps.map((_, i) => {
+                        const move: Move = { t: "decide", id: d.id, choice: { kind: "order", first: i } };
+                        return option(String(i), move.choice, `先做：${orderStepText(d.steps[i])}`);
+                    })}
+                </span>
+            );
+        }
+        case "trackStep": {
+            // 拆城扩 书行动 21：航行轨前进 1 级，照常拿奖励。没有可选的，点一下继续
+            return (
+                <span className="prompt-buttons">
+                    {option("go", { kind: "trackStep" }, "航行轨前进 1 级（照常拿奖励）")}
+                </span>
+            );
+        }
+        case "scienceThree": {
+            // 拆城扩 书行动 20：3 门各不相同的学科各前进 1 级 —— 4 门里漏掉哪一门，4 种组合各一个按钮
+            const combos: [Discipline, Discipline, Discipline][] = [];
+            for (let skip = 0; skip < DISCIPLINES.length; skip++) {
+                const three = DISCIPLINES.filter((_, i) => i !== skip) as [Discipline, Discipline, Discipline];
+                combos.push(three);
+            }
+            return (
+                <span className="prompt-buttons prompt-buttons-wrap">
+                    {hint("挑 3 门各不相同的学科，每门前进 1 级（剩下那门不动）")}
+                    {combos.map((three, i) =>
+                        option(String(i), { kind: "scienceThree", disciplines: three }, three.map((x) => DISCIPLINE_NAME[x]).join("、")))}
+                </span>
+            );
+        }
         case "pickSet":
         case "draftPick":
             return <span className="prompt-buttons">{hint("在开局组合 / 轮抽那一块里选")}</span>;
@@ -453,9 +517,15 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
     }
 }
 
+/** 拆城扩 书行动 16、21 里那两步各自叫什么（按钮上要写清先做的是哪一件） */
+function orderStepText(step: OrderStep): string {
+    if (step === "bridge") return "建 1 座桥";
+    if ("spade" in step) return `${step.spade} 把免费铲子，改造并建造`;
+    return `航行轨前进 ${step.sailing} 级（照常拿这一格的奖励）`;
+}
+
 /**
- * 未来人开局摆板块：3 块收入板块分给第 2、4、6 轮（每轮点一块；点了别的轮已经放着的那块，两轮对调），
- * 两块利润板块各点一面朝上，最后点确定
+ * 未来人开局摆板块：3 块收入板块分给第 2、4、6 轮（每轮点一块；点了别的轮已经放着的那块，两轮对调）， * 两块利润板块各点一面朝上，最后点确定
  */
 function FuturistSetupPicker({ onDone }: {
     onDone: (choice: { income: FuturistIncomeId[]; profit30: FuturistProfit30; profit40: FuturistProfit40 }) => void;

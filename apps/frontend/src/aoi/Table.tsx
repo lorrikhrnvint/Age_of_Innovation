@@ -1,6 +1,6 @@
 import "./aoi.css";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { decisionRun, getLegalMoves, shipReach, shipsOf, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
+import { decisionRun, getLegalMoves, rebuildOf, shipReach, shipsOf, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
 import { HEX_KINDS, NO_MENU, innovationTiles, menuTargets, type MenuState } from "./actionMenu.ts";
 import { ActionPanel, StatusLine } from "./ActionPanel.tsx";
 import { ActionRow } from "./ActionRow.tsx";
@@ -494,6 +494,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
     const shipsOn = shipsOf(state);
+    /** 拆城与重建：也有一排 3 个公共行动（和船扩互斥，两排不会同时出现） */
+    const extraOn = rebuildOf(state);
     const stage = (
         <main className={shipsOn ? "stage stage-ships" : "stage"}>
             {/* 船扩：航运面板摆在地图左侧（与地图＋下方 3 个新增能量行动整体等高） */}
@@ -533,8 +535,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         />
                     )}
                 </div>
-                {/* 船扩：3 个新增 4 能量行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
-                {shipsOn && (
+                {/* 船扩 / 拆城与重建：版图外面的 3 个公共行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
+                {(shipsOn || extraOn) && (
                     <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
                 )}
             </div>

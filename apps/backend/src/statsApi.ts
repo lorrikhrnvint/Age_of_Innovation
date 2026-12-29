@@ -27,6 +27,7 @@ export interface PublicGameSwitches {
     ships: boolean;
     secondFinalScore: boolean;
     secondFinalTile: SecondFinalScoreId | null;
+    rebuild?: boolean;
     expansion: boolean;
     enhanced: boolean;
     diyBalance: boolean;
@@ -428,6 +429,7 @@ function computeForGame(
                 ships,
                 secondFinalScore: ships && opts.secondFinalScore === true,
                 secondFinalTile: state.board.secondFinalScore ?? null,
+                rebuild: opts.rebuild === true,
                 expansion: exp,
                 enhanced: opts.enhanced === true,
                 diyBalance: opts.diyBalance === true,

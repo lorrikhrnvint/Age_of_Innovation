@@ -126,6 +126,8 @@ export const EVENT_DOCS: EventDocs = {
     unlockUsed: { what: "用了一个解锁（过去与未来扩展）", fields: { seat: WHO, space: "解开了哪个行动格" } },
     chronoPlaced: { what: "放了时间旅行板块（过去与未来扩展）", fields: { seat: WHO, hex: HEX } },
     chronoResolved: { what: "在自己的时间旅行板块上建了建筑", fields: { seat: WHO, hex: HEX } },
+    travelMarkPlaced: { what: "放了时间旅行标记（拆城与重建扩展）", fields: { seat: WHO, hex: HEX } },
+    travelMarkResolved: { what: "在时间旅行标记那格建了工坊，拿奖励", fields: { seat: WHO, hex: HEX } },
     futuristSetup: { what: "未来人摆好了板块", fields: { seat: WHO, income: "收入板块", profit30: "30 分的利润板块", profit40: "40 分的利润板块" } },
     futuristProfit: { what: "未来人到了 30 / 40 分，拿利润板块", fields: { seat: WHO, vp: "30 还是 40", side: "哪一面" } },
     areaTileRevealed: { what: "双人局第 6 轮翻开了区域计分板块", fields: { area: "哪一块" } },

@@ -227,6 +227,7 @@ export async function setWaitingSetup(patch: {
     reverse?: boolean;
     ships?: boolean;
     secondFinalScore?: boolean;
+    rebuild?: boolean;
     customSetup?: boolean;
     expansion?: boolean;
     diyBalance?: boolean;
@@ -632,13 +633,16 @@ export type BotSpeed = "slow" | "normal" | "fast";
  * 允许旁观（M8-4，开局设置里的开关）
  */
 export async function startGame(
-    setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean; ships: boolean; secondFinalScore?: boolean },
+    setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean; ships: boolean; secondFinalScore?: boolean; rebuild?: boolean },
     reverse = false, botSpeed: BotSpeed = "normal",
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
     timeoutReminder = true, timeoutMinutes = 3, customSetup = false,
 ) {
-    const { diyBalance, diyPyc, expansion, ships } = rules;
+    const { diyBalance, diyPyc } = rules;
+    const rebuild = rules.rebuild === true;
+    const ships = !rebuild && rules.ships;
+    const expansion = rules.expansion || ships || rebuild;
     const enhanced = true;
     const secondFinalScore = ships && rules.secondFinalScore === true;
     // 只在两个 DIY 开关都开时才有得选；记在浏览器里的选择可能有别的派系、旧的编号，只发两套都改了的那几个
@@ -646,7 +650,7 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, rebuild, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
     }));
 }
 

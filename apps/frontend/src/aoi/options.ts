@@ -3,9 +3,10 @@
 // 引擎还没实现的指令，validateMove 会返回 "bad-move"，界面上就显示"引擎还没实现"。
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
-    SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM, shipsOf,
+    SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
     activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
+    rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
     type Move, type PlayerState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type Terrain,
@@ -131,6 +132,10 @@ export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (i
         }
         if (d.kind === "chrono") {
             return [choice(state, seat, "在这里放时间旅行板块（供应区的 1 个学者放上去）", { t: "decide", id: d.id, choice: { kind: "chrono", hex } })];
+        }
+        if (d.kind === "travelMark") {
+            // 拆城扩 35 时间旅行：时间旅行标记放到这一格（validateMove 会筛掉不能放的）
+            return [choice(state, seat, "时间旅行标记放在这一格（以后在这格建工坊得 1 金币、1 本书）", { t: "decide", id: d.id, choice: { kind: "travelMark", hex } })];
         }
         if (d.kind === "dock") {
             // 船扩：码头标记放到自己哪一座临河建筑下面
@@ -415,7 +420,7 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
 export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat): Set<HexId> {
     const d = state.pending[0];
     const targets = new Set<HexId>();
-    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "upgradeWorkshop", "faction", "palace", "dock", "shipPlace"].includes(d.kind)) return targets;
+    if (d === undefined || d.seat !== seat || !["initialWorkshop", "spades", "bridge", "neutralBuilding", "placeBuilding", "chrono", "travelMark", "upgradeWorkshop", "faction", "palace", "dock", "shipPlace"].includes(d.kind)) return targets;
     // 船扩：帆船下水只能放在码头旁边的河流格上，而河流格不在 state.hexes 里（hexChoices 第一句拿不到格子就返回空），
     // 走下面的循环永远亮不起来，所以这里直接照着决策给的选项点亮框
     if (d.kind === "shipPlace") {
@@ -439,6 +444,15 @@ export const POWER_ACTIONS: PowerActionId[] = ["bridge", "scholar", "tools2", "c
  */
 export const EXTRA_POWER_ACTIONS: PowerActionId[] = ["bridge4", "ship4", "shipMove4"];
 
+/** 拆城与重建的 3 个公共行动（同样画在版图外面、单独一排；和船扩互斥，所以不会同时出现） */
+export const REBUILD_POWER_ACTION_LIST: PowerActionId[] = ["rebuildBridge4", "rebuildSailing6", "rebuildCompetency6"];
+
+/** 这一局版图外面那一排公共行动是哪 3 个：开拆城就是拆城那 3 个，否则船扩那 3 个（都没有就空） */
+export function extraPowerActions(state: Pick<GameState, "options" | "contractVersion">): PowerActionId[] {
+    if (rebuildOf(state)) return REBUILD_POWER_ACTION_LIST;
+    return shipsOf(state) ? EXTRA_POWER_ACTIONS : [];
+}
+
 /**
  * 能量行动：每个一个选项，花多少能量（魔术师少花 1 个）。
  * 魔术师、机械人（DIY）这一格这轮已经有人做过的话，再加一个"派系特殊行动：照样做"的选项。
@@ -451,7 +465,7 @@ export function powerActionChoices(state: GameState, seat: Seat): Choice[] {
         result.push(choice(state, seat, label, move, { power }));
         if (payCoins) result.push(choice(state, seat, `${label}（用金币付）`, { ...move, pay: "coins" }, { coins: power }));
     };
-    for (const id of [...POWER_ACTIONS, ...EXTRA_POWER_ACTIONS]) {
+    for (const id of [...POWER_ACTIONS, ...extraPowerActions(state)]) {
         const power = powerActionCost(state, seat, id).power;
         add(POWER_ACTION_LABEL[id], { t: "powerAction", id }, power);
         if (hasOccupiedSpecial(state, seat, "power") && state.board.powerActionsUsed.includes(id)) {

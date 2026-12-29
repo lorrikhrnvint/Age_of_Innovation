@@ -158,15 +158,12 @@ function HotGameCard({
         <li className="ui-panel hot-card">
             <div className="hot-card-top">
                 <div className="hot-card-id">
-                    <a className="games-code hot-code" href={href({ name: "replay", code: g.code, from: "hot" })} title="查看原对局回放">
-                        #{g.code}
-                    </a>
                     <span className="muted hot-meta">
                         由 {g.curatedByName || "玩家"} 收录于 {shortTime(g.curatedAt)}
                         {g.playCount > 0 ? ` · 已重开 ${g.playCount} 次` : ""}
                     </span>
                 </div>
-                <div className="hot-best" title={g.bestGameCode ? `最高分产生于对局 #${g.bestGameCode}` : undefined}>
+                <div className="hot-best">
                     <span className="hot-best-label">最高分数</span>
                     {g.bestScore !== null ? (
                         <div className="hot-best-val">
@@ -177,22 +174,6 @@ function HotGameCard({
                                 )}
                                 {g.bestFaction ? factionName(g.bestFaction) : ""}
                                 {g.bestPlayerName ? ` · ${g.bestPlayerName}` : ""}
-                                {g.bestGameCode && (
-                                    <>
-                                        {" "}
-                                        <a
-                                            href={href({
-                                                name: "replay",
-                                                code: g.bestGameCode,
-                                                ...(g.bestSeat !== null ? { seat: g.bestSeat } : {}),
-                                                from: "hot",
-                                            })}
-                                            title="重放最高分玩家对局"
-                                        >
-                                            #{g.bestGameCode}
-                                        </a>
-                                    </>
-                                )}
                             </small>
                         </div>
                     ) : (
@@ -275,7 +256,7 @@ function HotGameCard({
                             ...(g.bestSeat !== null ? { seat: g.bestSeat } : {}),
                             from: "hot",
                         })}
-                        title={`重放最高分玩家（${g.bestPlayerName || "玩家"}${g.bestScore !== null ? ` · ${g.bestScore} 分` : ""}）的对局 #${g.bestGameCode}`}
+                        title={`重放最高分玩家（${g.bestPlayerName || "玩家"}${g.bestScore !== null ? ` · ${g.bestScore} 分` : ""}）的对局`}
                     >
                         重放最高分对局
                     </a>
@@ -355,7 +336,7 @@ function StartHotGameDialog({ game: g, nickname, onClose }: { game: HotGameItem;
             onClose={onClose}
             onClick={(e) => { if (e.target === e.currentTarget && busy === null) e.currentTarget.close(); }}
         >
-            <span className="ui-kicker">热局重放 · #{g.code}</span>
+            <span className="ui-kicker">热局重放</span>
             <h2 id={`hot-start-title-${g.code}`}>以相同设置、先后手与 BP 搭配开局</h2>
             <p className="muted leave-dialog-desc">
                 保留原热局的开局设置、版图、先后手顺序与各顺位 BP 搭配，直接从放初始工坊开始；完局后若超过当前最高分将自动刷新榜单。

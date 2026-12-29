@@ -64,7 +64,7 @@ export interface AdminGameSummary {
     lastMoveAt: string | null;
     steps: number;
     contractVersion: number;
-    options: Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+    options: Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "excludedFactions" | "communityFactions" | "communityPalaces">;
     seats: AdminSeat[];
     outcome: GameOutcome;
     /** 弃局的时间（ISO）；没弃是 null（M8-3） */
@@ -222,14 +222,14 @@ function toSummary(
     name: (id: string) => string | null,
     curated = false,
 ): AdminGameSummary {
-    const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = row.options;
+    const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, excludedFactions, communityFactions, communityPalaces } = row.options;
     return {
         code: row.code,
         createdAt: iso(row.createdAt),
         lastMoveAt: row.lastMoveAt === null ? null : iso(row.lastMoveAt),
         steps: row.steps,
         contractVersion: row.contractVersion,
-        options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces },
+        options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, excludedFactions, communityFactions, communityPalaces },
         seats: stripSeats(row.seats, players, name),
         outcome,
         abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),

@@ -84,6 +84,10 @@ describe("按地图上的东西得分", () => {
         expect(vpFrom(withBuildings(diy, ["C6", "E1"], "school"), "colleges")).toBe(12);
         expect(vpFrom(withBuildings(game, ["C6", "E1"], "school"), "colleges")).toBe(10);
     });
+    it("只开 DIY@pyc（没开 DIY 平衡）：学院也按 6 分", () => {
+        const pyc: GameState = { ...game, options: { ...game.options, diyFactions: { omar: "pyc" } } };
+        expect(vpFrom(withBuildings(pyc, ["C6", "E1"], "school"), "colleges")).toBe(12);
+    });
     it("排水系统：每座工坊 2 分", () => {
         expect(vpFrom(game, "sewerage")).toBe(4);
     });

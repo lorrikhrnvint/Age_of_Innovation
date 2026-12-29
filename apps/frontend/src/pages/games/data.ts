@@ -106,9 +106,9 @@ export function modeName(g: Pick<AdminGameSummary, "options">): string {
     return "order" in m && m.order === "reverseSnake" ? `${base}·逆序` : base;
 }
 
-/** 开局设置里的 9 个规则开关（分扩展与 DIY 两组，与开局设置表单一致） */
+/** 开局设置里的规则开关（分扩展与 DIY 两组，与开局设置表单一致） */
 export type RuleSwitchKey =
-    | "ships" | "secondFinalScore" | "expansion"
+    | "rebuild" | "ships" | "secondFinalScore" | "expansion"
     | "enhanced" | "luorui" | "pyc" | "officialPick" | "community" | "diyPalaces";
 
 export interface RuleSwitchDef {
@@ -126,6 +126,14 @@ export interface RuleSwitchDef {
 }
 
 export const GAME_RULE_SWITCHES: readonly RuleSwitchDef[] = [
+    {
+        key: "rebuild",
+        label: "拆城与重建",
+        full: "拆城与重建",
+        group: "ext",
+        isOn: (g) => g.options.rebuild === true,
+        detail: () => "扩展：自制扩展《拆城与重建》（与船扩互斥，自动联动过去与未来）",
+    },
     {
         key: "ships",
         label: "船扩",

@@ -5,7 +5,7 @@
 // 所有类型都必须能直接 JSON 序列化：不用 class、Map、Set、Date。
 // ============================================================
 
-export const CONTRACT_VERSION = 89; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件；51：登记宫殿扩展（palaceExtension）、SetupOptions.communityPalaces、Structure.scholarAnnex、Move.palaceAction/coinSpades、Decision.palace、terraformed.spades；52：船扩——玩家加 boxes（箱子），指令加 shipExchange（船厂兑换）；53：船扩——玩家加 shipyard（船坞建好没有）、ships（供应区里的帆船）；54：船扩——船厂成为第 6 种可升级建筑（行会 4 工具 6 金币升成船厂，能量值 3，每人 1 座），去掉玩家上的 shipyard 开关（改看 buildingsLeft.shipyard）；55：船扩——船只移动特殊行动（玩家加 shipPos、marks，格子加 mark，指令加 shipMove、shipMoveEnd，回合加 shipMoveActive）；56：船扩——码头标记（玩家加 dock，事件加 dockPlaced）；57：船扩——开局码头按行动顺序自己挑（dock 决策），船厂兑换第 3 项实装（4 箱换 1 船 / 拿掉船只移动的叉，指令加 shipPlace 决策与 shipPlaced 事件），船只移动改成八边形玩法（指令加 shipMoveStart，点一下就先占主行动、盖叉）；58：船扩——4 箱拿掉"船只移动"上的叉（回合曾加 shipMoveReopened）；59：船扩——一艘船可以分几步走（回合加 shipWalk、shipPower、shipDone，替掉 shipMoved）；60：船扩——帆船当起点（旁边的地形格能改造 / 建造），建工坊时可以退一艘相邻的帆船免掉工坊花费（指令 terraformAndBuild 加 shipPay）；61：船扩——一栋建筑能被其他玩家各放一个贸易标记，格子的 mark（一个座位）换成 marks（座位数组）；62：船扩——城市板块多了"3 分 + 1 钥匙 + 2 艘帆船"和"5 分 + 1 钥匙 + 航行轨前进 1 格"两种（每种 3 张）；63：船扩——主版图下面新增 3 个公共行动（4 能量：建桥（可以是陆地桥）/ 获得 1 艘帆船 / 做一次船只移动），建桥决策加 overLand；64：船扩——船换成贸易标记时船的主人按建筑类型拿箱子与分（指令加 tradeBox 决策与 tradeBonus / tradeBox 事件），被贸易的建筑所有者可以 -1 分换 1 箱；65：船扩——船厂技能板块（10 块，每局抽 5 块，开局每人选 1 块）：玩家加 shipSkill / shipSkillDone、版图加 shipSkills，开局加 shipSkill 决策，事件加 shipSkillUsed；66：船扩技能板块改成一类轮抽项（DraftCategory 加 shipSkill、DraftPool / DraftPicks 加 shipSkill）；67：船厂技能板块 2~4 人 5 块、5 人 6 块、全摆轮抽 10 块，10 号降 4 级学科（决策 scienceDrop、事件 scienceDropped），09 号自选颜色付书（决策 bookPay），船只移动不再要求先有船厂；68：船扩新增创新板块 22~24、26~29；69：再补 25 贸易船队（docks、shipSlots、dock.thenShips）与 30 迁都；70：船扩新增 3 个书本行动（shipMove2、tradeMarkVp、shipPlusAnnex）；71：船扩新增 7 种能力板块与 pendingDocks，能力板块张数随人数；72：用帆船抵工坊建造费后可选失 1 分换 1 箱（决策与事件 shipPayBox）；73：三处船只移动按钮分开盖叉；74：能力板块额外底版 4 格（extraCompetencySlots）；75：回合计分板块新增 4 块；76：终局回合计分板块新增 2 块；77：回合奖励板块「大建筑」算上船厂；78：回合奖励板块新增 7 块；79：贵族建大建筑算上船厂；80：SetupOptions 加 ships 开关（开船扩必开过去与未来扩展）；81：船扩创新板块定为 22~26 五块；82：船厂面板第 3 项（4 箱）改为只拿掉一处「船只移动」上的叉（决策 clearShipMoveX）；83：主版图 E7、E8 之间加运河（MapDef.canals）；84：免费铲子建工坊支持退相邻帆船抵费（spades.shipPay）；船厂技能收入与持续效果需先建出船厂；船扩能力板块每叠张数改为人数减 1；船厂技能板块抽取数改为人数+1（全摆轮抽仍全摆 10 块）；同时保留 6 经济学 1 解锁与 6 经济学 1 航行两种回合计分板（tradeMarkBankingSailing）；新增可选第 2 终局计分板（SetupOptions.secondFinalScore、BoardState.secondFinalScore、SecondFinalScoreId）；85：船扩全部 16 种能力板块张数改为 2~3 人 2 张、4 人 3 张、5 人 4 张；船只移动每艘船至多额外支付 1 点魔力多走 1 格；86：船扩回合计分板移出 tradeMarkBankingSailing，按规则书保留 4 块新板（共 16 块）；87：自己回合存在本人待决策时允许自由转换与牺牲魔力；箱子码头船可自由选择放码头/下船顺序且新船可放于任意码头旁河格；88：船扩 4 箱清叉恢复可选其他板件提供的船只移动（clearShipMoveX）；开局设置新增自主设置（SetupOptions.customSetup/customSetupSeat、Decision/DecisionChoice customSetup、GameEvent customSetupApplied）；89：自主设置开启时，轮抽完成后房主可自主设置剩下的回合奖励板块（Decision/DecisionChoice customBonusTiles、GameEvent customBonusTilesApplied）
+export const CONTRACT_VERSION = 90; // 27、28 在分支 feat/bot-handicap 上（电脑的开关和强度）；39 在分支 feat/community-factions 上；42 起在分支 feat/diy-pyc 上（DIY@pyc）；49：HexState 加可选字段 second（一格两座建筑，改造家）；50：学科 7 级可用钥匙继续前进时增加 scienceKey 决策与 scienceKeySkipped 事件；51：登记宫殿扩展（palaceExtension）、SetupOptions.communityPalaces、Structure.scholarAnnex、Move.palaceAction/coinSpades、Decision.palace、terraformed.spades；52：船扩——玩家加 boxes（箱子），指令加 shipExchange（船厂兑换）；53：船扩——玩家加 shipyard（船坞建好没有）、ships（供应区里的帆船）；54：船扩——船厂成为第 6 种可升级建筑（行会 4 工具 6 金币升成船厂，能量值 3，每人 1 座），去掉玩家上的 shipyard 开关（改看 buildingsLeft.shipyard）；55：船扩——船只移动特殊行动（玩家加 shipPos、marks，格子加 mark，指令加 shipMove、shipMoveEnd，回合加 shipMoveActive）；56：船扩——码头标记（玩家加 dock，事件加 dockPlaced）；57：船扩——开局码头按行动顺序自己挑（dock 决策），船厂兑换第 3 项实装（4 箱换 1 船 / 拿掉船只移动的叉，指令加 shipPlace 决策与 shipPlaced 事件），船只移动改成八边形玩法（指令加 shipMoveStart，点一下就先占主行动、盖叉）；58：船扩——4 箱拿掉"船只移动"上的叉（回合曾加 shipMoveReopened）；59：船扩——一艘船可以分几步走（回合加 shipWalk、shipPower、shipDone，替掉 shipMoved）；60：船扩——帆船当起点（旁边的地形格能改造 / 建造），建工坊时可以退一艘相邻的帆船免掉工坊花费（指令 terraformAndBuild 加 shipPay）；61：船扩——一栋建筑能被其他玩家各放一个贸易标记，格子的 mark（一个座位）换成 marks（座位数组）；62：船扩——城市板块多了"3 分 + 1 钥匙 + 2 艘帆船"和"5 分 + 1 钥匙 + 航行轨前进 1 格"两种（每种 3 张）；63：船扩——主版图下面新增 3 个公共行动（4 能量：建桥（可以是陆地桥）/ 获得 1 艘帆船 / 做一次船只移动），建桥决策加 overLand；64：船扩——船换成贸易标记时船的主人按建筑类型拿箱子与分（指令加 tradeBox 决策与 tradeBonus / tradeBox 事件），被贸易的建筑所有者可以 -1 分换 1 箱；65：船扩——船厂技能板块（10 块，每局抽 5 块，开局每人选 1 块）：玩家加 shipSkill / shipSkillDone、版图加 shipSkills，开局加 shipSkill 决策，事件加 shipSkillUsed；66：船扩技能板块改成一类轮抽项（DraftCategory 加 shipSkill、DraftPool / DraftPicks 加 shipSkill）；67：船厂技能板块 2~4 人 5 块、5 人 6 块、全摆轮抽 10 块，10 号降 4 级学科（决策 scienceDrop、事件 scienceDropped），09 号自选颜色付书（决策 bookPay），船只移动不再要求先有船厂；68：船扩新增创新板块 22~24、26~29；69：再补 25 贸易船队（docks、shipSlots、dock.thenShips）与 30 迁都；70：船扩新增 3 个书本行动（shipMove2、tradeMarkVp、shipPlusAnnex）；71：船扩新增 7 种能力板块与 pendingDocks，能力板块张数随人数；72：用帆船抵工坊建造费后可选失 1 分换 1 箱（决策与事件 shipPayBox）；73：三处船只移动按钮分开盖叉；74：能力板块额外底版 4 格（extraCompetencySlots）；75：回合计分板块新增 4 块；76：终局回合计分板块新增 2 块；77：回合奖励板块「大建筑」算上船厂；78：回合奖励板块新增 7 块；79：贵族建大建筑算上船厂；80：SetupOptions 加 ships 开关（开船扩必开过去与未来扩展）；81：船扩创新板块定为 22~26 五块；82：船厂面板第 3 项（4 箱）改为只拿掉一处「船只移动」上的叉（决策 clearShipMoveX）；83：主版图 E7、E8 之间加运河（MapDef.canals）；84：免费铲子建工坊支持退相邻帆船抵费（spades.shipPay）；船厂技能收入与持续效果需先建出船厂；船扩能力板块每叠张数改为人数减 1；船厂技能板块抽取数改为人数+1（全摆轮抽仍全摆 10 块）；同时保留 6 经济学 1 解锁与 6 经济学 1 航行两种回合计分板（tradeMarkBankingSailing）；新增可选第 2 终局计分板（SetupOptions.secondFinalScore、BoardState.secondFinalScore、SecondFinalScoreId）；85：船扩全部 16 种能力板块张数改为 2~3 人 2 张、4 人 3 张、5 人 4 张；船只移动每艘船至多额外支付 1 点魔力多走 1 格；86：船扩回合计分板移出 tradeMarkBankingSailing，按规则书保留 4 块新板（共 16 块）；87：自己回合存在本人待决策时允许自由转换与牺牲魔力；箱子码头船可自由选择放码头/下船顺序且新船可放于任意码头旁河格；88：船扩 4 箱清叉恢复可选其他板件提供的船只移动（clearShipMoveX）；开局设置新增自主设置（SetupOptions.customSetup/customSetupSeat、Decision/DecisionChoice customSetup、GameEvent customSetupApplied）；89：自主设置开启时，轮抽完成后房主可自主设置剩下的回合奖励板块（Decision/DecisionChoice customBonusTiles、GameEvent customBonusTilesApplied）；90：自制扩展「拆城与重建」——SetupOptions 加 rebuild 开关（与船扩互斥、强制带上过去与未来），新增创新板块 27~35、回合奖励板块 21~27、能力板块 25~31、书本行动 13~21、公共行动 3 个（rebuildBridge4 / rebuildSailing6 / rebuildCompetency6），格子加 travel（时间旅行标记），决策加 travelMark / cityTileCopy / bonusSwap / order / trackStep / scienceThree，事件加 travelMarkPlaced / travelMarkResolved
 
 // ---------- 基础 ----------
 
@@ -114,7 +114,7 @@ export type PalaceTileId = number; // 宫殿板块 1~17（过去与未来扩展�
 /** 18 种创新板块。效果见 content/innovations.ts。顺序和图片编号 85~102 一样 */
 export type InnovationId =
     | "palace"         // 宫殿：放一座中立宫殿，碗 III 加 3 个能量指示物；收入 6 能量
-    | "colleges"       // 高等学院：每座学校 6 分
+    | "colleges"       // 高等学院：每座学校 6 分（DIY 版；基础版 5 分）
     | "workshop"       // 工坊：放一座中立工坊，1 工具；收入 3 工具
     | "libraries"      // 图书馆：最高的两门学科加起来有几级就得几分
     | "steel"          // 炼钢厂：连着自己建筑的桥每座 6 分
@@ -141,12 +141,16 @@ export type InnovationId =
     | "tradeLeague"     // 24 贸易联盟：贸易标记 6~8 / 9~11 / 12~15 个得 12 / 18 / 24 分
     | "tradeFleet"      // 25 贸易船队：航行 +1、2 艘自己的帆船（上限 +2）、1 个码头标记；特殊行动：船只移动
     | "smallExemption"  // 26 小额豁免：拿到时自己压在别人的工坊 / 行会 / 塔楼 / 学校上的贸易标记，每个 3 分
-    // ---- 船扩删掉的 5 块（原来的 26~30）：80 版起的局不再洗进来，只给 79 版及更早的存档重放用 ----
-    | "outpost"         // 原来 26 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
-    | "waterTransport"  // 27 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
-    | "scienceExchange" // 28 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
-    | "relocation"      // 30 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
-    | "lighthouse";     // 29 灯塔：免费放一座白色灯塔、2 个附楼；收入 2 能量、2 金币
+    // ---- 拆城与重建扩展（DIY，编号 27 ~ 35）。前 5 块是原来船扩删掉的 26~30，80 版起挪到这个扩展里 ----
+    | "outpost"         // 27 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
+    | "waterTransport"  // 28 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
+    | "scienceExchange" // 29 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
+    | "lighthouse"      // 30 灯塔：免费放一座白色灯塔，一次带 3 把免费铲子的改造并建造；收入 2 能量、2 金币
+    | "relocation"      // 31 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
+    | "tradeCooperation" // 32 经贸合作：自己的宫殿、大学每座 6 分，行会每座 3 分
+    | "threeLine"       // 33 三线建设：内陆（不沿海）的建筑 4 / 5 / 6+ 座得 12 / 18 / 24 分
+    | "cityBuild"       // 34 城市建设：1 个附楼、2 座白桥，再领一张自己城市板块的分数和资源（不拿钥匙、不算建城）
+    | "timeTravel";     // 35 时间旅行：特殊行动得 1 个时间旅行标记；在那格建工坊时 1 金币 + 1 本任选颜色的书
 /** 12 种能力板块（每种 4 张）。效果见 content/competencies.ts。顺序和图片编号 #1~#12 一样 */
 export type CompetencyId =
     | "incomeBookPower"   // #1 收入：1 本任选颜色的书、1 能量
@@ -174,7 +178,15 @@ export type CompetencyId =
     | "shipGoodsPort"    // 拿牌时：3 箱、1 艘帆船、1 个码头标记
     | "shipPublicCoins"  // 每做一次公共行动（书本行动、能量行动）得 2 金币
     | "shipTradeScore"   // 在别人建筑上放贸易标记时：大建筑 2 分、小建筑 1 分
-    | "shipPassTrade";   // pass 时：1 分，再每 3 个贸易标记 2 分
+    | "shipPassTrade"    // pass 时：1 分，再每 3 个贸易标记 2 分
+    // ---- 拆城与重建扩展（DIY，编号 25 ~ 31）----
+    | "rebuildButtonSpade"       // 25 按钮铲：特殊行动得 1 把铲子
+    | "rebuildFaith4"            // 26 +4 信仰奖励：每大轮学科奖励阶段学科等级视为 +4
+    | "rebuildBonusSwap"         // 27 回合奖励板块：一次性与公共区 1 块回合奖励板块交换
+    | "rebuildExtraRoundScore"   // 28 额外得分：按回合计分板得分时再得「该分数 -1」
+    | "rebuildNearbyScore"       // 29 附近得分：紧邻其他玩家的格子上建 / 升级建筑，按不同玩家数得分
+    | "rebuildSpadeSkip"         // 30 铲跳过得分：pass 时 5 个条件各 2 分
+    | "rebuildSailingSkip";      // 31 航跳过得分：pass 时 5 个条件各 2 分
 /** 9 种城市板块（每种 3 张）。每张都给 1 把钥匙，再加上这里写的分数和奖励 */
 export type CityTileId =
     | "tools"    // 4 分、3 工具
@@ -212,7 +224,15 @@ export type BonusTileId =
     | "tradeMarkScore"    // 放置贸易标记 1 分（拿着这块的时候）；特殊行动：拿 1 艘帆船
     | "coloniseScore"     // 用帆船抵掉工坊建造费用 3 分（拿着这块的时候）；收入 4 能量
     | "cityShip"          // 组成城市 2 分 + 1 艘帆船；收入 2 金币
-    | "shipMoveBonus";    // 特殊行动：做一次船只移动（另盖一个叉）；收入 1 艘帆船
+    | "shipMoveBonus"    // 特殊行动：做一次船只移动（另盖一个叉）；收入 1 艘帆船
+    // ---- 拆城与重建扩展（DIY，编号 21 ~ 27）----
+    | "rebuildGuildScore"        // 21 行会得分：特殊行动每座自己的行会 1 分 1 金币；收入 1 工具
+    | "rebuildBigBooks"          // 22 大建得书：特殊行动自己的宫殿、大学每座 1 本任选颜色的书；收入 3 金币
+    | "rebuildSailingPass"       // 23 航行等级得分：pass 时每 1 点航行等级（只算航行轨）3 分；收入 2 金币
+    | "rebuildCityScore"         // 24 起城得分：拿着时每组成一座城市 4 分 + 任选学科前进 2 级；收入 3 能量
+    | "rebuildSettlementPass"    // 25 聚落得分：pass 时每个聚落 1 分；特殊行动 1 把能多伸 1 格的铲子
+    | "rebuildPublicBean"        // 26 公共行动得豆：拿着时每做一次公共行动 1 金币 + 1 颗能量豆进碗 III；收入 1 工具
+    | "rebuildInnovationDiscount"; // 27 创新板块少书：拿着时拿创新板块少付 1 本任选颜色的书；收入 1 本任选颜色的书
 /**
  * 12 个回合计分板块。名字 = 左半边（这一轮做什么行动得分）+ 右半边（轮末按哪门学科给科学奖励）。
  * 具体分数和奖励见 content/roundScores.ts
@@ -267,7 +287,11 @@ export type PowerActionId =
     // ---- 船扩：主版图下面新增的 3 块公共行动 ----
     | "bridge4"  // 4 能量：建一座桥，这种桥可以跨过陆地格（"陆地桥"）
     | "ship4"    // 4 能量：获得 1 艘帆船（和码头下水、船上建筑上一样走"获得船只"的流程）
-    | "shipMove4"; // 4 能量：做一次船只移动（和船厂面板最下面那块、八边形特殊行动一样）
+    | "shipMove4" // 4 能量：做一次船只移动（和船厂面板最下面那块、八边形特殊行动一样）
+    // ---- 拆城与重建扩展：主版图下面新增的 3 块公共行动 ----
+    | "rebuildBridge4"   // 4 能量：建一座桥，可以跨过陆地格
+    | "rebuildSailing6"  // 6 能量：航行轨前进 1 级（照常拿这一格的奖励）
+    | "rebuildCompetency6"; // 6 能量 + 退还 1 名学者到供应堆：拿 1 块能力板块（不拿那格的学科和书）
 
 /** 6 个书本行动（每局翻开 3 个） */
 export type BookActionId =
@@ -284,7 +308,17 @@ export type BookActionId =
     // ---- 船扩（和别的书本行动一起洗，每局照常翻开 3 个）----
     | "shipMove2"    // 1 书：版图上自己的每艘帆船各走最多 2 步（固定 2 步，不看航行等级，不能付能量多走）
     | "tradeMarkVp"  // 2 书：版图上自己的每个贸易标记 1 分
-    | "shipPlusAnnex";// 3 书：1 艘帆船 + 1 个附楼
+    | "shipPlusAnnex" // 3 书：1 艘帆船 + 1 个附楼
+    // ---- 拆城与重建扩展（13 ~ 21）----
+    | "rebuildScholarVp"      // 13 1 书：常驻学者每名 1 分
+    | "rebuildFreeWorkshop"   // 14 1 书：免费建 1 座工坊，缺的铲子按改造等级用工具补
+    | "rebuildTrackVp"        // 15 2 书：航海等级、改造等级每级各 1 分 1 金币
+    | "rebuildBridgeSpade"    // 16 2 书：1 座桥 + 1 把免费铲，顺序自选
+    | "rebuildTravelPower"    // 17 2 书：1 个时间旅行标记 + 4 能量
+    | "rebuildCoinAnnex"      // 18 2 书：1 金币 + 1 个附楼
+    | "rebuildCityCopy"       // 19 3 书：挑一张自己已有的城市板块，领「分数 -2」和它的资源
+    | "rebuildToolThree"      // 20 2 书：1 工具 + 3 门各不相同的学科各前进 1 级
+    | "rebuildSailingSpade";  // 21 3 书：航行轨前进 1 级（照常拿奖励）+ 1 把免费铲，顺序自选
 
 /** 资源转换（free action） */
 export type ConversionId =
@@ -376,6 +410,12 @@ export interface HexState {
      * 一栋建筑可以被其他玩家各放一个（自己不能放自己的），所以是数组，按放下去的先后排
      */
     marks?: Seat[];
+    /**
+     * 拆城与重建扩展（创新板块 35 时间旅行）：哪位玩家放的时间旅行标记。
+     * 放的人以后在这格建了工坊（含白色工坊），拿到时得 1 金币 + 1 本任选颜色的书，标记拿走。
+     * 建别的建筑不给。没有时不写这一项
+     */
+    travel?: Seat;
 }
 
 export interface Bridge {
@@ -753,6 +793,11 @@ export interface SetupOptions {
     customSetup?: boolean;
     /** 自主设置由哪个座位操作（联机时为房主座位；不写默认为 0） */
     customSetupSeat?: Seat;
+    /**
+     * 拆城与重建扩展（自制，纸质板件，90 版起）：创新板块 27~35、回合奖励板块 21~27、能力板块 25~31、
+     * 书本行动 13~21、主版图下方 3 个公共行动。与船扩互斥，开启时自动带上过去与未来扩展。
+     */
+    rebuild?: boolean;
     /** 人机对战里开了开关的电脑（见 BotOption）。一个开关都没开的电脑不写在这里；都没有时不写这一项 */
     bots?: BotOption[];
     /**
@@ -900,7 +945,7 @@ export type Decision =
      * 把这座免费工坊放到任意一个空的家园地形格上，不用在可达范围内（回应还是 { hex: 家园地形格, build: true }）；
      * 用了铲子就没有这个标记了，免费工坊只能建在可达范围内
      */
-    | (DecisionBase & { kind: "spades"; spades: number; canBuild: boolean; firstHex?: HexId; flown?: boolean; tunneled?: boolean; freeWorkshop?: boolean; reach?: number; anyHome?: true })
+    | (DecisionBase & { kind: "spades"; spades: number; canBuild: boolean; firstHex?: HexId; flown?: boolean; tunneled?: boolean; freeWorkshop?: boolean; reach?: number; anyHome?: true; topUp?: true })
     | (DecisionBase & { kind: "bridge"; neutral?: true; overLand?: true })   // 建桥；neutral：建的是白桥（创新板块"老桥"），不占名额；overLand：可以架在两个陆地格之间（"陆地桥"，船扩的 4 能量公共行动）
     | (DecisionBase & { kind: "scienceLevels"; levels: number })    // 选科学轨前进
     | (DecisionBase & { kind: "scienceKey"; discipline: Discipline; levels: number }) // 学科到 7 级且有空余城市钥匙：选择是否使用钥匙继续前进
@@ -946,6 +991,30 @@ export type Decision =
     // schoolVp：DIY 版也可以改成把自己的一座学校降成行会，得这么多分（回应还是 hex，填学校的格子）
     | (DecisionBase & { kind: "upgradeWorkshop"; schoolVp?: number })
     | (DecisionBase & { kind: "chrono" }) // 放一个时间旅行板块（过去与未来扩展）：没有能放的格子时可以跳过
+    /**
+     * 拆城与重建扩展（创新板块 35 时间旅行）：放一个时间旅行标记到任意一格空的陆地格上。
+     * 那格不能有建筑、别人的时间旅行板块或别人的标记；没有能放的格子时可以跳过
+     */
+    | (DecisionBase & { kind: "travelMark" })
+    /**
+     * 拆城与重建扩展（创新板块 34 城市建设）：挑一张自己已经拿到的城市板块，领它上面的分数和资源
+     * （不拿钥匙、不触发任何建城计分）。options 是自己手上有的那几种
+     */
+    | (DecisionBase & { kind: "cityTileCopy"; options: CityTileId[]; minus?: number })
+    /**
+     * 拆城与重建扩展（能力板块 27 回合奖励板块）：把自己手上的回合奖励板块与公共区的一块交换。
+     * options 是公共区现在摆着的那几块；换回来那块还给公共区
+     */
+    | (DecisionBase & { kind: "bonusSwap"; options: BonusTileId[] })
+    /**
+     * 拆城与重建扩展（书行动 16 桥 + 铲、21 航海等级 + 铲）：两件事先做哪一件自己定。
+     * steps 按牌面写的顺序排，回应里写先做第几步（见 rebuildExtra.ts）
+     */
+    | (DecisionBase & { kind: "order"; steps: OrderStep[] })
+    /** 拆城与重建扩展：轨道免费前进（"两件事顺序自选"里的航行那一步，只确认、没有别的选项） */
+    | (DecisionBase & { kind: "trackStep"; track: "sailing"; steps: number })
+    /** 拆城与重建扩展（书行动 20）：选 3 门各不相同的学科，各前进 levels 级 */
+    | (DecisionBase & { kind: "scienceThree"; levels: number })
     | (DecisionBase & { kind: "swapTower" }) // 奥马尔（DIY）建大学时：要不要把自己的一座塔和一座行会对调位置
     /**
      * count 份奖励，每一份从 options 两样里挑一样（可以一部分拿这样、一部分拿那样）。
@@ -959,6 +1028,11 @@ export type Decision =
 
 /** 宫殿板块 15 的三份奖励：一次带 2 把免费铲子的改造并建造、免费建 2 座桥、2 本任选颜色的书 */
 export type RewardPackage = "spades" | "bridges" | "books";
+
+/**
+ * 拆城与重建扩展"两件事先做哪一件"里的一步：建一座桥、几把免费铲子（改造并建造）、航行轨前进几级
+ */
+export type OrderStep = "bridge" | { spade: number } | { sailing: number };
 
 export type DecisionChoice =
     | {
@@ -1022,6 +1096,19 @@ export type DecisionChoice =
     | { kind: "upgradeWorkshop"; skip: true }
     | { kind: "chrono"; hex: HexId }
     | { kind: "chrono"; skip: true } // 版图上没有能放的格子（或者没有学者、板块用完了）时才能跳过
+    // 拆城与重建扩展 35 时间旅行：标记放到哪一格空的陆地格；一格都放不下才能跳过
+    | { kind: "travelMark"; hex: HexId }
+    | { kind: "travelMark"; skip: true }
+    // 拆城与重建扩展 34 城市建设：领哪一张自己已经拿到的城市板块（只拿分数与资源）
+    | { kind: "cityTileCopy"; tile: CityTileId }
+    // 拆城与重建扩展：与公共区交换回合奖励板块（挑公共区的那一块）
+    | { kind: "bonusSwap"; tile: BonusTileId }
+    // 拆城与重建扩展：两件事的顺序，先做 steps[first] 那一步
+    | { kind: "order"; first: number }
+    // 拆城与重建扩展：轨道前进（"两件事顺序自选"里的航行那一步）
+    | { kind: "trackStep" }
+    // 拆城与重建扩展书行动 20：3 门各不相同的学科
+    | { kind: "scienceThree"; disciplines: [Discipline, Discipline, Discipline] }
     | { kind: "faction"; value: Json } // 登记进来的派系自己的决策：选了派系列出来的哪一项
     | { kind: "palace"; value: Json }; // 登记进来的宫殿自己的决策：选了宫殿模块列出来的哪一项
 
@@ -1149,6 +1236,8 @@ export type GameEvent =
     | { type: "milestone"; seat: Seat; value: number }  // 未来人第一次到达或越过 30 / 40 分，拿利润板块
     | { type: "chronoPlaced"; seat: Seat; hex: HexId }  // 放了时间旅行板块（从供应区拿 1 个学者放在上面）
     | { type: "chronoResolved"; seat: Seat; hex: HexId }  // 在自己的时间旅行板块上建了建筑：板块拿走，学者回到手上
+    | { type: "travelMarkPlaced"; seat: Seat; hex: HexId }  // 拆城扩：时间旅行标记放到哪一格
+    | { type: "travelMarkResolved"; seat: Seat; hex: HexId }  // 拆城扩：在标记那一格建了工坊，标记拿走
     | { type: "shipMoved"; seat: Seat; ship: number; from: HexId; to: HexId }  // 船扩：挪了一艘帆船
     | { type: "shipTraded"; seat: Seat; hex: HexId }  // 船扩：船停在别人的建筑上，换成了本人的贸易标记
     /**
@@ -1210,5 +1299,7 @@ export type RuleError =
     | "nothing-to-undo" // 没有能撤销的步（只能撤销自己这一回合里走的）
     | "must-terraform"  // 本回合兑换了"5 箱换 1 铲 + 1 书"：主行动只能做"改造并建造"
     | "not-implemented" // 这一项还没做进引擎（船扩里先占位的按钮）
+    | "no-shipyard"     // 船扩：牌上的特殊行动要先建好船厂
+    | "no-ship-skill"   // 船扩：还没挑船厂技能板块
     | "invalid-choice"  // 选择无效	
     | "bad-move";   // 操作格式不对

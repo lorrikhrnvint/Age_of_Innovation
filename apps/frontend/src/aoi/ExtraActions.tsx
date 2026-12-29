@@ -4,19 +4,42 @@ import {
 } from "@aoi/engine/aoi";
 import type { CSSProperties } from "react";
 import { POWER_ACTION_LABEL } from "./labels.ts";
-import { EXTRA_POWER_ACTIONS, powerPlans } from "./options.ts";
+import { extraPowerActions, powerPlans } from "./options.ts";
 import { Art } from "./pieces.tsx";
 
 /**
- * 三个公共行动画在一整条板件上（powerAction/extraPublic.webp，一条图里从左到右三组"4 能量 + 效果"）。
+ * 两条板件，各画 3 个公共行动（整条图里从左到右三组"几能量 + 效果"）：
+ *  - 船扩：powerAction/extraPublic.webp（原图 2302 × 427，三组边界 76~675、818~1382、1525~2232）
+ *  - 拆城与重建：powerAction/extraPublicRebuild.webp（原图 1957 × 384，三组大致 60~625、705~1205、1350~1930）
  * 按钮就是盖在对应那一组上的透明热区：left / width 是这一组在整条图上的位置（%），x 是叉盖在哪（右边效果八边形的中心，%）。
- * 位置是量着原图 2302 × 427 的三组板件边界定的：76~675、818~1382、1525~2232
+ * 两套开关互斥，所以两排不会同时出现
  */
 const EXTRA_SLOT: Record<string, { left: number; width: number; x: number }> = {
+    // 船扩
     bridge4: { left: 3.3, width: 26.1, x: 74.8 },
     ship4: { left: 35.5, width: 24.6, x: 75 },
     shipMove4: { left: 66.3, width: 30.7, x: 68.5 },
+    // 拆城与重建
+    rebuildBridge4: { left: 3.0, width: 29.0, x: 23.2 },
+    rebuildSailing6: { left: 36.0, width: 25.6, x: 55.2 },
+    rebuildCompetency6: { left: 69.0, width: 29.7, x: 86.9 },
 };
+
+/** 一条板件：用哪张原图、管哪 3 个公共行动 */
+interface Strip {
+    art: string;
+    alt: string;
+    ids: PowerActionId[];
+}
+
+const STRIPS: Strip[] = [
+    { art: "extraPublic", alt: "额外公共行动：花 4 点能量建一座桥 / 获得 1 艘帆船 / 做一次船只移动", ids: ["bridge4", "ship4", "shipMove4"] },
+    {
+        art: "extraPublicRebuild",
+        alt: "拆城与重建的公共行动：花 4 点能量建一座桥（可以是陆桥）/ 花 6 点能量航海科技 +1 / 花 6 点能量并退还 1 个学者拿一块能力板",
+        ids: ["rebuildBridge4", "rebuildSailing6", "rebuildCompetency6"],
+    },
+];
 
 interface Props {
     state: GameState;
@@ -35,8 +58,7 @@ interface Props {
  * 鼠标移上去只亮那一组；做不了的那一组压暗
  */
 export function ExtraActions({ state, actor, send, sendSeq }: Props) {
-    const plans = actor !== null ? powerPlans(state, actor) : [];
-    /** 这个公共行动现在能做的做法：优先不带派系特殊行动的能量付法，其次魔术师/机械人重复踩格（occupied），最后通灵者 pyc 金币付法 */
+    const plans = actor !== null ? powerPlans(state, actor) : [];    /** 这个公共行动现在能做的做法：优先不带派系特殊行动的能量付法，其次魔术师/机械人重复踩格（occupied），最后通灵者 pyc 金币付法 */
     const plan = (id: PowerActionId) => plans.find((p) => p.move.id === id && p.move.pay === undefined && p.move.occupied !== true)
         ?? plans.find((p) => p.move.id === id && p.move.pay === undefined)
         ?? plans.find((p) => p.move.id === id && p.move.pay === "coins" && p.move.occupied !== true)
@@ -81,11 +103,17 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
         return `${payLine}\n${whatLine}${noShip}`;
     };
 
+    // 这一局版图外面那一排是哪 3 个（开拆城是拆城那 3 个，否则船扩那 3 个）；那条板件才画
+    const ids = new Set(extraPowerActions(state).map(String));
+    const strips = STRIPS.filter((strip) => strip.ids.some((id) => ids.has(id)));
+
     return (
-        <div className="extrarow" aria-label="主版图下面的公共行动">
-            <div className="extra-board">
-                <Art kind="powerAction" id="extraPublic" alt="额外公共行动：花 4 点能量建一座桥 / 获得 1 艘帆船 / 做一次船只移动" />
-                {EXTRA_POWER_ACTIONS.map((id) => {
+        <>
+            {strips.map((strip) => (
+                <div className="extrarow" key={strip.art} aria-label="主版图下面的公共行动">
+                    <div className="extra-board">
+                        <Art kind="powerAction" id={strip.art} alt={strip.alt} />
+                        {strip.ids.map((id) => {
                     const used = state.board.powerActionsUsed.includes(id);
                     const p = plan(id);
                     const unlockMove: Move = { t: "unlock", space: { kind: "power", id } };
@@ -124,8 +152,10 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                             {ok && p !== undefined && times > 0 && <span className="slot-badge">{`−${times}`}</span>}
                         </button>
                     );
-                })}
-            </div>
-        </div>
+                        })}
+                    </div>
+                </div>
+            ))}
+        </>
     );
 }

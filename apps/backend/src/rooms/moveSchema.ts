@@ -117,6 +117,15 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("upgradeWorkshop"), skip: z.literal(true) }),
     z.object({ kind: z.literal("chrono"), hex: HexId }),
     z.object({ kind: z.literal("chrono"), skip: z.literal(true) }),
+    // 拆城与重建扩展：时间旅行标记放到哪一格、领哪一张自己城市板块的分数和资源
+    z.object({ kind: z.literal("travelMark"), hex: HexId }),
+    z.object({ kind: z.literal("travelMark"), skip: z.literal(true) }),
+    z.object({ kind: z.literal("cityTileCopy"), tile: z.enum(ALL_CITY_TILE_IDS) }),
+    // 拆城与重建扩展第二批：回合奖励板块交换、两件事先做哪件、只确认的轨道前进、三门学科各进一步
+    z.object({ kind: z.literal("bonusSwap"), tile: z.enum(ALL_BONUS_TILE_IDS) }),
+    z.object({ kind: z.literal("order"), first: z.number().int().min(0).max(1) }),
+    z.object({ kind: z.literal("trackStep") }),
+    z.object({ kind: z.literal("scienceThree"), disciplines: z.tuple([Discipline, Discipline, Discipline]) }),
     z.object({ kind: z.literal("faction"), value: SmallJson }),
     z.object({ kind: z.literal("dock"), hex: HexId }),
     z.object({ kind: z.literal("shipPlace"), hex: HexId }),

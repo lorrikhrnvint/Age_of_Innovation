@@ -1095,6 +1095,15 @@ const SWITCH_VISUAL_META: Record<string, { img: string; shape: "tile" | "portrai
             "新增解锁标记、时间旅行板块，以及扩展宫殿 18~20、创新板块（老桥、大都会、宪法）、能力板块、回合奖励与书本行动。",
         ],
     },
+    rebuild: {
+        img: assetUrl("innovationDiy", "cityBuild"),
+        shape: "tile",
+        fallback: "拆",
+        desc: [
+            "自制扩展《拆城与重建》：包含创新板块 27~35、回合奖励板块 21~27、能力板块 25~31、书本行动 13~21 及主版图下方 3 个公共行动。",
+            "与船扩互斥，开启时自动联动启用《过去与未来》扩展。",
+        ],
+    },
     ships: {
         img: assetUrl("innovation", "tradeFleet"),
         shape: "tile",

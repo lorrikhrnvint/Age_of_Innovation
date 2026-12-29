@@ -20,6 +20,7 @@ const OTHER_URL = new Map<string, string>();
 const ASSET_VER: Partial<Record<AssetKind, string>> = {
     bonus: "20261230a",
     bonusShip: "20261227b",
+    innovationDiy: "20261230a",
     roundScore: "20261227c",
     roundScoreShip: "20261227c",
 };
@@ -47,12 +48,24 @@ export function setAssetUrl(kind: AssetKind, id: string, url: string, fallback?:
 /** 过去与未来扩展与船扩的创新板块只有一个版本，图放在 innovation 里 */
 const EXPANSION_INNOVATION_ART: readonly string[] = [
     "ponteVecchio", "metropolis", "constitution",
-    ...SHIP_INNOVATION_IDS, ...SHIP_INNOVATION_IDS_OLD,
+    ...SHIP_INNOVATION_IDS,
 ];
 
-/** 创新板块的图：开了"DIY 平衡"用 DIY 版（innovationDiy），没开用基础版（innovation）；扩展的 3 块都用 innovation */
-export function innovationArt(options: { diyBalance?: boolean }, tile?: string): "innovation" | "innovationDiy" {
+/** 拆城与重建扩展（自制）的 9 块：只有 DIY 版一张图，统一放 innovationDiy */
+const REBUILD_INNOVATION_ART: readonly string[] = [
+    "outpost", "waterTransport", "scienceExchange", "lighthouse", "relocation",
+    "tradeCooperation", "threeLine", "cityBuild", "timeTravel",
+];
+
+/** 创新板块的图：开了"DIY 平衡"用 DIY 版（innovationDiy），没开用基础版（innovation）；扩展的 3 块都用 innovation；拆城扩的 9 块都用 innovationDiy（79 版及更早老船扩回放中旧 5 块用 innovation） */
+export function innovationArt(options: { diyBalance?: boolean; rebuild?: boolean; ships?: boolean }, tile?: string): "innovation" | "innovationDiy" {
     if (tile !== undefined && EXPANSION_INNOVATION_ART.includes(tile)) return "innovation";
+    if (tile !== undefined && REBUILD_INNOVATION_ART.includes(tile)) {
+        if ((SHIP_INNOVATION_IDS_OLD as readonly string[]).includes(tile) && options.rebuild !== true && options.ships !== false) {
+            return "innovation";
+        }
+        return "innovationDiy";
+    }
     return options.diyBalance === true ? "innovationDiy" : "innovation";
 }
 
