@@ -5,7 +5,7 @@
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, REBUILD_POWER_ACTIONS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
@@ -472,7 +472,7 @@ export const CATEGORIES: CodexCategory[] = [
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
-            { title: "能量行动", items: minusShip(powerActions, SHIP_POWER_ACTIONS) },
+            { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...REBUILD_POWER_ACTIONS]) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
         ],
