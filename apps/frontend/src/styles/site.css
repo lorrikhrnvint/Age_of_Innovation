@@ -115,7 +115,7 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .ui-btn:hover:not(:disabled) { background: rgba(92, 200, 240, .14); border-color: rgba(92, 200, 240, .55); }
 .ui-btn:active:not(:disabled) { transform: translateY(1px); }
 .ui-btn:disabled { opacity: .45; cursor: not-allowed; }
-.ui-btn-primary { color: #1A1405; background: linear-gradient(#FFD978, #E8A936); border-color: var(--pick); box-shadow: 0 0 18px rgba(245, 196, 81, .3); }
+.ui-btn-primary, .site .ui-btn-primary { color: #1A1405; background: linear-gradient(#FFD978, #E8A936); border-color: var(--pick); box-shadow: 0 0 18px rgba(245, 196, 81, .3); }
 .ui-btn-primary:hover:not(:disabled) { background: linear-gradient(#FFE394, #F0B444); border-color: #FFE394; }
 .ui-btn-quiet { background: transparent; border-color: transparent; color: var(--text-2); }
 .ui-btn-quiet:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, .05); border-color: transparent; }

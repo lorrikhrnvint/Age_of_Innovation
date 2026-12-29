@@ -157,12 +157,6 @@ function HotGameCard({
     return (
         <li className="ui-panel hot-card">
             <div className="hot-card-top">
-                <div className="hot-card-id">
-                    <span className="muted hot-meta">
-                        由 {g.curatedByName || "玩家"} 收录于 {shortTime(g.curatedAt)}
-                        {g.playCount > 0 ? ` · 已重开 ${g.playCount} 次` : ""}
-                    </span>
-                </div>
                 <div className="hot-best">
                     <span className="hot-best-label">最高分数</span>
                     {g.bestScore !== null ? (
@@ -183,6 +177,9 @@ function HotGameCard({
                         </div>
                     )}
                 </div>
+                {g.playCount > 0 && (
+                    <span className="muted hot-meta">已重开 {g.playCount} 次</span>
+                )}
             </div>
 
             <div className="hot-section">

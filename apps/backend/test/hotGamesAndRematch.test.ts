@@ -223,4 +223,69 @@ describe("一键重开（rematch）与热局重放（hotGames）", () => {
         expect(hot01Logs[0].byName).toBe("AdminHot");
         expect(hot01Logs[1].byName).toBe("AliceHot");
     });
+
+    it("按种子统计同一对局重开次数：我的对局同 BP 重开（含收录前）计入次数，仅同轮抽池未形成同 BP 不计入", async () => {
+        const opts: SetupOptions = {
+            playerCount: 2,
+            mapId: "aoi-base",
+            setupMode: { kind: "draft", order: "snake" },
+            expansion: false,
+            ships: false,
+        };
+        const seed = "hot-seed-count-test-3";
+        const { state: bpState, moves } = playToBpDone(opts, seed, true);
+        const seats: SavedSeat[] = [
+            { seat: 0, nickname: "AliceHot", seatToken: "tok-a3", accountId: aliceId, host: true },
+            { seat: 1, nickname: "AI+ 1", seatToken: "", bot: true, ai: true, plus: true },
+        ];
+        store.createGame("SEED1", opts, seed, seats, true, true, 3);
+        moves.forEach((m, i) => store.appendMove("SEED1", i + 1, m.seat, m.move));
+        recordGameOutcome("SEED1", bpState.version, outcomeFromState(bpState, seats, 2));
+
+        // 1. 收录前，Alice 先从「我的对局」点击同 BP 重开 1 次 + 同轮抽池重开 1 次
+        const preBp = await api<{ code: string }>("POST", "/api/games/SEED1/rematch", aliceToken, { mode: "sameBp" });
+        expect(preBp.status).toBe(200);
+        const prePool = await api<{ code: string }>("POST", "/api/games/SEED1/rematch", aliceToken, { mode: "samePool" });
+        expect(prePool.status).toBe(200);
+
+        // 2. 收录 SEED1 到热局重放：应立刻计入收录前的 1 次同 BP 重开（不计入仅同轮抽池且尚未完成同 BP 的局）
+        expect((await api("POST", "/api/hot-games/SEED1/curate", aliceToken)).status).toBe(200);
+        let list = (await api<HotGameListResponse>("GET", "/api/hot-games")).data.games;
+        expect(list.find((g) => g.code === "SEED1")!.playCount).toBe(1);
+
+        // 3. 收录后，Alice 再从「我的对局」对 preBp（非直接对 SEED1）点击同 BP 重开 -> 也计入次数，且自动关联热局
+        const postBp = await api<{ code: string }>("POST", `/api/games/${preBp.data.code}/rematch`, aliceToken, { mode: "sameBp" });
+        expect(postBp.status).toBe(200);
+        list = (await api<HotGameListResponse>("GET", "/api/hot-games")).data.games;
+        expect(list.find((g) => g.code === "SEED1")!.playCount).toBe(2);
+
+        // 4. Bob 从热局重放页开一局挑战 AI -> 计入第 3 次
+        const hotStart = await api<{ code: string; seat: number }>("POST", "/api/hot-games/SEED1/start", bobToken, {
+            turnPosition: 0,
+            botKind: "plus",
+        });
+        expect(hotStart.status).toBe(200);
+        list = (await api<HotGameListResponse>("GET", "/api/hot-games")).data.games;
+        expect(list.find((g) => g.code === "SEED1")!.playCount).toBe(3);
+
+        // 5. 收录前从「我的对局」开的 preBp 完局打高分，也应按种子自动刷新 SEED1 最高分
+        const fakeEndPre: GameState = {
+            ...bpState,
+            phase: "ended",
+            finalScores: bpState.players.map((p) => ({
+                seat: p.seat,
+                inGame: p.seat === 0 ? 188 : 90,
+                area: 0,
+                science: 0,
+                resources: 0,
+                total: p.seat === 0 ? 188 : 90,
+                breakdown: {},
+            })),
+        };
+        updateHotGameScoreFromEnded(preBp.data.code, fakeEndPre, accounts);
+        list = (await api<HotGameListResponse>("GET", "/api/hot-games")).data.games;
+        const seedItem = list.find((g) => g.code === "SEED1")!;
+        expect(seedItem.bestScore).toBe(188);
+        expect(seedItem.bestGameCode).toBe(preBp.data.code);
+    });
 });

@@ -12,7 +12,7 @@ import {
 import { customFactionName, registerCustomFactions } from "./community.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
-import { createHotChallengeGame, extractPrefixMoves, type RematchBotKind } from "./rematch.js";
+import { createHotChallengeGame, extractPrefixMoves, listMatchingHotCodes, listSameBpGameCodes, type RematchBotKind } from "./rematch.js";
 import { store, type HotGameLogEntry, type SavedGame } from "./rooms/store.js";
 
 /** 热局卡片上按先后手顺序展示的每位玩家颜色与派系 */
@@ -154,14 +154,17 @@ function replayForHotView(saved: SavedGame, accounts: AccountStore): {
  */
 export function updateHotGameScoreFromEnded(code: string, state: GameState, accounts: AccountStore = defaultAccounts): void {
     if (state.phase !== "ended" || state.finalScores === null) return;
+    const saved = store.load(code);
+    if (saved === null) return;
+
     const targets = new Set<string>();
     if (store.getHotGame(code) !== null) targets.add(code);
     const source = store.hotSourceOf(code);
     if (source !== null && store.getHotGame(source) !== null) targets.add(source);
+    // 按种子匹配：任何同开局设置、同先后手、同 BP 搭配的已收录热局（含从「我的对局」重开的局）一并刷新最高分
+    for (const hotCode of listMatchingHotCodes(saved)) targets.add(hotCode);
     if (targets.size === 0) return;
 
-    const saved = store.load(code);
-    if (saved === null) return;
     const best = extractBestFromEndedState(code, state, saved.seats, accounts);
     if (best === null) return;
     for (const hotCode of targets) {
@@ -188,11 +191,13 @@ function buildHotGameItem(rec: ReturnType<typeof store.listHotGames>[number], ac
             bestFactionName = customFactionName(rec.bestFaction as FactionId);
         }
     }
+    // 按种子实时统计所有同开局设置、同先后手且同 BP 搭配的重开局数（含热局挑战与「我的对局」重开）
+    const playCount = listSameBpGameCodes(saved).length;
     return {
         code: rec.code,
         curatedByName: rec.curatedByName,
         curatedAt: rec.curatedAt,
-        playCount: rec.playCount,
+        playCount,
         contractVersion: saved.contractVersion,
         options: {
             playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions,
@@ -250,9 +255,10 @@ export function hotGamesRoutes(
         if (info.status === "broken") return fail(res, 409, "这一局因规则变更无法完整重放，不能收录");
         const bpCheck = extractPrefixMoves(saved, "sameBp");
         if (!bpCheck.ok) return fail(res, 409, "这一局尚未完成轮抽 / 选组合，不能收录到热局重放");
-        // 若此前已有基于这一局衍生的完结对局，也一并计入初始最高分
+        // 若此前已有同种子、同开局设置、同先后手、同 BP 搭配（或衍生）的完结对局，也一并计入初始最高分
         let best = info.best;
-        for (const derivedCode of store.listDerivedGameCodes(code)) {
+        const relatedCodes = new Set([...store.listDerivedGameCodes(code), ...listSameBpGameCodes(saved)]);
+        for (const derivedCode of relatedCodes) {
             const derivedSaved = store.load(derivedCode);
             if (derivedSaved === null) continue;
             const dInfo = replayForHotView(derivedSaved, accounts);

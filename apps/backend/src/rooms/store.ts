@@ -322,6 +322,7 @@ export class GameStore {
                 PRIMARY KEY (code, seat)
             );
             CREATE INDEX IF NOT EXISTS game_players_account ON game_players (account_id);
+            CREATE INDEX IF NOT EXISTS games_seed ON games (seed);
         `);
         this.ensureColumn("games", "abandoned_at", "TEXT");
         this.ensureColumn("games", "abandon_reason", "TEXT");
@@ -751,6 +752,25 @@ export class GameStore {
     listDerivedGameCodes(hotCode: string): string[] {
         const rows = this.db.prepare("SELECT code FROM games WHERE hot_source_code = ?").all(hotCode) as { code: string }[];
         return rows.map((r) => r.code);
+    }
+
+    /** 查询使用指定种子的所有对局房间码（用于按种子统计同设置/同先后手/同 BP 的重开次数与最高分） */
+    listGameCodesBySeed(seed: string): string[] {
+        const rows = this.db.prepare("SELECT code FROM games WHERE seed = ?").all(seed) as { code: string }[];
+        return rows.map((r) => r.code);
+    }
+
+    /** 查询使用指定种子的所有已收录热局记录 */
+    listHotGamesBySeed(seed: string): HotGameRecord[] {
+        const rows = this.db.prepare(`
+            SELECT h.code, h.curated_by, h.curated_by_name, h.curated_at,
+                   h.best_score, h.best_game_code, h.best_player_name, h.best_faction, h.best_planning, h.best_seat, h.best_updated_at,
+                   h.play_count
+            FROM hot_games h
+            INNER JOIN games g ON g.code = h.code
+            WHERE g.seed = ?
+        `).all(seed) as unknown as HotGameRow[];
+        return rows.map(toHotGame);
     }
 
     /** 某局是否为任意热局当前的最高分纪录对局（用于放行回放查看权限） */

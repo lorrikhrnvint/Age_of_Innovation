@@ -634,11 +634,11 @@ html[data-theme="winter"] .pstats-pop-sec h4 {
 .hot-code { font-size: 16px; }
 .hot-meta { font-size: 12px; }
 .hot-best {
-    display: grid; justify-items: end; gap: 2px; padding: 6px 10px; border-radius: 10px;
+    display: grid; justify-items: start; gap: 2px; padding: 6px 10px; border-radius: 10px;
     background: rgba(245, 196, 81, .1); border: 1px solid rgba(245, 196, 81, .34);
 }
 .hot-best-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--pick); }
-.hot-best-val { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.hot-best-val { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; justify-content: flex-start; }
 .hot-best-val strong { font-size: 22px; line-height: 1.1; color: var(--pick); }
 .hot-best-val small { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
 

@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import {
     applyMove, createGame, validateMove,
-    type GameState, type Move, type Seat,
+    type GameState, type Move, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
 import { registerCustomFactions } from "./community.js";
 import { outcomeFromState, recordGameOutcome } from "./admin.js";
@@ -61,6 +61,113 @@ export function extractPrefixMoves(saved: SavedGame, mode: RematchMode): PrefixE
     }
 
     return { ok: true, state, prefixMoves };
+}
+
+/** 归一化开局设置用于比对“是否为同一开局设置”（忽略电脑难度/作弊开关与自主设置操作座位） */
+function canonicalSetupOptions(o: SetupOptions): string {
+    const diyFactions = o.diyFactions
+        ? Object.entries(o.diyFactions).sort(([a], [b]) => a.localeCompare(b))
+        : null;
+    const setupMode = o.setupMode.kind === "draft"
+        ? { kind: "draft", order: o.setupMode.order, all: Boolean(o.setupMode.all) }
+        : { kind: "sets" };
+    return JSON.stringify({
+        playerCount: o.playerCount,
+        mapId: o.mapId,
+        setupMode,
+        enhanced: Boolean(o.enhanced),
+        diyBalance: Boolean(o.diyBalance),
+        diyTiles: Boolean(o.diyTiles),
+        diyFactions,
+        expansion: Boolean(o.expansion),
+        ships: o.ships === undefined ? null : Boolean(o.ships),
+        secondFinalScore: Boolean(o.secondFinalScore),
+        rebuild: Boolean(o.rebuild),
+        customSetup: Boolean(o.customSetup),
+        excludedFactions: o.excludedFactions ? [...o.excludedFactions].sort() : [],
+        communityFactions: o.communityFactions ? [...o.communityFactions].sort() : [],
+        communityPalaces: o.communityPalaces ? [...o.communityPalaces].sort() : [],
+    });
+}
+
+/**
+ * 计算一局对局在“种子 + 开局设置 + 先后手 + BP 搭配（含自主设置与剩余回合奖励板）”维度下的唯一指纹。
+ * 若该对局尚未完成 BP 或无法重放，返回 null。
+ */
+export function sameBpSignature(saved: SavedGame): string | null {
+    const extracted = extractPrefixMoves(saved, "sameBp");
+    if (!extracted.ok) return null;
+    const s = extracted.state;
+    const lineup = s.turnOrder.map((seat) => {
+        const p = s.players[seat];
+        return {
+            seat,
+            planning: p?.planning ?? null,
+            faction: p?.faction ?? null,
+            palaceTile: p?.palaceTile ?? null,
+            bonusTile: p?.bonusTile ?? null,
+            shipSkill: p?.shipSkill ?? null,
+        };
+    });
+    return JSON.stringify({
+        seed: saved.seed,
+        contractVersion: saved.contractVersion,
+        options: canonicalSetupOptions(saved.options),
+        turnOrder: s.turnOrder,
+        lineup,
+        board: {
+            roundScores: s.board.roundScores,
+            finalRoundScore: s.board.finalRoundScore,
+            secondFinalScore: s.board.secondFinalScore ?? null,
+            bookActions: s.board.bookActions,
+            innovationDisplay: s.board.innovationDisplay.map((sp) => sp.tile),
+            competencyGrid: s.board.competencyGrid,
+            extraCompetencySlots: s.board.extraCompetencySlots ?? null,
+            bonusTiles: s.board.bonusTiles.map((b) => b.id).sort(),
+        },
+    });
+}
+
+/**
+ * 按种子查找数据库中与 saved 具有完全相同开局设置、先后手与 BP 搭配的所有其他对局房间码（不含 saved 自身）。
+ * 无论是从热局重放开出的对局，还是从「我的对局」重开（或收录前就已重开）的对局，只要同种子同设置同先后手同 BP 都会被统计进来。
+ */
+export function listSameBpGameCodes(saved: SavedGame): string[] {
+    const sig = sameBpSignature(saved);
+    if (sig === null) return [];
+    const optKey = canonicalSetupOptions(saved.options);
+    const matched: string[] = [];
+    for (const otherCode of store.listGameCodesBySeed(saved.seed)) {
+        if (otherCode === saved.code) continue;
+        const other = store.load(otherCode);
+        if (other === null) continue;
+        if (other.contractVersion !== saved.contractVersion) continue;
+        if (canonicalSetupOptions(other.options) !== optKey) continue;
+        if (sameBpSignature(other) === sig) matched.push(otherCode);
+    }
+    return matched;
+}
+
+/** 查找与 saved 同种子、同开局设置、同先后手且同 BP 搭配的所有已收录热局房间码 */
+export function listMatchingHotCodes(saved: SavedGame): string[] {
+    const candidates = store.listHotGamesBySeed(saved.seed);
+    if (candidates.length === 0) return [];
+    const sig = sameBpSignature(saved);
+    if (sig === null) return [];
+    const optKey = canonicalSetupOptions(saved.options);
+    const matched: string[] = [];
+    for (const rec of candidates) {
+        if (rec.code === saved.code) {
+            matched.push(rec.code);
+            continue;
+        }
+        const hotSaved = store.load(rec.code);
+        if (hotSaved === null) continue;
+        if (hotSaved.contractVersion !== saved.contractVersion) continue;
+        if (canonicalSetupOptions(hotSaved.options) !== optKey) continue;
+        if (sameBpSignature(hotSaved) === sig) matched.push(rec.code);
+    }
+    return matched;
 }
 
 function botFlagsOf(kind: RematchBotKind): Pick<SavedSeat, "bot" | "ai" | "plus" | "nn" | "nnBase"> {
@@ -135,10 +242,13 @@ export function createRematchGame(
     const newCode = makeRoomCode();
     const allowSpectate = store.allowSpectate(sourceCode);
     const timeout = store.timeoutConfig(sourceCode);
-    // 若原局本身是从热局开的（或本身就是收录热局），同 BP 重开继续关联该热局以便刷新最高分
-    const hotSourceCode = mode === "sameBp"
-        ? (store.hotSourceOf(sourceCode) ?? (store.getHotGame(sourceCode) !== null ? sourceCode : null))
-        : null;
+    // 若原局本身是从热局开的、本身就是收录热局，或按种子匹配到同设置同先后手同 BP 的已收录热局，同 BP 重开自动关联以便刷新最高分
+    let hotSourceCode: string | null = null;
+    if (mode === "sameBp") {
+        hotSourceCode = store.hotSourceOf(sourceCode)
+            ?? (store.getHotGame(sourceCode) !== null ? sourceCode : null)
+            ?? (listMatchingHotCodes(saved)[0] ?? null);
+    }
 
     store.createGame(
         newCode,
