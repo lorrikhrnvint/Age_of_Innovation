@@ -49,7 +49,7 @@ const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boole
     !p.ai ? "random" : p.nnExp ? "nnExp" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
 );
 
-/** "AI玩家声明"按钮与弹窗：说明 NN-Base 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
+/** "AI玩家声明"按钮与弹窗：说明 NN-Base 与 NN-Exp 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
 function AiDeclarationDialog() {
     const dialog = useRef<HTMLDialogElement>(null);
     return (
@@ -74,12 +74,18 @@ function AiDeclarationDialog() {
                                 第 1～6 轮的回合行动与回合内子决策<strong>100% 由 <code>AoI-Value</code> 价值网络直接打分</strong>；
                                 开局轮抽与初始工坊摆放由本站神经网络模块（<code>DraftNet + PlacementNet</code>）自主完成，无需房主代摆。
                             </p>
+                            <p>
+                                新增的 <strong>NN-Exp</strong>（《过去与未来》扩展版）在<strong>完全冻结原版 <code>AoI-Value</code> 价值底座</strong>的前提下，
+                                叠加了本站针对《过去与未来》扩展训练的残差价值塔（<code>ResTower</code>）、原子级解锁标记规划（<code>unlockPlans</code>）
+                                以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
+                            </p>
                         </section>
                         <section>
                             <h3 className="ui-kicker">非商用许可声明</h3>
                             <p>
                                 <code>AoI-Value</code> 的代码遵循 <strong>PolyForm Noncommercial 1.0.0</strong> 许可，模型权重与文档遵循{" "}
-                                <strong>CC BY-NC 4.0</strong>（署名—非商业性使用）许可。本站接入与提供的 AI 玩家<strong>仅供非商用</strong>学习与牌友在线交流试玩，不得用于任何商业用途。
+                                <strong>CC BY-NC 4.0</strong>（署名—非商业性使用）许可。本站接入的 <strong>NN-Base</strong> 与基于其底座扩展训练的{" "}
+                                <strong>NN-Exp</strong> 均<strong>仅供非商用</strong>学习与牌友在线交流试玩，不得用于任何商业用途。
                             </p>
                         </section>
                         <section>
@@ -88,6 +94,12 @@ function AiDeclarationDialog() {
                                 <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，<strong>NN-Base</strong>{" "}
                                 <strong>支持 2～5 人局（基础地图与小地图均支持）</strong>。
                                 在非 4 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
+                            </p>
+                            <p>
+                                <strong>NN-Exp</strong> 基于<strong>基础地图 + 官方强化包 + 《过去与未来》扩展 4 人标准轮抽局</strong>，
+                                结合真人对局数据冷启动与跨轮次自对弈强化学习训练而成：在纯基础局保持零遗忘，
+                                在《过去与未来》扩展局针对 6 个扩展派系、3 张扩展宫殿、时间旅行防罚分与解锁标记利用进行了专项强化。
+                                同样支持 2～5 人局与小地图（开启船扩时自动回退至船扩补丁版）；在非 4 人局、小地图及 DIY / 民间派系等变体中的<strong>实际表现效果待观察</strong>。
                             </p>
                         </section>
                     </div>
@@ -105,7 +117,7 @@ const TIMEOUT_HELP = {
     items: [
         {
             name: "超时提醒",
-            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+ 或 NN-Base 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
+            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+、NN-Base 或 NN-Exp 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
         },
     ],
 };
