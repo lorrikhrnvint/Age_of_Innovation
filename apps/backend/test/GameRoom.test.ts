@@ -1745,14 +1745,15 @@ describe("GameRoom", () => {
         }
 
         it("Bob 一开始没设：吸能要自己点；第一次轮到他吸能时打开（≤2 点吸、超过的不吸）并发 recheckAuto，马上替他回应；之后每次都自动，打到终局，存档能重放", async () => {
-            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：小地图（挨得近），最多打几局，凑够了再停
+            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：3 人小地图（挨得更紧），最多多打几局，凑够了再停
             accounts.updatePrefs(accountOf("Alice"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             accounts.updatePrefs(accountOf("Bob"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
+            accounts.updatePrefs(accountOf("Carol"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             const random = randomFrom(97);
             let turnedOn = false;
             let checked = 0;
-            for (let game = 0; game < 12 && checked < 2; game++) {
-                const { room, clients } = await roomWith("Alice", "Bob");
+            for (let game = 0; game < 24 && checked < 2; game++) {
+                const { room, clients } = await roomWith("Alice", "Bob", "Carol");
                 await clients[0].request("start", { setupMode: "sets", mapId: "aoi-small" });
                 const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
                 const bobSeat = room.state.players.get(clients[1].sessionId)!.seat;
