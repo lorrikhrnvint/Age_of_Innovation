@@ -1,7 +1,7 @@
 // 独立 C++20 常驻异步推理子进程 (aoi_exp_worker)：
-//  - 启动时一次性加载 AOIW v1 权重文件（~2 MB，常驻 L2/L3 缓存，零重复加载开销）
+//  - 启动时一次性加载 AOIW v1/v2 权重文件（HexGNN-V2 ~7.2 MB，常驻内存，零重复加载开销）
 //  - 通过 stdin/stdout 行协议接收 Node.js 传来的紧凑整数 GameState 快照，反序列化为 FastState（< 0.05ms）
-//  - 运行跨轮次 4 人 Max^n Gumbel MCTS（默认 Gumbel-64，均 ~28ms）并返回规范化动作签名
+//  - 运行跨轮次 4 人 Max^n Gumbel MCTS（默认 Gumbel-64）并返回规范化动作签名
 #include "../include/aoi_engine.hpp"
 #include "../include/aoi_search.hpp"
 
@@ -300,6 +300,7 @@ int main(int argc, char** argv) {
     std::cin.tie(nullptr);
 
     std::cout << "READY gen=" << model.generation
+              << " hexGnn=" << (model.has_hex_gnn() ? 1 : 0)
               << " gateBase=" << model.res_gate_base
               << " scaleExp=" << model.res_scale_exp << "\n"
               << std::flush;

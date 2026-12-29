@@ -1,5 +1,5 @@
-// C++20 常驻异步推理子进程客户端（Route A：NN-Exp Gumbel-64，均 ~28ms / 0 事件循环阻塞）：
-//  1. 启动时常驻拉起 packages/bot/native/aoi_exp_worker，一次性加载 aoiExpChampion.bin（~2 MB，~8 MB RSS）
+// C++20 常驻异步推理子进程客户端（Route A：NN-Exp HexGNN-V2 + Gumbel-64，0 事件循环阻塞）：
+//  1. 启动时常驻拉起 packages/bot/native/aoi_exp_worker，一次性加载 aoiExpChampion.bin（AOIW-v2 ~7.2 MB）
 //  2. 将公开 GameState 序列化为紧凑整数快照（< 0.05ms），异步通过 stdin/stdout 行协议请求 Gumbel-64 搜索
 //  3. 收到规范化动作签名后精准匹配当前合法 moves 并二次校验 validateMove
 //  4. 非 4 人 / 非基础主地图 / 船扩 / DIY / 民间派系 / 二进制缺失 / 超时或异常时，自动无缝回退到纯 TS NN-Exp（零报错、永不卡房）
@@ -824,7 +824,7 @@ class CppExpWorkerClient {
         }
     }
 
-    sendRaw(cmdLine: string, reqId: number, timeoutMs = 10000): Promise<string> {
+    sendRaw(cmdLine: string, reqId: number, timeoutMs = 15000): Promise<string> {
         // 串行队列执行：单次请求的超时计时仅在排到队首真正写入 stdin 时起算，避免多房间并发 B 档深算排队误触发 SIGKILL
         const run = async (): Promise<string> => {
             if (this.consecutiveFailures >= 5) {
@@ -858,7 +858,7 @@ class CppExpWorkerClient {
         moves: readonly Move[],
         mode: CppSearchModeName = resolveCppSearchMode(),
         oppWeight = 0.28,
-        timeoutMs = 10000,
+        timeoutMs = 15000,
     ): Promise<{ move: Move; elapsedMs: number; roundSpan: number; mode: CppSearchModeName } | null> {
         if (moves.length <= 1) return moves.length === 1 ? { move: moves[0], elapsedMs: 0, roundSpan: 0, mode } : null;
         const ints = serializeFastStateInts(state);
