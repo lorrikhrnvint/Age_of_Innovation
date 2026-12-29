@@ -17,7 +17,10 @@ def build_shared_lib(force: bool = False) -> str:
     ext = ".dylib" if sys_name == "darwin" else ".so"
     out_lib = os.path.join(build_dir, "libaoi_fast" + ext)
 
-    sources = sorted(glob.glob(os.path.join(here, "src", "*.cpp")))
+    sources = sorted(
+        p for p in glob.glob(os.path.join(here, "src", "*.cpp"))
+        if os.path.basename(p) != "worker_main.cpp"
+    )
     headers = sorted(glob.glob(os.path.join(here, "include", "*.hpp"))) + sorted(
         glob.glob(os.path.join(here, "src", "*.hpp"))
     )
