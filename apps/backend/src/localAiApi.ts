@@ -15,9 +15,9 @@ import { RateLimiter } from "./accounts/rateLimit.js";
 import { registerCustomFactions } from "./community.js";
 import { GameRoom } from "./rooms/GameRoom.js";
 
-export type LocalAiBotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+export type LocalAiBotKind = "random" | "ai" | "plus" | "nn" | "nnBase" | "nnExp";
 
-const VALID_KINDS = new Set<string>(["random", "ai", "plus", "nn", "nnBase"]);
+const VALID_KINDS = new Set<string>(["random", "ai", "plus", "nn", "nnBase", "nnExp"]);
 
 /** 单个 IP 每 10 分钟最多请求次数（一次完整 4 人局走完约 250~400 步） */
 const WINDOW_MS = 10 * 60 * 1000;
@@ -52,6 +52,7 @@ function isGameStateLike(v: unknown): v is GameState {
 function agentOf(kind: LocalAiBotKind, overrides?: Partial<Record<LocalAiBotKind, Player>>): Player {
     if (overrides?.[kind]) return overrides[kind]!;
     switch (kind) {
+        case "nnExp": return GameRoom.aiNnExp;
         case "nnBase": return GameRoom.aiNnBase;
         case "nn": return GameRoom.aiNn;
         case "plus": return GameRoom.aiPlus;

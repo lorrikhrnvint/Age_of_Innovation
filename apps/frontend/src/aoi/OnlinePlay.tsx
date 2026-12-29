@@ -19,6 +19,7 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
 const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string }[] = [
     { id: "plus", name: "AI+", short: "AI+" },
     { id: "nnBase", name: "NN-Base", short: "NN-Base" },
+    { id: "nnExp", name: "NN-Exp", short: "NN-Exp" },
 ];
 
 export function OnlinePlay() {

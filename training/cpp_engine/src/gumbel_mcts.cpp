@@ -1178,6 +1178,8 @@ RootGumbelResult run_gumbel_root_search(
 
 int sims_for_mode(SearchMode mode) {
     switch (mode) {
+        case SEARCH_GUMBEL_16:  return 16;
+        case SEARCH_GUMBEL_32:  return 32;
         case SEARCH_GUMBEL_64:  return 64;
         case SEARCH_GUMBEL_128: return 128;
         case SEARCH_GUMBEL_256: return 256;

@@ -156,7 +156,7 @@ export function decodeTensor(enc: EncodedTensor, expectedLength?: number): Float
     return out;
 }
 
-/** out = W * x + b，对齐 PyTorch nn.Linear(inDim, outDim) */
+/** out = W * x + b，对齐 PyTorch nn.Linear(inDim, outDim)（4 路展开提速，数值严格一致） */
 export function linearForward(
     x: Float32Array,
     weight: Float32Array,
@@ -165,10 +165,19 @@ export function linearForward(
     outDim: number,
     out: Float32Array,
 ): void {
+    const inDim4 = inDim & ~3;
     for (let o = 0; o < outDim; o++) {
         const rowOffset = o * inDim;
         let sum = bias[o];
-        for (let i = 0; i < inDim; i++) {
+        let i = 0;
+        for (; i < inDim4; i += 4) {
+            sum +=
+                weight[rowOffset + i] * x[i] +
+                weight[rowOffset + i + 1] * x[i + 1] +
+                weight[rowOffset + i + 2] * x[i + 2] +
+                weight[rowOffset + i + 3] * x[i + 3];
+        }
+        for (; i < inDim; i++) {
             sum += weight[rowOffset + i] * x[i];
         }
         out[o] = sum;

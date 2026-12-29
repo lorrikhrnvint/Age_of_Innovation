@@ -92,6 +92,8 @@ enum SearchMode : uint8_t {
     SEARCH_GUMBEL_64 = 1,
     SEARCH_GUMBEL_128 = 2,
     SEARCH_GUMBEL_256 = 3,
+    SEARCH_GUMBEL_16 = 4,
+    SEARCH_GUMBEL_32 = 5,
 };
 
 struct AgentConfig {

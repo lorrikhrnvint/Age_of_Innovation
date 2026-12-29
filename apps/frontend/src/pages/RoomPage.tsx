@@ -36,15 +36,17 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味） */
-const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean } }[] = [
-    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false } },
-    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false } },
-    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false } },
-    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true } },
+const AI_NN_EXP_TEXT = "NN-Exp（《过去与未来》扩展残差版）：在冻结 NN-Base 上叠加扩展残差价值塔、原子解锁规划与扩展轮抽/落位网络；基础局零遗忘，扩展局擅长未来人/贵族/机甲/扩展宫殿与时间旅行防罚分";
+/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（过去与未来扩展残差） */
+const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean } }[] = [
+    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, nnExp: false } },
+    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: false } },
+    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false, nnExp: false } },
+    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true, nnExp: false } },
+    { id: "nnExp", name: "NN-Exp", tag: "NN-Exp", text: AI_NN_EXP_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: true } },
 ];
-const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean }): BotKind => (
-    !p.ai ? "random" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
+const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean }): BotKind => (
+    !p.ai ? "random" : p.nnExp ? "nnExp" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
 );
 
 /** "AI玩家声明"按钮与弹窗：说明 NN-Base 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
@@ -375,6 +377,8 @@ function WaitingRoom() {
                                 title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
                             <button type="button" className="ui-btn add-bot"
                                 title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_NN_EXP_TEXT} onClick={() => void addBot("nnExp")}>＋ 加一个NN-Exp</button>
                         </>
                     )}
                     <AiDeclarationDialog />
@@ -388,7 +392,7 @@ function WaitingRoom() {
                 <p className="muted waitroom-note">
                     {watching
                         ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : "强度：AI+<NN-Base"}
+                        : "强度：AI+ < NN-Base ≤ NN-Exp（过去与未来扩展更强）"}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">

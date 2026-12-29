@@ -2,7 +2,7 @@
 import { pickRandomMove, shipsOf } from "@aoi/engine/aoi";
 import {
     DEFAULT_AOI_VALUE_BLEND, PURE_AOI_VALUE_BLEND, aoiValueBlendWeight, createAoiValuePlayer,
-    evaluateAoiValueRelative, getDefaultAoiValueModels, type AoiValueBlendParams,
+    createNnExpPlayer, evaluateAoiValueRelative, getDefaultAoiValueModels, type AoiValueBlendParams,
 } from "./aoiValue/index.js";
 import type { Weights } from "./evaluate/weights.js";
 import {
@@ -235,6 +235,21 @@ export function nnBaseShipsBp(table: BpTable): Player {
     );
 }
 
+/** NN-Exp（《过去与未来》扩展残差价值网络 ResTower + 原子 unlockPlans + DraftNetExp/PlacementNetExp，纯基础零遗忘） */
+export const nnExpV1: Player = createNnExpPlayer(
+    "nnExp",
+    "NN-Exp：基于 NN-Base 扩展训练的《过去与未来》残差价值网络 + 原子解锁规划 + 扩展轮抽/落位（纯基础零遗忘）",
+);
+
+/** 带 BP 兜底表的 NN-Exp */
+export function nnExpBp(table: BpTable): Player {
+    return createNnExpPlayer(
+        "nnExpBp",
+        "NN-Exp：《过去与未来》扩展残差价值网络（带 BP 胜率兜底表）",
+        table,
+    );
+}
+
 /** 线上房间里的 AI 电脑用哪一个（不管开局，speed.ts 量速度用它）。换成更强的版本改这里和 serverAi */
 export const SERVER_AI: Player = turnAheadV1;
 /** 线上房间里的 AI+ 用哪一个（M9-7）。speed.ts --ai turnAheadPlus 量它 */
@@ -257,6 +272,8 @@ function withAutoShipsPatch(basePlayer: Player, shipsPlayer: Player): Player {
 
 /** 线上房间里的 NN-Base（baseLambda=1）用哪一个。speed.ts --ai nnBase 量它 */
 export const SERVER_AI_NN_BASE: Player = withAutoShipsPatch(nnBaseV1, nnBaseShipsV1);
+/** 线上房间里的 NN-Exp（《过去与未来》扩展残差网络；船扩局自动安全切到船扩补丁版） */
+export const SERVER_AI_NN_EXP: Player = withAutoShipsPatch(nnExpV1, nnBaseShipsV1);
 
 /** 线上房间里的 AI 电脑：有 BP 数据就开局按 BP 选，没有就随机选（M9-4）。M9-6 起换成看完整个回合的 */
 export function serverAi(table: BpTable | null): Player {
@@ -283,6 +300,11 @@ export function serverAiNnBase(table: BpTable | null): Player {
     return table === null ? SERVER_AI_NN_BASE : withAutoShipsPatch(nnBaseBp(table), nnBaseShipsBp(table));
 }
 
+/** 线上房间里的 NN-Exp（《过去与未来》扩展残差价值网络 + 原子 unlockPlans + DraftNetExp/PlacementNetExp；船扩局自动切船扩补丁） */
+export function serverAiNnExp(table: BpTable | null): Player {
+    return table === null ? SERVER_AI_NN_EXP : withAutoShipsPatch(nnExpBp(table), nnBaseShipsBp(table));
+}
+
 const registry = new Map<string, Player>([
     [randomPlayer.name, randomPlayer],
     [onePlyV1.name, onePlyV1],
@@ -292,6 +314,7 @@ const registry = new Map<string, Player>([
     [nnV1.name, nnV1],
     [nnBaseV1.name, nnBaseV1],
     [nnBaseShipsV1.name, nnBaseShipsV1],
+    [nnExpV1.name, nnExpV1],
 ]);
 
 /** 现在能拿来对打的电脑 */

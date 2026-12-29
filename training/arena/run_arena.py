@@ -106,7 +106,7 @@ def main() -> None:
     parser.add_argument(
         "--mode",
         type=str,
-        choices=["one_turn", "gumbel64", "gumbel128", "gumbel256"],
+        choices=["one_turn", "gumbel16", "gumbel32", "gumbel64", "gumbel128", "gumbel256"],
         default="gumbel64",
         help="Candidate search mode",
     )
