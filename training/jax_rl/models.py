@@ -854,9 +854,19 @@ class JaxFusedTrainer:
         batch_pri: int = 512,
         batch_setup: int = 256,
         seed: int = 100,
+        anchor_dev: Optional[Dict[str, Any]] = None,
+        anchor_ratio: float = 0.15,
     ) -> float:
-        """单次 jax.lax.scan 在 HBM/VRAM 内融合执行 num_steps 步 Gumbel MCTS 自对弈强化学习更新。"""
+        """单次 jax.lax.scan 在 HBM/VRAM 内融合执行 num_steps 步 Gumbel MCTS 自对弈强化学习更新（支持常驻高分真人锚点池混合采样）。"""
         fp = self.frozen_params
+        has_anc = (
+            anchor_dev is not None
+            and "val_feat" in anchor_dev
+            and int(anchor_dev["val_feat"].shape[0]) > 0
+            and anchor_ratio > 0.0
+        )
+        n_anc_batch = int(round(batch_val * float(anchor_ratio))) if has_anc else 0
+        n_sp_batch = max(1, int(batch_val) - n_anc_batch)
 
         def loss_fn(tp: Any, batch: Dict[str, Any]) -> Any:
             l_val = self._value_and_aux_loss_jax(
@@ -902,7 +912,7 @@ class JaxFusedTrainer:
         grad_fn = jax.value_and_grad(loss_fn)
 
         @jax.jit
-        def fused_rl(tp: Any, opt_st: Any, rng_key: Any, replay_dev: Any) -> Tuple[Any, Any, Any]:
+        def fused_rl(tp: Any, opt_st: Any, rng_key: Any, replay_dev: Any, anc_dev: Any) -> Tuple[Any, Any, Any]:
             n_v = replay_dev["val_feat"].shape[0]
             n_p = replay_dev["pri_feat"].shape[0]
             n_d = replay_dev["draft_feat"].shape[0]
@@ -910,16 +920,28 @@ class JaxFusedTrainer:
 
             def body_fn(carry: Any, _: Any) -> Tuple[Any, Any]:
                 c_tp, c_opt, c_key = carry
-                c_key, kv, kp, kd, kpl = jax.random.split(c_key, 5)
-                iv = jax.random.randint(kv, (min(batch_val, n_v),), 0, n_v)
+                c_key, kv, kanc, kp, kd, kpl = jax.random.split(c_key, 6)
+                iv = jax.random.randint(kv, (min(n_sp_batch, n_v),), 0, n_v)
                 ip = jax.random.randint(kp, (min(batch_pri, n_p),), 0, n_p)
                 idrf = jax.random.randint(kd, (min(batch_setup, n_d),), 0, n_d)
                 ipl = jax.random.randint(kpl, (min(batch_setup, n_pl),), 0, n_pl)
+                if has_anc:
+                    n_av = anc_dev["val_feat"].shape[0]
+                    iav = jax.random.randint(kanc, (min(n_anc_batch, n_av),), 0, n_av)
+                    vf_b = jnp.concatenate([replay_dev["val_feat"][iv], anc_dev["val_feat"][iav]], axis=0)
+                    vm_b = jnp.concatenate([replay_dev["val_meta"][iv], anc_dev["val_meta"][iav]], axis=0)
+                    vbd_b = jnp.concatenate([replay_dev["val_bd"][iv], anc_dev["val_bd"][iav]], axis=0)
+                    vms_b = jnp.concatenate([replay_dev["val_ms"][iv], anc_dev["val_ms"][iav]], axis=0)
+                else:
+                    vf_b = replay_dev["val_feat"][iv]
+                    vm_b = replay_dev["val_meta"][iv]
+                    vbd_b = replay_dev["val_bd"][iv]
+                    vms_b = replay_dev["val_ms"][iv]
                 batch = {
-                    "vf": replay_dev["val_feat"][iv],
-                    "vm": replay_dev["val_meta"][iv],
-                    "vbd": replay_dev["val_bd"][iv],
-                    "vms": replay_dev["val_ms"][iv],
+                    "vf": vf_b,
+                    "vm": vm_b,
+                    "vbd": vbd_b,
+                    "vms": vms_b,
                     "pf": replay_dev["pri_feat"][ip],
                     "pp": replay_dev["pri_probs"][ip],
                     "pv": replay_dev["pri_valid"][ip],
@@ -938,7 +960,9 @@ class JaxFusedTrainer:
             return fin_tp, fin_opt, jnp.mean(losses)
 
         key = jax.random.PRNGKey(seed)
-        self.train_params, self.opt_state, mean_loss = fused_rl(self.train_params, self.opt_state, key, replay_dev)
+        self.train_params, self.opt_state, mean_loss = fused_rl(
+            self.train_params, self.opt_state, key, replay_dev, anchor_dev if has_anc else {}
+        )
         return float(jax.device_get(mean_loss))
 
 

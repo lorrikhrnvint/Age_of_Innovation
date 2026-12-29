@@ -1158,12 +1158,6 @@ RootGumbelResult run_gumbel_root_search(
         if (arms[k].visits > max_n) max_n = arms[k].visits;
     }
     res.chosen_cand_idx = arms[winner_k].cand_idx;
-    if (arms[winner_k].visits > 0) {
-        res.has_root_q = true;
-        for (int p = 0; p < MAX_PLAYERS; ++p) {
-            res.root_q_4[p] = arms[winner_k].value_sum[p] / static_cast<float>(arms[winner_k].visits);
-        }
-    }
 
     float q_span = std::max(2.0f, q_max - q_min);
     float sigma_coef = (cfg.c_visit + static_cast<float>(max_n)) * cfg.c_scale * 0.08f;
@@ -1183,6 +1177,17 @@ RootGumbelResult run_gumbel_root_search(
         sum_p += res.improved_probs[k];
     }
     for (int k = 0; k < K; ++k) res.improved_probs[k] /= std::max(1e-8f, sum_p);
+
+    // Gumbel MuZero 无偏根节点价值期望：Q_root(p) = \sum_k \pi_improved(k) * \bar{Q}_k(p)（消除 Gumbel 探索分支噪声）
+    res.has_root_q = true;
+    for (int p = 0; p < MAX_PLAYERS; ++p) res.root_q_4[p] = 0.0f;
+    for (int k = 0; k < K; ++k) {
+        float pk = res.improved_probs[k];
+        float inv_v = 1.0f / static_cast<float>(std::max(1, arms[k].visits));
+        for (int p = 0; p < MAX_PLAYERS; ++p) {
+            res.root_q_4[p] += pk * (arms[k].value_sum[p] * inv_v);
+        }
+    }
     return res;
 }
 

@@ -190,6 +190,65 @@ class TestGumbelMctsAndTraining(unittest.TestCase):
         total_cand_used = int(np.sum(cand_r["unlocks_used"])) + int(np.sum(sp_recs["unlocks_used"]))
         self.assertGreater(total_cand_used, 0, "unlockPlans must actively spend unlock tokens when profitable")
 
+    def test_pinned_200vp_anchor_never_evicted_and_debiased(self) -> None:
+        """验证 >= 200 VP 高手常驻锚点池在 FIFO 环形池多次溢出后 0 淘汰，且基础局去幸存者偏差零均值对齐。"""
+        from jax_rl.train_loop import ReplayBuffer, calibrate_high_vp_anchor_value_meta
+        from jax_rl.models import np_forward_td_frozen
+
+        params, _ = load_checkpoint_aoiw(self.init_bin)
+        rng = np.random.RandomState(20261229)
+        n = 120
+        vf = rng.normal(0.0, 0.4, size=(n, 512)).astype(np.float32)
+        rounds = rng.randint(1, 7, size=(n,)).astype(np.float32)
+        cur_vp = rng.uniform(25.0, 95.0, size=(n,)).astype(np.float32)
+        is_exp = (np.arange(n) % 2).astype(np.float32)
+        weights = np.ones((n,), dtype=np.float32)
+        # 构造 30 条 >= 200 VP 的高分样本（故意带 +30 VP 幸存者偏置）与 90 条普通样本
+        v_base, _, _ = np_forward_td_frozen(params, vf, rounds, cur_vp)
+        final_vp = np.where(np.arange(n) < 30, rng.uniform(200.0, 235.0, size=(n,)), rng.uniform(110.0, 175.0, size=(n,))).astype(np.float32)
+        td_raw = np.where(np.arange(n) < 30, v_base + 30.0 + rng.normal(0.0, 3.0, size=(n,)), v_base + rng.normal(0.0, 5.0, size=(n,))).astype(np.float32)
+        vm = np.stack([rounds, cur_vp, is_exp, weights, td_raw, final_vp], axis=1).astype(np.float32)
+        cold = {
+            "value.features": vf,
+            "value.meta": vm,
+            "value.breakdown": np.zeros((n, 5), dtype=np.float32),
+            "value.milestones": np.zeros((n, 10), dtype=np.float32),
+        }
+        cal_vm = calibrate_high_vp_anchor_value_meta(params, cold, min_vp=200.0)
+        hi_base = (cal_vm[:, 5] >= 200.0) & (cal_vm[:, 2] <= 0.5)
+        self.assertGreater(int(np.sum(hi_base)), 5)
+        # 验证去幸存者偏置后，纯基础 >=200 VP 子集的平均残差接近 0（不再携带 +30 VP 全局抬升）
+        mean_base_res = float(np.mean(cal_vm[hi_base, 4] - v_base[hi_base]))
+        self.assertLess(abs(mean_base_res), 1.0)
+
+        cold["value.meta"] = cal_vm
+        rb = ReplayBuffer(max_val=64, max_pri=32, max_draft=16, max_place=16)
+        n_pinned = rb.pin_high_vp_cold_start(cold, min_vp=200.0)
+        self.assertEqual(n_pinned, 30)
+        self.assertTrue(np.all(rb.anchor["val_meta"][:, 5] >= 200.0))
+
+        # 连续灌入远超 max_val=64 的 200 条自对弈样本，验证常驻高分锚点池 1 条不少
+        for _ in range(4):
+            sp_fake = {
+                "val_feat": rng.normal(0.0, 0.2, size=(50, 512)).astype(np.float32),
+                "val_meta": np.zeros((50, 6), dtype=np.float32),
+                "val_bd": np.zeros((50, 5), dtype=np.float32),
+                "val_ms": np.zeros((50, 10), dtype=np.float32),
+                "pri_feat": np.zeros((10, 8, 96), dtype=np.float32),
+                "pri_probs": np.full((10, 8), 0.125, dtype=np.float32),
+                "pri_valid": np.full((10,), 8, dtype=np.int32),
+                "draft_feat": np.zeros((4, 232), dtype=np.float32),
+                "draft_target": np.zeros((4,), dtype=np.float32),
+                "place_feat": np.zeros((4, 80), dtype=np.float32),
+                "place_target": np.zeros((4,), dtype=np.float32),
+            }
+            rb.add_selfplay_batch(sp_fake)
+        self.assertEqual(rb.sizes()["val"], 64)
+        self.assertEqual(rb.sizes()["anchor_val"], 30)
+        b_vf, b_vm, _, _ = rb.sample_value_batch(rng, batch_size=40, anchor_ratio=0.25)
+        self.assertEqual(b_vf.shape[0], 40)
+        self.assertEqual(int(np.sum(b_vm[:, 5] >= 200.0)), 10)
+
 
 if __name__ == "__main__":
     unittest.main()

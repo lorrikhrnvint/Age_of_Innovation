@@ -61,6 +61,7 @@ class ReplayBuffer:
             "place": max_place,
         }
         self.store: Dict[str, np.ndarray] = {}
+        self.anchor: Dict[str, np.ndarray] = {}
 
     def _append_capped(self, key: str, arr: np.ndarray, cap: int) -> None:
         if arr.shape[0] == 0:
@@ -89,21 +90,67 @@ class ReplayBuffer:
         self._append_capped("place_feat", batch["place_feat"], self.caps["place"])
         self._append_capped("place_target", batch["place_target"], self.caps["place"])
 
-    def seed_value_from_cold_start(self, cold: Dict[str, np.ndarray], max_rows: int = 32768) -> None:
-        """将一部分真人高质量价值/里程碑样本锚定在经验池底部，防止早期自对弈分布漂移。"""
+    def pin_high_vp_cold_start(
+        self,
+        cold: Dict[str, np.ndarray],
+        min_vp: float = 200.0,
+        max_rows: int = 32768,
+    ) -> int:
+        """将终局 >= min_vp 的高手样本放入独立常驻锚点池 self.anchor（永不被自对弈 FIFO 环形池挤出）。"""
         n = cold["value.features"].shape[0]
         if n == 0:
-            return
-        rng = np.random.RandomState(2026)
-        idx = rng.choice(n, size=min(max_rows, n), replace=False)
-        self._append_capped("val_feat", cold["value.features"][idx], self.caps["val"])
-        self._append_capped("val_meta", cold["value.meta"][idx], self.caps["val"])
-        self._append_capped("val_bd", cold["value.breakdown"][idx], self.caps["val"])
-        self._append_capped("val_ms", cold["value.milestones"][idx], self.caps["val"])
+            return 0
+        final_scores = cold["value.meta"][:, 5]
+        cand_idx = np.flatnonzero(final_scores >= float(min_vp))
+        if cand_idx.size == 0:
+            # 兜底：若极小合成测试集无 >= min_vp 样本，取最高分前 25%
+            k = max(1, n // 4)
+            cand_idx = np.argsort(final_scores)[-k:]
+        if cand_idx.size > max_rows:
+            rng = np.random.RandomState(2026)
+            cand_idx = rng.choice(cand_idx, size=max_rows, replace=False)
+        self.anchor["val_feat"] = np.ascontiguousarray(cold["value.features"][cand_idx])
+        self.anchor["val_meta"] = np.ascontiguousarray(cold["value.meta"][cand_idx])
+        self.anchor["val_bd"] = np.ascontiguousarray(cold["value.breakdown"][cand_idx])
+        self.anchor["val_ms"] = np.ascontiguousarray(cold["value.milestones"][cand_idx])
+        return int(cand_idx.size)
+
+    def seed_value_from_cold_start(self, cold: Dict[str, np.ndarray], max_rows: int = 32768) -> None:
+        """兼容旧接口：默认转入独立常驻高分锚点池（>= 200 VP）。"""
+        self.pin_high_vp_cold_start(cold, min_vp=200.0, max_rows=max_rows)
+
+    def sample_value_batch(
+        self,
+        rng: np.random.RandomState,
+        batch_size: int = 512,
+        anchor_ratio: float = 0.15,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """按 (1 - anchor_ratio) 实时自对弈 + anchor_ratio 常驻高分真人锚点混合采样价值 batch。"""
+        n_sp = int(self.store.get("val_feat", np.empty((0,))).shape[0])
+        n_anc = int(self.anchor.get("val_feat", np.empty((0,))).shape[0])
+        if n_anc == 0 or anchor_ratio <= 0.0:
+            iv = rng.randint(0, n_sp, size=min(batch_size, n_sp))
+            return (
+                self.store["val_feat"][iv],
+                self.store["val_meta"][iv],
+                self.store["val_bd"][iv],
+                self.store["val_ms"][iv],
+            )
+        k_anc = max(1, int(round(batch_size * float(anchor_ratio))))
+        k_sp = max(1, batch_size - k_anc)
+        isp = rng.randint(0, n_sp, size=min(k_sp, n_sp))
+        ianc = rng.randint(0, n_anc, size=min(k_anc, n_anc))
+        return (
+            np.concatenate([self.store["val_feat"][isp], self.anchor["val_feat"][ianc]], axis=0),
+            np.concatenate([self.store["val_meta"][isp], self.anchor["val_meta"][ianc]], axis=0),
+            np.concatenate([self.store["val_bd"][isp], self.anchor["val_bd"][ianc]], axis=0),
+            np.concatenate([self.store["val_ms"][isp], self.anchor["val_ms"][ianc]], axis=0),
+        )
 
     def sizes(self) -> Dict[str, int]:
         return {
             "val": int(self.store.get("val_feat", np.empty((0,))).shape[0]),
+            "anchor_val": int(self.anchor.get("val_feat", np.empty((0,))).shape[0]),
             "pri": int(self.store.get("pri_feat", np.empty((0,))).shape[0]),
             "draft": int(self.store.get("draft_feat", np.empty((0,))).shape[0]),
             "place": int(self.store.get("place_feat", np.empty((0,))).shape[0]),
@@ -161,6 +208,40 @@ def calibrate_cold_start_value_meta(
             all_r = np.round(val_meta_cal[:, 0]) == r_i
             val_meta_cal[all_r, 4] = val_meta_cal[all_r, 4] - mean_shift
     val_meta_cal[:, 4] = v_base_all + np.clip(val_meta_cal[:, 4] - v_base_all, -35.0, 35.0)
+    return val_meta_cal
+
+
+def calibrate_high_vp_anchor_value_meta(
+    params: Dict[str, np.ndarray],
+    cold_tensors: Dict[str, np.ndarray],
+    min_vp: float = 200.0,
+) -> np.ndarray:
+    """高分常驻锚点池 (>= min_vp) 去幸存者偏差校准：
+    1. 先做全量分轮次水平校准；
+    2. 在 >= min_vp 子集上，按各轮纯基础局 (is_exp==0) 的平均正偏移减去选择导致的截距抬升，
+       使得纯基础高分轨迹满足 E[td_target - V_base | Base, round r, >=min_vp] = 0（零乐观偏置），
+       同时 100% 保留同轮次内部好坏局面结构分差、扩展机制净增益以及高手 5d 拆解/10d 里程碑！
+    """
+    val_meta_cal = calibrate_cold_start_value_meta(params, cold_tensors)
+    val_feat_all = cold_tensors["value.features"]
+    v_base_all, _, _ = np_forward_td_frozen(params, val_feat_all, val_meta_cal[:, 0], val_meta_cal[:, 1])
+    hi_mask = val_meta_cal[:, 5] >= float(min_vp)
+    if not np.any(hi_mask):
+        return val_meta_cal
+
+    is_base = val_meta_cal[:, 2] <= 0.5
+    err = val_meta_cal[:, 4] - v_base_all
+    for r_i in range(1, 7):
+        r_hi = hi_mask & (np.round(val_meta_cal[:, 0]) == r_i)
+        r_hi_base = r_hi & is_base
+        ref_mask = r_hi_base if np.any(r_hi_base) else r_hi
+        if np.any(ref_mask):
+            w_r = val_meta_cal[ref_mask, 3]
+            surv_shift = float(np.sum(err[ref_mask] * w_r) / np.maximum(1e-8, np.sum(w_r)))
+            val_meta_cal[r_hi, 4] = val_meta_cal[r_hi, 4] - surv_shift
+    val_meta_cal[hi_mask, 4] = v_base_all[hi_mask] + np.clip(
+        val_meta_cal[hi_mask, 4] - v_base_all[hi_mask], -35.0, 35.0
+    )
     return val_meta_cal
 
 
@@ -341,6 +422,8 @@ def run_selfplay_rl_loop(
     res_scale_exp_override: float = -1.0,
     base_anchor_weight_override: float = -1.0,
     search_mode_override: str = "",
+    anchor_min_vp: float = 200.0,
+    anchor_mix_ratio: float = 0.15,
 ) -> Dict[str, Any]:
     """执行 Stage 1 (Gumbel64) 或 Stage 2 (Gumbel128/256 + 双门禁晋升) 自对弈强化学习主循环。
 
@@ -402,11 +485,15 @@ def run_selfplay_rl_loop(
         )
 
     replay = ReplayBuffer()
-    if cold_start_path and os.path.exists(cold_start_path):
+    if cold_start_path and os.path.exists(cold_start_path) and anchor_mix_ratio > 0.0:
         raw_cold, _ = read_aoiw_bundle(cold_start_path, copy=False)
         cal_cold = dict(raw_cold)
-        cal_cold["value.meta"] = calibrate_cold_start_value_meta(params, cal_cold)
-        replay.seed_value_from_cold_start(cal_cold, max_rows=24576)
+        cal_cold["value.meta"] = calibrate_high_vp_anchor_value_meta(params, cal_cold, min_vp=anchor_min_vp)
+        n_pinned = replay.pin_high_vp_cold_start(cal_cold, min_vp=anchor_min_vp, max_rows=32768)
+        print(
+            f"[Stage {stage}] Pinned {n_pinned} non-evictable grandmaster rows (final_vp >= {anchor_min_vp:.0f}, mix={anchor_mix_ratio:.2f})",
+            flush=True,
+        )
 
     use_jax = HAS_JAX and not force_numpy
     trainer = (
@@ -450,21 +537,28 @@ def run_selfplay_rl_loop(
         t_tr0 = time.time()
         if use_jax and trainer is not None:
             replay_dev = {k: jax.device_put(v) for k, v in replay.store.items()}
+            anchor_dev = {k: jax.device_put(v) for k, v in replay.anchor.items()} if replay.anchor else None
             train_loss = trainer.run_rl_scan(
-                replay_dev, num_steps=train_steps_per_iter, seed=seed_off + 7
+                replay_dev,
+                num_steps=train_steps_per_iter,
+                seed=seed_off + 7,
+                anchor_dev=anchor_dev,
+                anchor_ratio=anchor_mix_ratio,
             )
             params = trainer.export_numpy_params()
         else:
             assert opt_np is not None
             losses_acc: List[float] = []
             for _ in range(train_steps_per_iter):
-                iv = rng.randint(0, sz["val"], size=min(512, sz["val"]))
+                vf_b, vm_b, vbd_b, vms_b = replay.sample_value_batch(
+                    rng, batch_size=512, anchor_ratio=anchor_mix_ratio
+                )
                 v_m, grads = np_value_loss_and_grads(
                     params,
-                    replay.store["val_feat"][iv],
-                    replay.store["val_meta"][iv],
-                    replay.store["val_bd"][iv],
-                    replay.store["val_ms"][iv],
+                    vf_b,
+                    vm_b,
+                    vbd_b,
+                    vms_b,
                     res_gate_base=res_gate_base,
                     res_scale_exp=res_scale_exp,
                     base_anchor_weight=base_anchor_weight,
@@ -534,10 +628,10 @@ def run_selfplay_rl_loop(
             flush=True,
         )
 
-        # 双门禁评测（基础防遗忘门禁 + 扩展主战场晋升门禁）
+        # 三门禁固定种子评测（Gate 1A 基础防遗忘 + Gate 1B 扩展裸价值防退化 + Gate 2 扩展搜索主战场晋升）
         if it % eval_every == 0 or it == iterations:
             t_ev = time.time()
-            # 放开 res_gate_base (>0.05) 时，Gate 1 严格以纯 one_turn 检验基础局零遗忘且同步提分！
+            # 固定验证种子集（消除 it * 100 种子漂移带来的伪晋升）
             base_eval_mode = "one_turn" if (stage == 1 or res_gate_base > 0.05) else search_mode
             base_recs = run_arena_cpp(
                 iter_ckpt,
@@ -548,10 +642,28 @@ def run_selfplay_rl_loop(
                 candidate_legacy=False,
                 baseline_mode="one_turn",
                 baseline_legacy=True,
-                seed_offset=900_000 + it * 100,
+                seed_offset=900_000,
                 num_threads=num_threads,
             )
             base_margin, base_win, _ = compute_quick_arena_margin(base_recs)
+
+            # Gate 1B (Stage 2)：扩展局纯 one_turn 对比起点模型 init_ckpt_path，严防裸价值网络暗中退化
+            exp_1t_margin, exp_1t_win = 0.0, 25.0
+            if stage == 2:
+                exp_1t_recs = run_arena_cpp(
+                    iter_ckpt,
+                    init_ckpt_path,
+                    num_seeds=eval_seeds,
+                    expansion=True,
+                    candidate_mode="one_turn",
+                    candidate_legacy=False,
+                    baseline_mode="one_turn",
+                    baseline_legacy=False,
+                    baseline_opp_weight=0.28,
+                    seed_offset=850_000,
+                    num_threads=num_threads,
+                )
+                exp_1t_margin, exp_1t_win, _ = compute_quick_arena_margin(exp_1t_recs)
 
             opp_for_exp = champion_path if stage == 2 else base_nn_path
             opp_legacy = False if stage == 2 else True
@@ -567,14 +679,15 @@ def run_selfplay_rl_loop(
                 baseline_mode=opp_mode,
                 baseline_legacy=opp_legacy,
                 baseline_opp_weight=opp_w,
-                seed_offset=800_000 + it * 100,
+                seed_offset=800_000,
                 num_threads=num_threads,
             )
             exp_margin, exp_win, exp_vp = compute_quick_arena_margin(exp_arena_recs)
 
-            gate1_ok = base_margin >= -0.50
+            gate1a_ok = base_margin >= -0.50
+            gate1b_ok = (exp_1t_margin >= -0.50) if stage == 2 else True
             gate2_ok = exp_margin >= (1.00 if stage == 2 else 0.0)
-            promoted = gate1_ok and gate2_ok
+            promoted = gate1a_ok and gate1b_ok and gate2_ok
             if promoted:
                 save_checkpoint_aoiw(
                     champion_path,
@@ -590,16 +703,19 @@ def run_selfplay_rl_loop(
                 {
                     "base_margin_vs_nnbase": round(base_margin, 2),
                     "base_win_pct": round(base_win, 1),
+                    "exp_1turn_margin_vs_init": round(exp_1t_margin, 2),
+                    "exp_1turn_win_pct": round(exp_1t_win, 1),
                     "exp_margin": round(exp_margin, 2),
                     "exp_win_pct": round(exp_win, 1),
                     "exp_mean_vp": round(exp_vp, 2),
                     "promoted": promoted,
                 }
             )
+            g1b_str = f" | Exp1T vs Init: {exp_1t_margin:+.2f} VP ({exp_1t_win:.1f}%)" if stage == 2 else ""
             print(
-                f"  [Dual Gate Arena ({eval_seeds * 8}g x 2, {time.time() - t_ev:.1f}s)] "
-                f"Base vs NN-Base: {base_margin:+.2f} VP ({base_win:.1f}% win) | "
-                f"Exp vs {'Champion' if stage == 2 else 'NN-Base'}: {exp_margin:+.2f} VP ({exp_win:.1f}% win, {exp_vp:.1f} VP) "
+                f"  [Triple Gate Arena ({eval_seeds * 8}g, {time.time() - t_ev:.1f}s)] "
+                f"Base1T vs NN-Base: {base_margin:+.2f} VP ({base_win:.1f}%){g1b_str} | "
+                f"Exp({search_mode}) vs {'Champion' if stage == 2 else 'NN-Base'}: {exp_margin:+.2f} VP ({exp_win:.1f}%, {exp_vp:.1f} VP) "
                 f"-> {'PROMOTED' if promoted else 'HELD'}",
                 flush=True,
             )
@@ -632,6 +748,8 @@ def main() -> None:
     parser.add_argument("--res-scale-exp", type=float, default=-1.0, help="Override expansion residual scale (default: inherit from init ckpt)")
     parser.add_argument("--base-anchor-weight", type=float, default=-1.0, help="Override L_BaseAnchor weight (auto 0.05 when res-gate-base > 0.05)")
     parser.add_argument("--search-mode", type=str, default="", choices=["", "gumbel32", "gumbel64", "gumbel128", "gumbel256"], help="Override self-play search mode")
+    parser.add_argument("--anchor-min-vp", type=float, default=200.0, help="Minimum final VP for permanent non-evictable human anchor rows")
+    parser.add_argument("--anchor-mix-ratio", type=float, default=0.15, help="Fraction of each value batch drawn from pinned >=anchor-min-vp pool")
     args = parser.parse_args()
 
     if args.stage == 0:
@@ -667,6 +785,8 @@ def main() -> None:
             res_scale_exp_override=args.res_scale_exp,
             base_anchor_weight_override=args.base_anchor_weight,
             search_mode_override=args.search_mode,
+            anchor_min_vp=args.anchor_min_vp,
+            anchor_mix_ratio=args.anchor_mix_ratio,
         )
 
 
