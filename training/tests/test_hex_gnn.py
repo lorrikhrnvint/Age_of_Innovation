@@ -60,6 +60,13 @@ class TestHexGnnAoiwV2(unittest.TestCase):
         nb = int(batch["hex_feat"].shape[0])
         np_cnt = int(batch["pri_board_idx"].shape[0])
         self.assertGreater(nb, 40, "4 games must emit >40 board states")
+        self.assertLess(nb, 4 * 140, "Must never saturate HexDatasetOutput buffer")
+        self.assertEqual(batch["global_feat"].shape, (nb, 128), "global_feat must be 128d with full public market")
+        # 验证第 1 轮盘面未被错误快进到第 2 轮（P0 回归断言！）
+        rounds_seen = set(np.round(batch["seat_meta"][:, 0, 0]).astype(int).tolist())
+        self.assertIn(1, rounds_seen, "Non-mixed games must preserve genuine Round 1 states (no premature R2 projection)")
+        # 验证公共创新板/能力板/奖励板展示区特征 [64..127] 已非空编码
+        self.assertGreater(float(np.sum(np.abs(batch["global_feat"][:, 64:]))), 10.0)
         self.assertGreater(np_cnt, 10, "4 games must emit >10 spatial prior decisions")
         self.assertTrue(np.all(np.isfinite(batch["hex_feat"])))
         self.assertTrue(np.all(np.isfinite(batch["player_feat"])))
@@ -223,19 +230,22 @@ class TestHexGnnAoiwV2(unittest.TestCase):
                     self.assertLess(max_val_err, 1e-4)
                     self.assertLess(max_pri_err, 1e-4)
 
-            # 4. 验证 AOIW-v2 在完整 C++ Arena（one_turn 与 gumbel32）中零崩溃跑通整局
+            # 4. 验证 AOIW-v2 在完整 C++ Arena（含 Gumbel 搜索树内缓存复用与 >24 候选粗筛）中零崩溃跑通并测真实对局耗时
+            t_ar = time.perf_counter()
             recs = run_arena_cpp(
                 v2_path,
                 self.base_bin,
                 num_seeds=1,
                 expansion=True,
-                candidate_mode="one_turn",
+                candidate_mode="gumbel32",
                 candidate_legacy=False,
                 baseline_mode="one_turn",
                 baseline_legacy=True,
                 seed_offset=9999,
                 num_threads=4,
             )
+            ar_sec = time.perf_counter() - t_ar
+            print(f"[Hex-GNN Arena Gumbel-32] 8 games (4 threads) finished in {ar_sec:.2f}s", flush=True)
             self.assertEqual(len(recs), 32)
 
 

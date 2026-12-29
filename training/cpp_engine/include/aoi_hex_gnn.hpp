@@ -10,9 +10,9 @@ namespace aoi {
 
 // ---------------- AOIW-v2 固定架构维度常量（C++ 与 JAX 逐位对齐） ----------------
 constexpr int HEX_NODE_DIM = 40;
-constexpr int HEX_EDGE_CHANNELS = 4;      // 0=A_land(静), 1=A_bridge_pot(静), 2=A_built_bridge(动), 3=A_sail_dyn(动)
+constexpr int HEX_EDGE_CHANNELS = 4;      // 0=A_land(静), 1=A_bridge_pot(静), 2=A_built_bridge(动), 3=A_sail_tunnel_flight(动)
 constexpr int HEX_PLAYER_DIM = 144;
-constexpr int HEX_GLOBAL_DIM = 64;
+constexpr int HEX_GLOBAL_DIM = 128;       // 含完整公共创新板(21) + 能力板(17) + 在场奖励板及金币(13) + 宫殿池/全局统计
 constexpr int HEX_TD_HID_DIM = 224;       // h50(112) + h52(112)
 
 constexpr int HEX_GNN_DIM = 80;
@@ -20,7 +20,7 @@ constexpr int HEX_GNN_LAYERS = 5;
 constexpr int HEX_GNN_FFN_DIM = 160;      // 2 * HEX_GNN_DIM
 
 constexpr int HEX_POOL_DIM = 240;         // own_mean(80) + reach_max(80) + global_mean(80)
-constexpr int HEX_TOKEN_IN_DIM = HEX_POOL_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM; // 672
+constexpr int HEX_TOKEN_IN_DIM = HEX_POOL_DIM + HEX_PLAYER_DIM + HEX_GLOBAL_DIM + HEX_TD_HID_DIM; // 736
 constexpr int HEX_ATTN_DIM = 192;
 constexpr int HEX_ATTN_HEADS = 4;
 constexpr int HEX_ATTN_LAYERS = 3;

@@ -137,7 +137,9 @@ def main() -> None:
         return jnp.where(ad <= delta, 0.5 * ad * ad, delta * (ad - 0.5 * delta))
 
     def loss_fn(p: Any, b: Dict[str, Any]) -> Tuple[Any, Dict[str, Any]]:
-        is_exp = b["seat_meta"][:, 0, 2]  # [B]
+        b_mask = b["board_mask"]                          # [B] float32 (1.0=真实样本, 0.0=padding)
+        s_mask = b_mask[:, None]                          # [B, 1]
+        is_exp = b["seat_meta"][:, 0, 2]                  # [B]
         pred_v, aux_pred, hex_emb, p_tok = hex_gnn_forward_jax(
             p,
             b["hex_feat"],
@@ -151,21 +153,22 @@ def main() -> None:
             res_scale_exp=args.res_scale_exp,
             use_bfloat16=use_bf16,
         )
-        # 1. 4 座联合价值 Huber Loss（归一化到 /20 量纲）
-        w_s = b["seat_meta"][:, :, 3]                     # [B, 4]
+        # 1. 4 座联合价值 Huber Loss（归一化到 /20 量纲，严格屏蔽 padding 行）
+        w_s = b["seat_meta"][:, :, 3] * s_mask            # [B, 4]
         tgt_v = b["seat_meta"][:, :, 4]                   # [B, 4]
-        err_vp = pred_v - tgt_v
+        err_vp = (pred_v - tgt_v) * s_mask
         l_val = jnp.sum(w_s * huber(err_vp / 20.0, 1.0)) / jnp.maximum(1e-6, jnp.sum(w_s))
 
         # 2. 5d 拆解 + 10d R+1/R+2 里程碑辅助头
-        l_bd = jnp.mean(huber(aux_pred[:, :, :5] - b["seat_bd"], 0.5))
-        l_ms = jnp.mean(huber(aux_pred[:, :, 5:] - b["seat_ms"], 0.5))
+        n_valid_s = jnp.maximum(1.0, jnp.sum(s_mask) * 4.0)
+        l_bd = jnp.sum(huber(aux_pred[:, :, :5] - b["seat_bd"], 0.5) * s_mask[:, :, None]) / (n_valid_s * 5.0)
+        l_ms = jnp.sum(huber(aux_pred[:, :, 5:] - b["seat_ms"], 0.5) * s_mask[:, :, None]) / (n_valid_s * 10.0)
 
-        # 3. 空间 ActionPrior KL 蒸馏（仅对有先验标签的盘面计算）
-        has_pri = b["has_pri"].astype(jnp.float32)        # [B]
-        p_seat = b["pri_seat"]                            # [B]
+        # 3. 空间 ActionPrior KL 蒸馏（仅对有先验标签的非 padding 盘面计算）
+        has_pri = b["has_pri"].astype(jnp.float32) * b_mask  # [B]
+        p_seat = b["pri_seat"]                               # [B]
         b_arange = jnp.arange(hex_emb.shape[0])
-        act_tok = p_tok[b_arange, p_seat]                 # [B, 192]
+        act_tok = p_tok[b_arange, p_seat]                    # [B, 192]
         logits = spatial_prior_logits_jax(
             p, hex_emb, act_tok, b["pri_feat96"], b["pri_target_hex"], use_bfloat16=use_bf16
         )  # [B, 8]
@@ -178,13 +181,14 @@ def main() -> None:
         l_pri = jnp.sum(kl_each * has_pri) / jnp.maximum(1.0, jnp.sum(has_pri))
 
         # 4. 基础残差轻微正则（防极端过拟合，不锁死提升空间）
-        delta_base = (pred_v - b["td_base_v"]) * (1.0 - is_exp[:, None])
-        l_reg = 0.02 * jnp.mean((delta_base / 20.0) ** 2)
+        delta_base = (pred_v - b["td_base_v"]) * (1.0 - is_exp[:, None]) * s_mask
+        l_reg = 0.02 * jnp.sum((delta_base / 20.0) ** 2) / n_valid_s
 
         total = l_val + 0.35 * l_bd + 0.35 * l_ms + 0.45 * l_pri + l_reg
-        rmse_vp = jnp.sqrt(jnp.mean(err_vp * err_vp))
-        mae_vp = jnp.mean(jnp.abs(err_vp))
-        base_rmse = jnp.sqrt(jnp.mean((b["td_base_v"] - tgt_v) ** 2))
+        rmse_vp = jnp.sqrt(jnp.sum(err_vp * err_vp) / n_valid_s)
+        mae_vp = jnp.sum(jnp.abs(err_vp)) / n_valid_s
+        base_err = (b["td_base_v"] - tgt_v) * s_mask
+        base_rmse = jnp.sqrt(jnp.sum(base_err * base_err) / n_valid_s)
         metrics = {
             "total": total,
             "l_val": l_val,
@@ -200,8 +204,9 @@ def main() -> None:
     @jax.jit
     def train_step(p: Any, m: Any, v: Any, step: Any, lr_t: Any, batch: Dict[str, Any]) -> Tuple[Any, Any, Any, Any, Dict[str, Any]]:
         (_, metrics), grads = grad_fn(p, batch)
-        # Global gradient norm clip = 2.0
-        g_norm = jnp.sqrt(sum(jnp.sum(g * g) for g in jax.tree_util.tree_leaves(grads)))
+        # Global gradient norm clip = 2.0 (避免长加法链，一次性 stack 归约)
+        sq_norms = jnp.stack([jnp.sum(g * g) for g in jax.tree_util.tree_leaves(grads)])
+        g_norm = jnp.sqrt(jnp.sum(sq_norms))
         clip_s = jnp.minimum(1.0, 2.0 / jnp.maximum(1e-6, g_norm))
         grads = jax.tree_util.tree_map(lambda g: g * clip_s, grads)
 
@@ -227,26 +232,36 @@ def main() -> None:
         _, metrics = loss_fn(p, batch)
         return metrics
 
-    def fetch_batch(idxs: np.ndarray, augment: bool, rng: np.random.RandomState) -> Dict[str, np.ndarray]:
-        p_ids = b2p[idxs]
-        has_p = (p_ids >= 0).astype(np.float32)
+    def fetch_batch(idxs: np.ndarray, augment: bool, rng: np.random.RandomState, pad_to: int = 0) -> Dict[str, np.ndarray]:
+        real_len = len(idxs)
+        if pad_to > real_len:
+            pad_ids = np.repeat(idxs[-1], pad_to - real_len)
+            full_idxs = np.concatenate([idxs, pad_ids], axis=0)
+            b_mask = np.concatenate([np.ones((real_len,), dtype=np.float32), np.zeros((pad_to - real_len,), dtype=np.float32)], axis=0)
+        else:
+            full_idxs = idxs
+            b_mask = np.ones((real_len,), dtype=np.float32)
+
+        p_ids = b2p[full_idxs]
+        has_p = (p_ids >= 0).astype(np.float32) * b_mask
         safe_p = np.maximum(0, p_ids)
         b_np: Dict[str, np.ndarray] = {
-            "hex_feat": ds["hex_feat"][idxs].astype(np.float32),
-            "adj4": build_adj4_batch(static_adj2, ds["dyn_bits"][idxs]),
-            "player_feat": ds["player_feat"][idxs].astype(np.float32),
-            "global_feat": ds["global_feat"][idxs].astype(np.float32),
-            "td_base_v": ds["td_base_v"][idxs].astype(np.float32),
-            "td_base_h": ds["td_base_h"][idxs].astype(np.float32),
-            "seat_meta": ds["seat_meta"][idxs].astype(np.float32),
-            "seat_bd": ds["seat_bd"][idxs].astype(np.float32),
-            "seat_ms": ds["seat_ms"][idxs].astype(np.float32),
+            "board_mask": b_mask,
+            "hex_feat": ds["hex_feat"][full_idxs].astype(np.float32),
+            "adj4": build_adj4_batch(static_adj2, ds["dyn_bits"][full_idxs]),
+            "player_feat": ds["player_feat"][full_idxs].astype(np.float32),
+            "global_feat": ds["global_feat"][full_idxs].astype(np.float32),
+            "td_base_v": ds["td_base_v"][full_idxs].astype(np.float32),
+            "td_base_h": ds["td_base_h"][full_idxs].astype(np.float32),
+            "seat_meta": ds["seat_meta"][full_idxs].astype(np.float32),
+            "seat_bd": ds["seat_bd"][full_idxs].astype(np.float32),
+            "seat_ms": ds["seat_ms"][full_idxs].astype(np.float32),
             "has_pri": has_p,
-            "pri_seat": ds["pri_seat"][safe_p].astype(np.int32) if n_pris > 0 else np.zeros((len(idxs),), dtype=np.int32),
-            "pri_feat96": ds["pri_feat96"][safe_p].astype(np.float32) if n_pris > 0 else np.zeros((len(idxs), 8, 96), dtype=np.float32),
-            "pri_target_hex": ds["pri_target_hex"][safe_p].astype(np.int32) if n_pris > 0 else np.full((len(idxs), 8), -1, dtype=np.int32),
-            "pri_probs": ds["pri_probs"][safe_p].astype(np.float32) if n_pris > 0 else np.full((len(idxs), 8), 0.125, dtype=np.float32),
-            "pri_valid": ds["pri_valid"][safe_p].astype(np.int32) if n_pris > 0 else np.full((len(idxs),), 2, dtype=np.int32),
+            "pri_seat": ds["pri_seat"][safe_p].astype(np.int32) if n_pris > 0 else np.zeros((len(full_idxs),), dtype=np.int32),
+            "pri_feat96": ds["pri_feat96"][safe_p].astype(np.float32) if n_pris > 0 else np.zeros((len(full_idxs), 8, 96), dtype=np.float32),
+            "pri_target_hex": ds["pri_target_hex"][safe_p].astype(np.int32) if n_pris > 0 else np.full((len(full_idxs), 8), -1, dtype=np.int32),
+            "pri_probs": ds["pri_probs"][safe_p].astype(np.float32) if n_pris > 0 else np.full((len(full_idxs), 8), 0.125, dtype=np.float32),
+            "pri_valid": ds["pri_valid"][safe_p].astype(np.int32) if n_pris > 0 else np.full((len(full_idxs),), 2, dtype=np.int32),
         }
         if augment:
             b_np = permute_board_batch_np(b_np, rng)
@@ -271,27 +286,30 @@ def main() -> None:
             batch_ids = perm_idx[si * args.batch_size : (si + 1) * args.batch_size]
             if len(batch_ids) == 0:
                 continue
-            b_np = fetch_batch(batch_ids, augment=True, rng=rng)
+            b_np = fetch_batch(batch_ids, augment=True, rng=rng, pad_to=args.batch_size)
             params, opt_m, opt_v, opt_step, m = train_step(params, opt_m, opt_v, opt_step, jnp.array(lr_now, dtype=jnp.float32), b_np)
             tr_losses.append(float(m["total"]))
             tr_rmses.append(float(m["rmse_vp"]))
             tr_pris.append(float(m["l_pri"]))
 
-        # 验证集评估
-        val_rmses, val_maes, val_base_rmses, val_pris = [], [], [], []
+        # 验证集评估（固定补齐到 args.batch_size，杜绝尾块二次 XLA JIT 重编译！）
+        val_rmses, val_maes, val_base_rmses, val_pris, val_ws = [], [], [], [], []
         for vi in range(0, len(val_idx), args.batch_size):
             v_ids = val_idx[vi : vi + args.batch_size]
-            vb = fetch_batch(v_ids, augment=False, rng=rng)
+            vb = fetch_batch(v_ids, augment=False, rng=rng, pad_to=args.batch_size)
             vm = eval_step(params, vb)
-            val_rmses.append(float(vm["rmse_vp"]))
-            val_maes.append(float(vm["mae_vp"]))
-            val_base_rmses.append(float(vm["base_rmse"]))
-            val_pris.append(float(vm["l_pri"]))
+            w_chunk = float(len(v_ids))
+            val_ws.append(w_chunk)
+            val_rmses.append(float(vm["rmse_vp"]) ** 2 * w_chunk)
+            val_maes.append(float(vm["mae_vp"]) * w_chunk)
+            val_base_rmses.append(float(vm["base_rmse"]) ** 2 * w_chunk)
+            val_pris.append(float(vm["l_pri"]) * w_chunk)
 
-        v_rmse = float(np.mean(val_rmses))
-        v_mae = float(np.mean(val_maes))
-        v_base = float(np.mean(val_base_rmses))
-        v_pri = float(np.mean(val_pris))
+        tot_vw = max(1.0, float(np.sum(val_ws)))
+        v_rmse = float(np.sqrt(np.sum(val_rmses) / tot_vw))
+        v_mae = float(np.sum(val_maes) / tot_vw)
+        v_base = float(np.sqrt(np.sum(val_base_rmses) / tot_vw))
+        v_pri = float(np.sum(val_pris) / tot_vw)
         dt = time.time() - t0
         improved = v_rmse < best_val_rmse
 

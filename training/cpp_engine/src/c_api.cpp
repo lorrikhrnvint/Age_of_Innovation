@@ -335,7 +335,7 @@ int aoi_encode_hex_graph(
     float* out_hex_81x40,
     uint64_t* out_dyn_2x81x2,
     float* out_player_4x144,
-    float* out_global_64,
+    float* out_global_128,
     float* out_td_v_4,
     float* out_td_h_4x224,
     int* out_round,
@@ -351,7 +351,7 @@ int aoi_encode_hex_graph(
         }
     }
     std::memcpy(out_player_4x144, enc.player_feat, sizeof(enc.player_feat));
-    std::memcpy(out_global_64, enc.global_feat, sizeof(enc.global_feat));
+    std::memcpy(out_global_128, enc.global_feat, sizeof(enc.global_feat));
     std::memcpy(out_td_v_4, enc.td_base_v, sizeof(enc.td_base_v));
     std::memcpy(out_td_h_4x224, enc.td_base_h, sizeof(enc.td_base_h));
     if (out_round) *out_round = enc.round;
@@ -364,7 +364,7 @@ int aoi_hex_gnn_eval_encoded(
     const float* hex_81x40,
     const uint64_t* dyn_2x81x2,
     const float* player_4x144,
-    const float* global_64,
+    const float* global_128,
     const float* td_v_4,
     const float* td_h_4x224,
     int is_exp,
@@ -384,7 +384,7 @@ int aoi_hex_gnn_eval_encoded(
         }
     }
     std::memcpy(enc.player_feat, player_4x144, sizeof(enc.player_feat));
-    std::memcpy(enc.global_feat, global_64, sizeof(enc.global_feat));
+    std::memcpy(enc.global_feat, global_128, sizeof(enc.global_feat));
     std::memcpy(enc.td_base_v, td_v_4, sizeof(enc.td_base_v));
     std::memcpy(enc.td_base_h, td_h_4x224, sizeof(enc.td_base_h));
     enc.is_expansion = (is_exp != 0);

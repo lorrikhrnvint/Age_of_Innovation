@@ -88,10 +88,10 @@ bool encode_hex_graph_state(
     std::memset(&out_enc, 0, sizeof(HexGraphEncoded));
     if (!raw_state.players_ready || raw_state.player_count != 4) return false;
 
-    FastState s = fast_forward_to_actions(raw_state);
-    if (s.phase == PHASE_ENDED || s.round < 1 || s.round > LAST_ROUND) return false;
-    s = project_passed_to_next_round(s);
-    if (s.phase == PHASE_ENDED || s.round < 1 || s.round > LAST_ROUND) return false;
+    FastState s = (raw_state.phase == PHASE_SCIENCE_BONUS || raw_state.phase == PHASE_INCOME)
+        ? fast_forward_to_actions(raw_state)
+        : raw_state;
+    if (s.phase != PHASE_ACTIONS || s.round < 1 || s.round > LAST_ROUND) return false;
 
     out_enc.round = static_cast<int>(s.round);
     out_enc.is_expansion = (s.flags & FLAG_EXPANSION) != 0;
@@ -115,15 +115,23 @@ bool encode_hex_graph_state(
         }
     }
 
-    // 2. 动态航行跨河边（通道 3：所有已占据格按其持有者实时航行等级向外连出的跨河对称边）
+    // 2. 动态跨河/挖洞/飞行可达边（通道 3：所有已占据格按其持有者实时航行等级 + 鼹鼠挖洞 + 蜻蜓/宫殿#9 飞行向外连出的对称边）
     for (uint8_t p_i = 0; p_i < 4; ++p_i) {
-        int sail = reach_range(s.players[p_i]);
-        if (sail <= 0) continue;
+        const FastPlayer& fp = s.players[p_i];
+        int sail = reach_range(fp);
         if (sail > 4) sail = 4;
+        if (sail < 0) sail = 0;
+        bool can_tunnel = (fp.faction == FAC_MOLES) || (active_palace(fp) == 9);
+        bool can_flight = (fp.faction == FAC_LIBELLAS) || (active_palace(fp) == 9);
+        if (sail <= 0 && !can_tunnel && !can_flight) continue;
+
         Bit81 own = s.seat_struct[p_i];
         while (own.any()) {
             int u = own.pop_lsb();
-            Bit81 dsts = G_TOPO.sail_reach[sail][u];
+            Bit81 dsts{};
+            if (sail > 0) dsts |= G_TOPO.sail_reach[sail][u];
+            if (can_tunnel) dsts |= G_TOPO.tunnel_mask[u];
+            if (can_flight) dsts |= G_TOPO.flight_mask[u];
             out_enc.dyn_adj[1][u] |= dsts;
             while (dsts.any()) {
                 int v = dsts.pop_lsb();
@@ -269,24 +277,96 @@ bool encode_hex_graph_state(
         int city_left = 0;
         for (int ct = 0; ct < NUM_CITY_TILES; ++ct) city_left += s.board.city_tiles_left[ct];
         gf[63] = static_cast<float>(city_left) / 24.0f;
+
+        // [64..84] (21d)：公共创新板展示区当前仍可购买的板块 (taken_by < 0)
+        for (int i = 0; i < s.board.num_innov_display; ++i) {
+            const auto& sp = s.board.innov_display[i];
+            if (sp.taken_by < 0 && sp.tile < NUM_INNOVATIONS) {
+                gf[64 + sp.tile] = 1.0f;
+            }
+        }
+        // [85..101] (17d)：公共能力板剩余份数 (/4.0)
+        for (int cid = 0; cid < NUM_COMPETENCIES; ++cid) {
+            gf[85 + cid] = std::min(1.0f, static_cast<float>(s.board.comp_left[cid]) / 4.0f);
+        }
+        // [102..114] (13d)：在场可选奖励板及其板载累积金币 (不在场=0, 在场0金=0.4, 每+1金 +0.1 上限1.0)
+        for (int bi = 0; bi < s.board.num_bonus_tiles; ++bi) {
+            uint8_t bid = s.board.bonus_tiles[bi].id;
+            if (bid < NUM_BONUSES) {
+                int cns = std::min(6, static_cast<int>(s.board.bonus_tiles[bi].coins));
+                gf[102 + bid] = 0.4f + 0.1f * static_cast<float>(cns);
+            }
+        }
+        // [115..127] (13d)：剩余可用宫殿池（扩展宫殿 #18/#19/#20 在池状态 + 总剩余数）与全局棋盘密度
+        gf[115] = static_cast<float>(s.board.num_palaces_avail) / 8.0f;
+        for (int pi = 0; pi < s.board.num_palaces_avail; ++pi) {
+            uint8_t pid = s.board.palaces_avail[pi];
+            if (pid == 18) gf[116] = 1.0f;
+            else if (pid == 19) gf[117] = 1.0f;
+            else if (pid == 20) gf[118] = 1.0f;
+        }
+        gf[119] = static_cast<float>(s.occ_mask.count()) / 81.0f;
+        gf[120] = static_cast<float>(s.num_bridges) / 12.0f;
+        gf[121] = static_cast<float>(s.num_cities) / 12.0f;
+        gf[122] = static_cast<float>(s.next_order_len) / 4.0f;
+        int tot_chr = 0;
+        for (int p_i = 0; p_i < 4; ++p_i) tot_chr += s.seat_chrono[p_i].count();
+        gf[123] = static_cast<float>(tot_chr) / 9.0f;
+        for (int ct = 0; ct < 4; ++ct) {
+            gf[124 + ct] = static_cast<float>(s.board.city_tiles_left[ct]) / 3.0f;
+        }
     }
 
     // 6. 复用冻结原版 AoI-Value (td50 + td52) 为 4 个座位计算基准预测分与 224d 隐层表征
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+    //    严格对齐 gumbel_mcts.cpp：未 Pass 座位在当前轮 s 上计算，已 Pass 座位才投射到下一轮 proj（R6 已 Pass 取实时终局分）！
+    bool any_passed = false;
+    for (int p_i = 0; p_i < 4; ++p_i) if (s.players[p_i].passed) any_passed = true;
+
+    FastState proj{};
+    bool has_proj = false;
+    FinalBreakdown r6_fb[MAX_PLAYERS]{};
+    if (any_passed) {
+        if (s.round < LAST_ROUND) {
+            proj = project_passed_to_next_round(s);
+            has_proj = true;
+        } else {
+            compute_final_scores(s, r6_fb);
+        }
+    }
+
+    auto eval_td_on = [&](const FastState& st_eval, uint8_t p_i, float& out_v, float* out_h224) -> bool {
         alignas(32) float f512[512];
         int r_i = 1;
         float vp_i = 20.0f;
-        if (!encode_value_512(raw_state, p_i, f512, r_i, vp_i)) {
-            out_enc.td_base_v[p_i] = static_cast<float>(s.players[p_i].vp);
-            continue;
-        }
-        float* h_dst = out_enc.td_base_h + p_i * HEX_TD_HID_DIM;
-        float raw50 = base_model.td50.forward(f512, h_dst);
-        float raw52 = base_model.td52.forward(f512, h_dst + 112);
+        if (!encode_value_512(st_eval, p_i, f512, r_i, vp_i)) return false;
+        float raw50 = base_model.td50.forward(f512, out_h224);
+        float raw52 = base_model.td52.forward(f512, out_h224 + 112);
         int ridx = std::max(0, std::min(5, r_i - 1));
         float p50 = 20.0f * raw50 + base_model.td50.offset[ridx];
         float p52 = 20.0f * raw52 + base_model.td52.offset[ridx];
-        out_enc.td_base_v[p_i] = vp_i + 0.5f * (p50 + p52);
+        out_v = vp_i + 0.5f * (p50 + p52);
+        return true;
+    };
+
+    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+        float* h_dst = out_enc.td_base_h + p_i * HEX_TD_HID_DIM;
+        if (!s.players[p_i].passed) {
+            if (!eval_td_on(s, p_i, out_enc.td_base_v[p_i], h_dst)) {
+                out_enc.td_base_v[p_i] = static_cast<float>(s.players[p_i].vp);
+            }
+        } else if (s.round >= LAST_ROUND) {
+            float dummy_v = 0.0f;
+            eval_td_on(s, p_i, dummy_v, h_dst);
+            out_enc.td_base_v[p_i] = static_cast<float>(r6_fb[p_i].total);
+        } else if (has_proj && proj.phase == PHASE_ENDED) {
+            float dummy_v = 0.0f;
+            eval_td_on(s, p_i, dummy_v, h_dst);
+            out_enc.td_base_v[p_i] = static_cast<float>(proj.final_scores[p_i].total);
+        } else {
+            if (!eval_td_on(proj, p_i, out_enc.td_base_v[p_i], h_dst)) {
+                out_enc.td_base_v[p_i] = static_cast<float>(proj.players[p_i].vp);
+            }
+        }
     }
 
     out_enc.valid = true;

@@ -822,7 +822,9 @@ struct MctsNode {
     int acting = -1;
     bool terminal = false;
     bool expanded = false;
+    bool has_cached_scores = false;
     float terminal_scores[MAX_PLAYERS] = {};
+    float cached_scores[MAX_PLAYERS] = {};
     std::vector<MctsEdge> edges;
 };
 
@@ -881,11 +883,12 @@ void expand_tree_node(MctsNode& node, const NeuralModel& model, const AgentConfi
     }
 
     // 用极速 ActionPriorMLP 或 AOIW-v2 父节点缓存空间先验 (O(1) 查表，绝不对候选子状态重跑 GNN！) 筛选 Top-6 对手应对分支
+    // 同时将 node.state 的一次 GNN 估值直接缓存在 node.cached_scores，供外层 simulate_arm 零开销复用（砍掉 50% 树内 GNN 调用！）
     HexBoardCache parent_cache{};
     const bool use_sp_prior = !cfg.is_legacy_nn_base && model.has_hex_gnn() && model.hex_gnn->has_spatial_prior;
     if (use_sp_prior) {
-        float dummy_sc[MAX_PLAYERS];
-        evaluate_state_all_4(node.state, static_cast<uint8_t>(act), model, cfg, dummy_sc, &parent_cache);
+        evaluate_state_all_4(node.state, static_cast<uint8_t>(act), model, cfg, node.cached_scores, &parent_cache);
+        node.has_cached_scores = true;
     }
     for (auto& c : cands) {
         encode_action_prior_96(node.state, static_cast<uint8_t>(act), c.main_action, c.end_state, c.used_unlock, c.used_convert, c.feat_96);
@@ -952,19 +955,59 @@ RootGumbelResult run_gumbel_root_search(
     uint32_t& rng
 ) {
     int M = static_cast<int>(cands.size());
+    const bool use_hex = !cfg.is_legacy_nn_base && model.has_hex_gnn();
     HexBoardCache root_cache{};
-    const bool use_sp_prior = !cfg.is_legacy_nn_base && model.has_hex_gnn() && model.hex_gnn->has_spatial_prior;
+    const bool use_sp_prior = use_hex && model.hex_gnn->has_spatial_prior;
     if (use_sp_prior) {
         float dummy_sc[MAX_PLAYERS];
         evaluate_state_all_4(root_state, root_seat, model, cfg, dummy_sc, &root_cache);
     }
+
     for (int i = 0; i < M; ++i) {
-        evaluate_state_all_4(cands[i].end_state, root_seat, model, cfg, cands[i].scores_4);
-        cands[i].q_1turn = relative_q_from_scores(cands[i].scores_4, root_seat, cfg.opp_weight, root_state.player_count);
         encode_action_prior_96(root_state, root_seat, cands[i].main_action, cands[i].end_state, cands[i].used_unlock, cands[i].used_convert, cands[i].feat_96);
         cands[i].prior_logit = (use_sp_prior && root_cache.valid)
             ? model.hex_gnn->predict_spatial_prior(root_cache, root_seat, cands[i].feat_96, extract_move_target_hex(cands[i].main_action))
             : model.predict_action_prior_logit(cands[i].feat_96);
+    }
+
+    // 当使用 AOIW-v2 Hex-GNN 且根候选 M > 24 时，先用 O(1) 空间先验 + 极速 td50/td52 基线粗筛 Top-24（保送最佳 Pass），锁死大回合长尾延迟
+    constexpr int MAX_HEX_ROOT_EVAL = 24;
+    std::vector<uint8_t> do_full_eval(M, 1);
+    if (use_hex && M > MAX_HEX_ROOT_EVAL) {
+        std::fill(do_full_eval.begin(), do_full_eval.end(), 0);
+        AgentConfig fast_base_cfg = cfg;
+        fast_base_cfg.is_legacy_nn_base = true;
+        fast_base_cfg.mode = SEARCH_ONE_TURN;
+        std::vector<float> pre_sc(M, -1e30f);
+        int best_pass_pre = -1;
+        float best_pass_pre_sc = -1e30f;
+        for (int i = 0; i < M; ++i) {
+            float b_sc4[MAX_PLAYERS] = {};
+            evaluate_state_all_4(cands[i].end_state, root_seat, model, fast_base_cfg, b_sc4);
+            float b_q = relative_q_from_scores(b_sc4, root_seat, cfg.opp_weight, root_state.player_count);
+            pre_sc[i] = b_q + 0.8f * cfg.prior_scale * cands[i].prior_logit;
+            if (cands[i].main_action.kind == MV_PASS && pre_sc[i] > best_pass_pre_sc) {
+                best_pass_pre_sc = pre_sc[i];
+                best_pass_pre = i;
+            }
+        }
+        std::vector<int> pre_ord(M);
+        std::iota(pre_ord.begin(), pre_ord.end(), 0);
+        std::partial_sort(pre_ord.begin(), pre_ord.begin() + MAX_HEX_ROOT_EVAL, pre_ord.end(), [&](int a, int b) {
+            return pre_sc[a] > pre_sc[b];
+        });
+        for (int k = 0; k < MAX_HEX_ROOT_EVAL; ++k) do_full_eval[pre_ord[k]] = 1;
+        if (best_pass_pre >= 0) do_full_eval[best_pass_pre] = 1;
+    }
+
+    for (int i = 0; i < M; ++i) {
+        if (do_full_eval[i]) {
+            evaluate_state_all_4(cands[i].end_state, root_seat, model, cfg, cands[i].scores_4);
+            cands[i].q_1turn = relative_q_from_scores(cands[i].scores_4, root_seat, cfg.opp_weight, root_state.player_count);
+        } else {
+            for (int p = 0; p < MAX_PLAYERS; ++p) cands[i].scores_4[p] = static_cast<float>(cands[i].end_state.players[p].vp);
+            cands[i].q_1turn = -1e20f;
+        }
     }
 
     // Hybrid Root 1-Turn Exact Value Screening -> Top-8（保送最优 Pass 候选参与跨轮次 PK）
@@ -1059,6 +1102,8 @@ RootGumbelResult run_gumbel_root_search(
                 expand_tree_node(pool[cur_idx], model, cfg);
                 if (pool[cur_idx].terminal) {
                     std::memcpy(leaf_scores, pool[cur_idx].terminal_scores, sizeof(leaf_scores));
+                } else if (pool[cur_idx].has_cached_scores) {
+                    std::memcpy(leaf_scores, pool[cur_idx].cached_scores, sizeof(leaf_scores));
                 } else {
                     evaluate_state_all_4(pool[cur_idx].state, static_cast<uint8_t>(pool[cur_idx].acting), model, cfg, leaf_scores);
                 }
@@ -1827,36 +1872,44 @@ int run_hex_dataset_games(
             bool is_exp = ((g % 100) < static_cast<int>(std::round(expansion_ratio * 100.0f)));
             bool is_mixed = (((g * 37 + 13) % 100) < static_cast<int>(std::round(mixed_table_ratio * 100.0f)));
 
-            // 混桌配置：2 个主力老师 + 1 个原版 NN-Base + 1 个高温探索 AI，制造真实非对称优劣势局面
-            AgentConfig seat_cfg[MAX_PLAYERS]{};
-            const NeuralModel* seat_mdl[MAX_PLAYERS]{};
+            // KataGo Forked Rollout 混桌机制：
+            //   - 非混桌局 (r_switch = 1)：全程 4 座均为低噪主力老师，从 R1 起全程采样；
+            //   - 混桌局 (r_switch ∈ {2,3,4,5})：在 round < r_switch 期间用混桌/高温探索走出多样化非对称真人感残局（此阶段不入库），
+            //     一旦进入 round >= r_switch，4 座全部切回主力老师认真收官并开始采样入库，彻底消除“后续乱走拉低终局分”的策略混淆偏差！
+            const uint8_t r_switch = is_mixed ? static_cast<uint8_t>(2 + (g % 4)) : 1;
+
+            AgentConfig teacher_play_cfg{};
+            teacher_play_cfg.mode = teacher_mode;
+            teacher_play_cfg.is_legacy_nn_base = false;
+            teacher_play_cfg.opp_weight = 0.28f;
+            teacher_play_cfg.gumbel_scale = 0.35f;
+
+            AgentConfig mixed_cfg[MAX_PLAYERS]{};
+            const NeuralModel* mixed_mdl[MAX_PLAYERS]{};
             for (int p = 0; p < MAX_PLAYERS; ++p) {
-                seat_mdl[p] = &teacher_model;
-                seat_cfg[p].mode = teacher_mode;
-                seat_cfg[p].is_legacy_nn_base = false;
-                seat_cfg[p].opp_weight = 0.28f;
-                seat_cfg[p].gumbel_scale = 0.40f;
+                mixed_mdl[p] = &teacher_model;
+                mixed_cfg[p] = teacher_play_cfg;
             }
             if (is_mixed) {
                 int leg_seat = (g + 1) % 4;
                 int exp_seat = (g + 3) % 4;
-                seat_mdl[leg_seat] = &base_model;
-                seat_cfg[leg_seat].mode = SEARCH_ONE_TURN;
-                seat_cfg[leg_seat].is_legacy_nn_base = true;
-                seat_cfg[leg_seat].opp_weight = 0.0f;
-                seat_cfg[leg_seat].gumbel_scale = 0.0f;
+                mixed_mdl[leg_seat] = &base_model;
+                mixed_cfg[leg_seat].mode = SEARCH_ONE_TURN;
+                mixed_cfg[leg_seat].is_legacy_nn_base = true;
+                mixed_cfg[leg_seat].opp_weight = 0.0f;
+                mixed_cfg[leg_seat].gumbel_scale = 0.0f;
 
-                seat_cfg[exp_seat].mode = SEARCH_GUMBEL_64;
-                seat_cfg[exp_seat].gumbel_scale = 1.25f;
+                mixed_cfg[exp_seat].mode = SEARCH_GUMBEL_64;
+                mixed_cfg[exp_seat].gumbel_scale = 1.25f;
             }
 
             FastState st = create_game(4, SETUP_DRAFT_REVERSE_SNAKE, false, true, is_exp, seed_str.c_str());
             FastState round_start_states[7]{};
             bool has_round_start[7] = {};
             std::vector<LocalBoardRec> boards;
-            boards.reserve(80);
+            boards.reserve(96);
             std::vector<LocalPriRec> pris;
-            pris.reserve(64);
+            pris.reserve(80);
 
             AgentConfig eval_cfg{};
             eval_cfg.mode = SEARCH_ONE_TURN;
@@ -1880,10 +1933,11 @@ int run_hex_dataset_games(
                 if (seat_i < 0) break;
                 uint8_t seat = static_cast<uint8_t>(seat_i);
 
+                const bool record_active = (st.round >= r_switch);
                 if (st.phase == PHASE_ACTIONS && st.round >= 1 && st.round <= 6 && !has_round_start[st.round]) {
                     has_round_start[st.round] = true;
                     round_start_states[st.round] = st;
-                    push_board_snap(st, true);
+                    if (record_active) push_board_snap(st, true);
                 }
 
                 FastMove legals[512];
@@ -1891,8 +1945,9 @@ int run_hex_dataset_games(
                 if (n_leg == 0) break;
 
                 FastMove chosen{};
-                const AgentConfig& scfg = seat_cfg[seat];
-                const NeuralModel& smdl = *seat_mdl[seat];
+                const bool use_teacher_now = (!is_mixed) || (st.round >= r_switch);
+                const AgentConfig& scfg = use_teacher_now ? teacher_play_cfg : mixed_cfg[seat];
+                const NeuralModel& smdl = use_teacher_now ? teacher_model : *mixed_mdl[seat];
                 int n_sims = sims_for_mode(scfg.mode);
 
                 if (n_leg == 1) {
@@ -1901,10 +1956,12 @@ int run_hex_dataset_games(
                     generate_macro_candidates(st, seat, legals, n_leg, smdl, scfg, /*fast_tree_mode=*/false, cands_buf);
                     if (cands_buf.size() > 1) {
                         RootGumbelResult gr = run_gumbel_root_search(st, seat, cands_buf, smdl, scfg, n_sims, prng);
-                        // 每 2 个主回合或每轮起点记录 1 个棋盘样本（~35-45 盘面/局，兼顾覆盖度与低自相关）
-                        bool keep_this = (!boards.empty() && boards.back().is_round_start && !boards.back().has_q_root
-                                          && boards.back().enc.round == st.round)
-                            || (turn_counter % 2 == 0);
+                        // 每 3 个主回合或每轮起点记录 1 个无偏棋盘样本（~55-70 盘面/局，低自相关且 100% 处于主力老师策略期）
+                        bool keep_this = record_active && (
+                            (!boards.empty() && boards.back().is_round_start && !boards.back().has_q_root
+                             && boards.back().enc.round == st.round)
+                            || (turn_counter % 3 == 0)
+                        );
                         int b_idx = -1;
                         if (keep_this) {
                             if (!boards.empty() && boards.back().is_round_start && !boards.back().has_q_root
@@ -1917,8 +1974,7 @@ int run_hex_dataset_games(
                                 boards[b_idx].has_q_root = true;
                                 std::memcpy(boards[b_idx].q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
                             }
-                            // 仅收集主力老师的低噪策略分布作为空间 ActionPrior 训练标签
-                            if (b_idx >= 0 && !scfg.is_legacy_nn_base && scfg.gumbel_scale <= 0.60f && gr.num_top >= 2) {
+                            if (b_idx >= 0 && gr.num_top >= 2) {
                                 LocalPriRec pr{};
                                 pr.local_board_idx = b_idx;
                                 pr.seat = seat;

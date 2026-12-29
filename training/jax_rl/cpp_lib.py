@@ -305,6 +305,19 @@ def get_aoi_lib(force_rebuild: bool = False) -> ctypes.CDLL:
         ctypes.POINTER(ctypes.c_uint64),
     ]
     lib.aoi_get_static_hex_topo.restype = None
+    lib.aoi_encode_hex_graph.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_uint64),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_int),
+        ctypes.POINTER(ctypes.c_int),
+    ]
+    lib.aoi_encode_hex_graph.restype = ctypes.c_int
     lib.aoi_hex_gnn_eval_encoded.argtypes = [
         ctypes.c_void_p,
         ctypes.POINTER(ctypes.c_float),
@@ -646,13 +659,13 @@ def run_hex_dataset_cpp(
     if num_threads <= 0:
         num_threads = max(1, os.cpu_count() or 4)
 
-    max_boards = max(256, int(num_games) * 70)
-    max_pri = max(256, int(num_games) * 65)
+    max_boards = max(512, int(num_games) * 140)
+    max_pri = max(512, int(num_games) * 130)
 
     hex_feat = np.zeros((max_boards, 81, 40), dtype=np.float32)
     dyn_bits = np.zeros((max_boards, 2, 81, 2), dtype=np.uint64)
     player_feat = np.zeros((max_boards, 4, 144), dtype=np.float32)
-    global_feat = np.zeros((max_boards, 64), dtype=np.float32)
+    global_feat = np.zeros((max_boards, 128), dtype=np.float32)
     td_base_v = np.zeros((max_boards, 4), dtype=np.float32)
     td_base_h = np.zeros((max_boards, 4, 224), dtype=np.float32)
     seat_meta = np.zeros((max_boards, 4, 6), dtype=np.float32)
@@ -704,6 +717,10 @@ def run_hex_dataset_cpp(
 
     nb = int(out_buf.num_boards)
     np_cnt = int(out_buf.num_pri)
+    if nb >= max_boards or np_cnt >= max_pri:
+        raise RuntimeError(
+            f"HexDatasetOutput buffer saturated (boards={nb}/{max_boards}, pri={np_cnt}/{max_pri}); increase buffer multiplier!"
+        )
     return {
         "hex_feat": hex_feat[:nb].copy(),
         "dyn_bits": dyn_bits[:nb].copy(),

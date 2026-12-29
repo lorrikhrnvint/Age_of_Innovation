@@ -716,6 +716,7 @@ class CppExpWorkerClient {
     private readyPromise: Promise<void> | null = null;
     private nextReqId = 1;
     private inflight = new Map<number, PendingReq>();
+    private sendChain: Promise<unknown> = Promise.resolve();
     private unavailableLogged = false;
     private consecutiveFailures = 0;
 
@@ -823,26 +824,32 @@ class CppExpWorkerClient {
         }
     }
 
-    async sendRaw(cmdLine: string, reqId: number, timeoutMs = 4000): Promise<string> {
-        if (this.consecutiveFailures >= 5) {
-            throw new Error("worker_circuit_open");
-        }
-        await this.ensureStarted();
-        const proc = this.proc;
-        if (!proc || proc.exitCode !== null || !proc.stdin.writable) {
-            throw new Error("worker_not_writable");
-        }
-        return new Promise<string>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.inflight.delete(reqId);
-                // 超时强杀重建，防止单次卡死拖累后续请求
-                try { proc.kill("SIGKILL"); } catch { /* ignore */ }
-                reject(new Error("worker_req_timeout"));
-            }, timeoutMs);
-            timer.unref?.();
-            this.inflight.set(reqId, { reqId, resolve, reject, timer });
-            proc.stdin.write(cmdLine + "\n");
-        });
+    sendRaw(cmdLine: string, reqId: number, timeoutMs = 10000): Promise<string> {
+        // 串行队列执行：单次请求的超时计时仅在排到队首真正写入 stdin 时起算，避免多房间并发 B 档深算排队误触发 SIGKILL
+        const run = async (): Promise<string> => {
+            if (this.consecutiveFailures >= 5) {
+                throw new Error("worker_circuit_open");
+            }
+            await this.ensureStarted();
+            const proc = this.proc;
+            if (!proc || proc.exitCode !== null || !proc.stdin.writable) {
+                throw new Error("worker_not_writable");
+            }
+            return new Promise<string>((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    this.inflight.delete(reqId);
+                    // 超时强杀重建，防止单次卡死拖累后续请求
+                    try { proc.kill("SIGKILL"); } catch { /* ignore */ }
+                    reject(new Error("worker_req_timeout"));
+                }, timeoutMs);
+                timer.unref?.();
+                this.inflight.set(reqId, { reqId, resolve, reject, timer });
+                proc.stdin.write(cmdLine + "\n");
+            });
+        };
+        const next = this.sendChain.then(run, run);
+        this.sendChain = next.then(() => undefined, () => undefined);
+        return next;
     }
 
     async pickMove(
@@ -851,7 +858,7 @@ class CppExpWorkerClient {
         moves: readonly Move[],
         mode: CppSearchModeName = resolveCppSearchMode(),
         oppWeight = 0.28,
-        timeoutMs = 4000,
+        timeoutMs = 10000,
     ): Promise<{ move: Move; elapsedMs: number; roundSpan: number; mode: CppSearchModeName } | null> {
         if (moves.length <= 1) return moves.length === 1 ? { move: moves[0], elapsedMs: 0, roundSpan: 0, mode } : null;
         const ints = serializeFastStateInts(state);
