@@ -719,7 +719,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const rebuild = msg.rebuild ?? (this.waitingSetup.rebuild === true);
             const ships = !rebuild && (msg.ships ?? this.waitingSetup.ships);
             const expansion = ships || rebuild || (msg.expansion ?? this.waitingSetup.expansion);
-            const secondFinalScore = ships && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
+            const secondFinalScore = (ships || rebuild) && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
             const customSetup = msg.customSetup ?? this.waitingSetup.customSetup;
             const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
             const communityCount = msg.communityFactions !== undefined ? msg.communityFactions.length : (msg.communityCount ?? this.waitingSetup.communityCount);
@@ -1070,7 +1070,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                     setupMode,
                     reverse,
                     ships: opts.rebuild !== true && opts.ships === true,
-                    secondFinalScore: opts.rebuild !== true && opts.secondFinalScore === true,
+                    secondFinalScore: (opts.ships === true || opts.rebuild === true) && opts.secondFinalScore === true,
                     rebuild: opts.rebuild === true,
                     customSetup: opts.customSetup === true,
                     expansion: opts.expansion === true || opts.ships === true || opts.rebuild === true,
@@ -1186,7 +1186,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
             enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
             ...(rebuild ? { rebuild: true } : {}),
-            ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
+            ...((ships || rebuild) && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
             ...(customSetup ? { customSetup: true, customSetupSeat: hostSeat } : {}),
             ...(diyFactions !== undefined ? { diyFactions } : {}),
             ...(bots.length > 0 ? { bots } : {}),

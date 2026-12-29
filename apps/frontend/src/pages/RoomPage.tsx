@@ -243,7 +243,7 @@ function WaitingRoom() {
             setupMode: mode,
             reverse: mode !== "sets" && reverse,
             ships: !rules.rebuild && rules.ships,
-            secondFinalScore: !rules.rebuild && rules.ships && rules.secondFinalScore,
+            secondFinalScore: (rules.ships || rules.rebuild) && rules.secondFinalScore,
             rebuild: rules.rebuild,
             customSetup,
             expansion: rules.expansion || rules.ships || rules.rebuild,

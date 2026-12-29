@@ -28,7 +28,7 @@ export function waitingSwitchTags(s: WaitingRoomSetup): WaitingSwitchTag[] {
     const tags: WaitingSwitchTag[] = [];
     if (s.rebuild) tags.push({ key: "rebuild", label: "拆城与重建", group: "ext", title: "扩展：自制扩展《拆城与重建》" });
     if (!s.rebuild && s.ships) tags.push({ key: "ships", label: "船扩", group: "ext", title: "扩展：船扩（帆船与贸易）" });
-    if (!s.rebuild && s.ships && s.secondFinalScore) tags.push({ key: "secondFinalScore", label: "第 2 终局", group: "ext", title: "扩展：第 2 终局计分（第二大链）" });
+    if ((s.ships || s.rebuild) && s.secondFinalScore) tags.push({ key: "secondFinalScore", label: "第 2 终局", group: "ext", title: "扩展：第 2 终局计分（第二大链）" });
     if (s.customSetup) tags.push({ key: "customSetup", label: "自主设置", group: "diy", title: "自主设置：轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动" });
     if (s.expansion || s.ships || s.rebuild) tags.push({ key: "expansion", label: "过去与未来", group: "ext", title: "扩展：过去与未来扩展" });
     if (s.diyBalance) tags.push({ key: "diyBalance", label: DIY_SET_NAME.luorui, group: "diy", title: `DIY：${DIY_SET_NAME.luorui}` });
@@ -52,7 +52,7 @@ export function parseWaitingSetup(raw: string | undefined): WaitingRoomSetup | n
             setupMode: parsed.setupMode === "draft" || parsed.setupMode === "draftAll" ? parsed.setupMode : "sets",
             reverse: parsed.reverse === true,
             ships: parsed.rebuild !== true && parsed.ships === true,
-            secondFinalScore: parsed.rebuild !== true && parsed.ships === true && parsed.secondFinalScore === true,
+            secondFinalScore: (parsed.ships === true || parsed.rebuild === true) && parsed.secondFinalScore === true,
             rebuild: parsed.rebuild === true,
             customSetup: parsed.customSetup === true,
             expansion: parsed.expansion === true || parsed.ships === true || parsed.rebuild === true,

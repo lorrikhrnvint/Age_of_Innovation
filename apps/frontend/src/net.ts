@@ -644,7 +644,7 @@ export async function startGame(
     const ships = !rebuild && rules.ships;
     const expansion = rules.expansion || ships || rebuild;
     const enhanced = true;
-    const secondFinalScore = ships && rules.secondFinalScore === true;
+    const secondFinalScore = (ships || rebuild) && rules.secondFinalScore === true;
     // 只在两个 DIY 开关都开时才有得选；记在浏览器里的选择可能有别的派系、旧的编号，只发两套都改了的那几个
     const diyPicks = diyBalance && diyPyc
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))

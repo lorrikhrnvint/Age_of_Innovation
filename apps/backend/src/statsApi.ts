@@ -427,7 +427,7 @@ function computeForGame(
             reverse,
             switches: {
                 ships,
-                secondFinalScore: ships && opts.secondFinalScore === true,
+                secondFinalScore: (ships || opts.rebuild === true) && opts.secondFinalScore === true,
                 secondFinalTile: state.board.secondFinalScore ?? null,
                 rebuild: opts.rebuild === true,
                 expansion: exp,

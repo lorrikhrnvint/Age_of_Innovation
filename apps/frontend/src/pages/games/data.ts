@@ -1,5 +1,5 @@
 // 对局几页共用的：对局列表（所有对局：列表页的"所有对局"和统计页用；我的对局：列表页、首页用）和几个小工具。
-import { expansionEnabled, shipsEnabled } from "@aoi/engine/aoi";
+import { expansionEnabled, rebuildEnabled, shipsEnabled } from "@aoi/engine/aoi";
 import { create } from "zustand";
 import { useAccount } from "../../app/account.ts";
 import { DIY_SET_NAME, diySetsOf } from "../../aoi/describe.ts";
@@ -147,8 +147,8 @@ export const GAME_RULE_SWITCHES: readonly RuleSwitchDef[] = [
         label: "第 2 终局",
         full: "第 2 终局计分",
         group: "ext",
-        isOn: (g) => shipsEnabled(g.options, g.contractVersion) && g.options.secondFinalScore === true,
-        detail: () => "扩展：船扩可选第 2 终局计分（第二大链）",
+        isOn: (g) => (shipsEnabled(g.options, g.contractVersion) || rebuildEnabled(g.options)) && g.options.secondFinalScore === true,
+        detail: () => "扩展：可选第 2 终局计分（第二大链）",
     },
     {
         key: "expansion",

@@ -191,9 +191,10 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     const roundScores = contractVersion >= 75
         ? pickRoundScores(shuffle([...ROUND_SCORE_IDS_BASE, ...(ships ? shipRoundPool : [])], seedFromString(`${seed}#roundScore`))[0])
         : legacyRoundScores;
-    // 船扩可选的第 2 终局计分板（第二大链，6 选 1，用种子单独抽，不动主 rng）
-    const secondFinalScore = contractVersion >= 84 && ships && options.secondFinalScore === true
-        ? shuffle(SECOND_FINAL_SCORE_IDS, seedFromString(`${seed}#secondFinalScore`))[0][0]
+    // 船扩 / 拆城与重建可选的第 2 终局计分板（第二大链，用种子单独抽，不动主 rng；拆城不含贸易标记板）
+    const secondFinalPool = availableSecondFinalScores(options, contractVersion);
+    const secondFinalScore = secondFinalPool.length > 0
+        ? shuffle(secondFinalPool, seedFromString(`${seed}#secondFinalScore`))[0][0]
         : null;
     // 终局回合计分板块照旧先抽一次（主 rng 消耗掉，同一个种子里后面能力板块、创新板块都和以前一样）；
     // 76~83 版船扩有 2 块（6 挑 1），84 版起按规则书只留 1 块 tradeMark（5 挑 1）；重放老存档时照旧用当时的池子。
@@ -361,11 +362,15 @@ export function availableFinalRoundScores(options: Pick<SetupOptions, "ships">, 
     return [...FINAL_ROUND_SCORE_IDS_BASE, ...(ships ? shipPool : [])];
 }
 
-/** 本局可用的第 2 终局计分板块池（未开启时返回空数组） */
-export function availableSecondFinalScores(options: Pick<SetupOptions, "ships" | "secondFinalScore">, contractVersion = CONTRACT_VERSION): SecondFinalScoreId[] {
-    return contractVersion >= 84 && shipsEnabled(options, contractVersion) && options.secondFinalScore === true
-        ? [...SECOND_FINAL_SCORE_IDS]
-        : [];
+/** 本局可用的第 2 终局计分板块池（未开启时返回空数组；船扩含全部 6 张，拆城与重建不含贸易标记板共 5 张） */
+export function availableSecondFinalScores(
+    options: Pick<SetupOptions, "ships" | "rebuild" | "secondFinalScore">,
+    contractVersion = CONTRACT_VERSION,
+): SecondFinalScoreId[] {
+    if (options.secondFinalScore !== true) return [];
+    if (contractVersion >= 84 && shipsEnabled(options, contractVersion)) return [...SECOND_FINAL_SCORE_IDS];
+    if (contractVersion >= 90 && rebuildEnabled(options)) return SECOND_FINAL_SCORE_IDS.filter((id) => id !== "tradeMarks");
+    return [];
 }
 
 /** 本局可用的创新板块池 */
@@ -505,7 +510,7 @@ export function applyCustomSetup(state: GameState, choice: CustomSetupChoice): G
         ...state.board,
         roundScores: [...choice.roundScores],
         finalRoundScore: choice.finalRoundScore,
-        ...(ships && opts.secondFinalScore === true ? { secondFinalScore: choice.secondFinalScore ?? null } : {}),
+        ...(availableSecondFinalScores(opts, cv).length > 0 ? { secondFinalScore: choice.secondFinalScore ?? null } : {}),
         innovationDisplay: layInnovations(choice.innovations, n),
         competencyGrid: layCompetencies(choice.competencies),
         extraCompetencySlots,

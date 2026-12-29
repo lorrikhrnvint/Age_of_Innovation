@@ -464,7 +464,7 @@ export function CustomSetupPanel({ state, decisionId, send, onMinimize }: Props)
 
                             {secondPool.length > 0 && (
                                 <>
-                                    <div className="cs-sub-title">第 2 终局计分板（船扩可选：第二大链）</div>
+                                    <div className="cs-sub-title">第 2 终局计分板（可选：第二大链）</div>
                                     <div className="cs-pool cs-pool-second">
                                         {secondPool.map((id) => {
                                             const info = SECOND_FINAL_LABEL[id];

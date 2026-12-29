@@ -65,7 +65,7 @@ function load(): SetupPrefs {
             rebuild: rules.rebuild === true,
             ships: rules.rebuild !== true && rules.ships === true,
             expansion: rules.expansion === true || rules.ships === true || rules.rebuild === true,
-            secondFinalScore: rules.rebuild !== true && rules.ships === true && rules.secondFinalScore === true,
+            secondFinalScore: (rules.ships === true || rules.rebuild === true) && rules.secondFinalScore === true,
             diyPyc: rules.diyPyc === true,
             // 只留认识的写法（"luorui" / "pyc"）；派系编号对不对开局时再筛
             diyPicks: Object.fromEntries(Object.entries(rules.diyPicks && typeof rules.diyPicks === "object" ? rules.diyPicks : {})

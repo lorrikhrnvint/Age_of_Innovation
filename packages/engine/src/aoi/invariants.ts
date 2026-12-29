@@ -6,7 +6,7 @@ import {
     SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS, SHIP_INNOVATION_IDS,
 } from "./content/index.js";
 import { FINAL_ROUND_SCORE_IDS_SHIP_LEGACY, ROUND_SCORE_IDS_SHIP_V84 } from "./content/roundScores.js";
-import { shipsOf } from "./rules.js";
+import { rebuildOf, shipsOf } from "./rules.js";
 import { structuresOn } from "./stack.js";
 import { unlocksLeft } from "./unlock.js";
 import type { BuildingType, GameState } from "./types.js";
@@ -81,7 +81,11 @@ export function invariantErrors(state: GameState): string[] {
         check(!state.board.bookActions.some((id) => SHIP_BOOK_ACTION_IDS.includes(id)), "没开船扩却摆出了船扩的书本行动");
         check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP_V84.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
         check(!FINAL_ROUND_SCORE_IDS_SHIP_LEGACY.includes(state.board.finalRoundScore), "没开船扩却摆出了船扩的终局板块");
-        check(state.board.secondFinalScore === undefined || state.board.secondFinalScore === null, "没开船扩却摆出了船扩的第 2 终局计分板块");
+        if (!rebuildOf(state)) {
+            check(state.board.secondFinalScore === undefined || state.board.secondFinalScore === null, "没开船扩/拆城却摆出了第 2 终局计分板块");
+        } else {
+            check(state.board.secondFinalScore !== "tradeMarks", "拆城与重建未开船扩，不应摆出贸易标记第 2 终局计分板块");
+        }
         check((state.board.extraCompetencySlots ?? []).length === 0, "没开船扩却有额外能力底版");
         check(
             DISCIPLINES.every((d) => state.board.competencyGrid[d].every((id) => !SHIP_COMPETENCY_IDS.includes(id))),

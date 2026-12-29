@@ -15,7 +15,7 @@ type SwitchKey = "diyBalance" | "diyPyc" | "expansion" | "ships" | "secondFinalS
 
 /** 几个开关的值。diyBalance 是"DIY@洛瑞"那个开关（以前叫"DIY 平衡"，记在浏览器里的名字没改） */
 export type FactionRules = Required<Pick<SetupOptions, "enhanced" | "diyBalance" | "expansion" | "ships">> & {
-    /** 船扩可选子开关：开启第 2 终局计分（第二大链，6 选 1）；仅在 ships 开启时出现并生效 */
+    /** 船扩 / 拆城与重建可选子开关：开启第 2 终局计分（第二大链）；仅在 ships 或 rebuild 开启时出现并生效 */
     secondFinalScore: boolean;
     /** "DIY@pyc"开关。和"DIY@洛瑞"可以同时开：板块共用同一份，派系各用各的 */
     diyPyc: boolean;
@@ -148,7 +148,7 @@ export function rulesToOptions(
         enhanced: true, diyBalance: diy, diyTiles: diy,
         // 船扩与拆城与重建互斥，且两者都绑在过去与未来扩展上：开了其一，扩展一定跟着开
         expansion: rules.expansion || ships || rules.rebuild, ships,
-        ...(ships && rules.secondFinalScore ? { secondFinalScore: true } : {}),
+        ...((ships || rules.rebuild) && rules.secondFinalScore ? { secondFinalScore: true } : {}),
         ...(rules.rebuild ? { rebuild: true } : {}),
         ...(diyFactions !== undefined ? { diyFactions } : {}),
         ...(excluded.length > 0 ? { excludedFactions: excluded } : {}),
@@ -201,11 +201,11 @@ const SHIPS: Switch = {
     text: "船扩（Sails & Trade）的全部内容都在这个开关里，开了就一起进这一局：船厂面板（每人一块，箱子轨、6 项箱子兑换、船厂技能板块、船只移动）；船厂技能板块 10 块（随机翻开「玩家人数 + 1」块，全摆轮抽把 10 块全摆出来，开局每人挑 1 块）；创新板块 22、23、24、25、26（船坞、地标、贸易联盟、贸易船队、小额豁免）；船扩的 7 种能力板块、展示板下面的额外底版以及 6 魔力板替换基础 4 魔力板；船扩的 3 个书本行动；回合计分板块 4 块、终局回合计分板块 1 块；回合奖励板块 7 块；主版图下面 3 个 4 能量的公共行动（建桥、得一艘帆船、做一次船只移动）；城市板块 2 种；帆船、贸易标记、箱子，以及船厂这种建筑。船扩绑在过去与未来扩展上：开了船扩，扩展一定跟着开，并默认启用 DIY 板块修改（不影响派系）；关掉扩展，船扩也一起关。船扩和拆城与重建互斥：开启船扩会自动关闭拆城与重建，反之亦然",
 };
 
-/** 船扩可选子开关：第 2 终局计分（第二大链，6 选 1） */
+/** 船扩 / 拆城与重建可选子开关：第 2 终局计分（第二大链） */
 const SECOND_FINAL_SCORE: Switch = {
     key: "secondFinalScore",
     name: "第 2 终局计分",
-    text: "开启船扩后可选：开局随机从 6 张第 2 终局计分板（边地建筑数、建筑聚落数、最大聚落建筑数、最大距离、大型建筑最大距离、最多贸易标记数）中抽取 1 张作为第二大链，游戏结束时在最大区域之后额外按 18 / 12 / 6 分计分",
+    text: "开启船扩或拆城与重建后可选：开局随机从第 2 终局计分板（边地建筑数、建筑聚落数、最大聚落建筑数、最大距离、大型建筑最大距离；船扩额外含最多贸易标记数）中抽取 1 张作为第二大链，游戏结束时在最大区域之后额外按 18 / 12 / 6 分计分",
 };
 
 /** 扩展：现在做好了哪些写在说明里，后面几课做完一样就加进去 */
@@ -306,8 +306,7 @@ export function rulesHelp(): HelpSection[] {
 export function FactionRulesField({ value, onChange, shortage = null }: {
     value: FactionRules; onChange: (value: FactionRules) => void; shortage?: FactionShortage | null;
 }) {
-    // 开、关一个开关。船扩和过去与未来扩展绑在一起：开船扩顺带开扩展，关扩展顺带关船扩与拆城；关船扩顺带关第 2 终局计分。
-    // 拆城与重建与船扩互斥（开拆城自动关船扩与第 2 终局计分、开船扩自动关拆城），且开拆城顺带开扩展
+    // 开、关一个开关。船扩和拆城与重建均绑在过去与未来扩展上且两者互斥；两者开启时都可选开启第 2 终局计分，都关闭时顺带关闭第 2 终局计分
     const setSwitch = (key: SwitchKey, on: boolean) => {
         if (key === "ships") {
             onChange(on
@@ -321,14 +320,14 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
         }
         if (key === "rebuild") {
             onChange(on
-                ? { ...value, rebuild: true, expansion: true, ships: false, secondFinalScore: false }
-                : { ...value, rebuild: false });
+                ? { ...value, rebuild: true, expansion: true, ships: false }
+                : { ...value, rebuild: false, secondFinalScore: false });
             return;
         }
         onChange({ ...value, [key]: on });
     };
     // 拆城与重建和船扩互斥：点击任意一项开启时自动关闭另一项（见 setSwitch）；这里保留 effective 兜底旧存档同时为真的情况
-    const effective: FactionRules = value.rebuild ? { ...value, ships: false, secondFinalScore: false } : value;
+    const effective: FactionRules = value.rebuild ? { ...value, ships: false } : value;
     const one = (s: Switch) => (
         <label key={s.key} className="switch">
             <input
@@ -378,7 +377,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
                     <div className="switch-row">
                         {one(REBUILD)}
                         {one(SHIPS)}
-                        {effective.ships && one(SECOND_FINAL_SCORE)}
+                        {(effective.ships || effective.rebuild) && one(SECOND_FINAL_SCORE)}
                         {one(EXPANSION)}
                     </div>
                 </fieldset>

@@ -1128,7 +1128,7 @@ function summarizeEnvGroup(
 
 function comboLabelOf(sw: PublicGameSwitches): string {
     const parts: string[] = [];
-    if (sw.rebuild) parts.push("拆城与重建");
+    if (sw.rebuild) parts.push(sw.secondFinalScore ? "拆城与重建+第2终局" : "拆城与重建");
     else if (sw.ships) parts.push(sw.secondFinalScore ? "船扩+第2终局" : "船扩");
     else if (sw.expansion) parts.push("过去与未来");
     else parts.push("基础版图池");
