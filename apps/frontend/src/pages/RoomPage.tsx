@@ -36,7 +36,7 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-const AI_NN_EXP_TEXT = "NN-Exp（《过去与未来》扩展版 · Gumbel-64 跨轮搜索）：在冻结 NN-Base 上叠加扩展残差价值塔、原子解锁规划与跨轮次 Gumbel MCTS 搜索；纯基础局零遗忘且明显更强，扩展局擅长未来人/贵族/机甲/蜻蜓/扩展宫殿与时间旅行防罚分";
+const AI_NN_EXP_TEXT = "NN-Exp（全图 Hex-GNN V2 · Gumbel-64 跨轮搜索）：在冻结 AoI-Value 底座上叠加 138 万参数 81 格全图图神经网络 + 4 人交叉注意力与跨轮次 Gumbel-64 MCTS；纯基础局与《过去与未来》扩展局均大幅强于 NN-Base，擅长全图卡位、6 扩展派系、3 扩展宫殿与时间旅行防罚分";
 /** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（过去与未来扩展残差） */
 const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean } }[] = [
     { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, nnExp: false } },
@@ -75,9 +75,10 @@ function AiDeclarationDialog() {
                                 开局轮抽与初始工坊摆放由本站神经网络模块（<code>DraftNet + PlacementNet</code>）自主完成，无需房主代摆。
                             </p>
                             <p>
-                                新增的 <strong>NN-Exp</strong>（《过去与未来》扩展版）在<strong>完全冻结原版 <code>AoI-Value</code> 价值底座</strong>的前提下，
-                                叠加了本站针对《过去与未来》扩展训练的残差价值塔（<code>ResTower</code>）、原子级解锁标记规划（<code>unlockPlans</code>）、
-                                跨轮次 <code>Gumbel-64</code> MCTS 搜索引擎以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
+                                升级后的 <strong>NN-Exp</strong>（全图 <code>HexGNN-V2 + Gumbel-64</code>）在<strong>完全冻结原版 <code>AoI-Value</code> 价值底座</strong>的前提下，
+                                叠加了本站训练的 <strong>138 万参数 81 格全图多关系图神经网络 + 4 人交叉注意力</strong>（<code>HexGNN-V2</code>，同时输出全图 4 座终局分预测与 81 格空间落子先验）、
+                                原子级解锁标记规划（<code>unlockPlans</code>）、跨轮次 <code>Gumbel-64</code> Max^n MCTS 搜索引擎，
+                                以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
                             </p>
                         </section>
                         <section>
@@ -97,9 +98,11 @@ function AiDeclarationDialog() {
                             </p>
                             <p>
                                 <strong>NN-Exp</strong> 基于<strong>基础地图 + 官方强化包 + 《过去与未来》扩展 4 人标准轮抽局</strong>，
-                                结合真人对局数据冷启动与跨轮次自对弈强化学习训练而成：在纯基础局保持零遗忘，
-                                在《过去与未来》扩展局针对 6 个扩展派系、3 张扩展宫殿、时间旅行防罚分与解锁标记利用进行了专项强化。
-                                同样支持 2～5 人局与小地图（开启船扩时自动回退至船扩补丁版）；在非 4 人局、小地图及 DIY / 民间派系等变体中的<strong>实际表现效果待观察</strong>。
+                                通过上万局 <code>Gumbel-128</code> 跨轮次自对弈与混合局面强化学习（120 万+ 81 格全图局面）训练而成：
+                                在标准 4 人基础地图实测中，纯基础局领先 <code>NN-Base</code> 约 <strong>+17.4 VP</strong>（场均 180+ VP），
+                                《过去与未来》扩展局领先约 <strong>+26.2 VP</strong>（胜率约 3.5 倍），并针对 6 个扩展派系、3 张扩展宫殿、全图几何卡位、解锁标记与时间旅行防罚分（终局罚分率降至 ~2%）进行了专项强化。
+                                标准 4 人基础地图（含基础 / 强化包 / 过去与未来扩展，不含船扩/DIY/民间派系）自动启用原生 C++20 <code>HexGNN-V2 + Gumbel-64</code> 引擎；
+                                在 2/3/5 人局、小地图、船扩及 DIY / 民间派系等变体下会自动平滑回退至兼容版 TS <code>NN-Exp</code>（变体下的<strong>实际表现效果待观察</strong>）。
                             </p>
                         </section>
                     </div>
@@ -418,7 +421,7 @@ function WaitingRoom() {
                 <p className="muted waitroom-note">
                     {watching
                         ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : "强度：AI+ < NN-Base ≤ NN-Exp（过去与未来扩展更强）"}
+                        : "强度：AI+ < NN-Base < NN-Exp（全图 Hex-GNN + Gumbel-64，基础与扩展均大幅领先）"}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">
