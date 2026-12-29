@@ -46,6 +46,7 @@ training/runs/
 training/checkpoints/
 training/arena/*_report/
 training/cpp_engine/build/
+packages/bot/native/
 training/**/*.dylib
 training/**/*.so
 training/**/*.npz

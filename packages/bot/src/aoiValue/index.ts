@@ -5,3 +5,4 @@ export * from "./hybrid.js";
 export * from "./shipsValue.js";
 export * from "./expFeatures.js";
 export * from "./expPlayer.js";
+export * from "./cppExpWorker.js";

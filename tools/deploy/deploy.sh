@@ -83,6 +83,12 @@ remote "set -e
     # --prefer-offline：服务器的 npm 缓存里有的包直接用，不再一个个去问镜像有没有更新（锁文件里版本是定死的）
     npm ci --workspace apps/backend --include-workspace-root --prefer-offline --no-audit --no-fund --loglevel=error
     node packages/community/scripts/gen-index.mjs     # 传上来的是提交里的那一份登记表，可能比能力文件旧（见上面“生成登记表”）
+    # 编译 C++20 NN-Exp Gumbel-64 常驻推理进程（无 g++/clang++ 或编译失败时自动平滑退回纯 TS NN-Exp，不阻塞部署）
+    if [ -f training/cpp_engine/build_worker.sh ] && { command -v g++ >/dev/null 2>&1 || command -v clang++ >/dev/null 2>&1; }; then
+        bash training/cpp_engine/build_worker.sh || echo '[deploy] 警告：C++ worker 编译失败，NN-Exp 将回退纯 TS'
+    else
+        echo '[deploy] 提示：服务器未安装 g++/clang++，NN-Exp 将使用纯 TS（装完 g++ 重跑部署即可启用 C++ Gumbel-64）'
+    fi
     # 切换之前先看新版本里有没有别的用户读不到的（游戏服务器用 aoi 跑，Caddy 用 caddy 用户读网页）。
     # 有就停在这里：还没切换，线上还是原来的版本（12-18 补）
     bad=\$(find $AOI_ROOT/releases/$release -type l -prune -o \\( -type d ! -perm -o+rx -o ! -type d ! -perm -o+r \\) -print -quit)

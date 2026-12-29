@@ -9,7 +9,7 @@ import {
     getLegalMoves, pickRandomMove, toPublicState, validateMove,
     type GameState, type Move, type Seat,
 } from "@aoi/engine/aoi";
-import type { Player } from "@aoi/bot";
+import { pickNnExpAsync, type Player } from "@aoi/bot";
 import { siteGuard } from "./accounts/accountApi.js";
 import { RateLimiter } from "./accounts/rateLimit.js";
 import { registerCustomFactions } from "./community.js";
@@ -66,7 +66,7 @@ export function localAiRoutes(app: Application, opts: LocalAiApiOptions = {}) {
     const limiter = opts.limiter ?? new RateLimiter();
     const json = express.json({ limit: "2mb" });
 
-    app.post("/api/local/auto-move", siteGuard(guard), json, (req, res) => {
+    app.post("/api/local/auto-move", siteGuard(guard), json, async (req, res) => {
         const ip = req.ip || req.socket.remoteAddress || "unknown";
         const key = `local-ai:${ip}`;
         if (limiter.count(key, WINDOW_MS) >= MAX_PER_WINDOW) {
@@ -110,9 +110,17 @@ export function localAiRoutes(app: Application, opts: LocalAiApiOptions = {}) {
         const start = Date.now();
         let chosen: Move;
         try {
-            chosen = agent.pick(toPublicState(state), seat as Seat, moves, Math.random);
-            const ms = Date.now() - start;
-            if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            const pub = toPublicState(state);
+            if (kind === "nnExp" && !opts.agents?.nnExp) {
+                const resPick = await pickNnExpAsync(pub, seat as Seat, moves, () => agent.pick(pub, seat as Seat, moves, Math.random));
+                chosen = resPick.move;
+                const ms = Math.round(resPick.elapsedMs);
+                if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}/${resPick.engine === "cpp" ? resPick.mode : "TS"}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            } else {
+                chosen = agent.pick(pub, seat as Seat, moves, Math.random);
+                const ms = Date.now() - start;
+                if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            }
         } catch (e) {
             console.error(`本地试玩 AI（${kind}，座位 ${seat}）出错，退回随机挑一条`, e);
             chosen = pickRandomMove(state, moves);

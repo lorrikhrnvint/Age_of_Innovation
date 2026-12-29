@@ -9,7 +9,7 @@ import {
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
-import { SERVER_RANDOM, serverAi, serverAiNn, serverAiNnBase, serverAiNnExp, serverAiPlus, type Player } from "@aoi/bot";
+import { SERVER_RANDOM, pickNnExpAsync, serverAi, serverAiNn, serverAiNnBase, serverAiNnExp, serverAiPlus, type Player } from "@aoi/bot";
 import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
@@ -908,8 +908,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             return { kind: msg.kind };
         }),
 
-        // 前端"自动替我走"（单步）：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base）替当前座位算一步并执行
-        autoPlay: validate(AutoPlayMessage, (client, msg, ctx) => {
+        // 前端"自动替我走"（单步）：按玩家选择的 AI（随机 / AI / AI+ / NN / NN-Base / NN-Exp）替当前座位算一步并执行
+        autoPlay: validate(AutoPlayMessage, async (client, msg, ctx) => {
             if (!this.game) return ctx.reject("not-started");
 
             const player = this.state.players.get(client.sessionId);
@@ -920,7 +920,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const moves = getLegalMoves(this.game, seat);
             if (moves.length === 0) return ctx.reject("not-your-turn");
 
-            const move = this.aiMove(this.game, seat, moves, msg.kind);
+            const expectedVersion = this.game.version;
+            const move = await this.aiMoveAsync(this.game, seat, moves, msg.kind);
+            if (!this.game || this.game.version !== expectedVersion) return ctx.reject("stale-version");
+
             let error = this.play(seat, move, false, false, true);
             if (error !== null && error !== "save-failed") {
                 error = this.play(seat, pickRandomMove(this.game, moves), false, false, true);
@@ -1960,36 +1963,40 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     }
 
     /** 持久化自动托管：替开启了“自动替我走”的真人座位走一步（即使该玩家掉线） */
-    private autoPlayMove(seat: Seat) {
+    private async autoPlayMove(seat: Seat) {
         this.botTimer = null;
         const game = this.game;
         const kind = this.autoPlays.get(seat);
         if (!game || game.phase === "ended" || !kind || this.state.activeSeat !== seat) return;
         const moves = getLegalMoves(game, seat);
         if (moves.length === 0) return;
-        const move = this.aiMove(game, seat, moves, kind);
+        const expectedVersion = game.version;
+        const move = await this.aiMoveAsync(game, seat, moves, kind);
+        if (!this.game || this.game.version !== expectedVersion || this.game.phase === "ended" || this.autoPlays.get(seat) !== kind || this.state.activeSeat !== seat) return;
         let error = this.play(seat, move, false, false, true);
         if (error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：自动托管（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
-            error = this.play(seat, pickRandomMove(game, moves), false, false, true);
+            error = this.play(seat, pickRandomMove(this.game, moves), false, false, true);
         }
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：自动托管走的一步被拒绝了：${error}`);
     }
 
     /** AI 接替超时真人玩家走一步 */
-    private takeoverMove(seat: Seat) {
+    private async takeoverMove(seat: Seat) {
         this.botTimer = null;
         const game = this.game;
         const entry = this.takeovers.get(seat);
         if (!game || game.phase === "ended" || !entry || this.state.activeSeat !== seat) return;
         const moves = getLegalMoves(game, seat);
         if (moves.length === 0) return;
-        const move = this.aiMove(game, seat, moves, entry.kind);
+        const expectedVersion = game.version;
+        const move = await this.aiMoveAsync(game, seat, moves, entry.kind);
+        if (!this.game || this.game.version !== expectedVersion || this.game.phase === "ended" || !this.takeovers.has(seat) || this.state.activeSeat !== seat) return;
         let error = this.play(seat, move, false, true);
         if (error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：AI 接替（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
-            error = this.play(seat, pickRandomMove(game, moves), false, true);
+            error = this.play(seat, pickRandomMove(this.game, moves), false, true);
         }
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：AI 接替走的一步被拒绝了：${error}`);
@@ -2056,25 +2063,48 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
      * 其余阶段：随机电脑用引擎 pickRandomMove，AI / AI+ 用 BP + 回合搜索，NN / NN-Base 用 AoI-Value。
      * AI 想不出来（出错了）、挑的那一步引擎不认：退回随机挑，打一条日志，对局不卡住
      */
-    private botMove(seat: Seat) {
+    private async botMove(seat: Seat) {
         this.botTimer = null;
-        const game = this.game!;
+        const game = this.game;
+        if (!game || game.phase === "ended" || this.state.activeSeat !== seat) return;
         const moves = getLegalMoves(game, seat);
         if (moves.length === 0) {
             console.error(`房间 ${this.roomId}：轮到电脑，可是没有能走的指令`);
             return;
         }
-        const bot = this.state.players.get(this.botKeyAt(seat)!)!;
+        const botKey = this.botKeyAt(seat);
+        if (!botKey) return;
+        const bot = this.state.players.get(botKey)!;
         const kind = kindOf(bot);
         const label = kind === "nnExp" ? "NN-Exp" : kind === "nnBase" ? "NN-Base" : kind === "nn" ? "NN" : kind === "plus" ? "AI+" : kind === "ai" ? "AI 电脑" : "随机电脑";
-        let error = this.play(seat, this.aiMove(game, seat, moves, kind));
+        const expectedVersion = game.version;
+        const chosen = await this.aiMoveAsync(game, seat, moves, kind);
+        if (!this.game || this.game.version !== expectedVersion || this.game.phase === "ended" || this.state.activeSeat !== seat) return;
+        let error = this.play(seat, chosen);
         if (error !== null && error !== "save-failed") {
             console.error(`房间 ${this.roomId}：${label}（座位 ${seat}）走的一步被拒绝了：${error}。改成随机挑一条`);
-            error = this.play(seat, pickRandomMove(game, moves));
+            error = this.play(seat, pickRandomMove(this.game, moves));
         }
         // 存档失败：过一会儿再试一次；引擎不认（不应该发生）：打出来，不再试
         if (error === "save-failed") this.scheduleBot();
         else if (error) console.error(`房间 ${this.roomId}：电脑走的一步被拒绝了：${error}`);
+    }
+
+    /** 异步算步：NN-Exp 在标准 4 人基础地图局通过独立 C++20 子进程跑 Gumbel-64（0 阻塞主线程），其余类型或不适用局面无缝走同步路径 */
+    private async aiMoveAsync(game: GameState, seat: Seat, moves: Move[], kind: BotKind = "ai"): Promise<Move> {
+        if (kind !== "nnExp") return this.aiMove(game, seat, moves, kind);
+        try {
+            const pub = toPublicState(game);
+            const res = await pickNnExpAsync(pub, seat, moves, () => this.aiMove(game, seat, moves, "nnExp"));
+            const ms = Math.round(res.elapsedMs);
+            if (res.engine === "cpp" && ms > AI_SLOW_MS) {
+                console.warn(`房间 ${this.roomId}：NN-Exp（C++ ${res.mode}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            }
+            return res.move;
+        } catch (e) {
+            console.error(`房间 ${this.roomId}：NN-Exp（座位 ${seat}）异步计算出错，改成随机挑一条`, e);
+            return pickRandomMove(game, moves);
+        }
     }
 
     /** 电脑 / 自动替我走（随机 / AI / AI+ / NN / NN-Base）挑一步。看到的是公开局面，和真人一样。想得太久打一条日志；出错了退回随机挑 */

@@ -36,7 +36,7 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-const AI_NN_EXP_TEXT = "NN-Exp（《过去与未来》扩展残差版）：在冻结 NN-Base 上叠加扩展残差价值塔、原子解锁规划与扩展轮抽/落位网络；基础局零遗忘，扩展局擅长未来人/贵族/机甲/扩展宫殿与时间旅行防罚分";
+const AI_NN_EXP_TEXT = "NN-Exp（《过去与未来》扩展版 · Gumbel-64 跨轮搜索）：在冻结 NN-Base 上叠加扩展残差价值塔、原子解锁规划与跨轮次 Gumbel MCTS 搜索；纯基础局零遗忘且明显更强，扩展局擅长未来人/贵族/机甲/蜻蜓/扩展宫殿与时间旅行防罚分";
 /** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（过去与未来扩展残差） */
 const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean } }[] = [
     { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, nnExp: false } },
@@ -76,8 +76,8 @@ function AiDeclarationDialog() {
                             </p>
                             <p>
                                 新增的 <strong>NN-Exp</strong>（《过去与未来》扩展版）在<strong>完全冻结原版 <code>AoI-Value</code> 价值底座</strong>的前提下，
-                                叠加了本站针对《过去与未来》扩展训练的残差价值塔（<code>ResTower</code>）、原子级解锁标记规划（<code>unlockPlans</code>）
-                                以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
+                                叠加了本站针对《过去与未来》扩展训练的残差价值塔（<code>ResTower</code>）、原子级解锁标记规划（<code>unlockPlans</code>）、
+                                跨轮次 <code>Gumbel-64</code> MCTS 搜索引擎以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
                             </p>
                         </section>
                         <section>
