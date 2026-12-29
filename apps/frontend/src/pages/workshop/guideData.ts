@@ -89,6 +89,7 @@ const WHO = "谁（座位号）";
 const HEX = "哪一格";
 export const EVENT_DOCS: EventDocs = {
     customSetupApplied: { what: "房主完成了自主开局设置（回合计分板、创新板块、能力板块、书本行动）", fields: { seat: WHO } },
+    customBonusTilesApplied: { what: "房主在轮抽完成后自主设置了摆放到场上的剩余回合奖励板块", fields: { seat: WHO, bonusTiles: "摆放到场上的回合奖励板块编号列表" } },
     built: { what: "建了一座建筑（开局摆放的也算，见表下面的说明）", common: true, fields: { seat: WHO, hex: HEX, structure: "建筑的种类" } },
     upgraded: { what: "升级了一座建筑", common: true, fields: { seat: WHO, hex: HEX, from: "原来是什么", to: "升成了什么" } },
     terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形", spades: "实际消耗了多少把铲子（缺省按 1 计；如边D宫殿省铲为 0）" } },

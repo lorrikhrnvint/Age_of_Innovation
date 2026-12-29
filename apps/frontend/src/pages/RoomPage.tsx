@@ -233,9 +233,10 @@ function WaitingRoom() {
     useEffect(() => {
         if (isHost && meta.phase === "waiting" && meta.allowSpectate !== allowSpectate) void setSpectate(allowSpectate);
     }, [isHost, meta.phase, meta.allowSpectate, allowSpectate]);
-    // 人数与完整开局设置：实时同步给服务器（不覆盖 openRoom 状态，默认不开放，点「开放房间等待玩家加入」后才开放）
+    const isHotRoom = (meta.hotSourceCode ?? "") !== "";
+    // 人数与完整开局设置：实时同步给服务器（不覆盖 openRoom 状态，默认不开放，点「开放房间等待玩家加入」后才开放；热局房锁定配置不同步）
     useEffect(() => {
-        if (!isHost || meta.phase !== "waiting") return;
+        if (!isHost || meta.phase !== "waiting" || isHotRoom) return;
         void setWaitingSetup({
             maxPlayers: targetPlayers,
             mapId,
@@ -420,22 +421,52 @@ function WaitingRoom() {
                 {error && <p className="ui-notice ui-notice-error" role="alert">{error}<button type="button" onClick={clearError} aria-label="关闭提示">×</button></p>}
                 {isHost ? (
                     <>
-                        <div className="panel-heading-row">
-                            <h2 className="panel-heading">开局设置</h2>
-                            <SetupHelp playerCount extra={[TIMEOUT_HELP, SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
-                        </div>
-                        <GameSetupForm
-                            playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
-                            mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
-                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
-                            customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
-                            rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
-                            shortage={shortage}
-                            timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
-                            timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
-                            allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
-                        />
+                        {isHotRoom ? (
+                            <>
+                                <div className="panel-heading-row">
+                                    <h2 className="panel-heading">热局重放 · #{meta.hotSourceCode}</h2>
+                                </div>
+                                <p className="ui-notice" role="status">
+                                    <span>
+                                        已锁定为热局 <b>#{meta.hotSourceCode}</b> 的开局设置、先后手与 BP 搭配。凑齐 <b>{meta.maxPlayers}</b> 人后即可开始（支持邀请好友或添加 AI 补位），开局直接进入初始工坊阶段，完局自动更新热局最高分。
+                                    </span>
+                                </p>
+                                {guestSetup && (
+                                    <div className="waitroom-guest-setup">
+                                        <p className="waitroom-guest-meta">
+                                            <span>目标人数：{guestSetup.maxPlayers} 人</span>
+                                            <span>{waitingModeLine(guestSetup)}</span>
+                                            <span>超时提醒：{guestSetup.timeoutReminder ? `${guestSetup.timeoutMinutes} 分钟` : "关"}</span>
+                                            <span>{meta.openRoom ? "开放房间" : "仅邀请加入"}</span>
+                                        </p>
+                                        <div className="waitroom-tags">
+                                            {waitingSwitchTags(guestSetup).map((tag) => (
+                                                <span key={tag.key} className={`waitroom-tag is-${tag.group}`} title={tag.title}>{tag.label}</span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <div className="panel-heading-row">
+                                    <h2 className="panel-heading">开局设置</h2>
+                                    <SetupHelp playerCount extra={[TIMEOUT_HELP, SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
+                                </div>
+                                <GameSetupForm
+                                    playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
+                                    mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
+                                    reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
+                                    customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
+                                    rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
+                                    shortage={shortage}
+                                    timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
+                                    timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
+                                    allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
+                                    onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
+                                />
+                            </>
+                        )}
                         {botCount > 0 && (
                             <section className="bot-speed">
                                 <h3 className="ui-kicker">电脑速度</h3>
@@ -451,10 +482,14 @@ function WaitingRoom() {
                         <div className="waitroom-actions">
                             <button
                                 type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
-                                disabled={seats.length < 2 || shortage !== null}
+                                disabled={isHotRoom ? seats.length !== meta.maxPlayers : (seats.length < 2 || shortage !== null)}
                                 onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup)}
                             >
-                                {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
+                                {isHotRoom
+                                    ? (seats.length !== meta.maxPlayers
+                                        ? `还差 ${Math.max(0, meta.maxPlayers - seats.length)} 人才能开始（需要 ${meta.maxPlayers} 人）`
+                                        : `开始热局（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`)
+                                    : seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
                                     : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
                                     : `开始游戏（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`}
                             </button>
@@ -481,8 +516,16 @@ function WaitingRoom() {
                 ) : (
                     <div className="waitroom-guest">
                         <i className="loading-dot" aria-hidden />
-                        <h2>{watching ? "旁观中，等房主开始…" : "等房主开始…"}</h2>
-                        <p className="muted">开局方式和派系规则由房主选。人数凑满或房主点击开始后，这里会自动换成游戏桌面{watching ? "（只能看）" : ""}。</p>
+                        <h2>
+                            {isHotRoom
+                                ? (watching ? `旁观热局 #${meta.hotSourceCode}，等待开局…` : `热局重放 · #${meta.hotSourceCode}`)
+                                : (watching ? "旁观中，等房主开始…" : "等房主开始…")}
+                        </h2>
+                        <p className="muted">
+                            {isHotRoom
+                                ? `本房间已锁定原热局的开局设置、先后手与 BP 搭配，凑齐 ${meta.maxPlayers} 人后直接进入初始工坊阶段${watching ? "（旁观模式只能查看）" : ""}。`
+                                : `开局方式和派系规则由房主选。人数凑满或房主点击开始后，这里会自动换成游戏桌面${watching ? "（只能看）" : ""}。`}
+                        </p>
                         {guestSetup && (
                             <div className="waitroom-guest-setup">
                                 <p className="waitroom-guest-meta">

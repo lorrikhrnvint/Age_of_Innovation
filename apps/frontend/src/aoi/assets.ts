@@ -18,7 +18,7 @@ const OTHER_URL = new Map<string, string>();
 
 /** 更新过尺寸或分离过船扩版本的贴图种类：带上版本号避免浏览器沿用旧缓存 */
 const ASSET_VER: Partial<Record<AssetKind, string>> = {
-    bonus: "20261227b",
+    bonus: "20261230a",
     bonusShip: "20261227b",
     roundScore: "20261227c",
     roundScoreShip: "20261227c",

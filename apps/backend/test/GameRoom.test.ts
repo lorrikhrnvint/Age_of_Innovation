@@ -2248,5 +2248,41 @@ describe("GameRoom", () => {
                 expect(after.state!.turn.mainActionDone).toBe(false);
             }
         });
+
+        it("行动阶段撤回行动不重置当前回合计时，且他人吸能期间不把吸能等待时间算给当前回合玩家", async () => {
+            GameRoom.timeoutDelayMs = 60_000;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const clients = [alice, bob];
+            const random = randomFrom(777);
+
+            // 走到第 1 轮行动阶段
+            let st = (await alice.request("sync")).state!;
+            while (st.phase === "setup" || st.phase === "income") {
+                const seat = actingSeat(st);
+                const moves = getLegalMoves(st, seat);
+                await clients[seat].request("move", { move: pick(st, moves, random), version: st.version });
+                st = (await alice.request("sync")).state!;
+            }
+            expect(st.phase).toBe("actions");
+
+            const turnSeat = actingSeat(st);
+            const startAt = room.state.turnStartedAt;
+            expect(startAt).toBeGreaterThan(0);
+
+            // 等待一小段时间后走一步非结束回合的行动，再撤回：turnStartedAt 应保持基本不变（不重置为当前时间）
+            await new Promise((r) => setTimeout(r, 45));
+            const legal = getLegalMoves(st, turnSeat);
+            const undoable = legal.find((m) => m.t === "convert" || m.t === "sacrificePower" || m.t === "advanceTrack" || m.t === "sendScholar" || m.t === "powerAction")
+                ?? legal.find((m) => m.t !== "endTurn" && m.t !== "pass")!;
+            await clients[turnSeat].request("move", { move: undoable, version: st.version });
+            st = (await alice.request("sync")).state!;
+            await new Promise((r) => setTimeout(r, 35));
+            await clients[turnSeat].request("undo", { version: st.version });
+
+            // 撤回后 turnStartedAt 仍接近最初开始时间（绝不重置为 now）
+            expect(Math.abs(room.state.turnStartedAt - startAt)).toBeLessThan(35);
+            expect(Date.now() - room.state.turnStartedAt).toBeGreaterThanOrEqual(70);
+        });
     });
 });

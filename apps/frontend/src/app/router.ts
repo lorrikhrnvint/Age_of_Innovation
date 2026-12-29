@@ -29,6 +29,7 @@ import { useEffect, useState } from "react";
 
 export type Route =
     | { name: "home" }
+    | { name: "hotGames" }
     | { name: "room"; code: string }
     | { name: "local" }
     | { name: "codex"; category: string | null; item: string | null }
@@ -37,7 +38,7 @@ export type Route =
     | { name: "bp" }
     | { name: "preview" }
     | { name: "games" }
-    | { name: "replay"; code: string }
+    | { name: "replay"; code: string; seat?: number; from?: "hot" }
     | { name: "stats" }
     | { name: "account" }
     | { name: "myFeedback" }
@@ -52,10 +53,14 @@ export function parseRoute(hash: string): Route {
     // 以前的网址
     if (raw === "aoi-local") return { name: "local" };
     if (raw === "aoi-preview") return { name: "preview" };
-    const parts = raw.split("/").filter((p) => p !== "").map(decodeURIComponent);
+    const qIdx = raw.indexOf("?");
+    const pathPart = qIdx === -1 ? raw : raw.slice(0, qIdx);
+    const query = new URLSearchParams(qIdx === -1 ? "" : raw.slice(qIdx + 1));
+    const parts = pathPart.split("/").filter((p) => p !== "").map(decodeURIComponent);
     const [page, a, b] = parts;
     switch (page) {
         case undefined: return { name: "home" };
+        case "hot": return { name: "hotGames" };
         case "room": return a ? { name: "room", code: a.toUpperCase() } : { name: "home" };
         case "local": return { name: "local" };
         case "codex": return { name: "codex", category: a ?? null, item: b ?? null };
@@ -63,7 +68,18 @@ export function parseRoute(hash: string): Route {
         case "workshop": return a === "edit" ? { name: "workshop", edit: true } : a === "code" ? { name: "workshop", code: true } : { name: "workshop" };
         case "bp": return { name: "bp" };
         case "preview": return { name: "preview" };
-        case "games": return a ? { name: "replay", code: a.toUpperCase() } : { name: "games" };
+        case "games": {
+            if (!a) return { name: "games" };
+            const seatRaw = query.get("seat");
+            const seat = seatRaw !== null && /^\d+$/.test(seatRaw) ? Number(seatRaw) : undefined;
+            const from = query.get("from") === "hot" ? ("hot" as const) : undefined;
+            return {
+                name: "replay",
+                code: a.toUpperCase(),
+                ...(seat !== undefined ? { seat } : {}),
+                ...(from ? { from } : {}),
+            };
+        }
         case "stats": return { name: "stats" };
         case "account": return { name: "account" };
         case "feedback": return { name: "myFeedback" };
@@ -76,6 +92,7 @@ export function parseRoute(hash: string): Route {
 export function href(route: Route): string {
     switch (route.name) {
         case "home": return "#/";
+        case "hotGames": return "#/hot";
         case "room": return `#/room/${route.code}`;
         case "local": return "#/local";
         case "codex": return "#/codex" + (route.category ? `/${route.category}` + (route.item ? `/${encodeURIComponent(route.item)}` : "") : "");
@@ -84,7 +101,13 @@ export function href(route: Route): string {
         case "bp": return "#/bp";
         case "preview": return "#/preview";
         case "games": return "#/games";
-        case "replay": return `#/games/${route.code}`;
+        case "replay": {
+            const params = new URLSearchParams();
+            if (route.seat !== undefined) params.set("seat", String(route.seat));
+            if (route.from) params.set("from", route.from);
+            const qs = params.toString();
+            return `#/games/${route.code}${qs ? `?${qs}` : ""}`;
+        }
         case "stats": return "#/stats";
         case "account": return "#/account";
         case "myFeedback": return "#/feedback";

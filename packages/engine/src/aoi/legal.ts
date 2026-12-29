@@ -18,7 +18,7 @@ import { chronoOptions, occupiedError } from "./chrono.js";
 import { decisionGroup, focusDecision } from "./decide.js";
 import { factionActions, factionChoices } from "./extension.js";
 import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
-import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
+import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
 import { innovationCost } from "./innovation.js";
 import { validateMove } from "./move.js";
 import { SHIP_OPTION_IDS, clearXOnly, shipExchangePicks, shipMoveXSources } from "./shipyard.js";
@@ -79,6 +79,8 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
     switch (d.kind) {
         case "customSetup":
             return [decide(defaultCustomSetupChoice(state))];
+        case "customBonusTiles":
+            return [decide(defaultCustomBonusTilesChoice(state))];
         case "pickSet":
             return d.options.map((set) => decide({ kind: "pickSet", set }));
         case "draftPick":

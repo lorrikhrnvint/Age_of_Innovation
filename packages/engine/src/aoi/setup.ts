@@ -295,10 +295,47 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
 // ---------- 自主设置（88 版起：轮抽 / 选开局组合前由房主设置版图板块） ----------
 
 export type CustomSetupChoice = Extract<DecisionChoice, { kind: "customSetup" }>;
+export type CustomBonusTilesChoice = Extract<DecisionChoice, { kind: "customBonusTiles" }>;
 
 function customSetupSeatOf(options: SetupOptions): Seat {
     const seat = options.customSetupSeat ?? 0;
     return Number.isInteger(seat) && seat >= 0 && seat < options.playerCount ? seat : 0;
+}
+
+/** 本局可用的回合奖励板块池 */
+export function availableBonusTiles(options: Pick<SetupOptions, "expansion" | "ships">, contractVersion = CONTRACT_VERSION): BonusTileId[] {
+    const ships = shipsEnabled(options, contractVersion);
+    const expansion = expansionEnabled(options, contractVersion);
+    return [
+        ...BONUS_TILE_IDS,
+        ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
+        ...(contractVersion >= 78 && ships ? SHIP_BONUS_TILE_IDS : []),
+    ];
+}
+
+/** 从当前局面提取轮抽后剩余回合奖励板块的默认合法设置（供 AI 兜底与前端初始化） */
+export function defaultCustomBonusTilesChoice(state: GameState): CustomBonusTilesChoice {
+    return {
+        kind: "customBonusTiles",
+        bonusTiles: state.board.bonusTiles.map((t) => t.id),
+    };
+}
+
+export function validateCustomBonusTiles(state: GameState, seat: Seat, bonusTiles: BonusTileId[]): RuleError | null {
+    const d = state.pending[0];
+    if (state.phase !== "setup" || d === undefined || d.kind !== "customBonusTiles") return "wrong-phase";
+    if (d.seat !== seat) return "not-your-decision";
+    if (!Array.isArray(bonusTiles) || bonusTiles.length !== d.count) return "invalid-choice";
+    if (new Set(bonusTiles).size !== d.count) return "invalid-choice";
+    const pool = new Set(d.options);
+    if (bonusTiles.some((id) => !pool.has(id))) return "invalid-choice";
+    return null;
+}
+
+/** 应用房主自主设置的剩余回合奖励板块（每块初始放 1 金币），随后进入放初始工坊。调用前先用 validateCustomBonusTiles 检查 */
+export function applyCustomBonusTiles(state: GameState, bonusTiles: BonusTileId[]): GameState {
+    const board = { ...state.board, bonusTiles: bonusTiles.map((id) => ({ id, coins: 1 })) };
+    return startInitialWorkshops({ ...state, board, pending: [] });
 }
 
 /** 本局可用的回合计分板块池 */
@@ -642,6 +679,24 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
     }
     const leftover: DraftPool = { ...pool, bonusTile: [] };
     const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })) };
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    if (state.options.customSetup === true && cv >= 89) {
+        const picked = new Set(players.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null));
+        const options = availableBonusTiles(state.options, cv).filter((id) => !picked.has(id));
+        return {
+            ...next,
+            rng,
+            board,
+            players,
+            pending: [{
+                id: "customBonusTiles",
+                seat: customSetupSeatOf(state.options),
+                kind: "customBonusTiles",
+                count: DRAFT_EXTRA.bonusTile,
+                options,
+            }],
+        };
+    }
     return startInitialWorkshops({ ...next, rng, board, players });
 }
 

@@ -374,6 +374,15 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
                     )}
                 </span>
             );
+        case "customBonusTiles":
+            return (
+                <span className="prompt-buttons">
+                    {hint(`轮抽已完成：请在弹窗中自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`)}
+                    {onOpenCustomSetup && (
+                        <button type="button" className="btn btn-primary" onClick={onOpenCustomSetup}>打开剩余回合奖励板设置弹窗</button>
+                    )}
+                </span>
+            );
         case "pickSet":
         case "draftPick":
             return <span className="prompt-buttons">{hint("在开局组合 / 轮抽那一块里选")}</span>;

@@ -3,7 +3,7 @@
 // 引擎还没实现的指令，validateMove 会返回 "bad-move"，界面上就显示"引擎还没实现"。
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
-    SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
+    SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM, shipsOf,
     activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
@@ -253,8 +253,8 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const result: Choice[] = [];
     if (!h.structure.neutral) {
         const from = h.structure.type;
-        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）
-        for (const to of UPGRADE_TARGETS.filter((t) => modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
+        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
+        for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
             result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
         }
     }

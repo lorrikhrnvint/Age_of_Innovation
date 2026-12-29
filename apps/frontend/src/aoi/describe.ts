@@ -178,6 +178,7 @@ function draftItemName(item: DraftItem): string {
 export function describeDecision(d: Decision, name: (seat: Seat) => string, state?: GameState): string {
     switch (d.kind) {
         case "customSetup": return "自主设置本局的回合计分板、创新板块、能力板块和书本行动";
+        case "customBonusTiles": return `轮抽已完成：请自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`;
         case "pickSet": return "选择开局组合（派系、规划板、回合奖励板块）";
         case "initialWorkshop": {
             // 民间派系开局放的可能不是工坊（看它的摆放单）；能挑的（圣禽族，M7-4）写成"工坊或行会"
@@ -320,6 +321,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
             const c = m.choice;
             switch (c.kind) {
                 case "customSetup": return "完成自主开局设置（回合计分板、创新板块、能力板块、书本行动）";
+                case "customBonusTiles": return `自主设置场上剩余回合奖励板块：${c.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
                 case "pickSet": return `选了第 ${c.set + 1} 组`;
                 case "draftPick": return `轮抽拿了${DRAFT_CATEGORY_NAME[c.item.category]}：${draftItemName(c.item)}`;
 
@@ -425,6 +427,7 @@ function factionRewardText(r: FactionReward, orInstead?: string): string {
 export function describeEvent(e: GameEvent, n: Namer): string {
     switch (e.type) {
         case "customSetupApplied": return `${n.name(e.seat)}完成了自主开局设置`;
+        case "customBonusTilesApplied": return `${n.name(e.seat)}设置了场上剩余回合奖励板块：${e.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
         case "phase": return `第 ${e.round} 轮：${PHASE_NAME[e.phase]}`;
         case "areaTileRevealed": return `翻开区域计分板块：中立派系的最大区域算 ${e.area} 座`;
         case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;

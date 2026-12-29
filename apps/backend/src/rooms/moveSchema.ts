@@ -57,6 +57,10 @@ const DecisionChoice = z.union([
         extraCompetencies: z.array(z.enum(EVERY_COMPETENCY_IDS)).max(4).optional(),
         bookActions: z.array(z.enum(ALL_BOOK_ACTION_IDS)).length(3),
     }),
+    z.object({
+        kind: z.literal("customBonusTiles"),
+        bonusTiles: z.array(z.enum(ALL_BONUS_TILE_IDS)).length(3),
+    }),
     z.object({ kind: z.literal("pickSet"), set: z.number().int() }),
     // structure（M7-4）：这次放哪种（奥马尔的中立塔写 "tower"；圣禽族挑工坊还是行会）。tower 是老写法
     z.object({

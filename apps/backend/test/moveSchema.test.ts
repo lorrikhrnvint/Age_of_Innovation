@@ -68,7 +68,7 @@ describe("MoveSchema：指令的格式检查", () => {
         }
     });
 
-    it("自主开局设置（customSetup）", () => {
+    it("自主开局设置（customSetup 与 customBonusTiles）", () => {
         const state = createGame({
             playerCount: 3, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" },
             expansion: true, ships: true, secondFinalScore: true, customSetup: true, customSetupSeat: 0,
@@ -76,6 +76,12 @@ describe("MoveSchema：指令的格式检查", () => {
         const legal = getLegalMoves(state, 0);
         expect(legal).toHaveLength(1);
         expect(MoveSchema.parse(legal[0])).toEqual(legal[0]);
+        const bonusMove: Move = {
+            t: "decide",
+            id: "customBonusTiles",
+            choice: { kind: "customBonusTiles", bonusTiles: ["coins6", "spadeAction", "bridgeAction"] },
+        };
+        expect(MoveSchema.parse(bonusMove)).toEqual(bonusMove);
     });
 
     it("用解锁（过去与未来扩展）", () => {

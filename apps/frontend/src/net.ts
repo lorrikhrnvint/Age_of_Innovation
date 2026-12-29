@@ -169,6 +169,13 @@ export async function createRoom(nickname: string, bot = false) {
     await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, ...(bot ? { bot: true } : {}) })));
 }
 
+/** 从热局重放开一间多人等待房间：开局设置、轮抽池与先后手锁定为该热局 */
+export async function createHotRoom(hotCode: string, nickname: string) {
+    if (get().room !== null) leaveRoom();
+    const seat = { code: "", nickname, seatToken: newSeatToken() };
+    await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, hotCode: hotCode.toUpperCase() })));
+}
+
 /**
  * 用房间码加入（M8-3 起要登录）。这个账户在这一局有座位，服务器让他回到那个座位（换了设备也行）；
  * 房间没开着（大家都离开了），就凭存档把房间建回来。都不是：开局前坐下一个新座位
@@ -862,6 +869,8 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "not-timed-out": "该玩家当前未超时",
     "already-bot": "该座位已经是电脑玩家",
     "not-taken-over": "该玩家当前未被 AI 接替",
+    "hot-player-count": "热局重放需要凑齐与原对局相同的人数才能开始（可添加 AI 补位）",
+    "hot-replay-failed": "原热局规则无法重放，暂不能开局",
 };
 
 const RECONNECTING_TEXT = "连接断了，正在重连。连上以后再点";

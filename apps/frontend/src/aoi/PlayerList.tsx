@@ -81,21 +81,66 @@ function formatClock(totalSeconds: number): string {
  */
 export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onView, timeout, liveClock = false, log }: Props) {
     const activeSeat = state.phase === "ended" ? null : (state.pending[0]?.seat ?? state.turn?.seat ?? null);
+    const turnSeat = state.phase === "actions" ? (state.turn?.seat ?? null) : null;
+    // 用于未开启超时提醒（服务器不发 turnStartedAt）或本地试玩时的客户端兜底计时：
+    // 同样支持同回合内撤回不重置、以及被他人吸能中断时暂停并恢复而不把吸能时长算给当前回合玩家
+    const turnId = useMemo(() => {
+        if (state.phase !== "actions" || turnSeat === null) return null;
+        if (!log || log.length === 0) return `${state.round}:${turnSeat}:0`;
+        let turns = 0;
+        for (const entry of log) {
+            if (entry.events.some((e) => e.type === "turn" || e.type === "phase")) turns++;
+        }
+        return `${state.round}:${turnSeat}:${turns}`;
+    }, [state.phase, state.round, turnSeat, log]);
+
     const [fallbackStart, setFallbackStart] = useState<number>(() => (liveClock && activeSeat !== null ? Date.now() : 0));
-    const prevActiveRef = useRef<{ seat: Seat | null; round: number }>({ seat: activeSeat, round: state.round });
+    const fallbackClockRef = useRef<{
+        turnId: string | null;
+        elapsedMs: number;
+        runningSince: number | null;
+        prevSeat: Seat | null;
+        prevDecisionId: string | null;
+    }>({ turnId, elapsedMs: 0, runningSince: liveClock && activeSeat !== null && turnId !== null && activeSeat === turnSeat ? Date.now() : null, prevSeat: activeSeat, prevDecisionId: state.pending[0]?.id ?? null });
 
     useEffect(() => {
+        const now = Date.now();
+        const ref = fallbackClockRef.current;
         if (!liveClock || activeSeat === null || state.phase === "ended") {
+            ref.turnId = null;
+            ref.elapsedMs = 0;
+            ref.runningSince = null;
+            ref.prevSeat = null;
+            ref.prevDecisionId = null;
             setFallbackStart(0);
-            prevActiveRef.current = { seat: activeSeat, round: state.round };
             return;
         }
-        const prev = prevActiveRef.current;
-        if (prev.seat !== activeSeat || prev.round !== state.round || fallbackStart === 0) {
-            prevActiveRef.current = { seat: activeSeat, round: state.round };
-            setFallbackStart(Date.now());
+        // 先结算上一个周期的回合累计耗时
+        if (ref.runningSince !== null) {
+            ref.elapsedMs += Math.max(0, now - ref.runningSince);
+            ref.runningSince = null;
         }
-    }, [liveClock, activeSeat, state.round, state.phase, fallbackStart]);
+        // 换了新回合或离开了行动阶段：清空旧回合累计
+        if (ref.turnId !== turnId) {
+            ref.turnId = turnId;
+            ref.elapsedMs = 0;
+        }
+        const isOwnActionTurn = turnId !== null && activeSeat === turnSeat;
+        const decisionId = state.pending[0]?.id ?? null;
+        if (isOwnActionTurn) {
+            ref.runningSince = now;
+            ref.prevSeat = activeSeat;
+            ref.prevDecisionId = decisionId;
+            setFallbackStart(now - ref.elapsedMs);
+            return;
+        }
+        // 非行动回合（开局、收入或他人蹭魔力豆等独立决策）：仅在换人或新决策时重新计时
+        if (ref.prevSeat !== activeSeat || ref.prevDecisionId !== decisionId || fallbackStart === 0) {
+            ref.prevSeat = activeSeat;
+            ref.prevDecisionId = decisionId;
+            setFallbackStart(now);
+        }
+    }, [liveClock, activeSeat, turnSeat, turnId, state.phase, state.pending[0]?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // 从对局日志统计每位玩家截至当前已累计的思考时间（秒），悬停计时器时展示
     const cumulativeThinkSec = useMemo(() => {
@@ -115,7 +160,9 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
         return totals;
     }, [log]);
 
-    const effectiveStart = timeout && timeout.turnStartedAt > 0 ? timeout.turnStartedAt : fallbackStart;
+    const effectiveStart = timeout?.enabled
+        ? timeout.turnStartedAt
+        : (timeout && timeout.turnStartedAt > 0 ? timeout.turnStartedAt : fallbackStart);
     const ticking = Boolean(
         state.phase !== "ended" && (
             (liveClock && activeSeat !== null && effectiveStart > 0) ||
@@ -136,18 +183,24 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                 const p = state.players[seat];
                 const active = state.turn?.seat === seat;
                 const deciding = state.pending[0]?.seat === seat;
-                const isActing = active || deciding;
-                const status = p?.passed ? "已 pass" : active ? "正在行动" : deciding ? "在做决定" : "";
+                const isCurrentActor = activeSeat === seat;
+                const status = p?.passed
+                    ? "已 pass"
+                    : deciding
+                        ? "在做决定"
+                        : active
+                            ? (activeSeat !== null && activeSeat !== seat ? (state.pending[0]?.kind === "leech" ? "等待吸能" : "等待他人") : "正在行动")
+                            : "";
                 const color = p ? TERRAIN_COLOR[p.homeTerrain] : "#7d7362";
                 const takeover = timeout?.takeovers[seat];
                 const thresholdSec = (timeout?.minutes ?? 3) * 60;
-                const elapsedSec = isActing && effectiveStart > 0 ? Math.max(0, Math.floor((now - effectiveStart) / 1000)) : 0;
+                const elapsedSec = isCurrentActor && effectiveStart > 0 ? Math.max(0, Math.floor((now - effectiveStart) / 1000)) : 0;
                 const serverTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && timeout.timedOutSeat === seat && takeover === undefined);
-                const clientTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && isActing && takeover === undefined && timeout.turnStartedAt > 0 && elapsedSec >= thresholdSec);
+                const clientTimedOut = Boolean(timeout?.enabled && state.phase !== "ended" && isCurrentActor && takeover === undefined && timeout.turnStartedAt > 0 && elapsedSec >= thresholdSec);
                 const isTimedOut = serverTimedOut || clientTimedOut;
                 const remainingSec = Math.max(0, thresholdSec - elapsedSec);
                 const showTimer = Boolean(
-                    liveClock && state.phase !== "ended" && isActing && takeover === undefined && effectiveStart > 0,
+                    liveClock && state.phase !== "ended" && isCurrentActor && takeover === undefined && effectiveStart > 0,
                 );
                 const timerSoon = Boolean(timeout?.enabled && !isTimedOut && timeout.turnStartedAt > 0 && remainingSec <= 30);
                 const prevCumSec = cumulativeThinkSec.get(seat) ?? 0;
@@ -168,7 +221,7 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                             className={
                                 "pcard"
                                 + (seat === viewed ? " pcard-viewed" : "")
-                                + (isActing ? " pcard-active" : "")
+                                + (isCurrentActor ? " pcard-active" : "")
                                 + (isTimedOut ? " pcard-timeout" : "")
                                 + (p?.passed ? " pcard-passed" : "")
                             }
@@ -203,11 +256,11 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                                 {timerInfo.text}
                                             </span>
                                         )}
-                                        {status && <span className={isActing ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}
+                                        {status && <span className={isCurrentActor ? "pcard-status pcard-status-on" : "pcard-status"}>{status}</span>}
                                     </span>
                                 ) : (
                                     <Holdings
-                                        p={p} color={color} status={status} on={isActing}
+                                        p={p} color={color} status={status} on={isCurrentActor}
                                         timer={timerInfo}
                                         area={largestArea(state, seat)} base={nextIncome(state, p)} note={bonusTileNote(state, p)}
                                         bonus={roundBonus(state, seat)} lastRound={state.round >= LAST_ROUND} ships={nextIncomeShips(state, p)}

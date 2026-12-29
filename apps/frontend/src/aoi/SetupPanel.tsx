@@ -76,6 +76,28 @@ function SetupChoices({ state, actor, name, send, onOpenCustomSetup }: Props) {
         );
     }
 
+    if (d?.kind === "customBonusTiles") {
+        return (
+            <section className="setup" aria-label="自主设置剩余回合奖励板">
+                <p className="setup-title">
+                    {myDecision
+                        ? `所有玩家已完成轮抽，请自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`
+                        : `所有玩家已完成轮抽，等待房主（${name(d.seat)}）设置场上剩余的 ${d.count} 块回合奖励板块…`}
+                    <small className="setup-rules">
+                        完成后将开始放初始工坊。
+                    </small>
+                </p>
+                {myDecision && onOpenCustomSetup && (
+                    <p>
+                        <button type="button" className="btn btn-primary" onClick={onOpenCustomSetup}>
+                            打开剩余回合奖励板设置面板
+                        </button>
+                    </p>
+                )}
+            </section>
+        );
+    }
+
     // 船扩：船厂技能板块。这局翻开 5 块（5 人 6 块、全摆轮抽 10 块），
     // 选完轮抽 / 开局组合以后按行动顺序每人挑 1 块，挂在自己的船厂面板上
     if (d?.kind === "shipSkill") {

@@ -2106,6 +2106,8 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .cs-slot-art { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .cs-slot-art img { display: block; width: 100%; height: auto; max-height: 78px; object-fit: contain; border-radius: 5px; }
 .cs-slot-comp .cs-slot-art img { max-height: 62px; }
+.cs-bonus-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.cs-slot-bonus .cs-slot-art img { max-height: 120px; }
 .cs-slot-art small { font-size: 11px; color: var(--muted, #A8B9CE); text-align: center; line-height: 1.25; }
 .cs-slot-empty {
     display: flex; align-items: center; justify-content: center; min-height: 62px;
@@ -2119,6 +2121,7 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .cs-pool-innov { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }
 .cs-pool-comp { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
 .cs-pool-book { grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); }
+.cs-pool-bonus { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
 .cs-tile {
     position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px;
     padding: 6px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 8px;
@@ -2132,6 +2135,7 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .cs-tile.is-here { opacity: 1; border-color: var(--pick, #F0C674); background: rgba(240, 198, 116, .18); }
 .cs-tile img { display: block; width: 100%; height: auto; max-height: 68px; object-fit: contain; border-radius: 4px; }
 .cs-tile-comp img { max-height: 54px; }
+.cs-tile-bonus img { max-height: 112px; }
 .cs-badge {
     position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 99px;
     font-size: 10px; font-weight: 700; color: #0B1018; background: var(--pick, #F0C674);

@@ -47,6 +47,7 @@ export const RoomMeta = schema({
     turnStartedAt: t.float64().default(0),      // 当前等待人类玩家行动/决策开始的时间戳（ms，服务器时钟）；0 表示不计时
     turnTimedOut: t.boolean().default(false),   // 当前行动玩家是否已超过提醒时间
     timedOutSeat: t.int8().default(-1),         // 当前已超时的座位号；-1 表示无人超时
+    hotSourceCode: t.string().default(""),      // 从哪一局热局重放创建的房间（空字符串表示普通房间）
     spectators: t.map(SpectatorMeta),   // 旁观的人，key = sessionId
 });
 

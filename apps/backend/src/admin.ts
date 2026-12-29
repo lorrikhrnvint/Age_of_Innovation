@@ -71,6 +71,8 @@ export interface AdminGameSummary {
     abandonedAt: string | null;
     /** 弃局原因：manual（主动弃局）/ timeout（超时）；没弃是 null */
     abandonReason: AbandonReason | null;
+    /** 是否已收录到热局重放 */
+    curated?: boolean;
 }
 
 export interface AdminGameList {
@@ -218,6 +220,7 @@ function toSummary(
     outcome: GameOutcome,
     players: GamePlayer[] | undefined,
     name: (id: string) => string | null,
+    curated = false,
 ): AdminGameSummary {
     const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, excludedFactions, communityFactions, communityPalaces } = row.options;
     return {
@@ -231,6 +234,7 @@ function toSummary(
         outcome,
         abandonedAt: row.abandonedAt === null ? null : iso(row.abandonedAt),
         abandonReason: row.abandonReason,
+        ...(curated ? { curated: true } : {}),
     };
 }
 
@@ -249,12 +253,13 @@ async function buildList(): Promise<AdminGameList> {
         if (!activeCodes.has(code)) outcomes.delete(code);
     }
     const players = store.allGamePlayers();
+    const curatedSet = store.listHotGameCodes();
     const name = makeNameLookup(defaultAccounts);
     const games: AdminGameSummary[] = [];
     for (const row of rows) {
         const { outcome, replayed } = resolveOutcome(row);
         if (replayed) await yieldToOthers();
-        games.push(toSummary(row, outcome, players.get(row.code), name));
+        games.push(toSummary(row, outcome, players.get(row.code), name, curatedSet.has(row.code)));
     }
     games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return { games };
@@ -272,12 +277,13 @@ export async function listGamesByCodes(codes: readonly string[], accounts: Accou
     const rows = store.listGamesByCodes(codes);
     if (rows.length === 0) return [];
     const players = store.gamePlayersByCodes(rows.map((r) => r.code));
+    const curatedSet = store.listHotGameCodes();
     const name = makeNameLookup(accounts);
     const games: AdminGameSummary[] = [];
     for (const row of rows) {
         const { outcome, replayed } = resolveOutcome(row);
         if (replayed) await yieldToOthers();
-        games.push(toSummary(row, outcome, players.get(row.code), name));
+        games.push(toSummary(row, outcome, players.get(row.code), name, curatedSet.has(row.code)));
     }
     games.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return games;
@@ -289,7 +295,7 @@ export async function gameSummary(code: string, accounts: AccountStore = default
     if (row === null) return null;
     const { outcome } = resolveOutcome(row);
     const name = makeNameLookup(accounts);
-    return toSummary(row, outcome, store.gamePlayers(code), name);
+    return toSummary(row, outcome, store.gamePlayers(code), name, store.getHotGame(code) !== null);
 }
 
 /** 一局的存档（回放用）；没有是 null */

@@ -25,8 +25,8 @@ import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
-    applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
-    validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
+    applyCustomBonusTiles, applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    validateCustomBonusTiles, validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -138,6 +138,7 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
     if (d.kind !== choice.kind) return "bad-move";
     switch (choice.kind) {
         case "customSetup": return validateCustomSetup(state, seat, choice);
+        case "customBonusTiles": return validateCustomBonusTiles(state, seat, choice.bonusTiles);
         case "pickSet": return validatePickSet(state, seat, choice.set);
         case "draftPick": return validateDraftPick(state, seat, choice.item);
         case "shipSkill": return validateShipSkillPick(state, seat, choice.tile);
@@ -202,6 +203,10 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
 export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice): Applied {
     switch (choice.kind) {
         case "customSetup": return { state: applyCustomSetup(state, choice), events: [{ type: "customSetupApplied", seat }] };
+        case "customBonusTiles": return {
+            state: applyCustomBonusTiles(state, choice.bonusTiles),
+            events: [{ type: "customBonusTilesApplied", seat, bonusTiles: [...choice.bonusTiles] }],
+        };
         case "pickSet": return { state: applyPickSet(state, seat, choice.set), events: [] };
         case "draftPick": return { state: applyDraftPick(state, seat, choice.item), events: [] };
         case "shipSkill": {
