@@ -1,186 +1,396 @@
-// 能力文件：护宝人——收入阶段把收入里的金币、工具、书、学者锁进藏宝库，
-// 每锁进去 1 个，供应堆再补 1 个同样的一起锁进去（下一轮发收入之前全部取回，等于翻一倍）。
-//  - 藏宝库里的东西不能支付（它们不在手上的钱包里，只是在玩家身上的 ext 记着）。
-//  - 每轮开始、发收入之前先取回，取回的东西不是收入，不能又锁一次。
-//  - 学者一共只有 7 个（局面的不变量会查），所以学者锁进去算回到个人供应区、取回时原数返还，不翻倍。
+// @ts-check
+// 能力文件：护宝人——收入阶段可以把本轮收入里的金币、工具、书、学者锁进藏宝库；
+// 跳过行动之后取回，取回时藏宝库里的东西翻倍（书要同色，学者也翻倍）。
+//  - 只有本轮收入里拿到的那一份能锁：金币、工具按收入数目封顶，书按收入里"任选颜色"的那几本，
+//    学者按收入里的数目封顶（并且个人供应区里真有那么多）。
+//  - 锁进藏宝库的学者从个人供应区拿走：既不在手上、也不在供应堆（暂时用不了），记在玩家的 lockedScholars 上。
+//  - 第 6 大轮的收入阶段不问：那一轮打完就终局，藏宝库没有再取回的时机。
+/** @typedef {import("@aoi/engine/aoi").GameEvent} GameEvent */
+/** @typedef {import("@aoi/engine/aoi").GameState} GameState */
+/** @typedef {import("@aoi/engine/aoi").PlayerState} PlayerState */
+/** @typedef {import("@aoi/engine/aoi").Discipline} Discipline */
+/** @typedef {import("@aoi/engine/aoi").Seat} Seat */
+/** @typedef {import("@aoi/engine/aoi").Decision} Decision */
+/** @typedef {import("@aoi/engine/aoi").Json} Json */
+
+/** 藏宝库里有什么：{ coins, tools, scholars, books: { 学科颜色: 本数 } }（都是翻倍前的数） */
+const VAULT = "treasureVault";
+/** 收入阶段问"锁哪些"的专属决策 */
+const DECISION = "treasureVault";
+/** 第 6 大轮：打完就终局（引擎的 LAST_ROUND） */
+const LAST_ROUND = 6;
+
+/**
+ * @param {import("./kit.js").Kit} kit
+ * @returns {import("./kit.js").AbilityFile}
+ */
 export default function ability(kit) {
+    /** 书的四种颜色（引擎的学科键） */
+    const COLORS = /** @type {Discipline[]} */ (["banking", "law", "engineering", "medicine"]);
+    /** 书、金币工具学者在中文里怎么说 */
+    const BOOK_NAME = { banking: "经济学", law: "法律学", engineering: "工程学", medicine: "医学" };
+    const UNIT = { coins: "金币", tools: "工具", scholars: "学者" };
+
+    /** 空藏宝库 */
+    const emptyVault = () => ({ coins: 0, tools: 0, scholars: 0, books: /** @type {Record<string, number>} */ ({}) });
+    /** 这一串决定里已经挑了什么 */
+    const emptyPicked = () => ({
+        coins: 0, tools: 0, scholars: 0,
+        books: /** @type {Record<string, number>} */ ({}),
+        colored: /** @type {Record<string, number>} */ ({}),
+        grayUsed: 0,
+    });
+
+    /**
+     * 藏宝库里现在有什么
+     * @param {PlayerState} player
+     */
+    const vaultOf = (player) => {
+        const out = emptyVault();
+        const stored = kit.ext.get(player, VAULT);
+        if (stored === null || typeof stored !== "object" || Array.isArray(stored)) return out;
+        const s = /** @type {Record<string, unknown>} */ (stored);
+        out.coins = Math.max(0, Math.floor(Number(s.coins ?? 0) || 0));
+        out.tools = Math.max(0, Math.floor(Number(s.tools ?? 0) || 0));
+        out.scholars = Math.max(0, Math.floor(Number(s.scholars ?? 0) || 0));
+        const books = s.books;
+        if (books !== null && typeof books === "object" && !Array.isArray(books)) {
+            for (const color of COLORS) {
+                out.books[color] = Math.max(0, Math.floor(Number(/** @type {Record<string, unknown>} */ (books)[color] ?? 0) || 0));
+            }
+        }
+        return out;
+    };
+
+    /** 藏宝库里一共几样东西 */
+    const totalOf = (/** @type {ReturnType<typeof emptyVault>} */ vault) => COLORS.reduce((n, color) => n + (vault.books[color] ?? 0), vault.coins + vault.tools + vault.scholars);
+
+    /** 藏宝库写成一句话 */
+    const vaultText = (/** @type {ReturnType<typeof emptyVault>} */ vault) => {
+        const parts = [];
+        if (vault.coins > 0) parts.push(`${vault.coins} 金币`);
+        if (vault.tools > 0) parts.push(`${vault.tools} 工具`);
+        for (const color of COLORS) {
+            const n = vault.books[color] ?? 0;
+            if (n > 0) parts.push(`${n} 本${BOOK_NAME[color]}书`);
+        }
+        if (vault.scholars > 0) parts.push(`${vault.scholars} 学者`);
+        return parts.join("、");
+    };
+
+    /**
+     * 这一轮收入最多能锁多少：金币工具按收入数目；书只算收入里"任选颜色"的那几本（已定色的也算，颜色跟着走）；
+     * 学者按收入里的数目封顶，并且个人供应区里真有那么多
+     * @param {GameState} state
+     * @param {Seat} seat
+     */
+    const capsOf = (state, seat) => {
+        const p = state.players[seat];
+        const income = kit.engine.incomeOf(p, state.options, state.bridges, state.hexes);
+        /** @type {Record<string, number>} */
+        const books = {};
+        for (const [color, n] of Object.entries(income.books ?? {})) {
+            if (color === "gray") continue; // 任选颜色的那几本算在下面的 gray 里（待决策队列上）
+            books[color] = Math.max(0, Math.floor(Number(n) || 0));
+        }
+        // 收入里"任选颜色"的书：引擎排的选色决策个数就是收入里那几本（别的来源的书不算收入）
+        let gray = 0;
+        for (const d of state.pending) {
+            if (d.kind === "bookColor" && d.seat === seat && d.id === `income-${state.round}-${seat}`) gray += d.count;
+        }
+        return {
+            coins: Math.max(0, Math.floor(income.coins ?? 0)),
+            tools: Math.max(0, Math.floor(income.tools ?? 0)),
+            scholars: Math.min(Math.max(0, Math.floor(income.scholars ?? 0)), p.scholarsInSupply),
+            books,
+            gray,
+        };
+    };
+
+    /**
+     * 收入里有没有能锁的东西（发收入之前排决定时先看一眼）
+     * @param {GameState} state
+     * @param {Seat} seat
+     */
+    const anyIncome = (state, seat) => {
+        const p = state.players[seat];
+        const income = kit.engine.incomeOf(p, state.options, state.bridges, state.hexes);
+        const books = Object.values(income.books ?? {}).reduce((n, v) => n + Number(v ?? 0), 0);
+        return (income.coins ?? 0) + (income.tools ?? 0) + (income.scholars ?? 0) + books > 0;
+    };
+
+    /**
+     * 把"锁哪些"排成几步：金币 → 工具 → 学者 → 四种颜色的书。收入里没有的那几步不排
+     * @param {ReturnType<typeof capsOf>} caps
+     */
+    const stepsOf = (caps) => {
+        /** @type {{ kind: string; color?: Discipline }[]} */
+        const steps = [];
+        if (caps.coins > 0) steps.push({ kind: "coins" });
+        if (caps.tools > 0) steps.push({ kind: "tools" });
+        if (caps.scholars > 0) steps.push({ kind: "scholars" });
+        const anyBook = caps.gray > 0 || COLORS.some((color) => (caps.books[color] ?? 0) > 0);
+        if (anyBook) for (const color of COLORS) steps.push({ kind: "book", color });
+        return steps;
+    };
+
+    /**
+     * 这一步最多能锁几样
+     * @param {ReturnType<typeof capsOf>} caps
+     * @param {ReturnType<typeof emptyPicked>} picked
+     * @param {{ kind: string; color?: Discipline } | undefined} step
+     */
+    const capOf = (caps, picked, step) => {
+        if (step === undefined) return 0;
+        if (step.kind === "coins") return caps.coins;
+        if (step.kind === "tools") return caps.tools;
+        if (step.kind === "scholars") return caps.scholars;
+        const color = /** @type {Discipline} */ (step.color);
+        const grayLeft = Math.max(0, caps.gray - picked.grayUsed);
+        const colorLeft = Math.max(0, (caps.books[color] ?? 0) - (picked.colored[color] ?? 0));
+        return grayLeft + colorLeft;
+    };
+
+    /**
+     * 排下一步（排在队首：自己这一串问完，再问别人）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {{ at: number; picked: ReturnType<typeof emptyPicked> }} data
+     */
+    const queue = (state, seat, data) => ({
+        ...state,
+        pending: /** @type {Decision[]} */ ([{
+            id: `brick-${state.version}-r${state.round}-treasureVault-${seat}-${data.at}`,
+            seat, kind: "faction", key: DECISION, data: /** @type {any} */ (data),
+        }, ...state.pending]),
+    });
+
+    /**
+     * 收入里"任选颜色"的书少几本（那几本已经在藏宝库里定了颜色）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {number} n
+     */
+    const takeIncomeBooks = (state, seat, n) => {
+        if (n <= 0) return state;
+        const id = `income-${state.round}-${seat}`;
+        let take = n;
+        const pending = state.pending.flatMap((d) => {
+            if (take <= 0 || d.id !== id || d.kind !== "bookColor") return [d];
+            const used = Math.min(take, d.count);
+            take -= used;
+            const left = d.count - used;
+            return left > 0 ? [{ ...d, count: left }] : [];
+        });
+        return { ...state, pending };
+    };
+
+    /**
+     * 问完了：真的往藏宝库里放
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {ReturnType<typeof emptyPicked>} picked
+     */
+    const finish = (state, seat, picked) => {
+        const caps = capsOf(state, seat);
+        const p = state.players[seat];
+        const coins = Math.min(picked.coins, caps.coins, p.coins);
+        const tools = Math.min(picked.tools, caps.tools, p.tools);
+        const scholars = Math.min(picked.scholars, caps.scholars, p.scholarsInSupply);
+        /** @type {Record<string, number>} */
+        const books = {};
+        /** @type {Record<string, number>} */
+        const handBooks = {};
+        let grayUsed = 0;
+        for (const color of COLORS) {
+            const n = Math.max(0, Math.floor(Number(picked.books[color] ?? 0) || 0));
+            if (n === 0) continue;
+            // 已经定了色的那部分手上要真有；不够就有多少锁多少，差的那几本当作没锁
+            const colored = Math.min(Math.max(0, Math.floor(Number(picked.colored[color] ?? 0) || 0)), p.books[color]);
+            const gray = Math.max(0, n - colored);
+            const locked = colored + gray;
+            if (locked === 0) continue;
+            books[color] = locked;
+            handBooks[color] = colored;
+            grayUsed += gray;
+        }
+        grayUsed = Math.min(grayUsed, caps.gray);
+        const totalBooks = COLORS.reduce((n, color) => n + (books[color] ?? 0), 0);
+        if (coins + tools + scholars + totalBooks === 0) {
+            return { state, events: /** @type {GameEvent[]} */ ([{ type: "faction", seat, text: "护宝人：这次不锁进藏宝库" }]) };
+        }
+        const players = state.players.map((q) => {
+            if (q.seat !== seat) return q;
+            const left = { ...q.books };
+            for (const color of COLORS) {
+                const n = handBooks[color] ?? 0;
+                if (n > 0) left[color] = left[color] - n;
+            }
+            return {
+                ...q,
+                coins: q.coins - coins,
+                tools: q.tools - tools,
+                books: left,
+                scholarsInSupply: q.scholarsInSupply - scholars,
+                lockedScholars: (q.lockedScholars ?? 0) + scholars,
+            };
+        });
+        const vault = vaultOf(p);
+        const after = {
+            coins: vault.coins + coins,
+            tools: vault.tools + tools,
+            scholars: vault.scholars + scholars,
+            books: { ...vault.books },
+        };
+        for (const color of COLORS) after.books[color] = (after.books[color] ?? 0) + (books[color] ?? 0);
+        let next = { ...state, players };
+        next = kit.ext.set(next, seat, VAULT, after);
+        next = takeIncomeBooks(next, seat, grayUsed);
+        /** @type {GameEvent[]} */
+        const events = [];
+        /** @type {Record<string, unknown>} */
+        const delta = {};
+        if (coins > 0) delta.coins = -coins;
+        if (tools > 0) delta.tools = -tools;
+        /** @type {Record<string, number>} */
+        const lostBooks = {};
+        for (const color of COLORS) if ((books[color] ?? 0) > 0) lostBooks[color] = -(books[color] ?? 0);
+        if (Object.keys(lostBooks).length > 0) delta.books = lostBooks;
+        if (Object.keys(delta).length > 0) events.push({ type: "resources", seat, delta: /** @type {any} */ (delta), reason: "faction" });
+        events.push({ type: "faction", seat, text: `护宝人：把 ${vaultText(after)} 锁进藏宝库（跳过行动后翻倍取回）` });
+        return { state: next, events };
+    };
+
+    /**
+     * 跳过行动之后取回：藏宝库里的东西翻倍。
+     * 金币、工具、书按 2 倍给（书还是原来的颜色）；学者：锁着的那几个回到手上、能用了，
+     * 再按同样数目从个人供应区补一份，供应区不够就有多少补多少
+     * @param {GameState} state
+     * @param {Seat} seat
+     */
+    const release = (state, seat) => {
+        const p = state.players[seat];
+        const vault = vaultOf(p);
+        if (totalOf(vault) === 0) return { state, events: /** @type {GameEvent[]} */ ([]) };
+        const coins = vault.coins * 2;
+        const tools = vault.tools * 2;
+        /** @type {Record<string, number>} */
+        const books = {};
+        for (const color of COLORS) if ((vault.books[color] ?? 0) > 0) books[color] = (vault.books[color] ?? 0) * 2;
+        const locked = vault.scholars;
+        const extra = Math.min(locked, p.scholarsInSupply);
+        const players = state.players.map((q) => {
+            if (q.seat !== seat) return q;
+            const booksNow = { ...q.books };
+            for (const color of COLORS) {
+                const n = books[color] ?? 0;
+                if (n > 0) booksNow[color] = booksNow[color] + n;
+            }
+            return {
+                ...q,
+                coins: q.coins + coins,
+                tools: q.tools + tools,
+                books: booksNow,
+                scholars: q.scholars + locked + extra,
+                scholarsInSupply: q.scholarsInSupply - extra,
+                lockedScholars: Math.max(0, (q.lockedScholars ?? 0) - locked),
+            };
+        });
+        const next = kit.ext.set({ ...state, players }, seat, VAULT, emptyVault());
+        /** @type {GameEvent[]} */
+        const events = [{ type: "resources", seat, delta: { coins, tools, books: /** @type {any} */ (books) }, reason: "faction" }];
+        const scholarText = locked === 0 ? "" : (extra === locked
+            ? `；学者 ${locked} 个回来，另从供应区补 ${extra} 个`
+            : `；学者 ${locked} 个回来，供应区不够，另补到 ${extra} 个`);
+        events.push({ type: "faction", seat, text: `护宝人：跳过行动后取回藏宝库 ${vaultText(vault)} ×2（${coins} 金币、${tools} 工具）${scholarText}` });
+        return { state: next, events };
+    };
+
     return {
         key: "treasureVault",
-        label: "收入时：把收入里的金币、工具、书放进藏宝库（锁 1 个，供应堆再补 1 个一起锁进去；下一轮发收入之前全部取回）",
+        label: "收入时：把本轮收入里的金币、工具、书、学者锁进藏宝库（学者的供应区随之减少）；跳过行动之后取回，取回时翻倍（书要同色，学者也翻倍）",
         from: "护宝人（DIY）",
         category: "income",
         params: [],
         brick() {
-            /** 藏宝库里有什么，记在玩家身上的 ext 里 */
-            const VAULT = "treasureVault";
-            const DECISION = "treasureVault";
-            /** 能锁的四样，问的顺序 */
-            const KINDS = ["coins", "tools", "books", "scholars"];
-            const UNIT = { coins: "金币", tools: "工具", books: "书", scholars: "学者" };
-
-            const zero = () => ({ coins: 0, tools: 0, books: 0, scholars: 0 });
-
-            /** 藏宝库里现在有多少（没有就是空的） */
-            const vaultOf = (player) => {
-                const stored = kit.ext.get(player, VAULT);
-                const out = zero();
-                if (stored !== null && typeof stored === "object") {
-                    for (const kind of KINDS) out[kind] = Math.max(0, Math.floor(Number(stored[kind] ?? 0) || 0));
-                }
-                return out;
-            };
-            const totalOf = (v) => KINDS.reduce((n, kind) => n + v[kind], 0);
-            const vaultText = (v) => KINDS.filter((kind) => v[kind] > 0).map((kind) => `${v[kind]} ${UNIT[kind]}`).join("、");
-
-            /** 这一轮收入里能锁进藏宝库的有多少（书只算"任选颜色"的那一份：别的颜色已经定下来了，不算） */
-            const incomeOf = (state, seat) => {
-                const p = state.players[seat];
-                const income = kit.engine.incomeOf(p, state.options, state.bridges, state.hexes);
-                const books = income.books === undefined ? 0 : (income.books.gray ?? 0);
-                return {
-                    coins: Math.max(0, Math.floor(income.coins ?? 0)),
-                    tools: Math.max(0, Math.floor(income.tools ?? 0)),
-                    books: Math.max(0, Math.floor(books)),
-                    scholars: Math.max(0, Math.floor(income.scholars ?? 0)),
-                };
-            };
-
-            /** 排下一步的专属决策（排在队首：自己这一串问完，再问别人） */
-            const queue = (state, seat, data) => ({
-                ...state,
-                pending: [{
-                    id: `brick-${state.version}-r${state.round}-treasureVault-${seat}-${data.at}`,
-                    seat, kind: "faction", key: DECISION, data,
-                }, ...state.pending],
-            });
-
-            /** 锁进去的书是"任选颜色"的：把收入里那份选颜色的决策少排几本 */
-            const takeIncomeBooks = (state, seat, n) => {
-                if (n <= 0) return state;
-                const id = `income-${state.round}-${seat}`;
-                let take = n;
-                const pending = state.pending.flatMap((d) => {
-                    if (take <= 0 || d.id !== id || d.kind !== "bookColor") return [d];
-                    const used = Math.min(take, d.count);
-                    take -= used;
-                    const left = d.count - used;
-                    return left > 0 ? [{ ...d, count: left }] : [];
-                });
-                return { ...state, pending };
-            };
-
-            /** 问完了：真的往藏宝库里放 */
-            const finish = (state, seat, picked) => {
-                const p = state.players[seat];
-                const vault = vaultOf(p);
-                // 手上真有那么多才锁得进去
-                const coins = Math.min(picked.coins, p.coins);
-                const tools = Math.min(picked.tools, p.tools);
-                const scholars = Math.min(picked.scholars, p.scholars);
-                const books = Math.max(0, picked.books);
-                const put = { coins: coins * 2, tools: tools * 2, books: books * 2, scholars };
-                if (totalOf(put) === 0) return { state, events: [{ type: "faction", seat, text: "护宝人：这次收入不锁进藏宝库" }] };
-                // 手上的少了；学者回到个人供应区（锁起来的学者算在那儿，局面上的学者总数不变）
-                let next = {
-                    ...state,
-                    players: state.players.map((q) => (q.seat === seat ? {
-                        ...q,
-                        coins: q.coins - coins,
-                        tools: q.tools - tools,
-                        scholars: q.scholars - scholars,
-                        scholarsInSupply: q.scholarsInSupply + scholars,
-                    } : q)),
-                };
-                const after = {
-                    coins: vault.coins + put.coins,
-                    tools: vault.tools + put.tools,
-                    books: vault.books + put.books,
-                    scholars: vault.scholars + put.scholars,
-                };
-                next = kit.ext.set(next, seat, VAULT, after);
-                next = takeIncomeBooks(next, seat, books);
-                const delta = {};
-                if (coins > 0) delta.coins = -coins;
-                if (tools > 0) delta.tools = -tools;
-                if (scholars > 0) delta.scholars = -scholars;
-                const events = [];
-                if (Object.keys(delta).length > 0) events.push({ type: "resources", seat, delta, reason: "faction" });
-                events.push({ type: "faction", seat, text: `护宝人：藏宝库里现在有 ${vaultText(after)}（下一轮发收入之前全部取回）` });
-                return { state: next, events };
-            };
-
             return {
                 lines: [
-                    "每轮收入时：收入里的金币、工具、书、学者，你可以把任意数量锁进藏宝库；每锁 1 个，供应堆再拿 1 个同样的一起锁进去（下一轮收入之前取回时就是 2 倍）。",
-                    "藏宝库里的东西不能用来支付。",
-                    "每轮开始、发收入之前，藏宝库里的东西全部取回手上；这样取回的东西不是收入，不能再锁进去。",
-                    "学者一共只有 7 个：锁进藏宝库算回到个人供应区，取回时是原来的数目，不翻倍。",
+                    "收入阶段：本轮收入里的金币、工具、书、学者，你可以把任意数量锁进藏宝库（不是收入里拿到的不能锁）。",
+                    "锁进藏宝库的学者从个人供应区拿走：这段时间用不了，也不在供应堆里。",
+                    "藏宝库里的东西不能支付，玩家卡片上按翻倍前的数量显示。",
+                    "你执行跳过行动之后取回：藏宝库里记的东西翻倍给你（书还是原来的颜色）。",
+                    "学者也翻倍：锁着的那几个回来、能用了，再按同样数目从供应区补一份；供应区不够就有多少补多少。",
+                    "第 6 大轮的收入阶段不再问（那一轮打完就终局）。",
                 ],
                 roundStart(state, seat) {
-                    const start = state.players[seat];
-                    const vault = vaultOf(start);
-                    let next = state;
-                    const events = [];
-                    // 1. 先取回：收入阶段之前，藏宝库里的东西全部拿回手上
-                    if (totalOf(vault) > 0) {
-                        // 学者当初放回了个人供应区：供应区不够就有几个拿几个，剩下的留在藏宝库
-                        const scholars = Math.min(vault.scholars, start.scholarsInSupply);
-                        const gain = {};
-                        if (vault.coins > 0) gain.coins = vault.coins;
-                        if (vault.tools > 0) gain.tools = vault.tools;
-                        if (vault.books > 0) gain.books = vault.books;
-                        if (scholars > 0) gain.scholars = scholars;
-                        if (Object.keys(gain).length > 0) {
-                            const given = kit.give(next, seat, gain, `brick-${state.version}-r${state.round}-treasureVaultOut-${seat}`);
-                            next = given.state;
-                            events.push(...given.events);
-                        }
-                        next = kit.ext.set(next, seat, VAULT, { coins: 0, tools: 0, books: 0, scholars: vault.scholars - scholars });
-                        events.push({ type: "faction", seat, text: `护宝人：从藏宝库取回 ${vaultText(gain)}` });
-                    }
-                    // 2. 问这一轮收入里锁多少（收入还没发，但算得出来；发完收入才回应）
-                    const max = incomeOf(next, seat);
-                    if (totalOf(max) === 0) return { state: next, events };
-                    const steps = KINDS.filter((kind) => max[kind] > 0);
-                    return { state: queue(next, seat, { steps, at: 0, max, picked: zero() }), events };
+                    if (state.round === LAST_ROUND) return { state, events: [] };
+                    if (!anyIncome(state, seat)) return { state, events: [] };
+                    return { state: queue(state, seat, { at: 0, picked: emptyPicked() }), events: [] };
+                },
+                afterMove(state, seat, step) {
+                    // 自己跳过行动的那一刻：藏宝库收货
+                    const passed = step.events.some((e) => e.type === "passed" && e.seat === seat);
+                    if (!passed) return { state, events: [] };
+                    return release(state, seat);
                 },
                 decisions: {
                     [DECISION]: {
-                        title: "技能：把收入里的哪些锁进藏宝库（锁 1 个，供应堆再补 1 个）",
+                        title: "技能：把收入里的哪些锁进藏宝库（跳过行动后翻倍取回）",
                         choices(state, seat, decision) {
-                            const data = decision.data ?? {};
-                            const steps = data.steps ?? [];
+                            const data = /** @type {{ at?: number; picked?: ReturnType<typeof emptyPicked> }} */ (decision.data ?? {});
+                            const caps = capsOf(state, seat);
+                            const steps = stepsOf(caps);
                             const at = Number(data.at ?? 0);
-                            const kind = steps[at];
-                            if (kind === undefined) return [{ value: { stop: true }, label: "不放" }];
-                            const max = Number(data.max?.[kind] ?? 0);
-                            const list = [];
-                            for (let n = 0; n <= max; n += 1) {
-                                list.push({ value: { count: n }, label: n === 0 ? `不放${UNIT[kind]}` : `${n} ${UNIT[kind]}` });
+                            const picked = { ...emptyPicked(), ...(data.picked ?? {}) };
+                            const step = steps[at];
+                            const cap = capOf(caps, picked, step);
+                            const list = /** @type {{ value: Json; label: string }[]} */ ([]);
+                            const what = step === undefined ? ""
+                                : step.kind === "book" ? `${BOOK_NAME[/** @type {Discipline} */ (step.color)]}书` : UNIT[/** @type {"coins"|"tools"|"scholars"} */ (step.kind)];
+                            for (let n = 0; n <= cap; n += 1) {
+                                list.push({ value: { count: n }, label: n === 0 ? `不放${what}` : `${n} ${what}` });
                             }
                             if (at < steps.length - 1) list.push({ value: { stop: true }, label: "剩下的都不放" });
                             return list;
                         },
                         apply(state, seat, decision, value) {
-                            const data = decision.data ?? {};
-                            const steps = data.steps ?? [];
+                            const data = /** @type {{ at?: number; picked?: ReturnType<typeof emptyPicked> }} */ (decision.data ?? {});
+                            const caps = capsOf(state, seat);
+                            const steps = stepsOf(caps);
                             const at = Number(data.at ?? 0);
-                            const kind = steps[at];
-                            const picked = { ...zero(), ...(data.picked ?? {}) };
+                            const picked = { ...emptyPicked(), ...(data.picked ?? {}) };
+                            picked.books = { ...picked.books };
+                            picked.colored = { ...picked.colored };
                             if (value === null || value === undefined) throw new Error("要挑一个选项");
-                            if (value.stop === true || kind === undefined) return finish(state, seat, picked);
-                            const max = Number(data.max?.[kind] ?? 0);
-                            const count = Number(value.count);
-                            if (!Number.isInteger(count) || count < 0 || count > max) throw new Error(`${UNIT[kind]}只能锁 0~${max} 个`);
-                            picked[kind] = count;
+                            const asked = /** @type {{ stop?: boolean; count?: unknown }} */ (value);
+                            const step = steps[at];
+                            if (asked.stop === true || step === undefined) return finish(state, seat, picked);
+                            const cap = capOf(caps, picked, step);
+                            const count = Number(asked.count);
+                            if (!Number.isInteger(count) || count < 0 || count > cap) throw new Error(`这一步最多锁 ${cap} 个`);
+                            if (step.kind === "book") {
+                                const color = /** @type {Discipline} */ (step.color);
+                                const grayLeft = Math.max(0, caps.gray - picked.grayUsed);
+                                const grayTake = Math.min(count, grayLeft);
+                                picked.books[color] = (picked.books[color] ?? 0) + count;
+                                picked.grayUsed += grayTake;
+                                picked.colored[color] = (picked.colored[color] ?? 0) + (count - grayTake);
+                            } else if (step.kind === "coins") {
+                                picked.coins = count;
+                            } else if (step.kind === "tools") {
+                                picked.tools = count;
+                            } else {
+                                picked.scholars = count;
+                            }
                             if (at + 1 >= steps.length) return finish(state, seat, picked);
-                            return { state: queue(state, seat, { steps, at: at + 1, max: data.max, picked }), events: [] };
+                            return { state: queue(state, seat, { at: at + 1, picked }), events: [] };
                         },
                     },
                 },
                 status(player) {
                     const vault = vaultOf(player);
-                    return totalOf(vault) > 0 ? [{ label: "藏宝库（下一轮取回）", value: vaultText(vault) }] : [];
+                    if (totalOf(vault) === 0) return [];
+                    return [{ label: "藏宝库（跳过行动后翻倍取回）", value: vaultText(vault) }];
                 },
             };
         },

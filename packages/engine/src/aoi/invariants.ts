@@ -43,14 +43,14 @@ export function invariantErrors(state: GameState): string[] {
             const onStash = p.stashed?.[b] ?? 0;
             check(p.buildingsLeft[b] + onMap + onStash === BUILDINGS_TOTAL[b], `${who} 的${b}数不对`);
         }
-        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 + 间隔格上的（占卜师）+ 永久附楼上 = 7
+        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 + 间隔格上的（占卜师）+ 永久附楼上 + 藏在藏宝库里的（护宝人）= 7
         const onBoard = DISCIPLINES.reduce((n, d) => n + state.board.scholarSpaces[d].filter((s) => s === p.seat).length, 0);
         const onChrono = Object.values(state.hexes).filter((h) => h.chrono === p.seat).length;
         const onSeer = Object.values(state.hexes).filter((h) => h.seer === p.seat).length;
         const onScholarAnnex = Object.values(state.hexes)
             .flatMap((h) => structuresOn(h))
             .filter((s) => s.owner === p.seat && s.scholarAnnex === true).length;
-        check(p.scholars + p.scholarsInSupply + onBoard + onChrono + onSeer + onScholarAnnex === SCHOLARS_TOTAL, `${who} 的学者数不对`);
+        check(p.scholars + p.scholarsInSupply + (p.lockedScholars ?? 0) + onBoard + onChrono + onSeer + onScholarAnnex === SCHOLARS_TOTAL, `${who} 的学者数不对`);
         // 桥：手上 + 地图上的木桥 = 3（白桥不占名额）
         const bridges = state.bridges.filter((b) => b.owner === p.seat && b.neutral !== true).length;
         check(p.bridges + bridges === BRIDGES_TOTAL, `${who} 的桥数不对`);
