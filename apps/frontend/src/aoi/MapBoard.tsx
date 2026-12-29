@@ -1,4 +1,4 @@
-import { dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
+import { allLockedHexes, dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
 import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME } from "./labels.ts";
@@ -276,11 +276,31 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })}
             </g>
 
+            {/* 第 6.25 层：被派系领域能力（如无量空处）封锁的格子 */}
+            {(() => {
+                const locked = allLockedHexes(state);
+                if (locked.size === 0) return null;
+                return (
+                    <g aria-hidden className="locked-hexes">
+                        {land.filter((h) => locked.has(h.id)).map((h) => {
+                            const c = hexCenter(h.row, h.col);
+                            return (
+                                <g key={`locked-${h.id}`}>
+                                    <polygon points={hexPoints(c.x, c.y, HEX_R - 2.5)} />
+                                    <text x={c.x} y={c.y + HEX_R * 0.56}>封</text>
+                                </g>
+                            );
+                        })}
+                    </g>
+                );
+            })()}
+
             {/* 第 6.2b 层：时间旅行标记（拆城与重建扩展 35）。和上面那个板块用同一张圆片，只是没有学者，边上写谁放的 */}
             <g aria-hidden className="travel-tokens">
                 {land.map((h) => {
-                    const seat = state.hexes[h.id]?.travel;
-                    if (seat === undefined) return null;
+                    const hexState = state.hexes[h.id];
+                    const seat = hexState?.travel;
+                    if (seat === undefined || hexState?.structure !== null) return null;
                     const c = hexCenter(h.row, h.col);
                     const r = HEX_R * 0.5;
                     const url = assetUrl("token", "timeTravel");

@@ -11,7 +11,7 @@
  *
  * 补放在 applyMove 里统一做（syncDocks），不用每条建造路径各自记账。
  */
-import type { Decision, DecisionChoice, GameEvent, GameState, HexId, PlayerState, RuleError, Seat } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type DecisionChoice, type GameEvent, type GameState, type HexId, type PlayerState, type RuleError, type Seat } from "./types.js";
 import { SHIPS_TOTAL } from "./constants.js";
 import { geometryOf } from "./reach.js";
 import { around, isCoastal } from "./ships.js";
@@ -97,20 +97,36 @@ export function validateDock(state: GameState, seat: Seat, hex: HexId): RuleErro
 export function applyDock(state: GameState, seat: Seat, hex: HexId): Applied {
     const placed = placeDock(state, seat, hex);
     const d = state.pending[0];
-    // 船扩创新板块 25 贸易船队：码头放好后，接着让那 2 艘新帆船下水
-    if (d.kind !== "dock" || d.thenShips === undefined) return placed;
+    const v87 = (state.contractVersion ?? CONTRACT_VERSION) >= 87;
+    const allRivers = dockRiverHexes(placed.state, seat);
+    // 87 版起：放好新码头后，顺手刷新队列里该玩家已有的 shipPlace 选项，使新码头与所有旧码头旁的河格均可选
+    let nextPending = v87 && allRivers.length > 0
+        ? placed.state.pending.map((x) => (x.seat === seat && x.kind === "shipPlace" ? { ...x, options: allRivers } : x))
+        : placed.state.pending;
+    // 船扩创新板块 25 贸易船队 / 首次放码头时的箱子码头船：码头放好后，接着让新帆船下水
+    if (d.kind !== "dock" || d.thenShips === undefined) {
+        return nextPending === placed.state.pending
+            ? placed
+            : { state: { ...placed.state, pending: nextPending }, events: placed.events };
+    }
     const geo = geometryOf(placed.state);
-    const rivers = around(geo, hex).filter((n) => geo.byId[n]?.river === true);
-    if (rivers.length === 0) return placed;
+    // 87 版起：新船可摆放在任意一个码头旁边的河流格（不再局限于刚放下的这个码头）
+    const rivers = v87 ? allRivers : around(geo, hex).filter((n) => geo.byId[n]?.river === true);
+    if (rivers.length === 0) {
+        return nextPending === placed.state.pending
+            ? placed
+            : { state: { ...placed.state, pending: nextPending }, events: placed.events };
+    }
     const p = placed.state.players[seat];
-    const queued = placed.state.pending.filter((x) => x.seat === seat && x.kind === "shipPlace").length;
+    const queued = nextPending.filter((x) => x.seat === seat && x.kind === "shipPlace").length;
     const slots = Math.max(SHIPS_TOTAL, p.shipSlots ?? SHIPS_TOTAL);
     const free = Math.max(0, slots - Object.keys(p.shipPos ?? {}).length - queued);
     const ships = Math.min(d.thenShips, Math.max(0, (p.ships ?? 0) - queued), free);
     const decisions: Decision[] = Array.from({ length: ships }, (_, i): Decision => ({
         id: `${d.id}-ship-${i}`, seat, kind: "shipPlace", options: rivers,
     }));
-    return { state: { ...placed.state, pending: [...decisions, ...placed.state.pending] }, events: placed.events };
+    nextPending = [...decisions, ...nextPending];
+    return { state: { ...placed.state, pending: nextPending }, events: placed.events };
 }
 
 /** 把码头记到这个人身上（不动决策队列）：追加到 docks，第一个同时写进 dock（老字段） */
@@ -141,9 +157,13 @@ function placeDock(state: GameState, seat: Seat, hex: HexId): Applied {
  */
 export function syncDocks(state: GameState): Applied {
     if (state.phase === "setup") return { state, events: [] };
+    const v84 = (state.contractVersion ?? CONTRACT_VERSION) >= 84;
     let next = state;
     const events: GameEvent[] = [];
     for (const original of state.players) {
+        // 84 版起：队列里还有这位玩家的放码头决策（如开局 setup-dock-seat）没回答时，不抢先自动补放，
+        // 否则开局有 2 座临河建筑的玩家会被自动压 1 个、自己选完再压第 2 个，变成开局放了 2 个码头标记
+        if (v84 && next.pending.some((d) => d.seat === original.seat && d.kind === "dock")) continue;
         let pending = next.players[original.seat].pendingDocks ?? 0;
         const p = next.players[original.seat];
         const liveDock = new Set(dockHexes(next, p));

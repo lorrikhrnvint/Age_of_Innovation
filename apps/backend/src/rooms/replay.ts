@@ -18,11 +18,17 @@ export function replay(saved: SavedGame): { state: GameState; steps: LoggedStep[
     registerCustomFactions(saved.options.customFactions);
     let state = createGame(saved.options, saved.seed, saved.contractVersion);
     const steps: LoggedStep[] = [];
-    saved.moves.forEach(({ seat, move, at }, i) => {
+    saved.moves.forEach(({ seat, move, at, auto, takeover, aiPlay }, i) => {
         const error = validateMove(state, seat, move);
         if (error !== null) throw new Error(`存档 ${saved.code} 第 ${i + 1} 步重放失败：${error}`);
         const { state: next, events } = applyMove(state, seat, move);
-        steps.push({ seat, move, events, ...(at ? { at } : {}) });
+        steps.push({
+            seat, move, events,
+            ...(at ? { at } : {}),
+            ...(auto ? { auto: true as const } : {}),
+            ...(takeover ? { takeover: true as const } : {}),
+            ...(aiPlay ? { aiPlay: true as const } : {}),
+        });
         state = next;
     });
     return { state, steps };

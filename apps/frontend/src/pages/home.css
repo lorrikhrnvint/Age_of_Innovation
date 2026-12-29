@@ -116,12 +116,15 @@
 .home-other-wide { grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 10px; }
 .home-console .ui-notice { margin: 0 0 16px; }
 
-/* ---------- 标题下面的测试群：白底二维码（扫码要留白边），右边群名、群号 ---------- */
+/* ---------- 标题下面的交流群：QQ 群 & 微信群白底二维码（扫码要留白边），右边群号与说明 ---------- */
 .home-qq {
-    display: flex; align-items: center; gap: 16px; margin-top: 28px; padding-top: 22px; max-width: 560px;
+    display: flex; align-items: center; gap: 16px; margin-top: 28px; padding-top: 22px; max-width: 600px;
     border-top: 1px solid rgba(184, 135, 90, .35);
 }
-.home-qq img { flex: none; width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #FFFFFF; }
+.home-qq-qrs { display: flex; align-items: flex-start; gap: 10px; flex: none; }
+.home-qr-card { margin: 0; display: grid; gap: 5px; justify-items: center; }
+.home-qr-card img { flex: none; width: 96px; height: 96px; padding: 4px; border-radius: 8px; background: #FFFFFF; object-fit: contain; }
+.home-qr-card figcaption { font-size: 11.5px; line-height: 1.2; color: var(--text-2); }
 .home-qq-info { min-width: 0; display: grid; gap: 6px; }
 .home-qq-title { font-size: 15px; font-weight: 600; color: var(--paper); }
 .home-qq-number { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; color: var(--text-2); }
@@ -133,19 +136,26 @@
 
 .home-github {
     display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
-    margin-top: 14px; max-width: 560px; font-size: 13px; color: var(--text-2);
+    margin-top: 18px; padding: 14px 0; max-width: 560px; font-size: 13px; color: var(--text-2);
+    border-top: 1px solid rgba(184, 135, 90, .35);
+    border-bottom: 1px solid rgba(184, 135, 90, .35);
 }
 .home-github span { font-weight: 600; color: var(--paper); }
 .home-github a { color: var(--accent); text-decoration: none; word-break: break-all; }
 .home-github a:hover { text-decoration: underline; }
-
-/* ---------- 下面：左边最近一天的更新，右边回到房间 ---------- */
-.home-lower {
-    display: grid; grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "updates recent";
-    gap: 36px 56px; align-items: start;
-    padding: 40px var(--gutter) 72px;
+.home-updates-entry {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 14px; max-width: 560px;
 }
-.home-lower-single { grid-template-columns: minmax(0, 1fr); grid-template-areas: "updates"; }
+
+/* ---------- 下面：等待中的对局、我的对局、正在进行中的对局三列并列 ---------- */
+.home-lower {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: "waiting mine live";
+    gap: 28px 32px; align-items: start;
+    padding: 40px max(clamp(18px, 3vw, 40px), calc((100vw - 1440px) / 2)) 72px;
+}
 
 /* ---------- 最底下：备案号（管局要求挂在首页底部、链接到工信部网站） ---------- */
 .home-filing {
@@ -154,23 +164,82 @@
 }
 .home-filing a { color: inherit; text-decoration: none; }
 .home-filing a:hover { color: var(--text-2); text-decoration: underline; }
-/* 右边那一栏：回到房间、正在进行的对局（M8-4）上下排 */
-.home-side { grid-area: recent; display: grid; gap: 36px; min-width: 0; }
-.home-updates { grid-area: updates; }
-.home-heading { margin-bottom: 14px; font: 700 20px/1.3 var(--display); color: var(--paper); }
-.home-heading time { margin-left: 12px; font: 600 13px var(--sans); color: var(--text-3); font-variant-numeric: tabular-nums; }
-
-.home-update-list { list-style: none; display: grid; gap: 12px; max-width: 64ch; padding-top: 16px; border-top: 1px solid var(--line); }
-.home-update {
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-    width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left;
-    font: 13.5px/1.65 var(--sans); color: var(--text-2);
+.home-mine { grid-area: mine; min-width: 0; }
+.home-waiting { grid-area: waiting; min-width: 0; }
+.home-live { grid-area: live; min-width: 0; }
+.home-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 14px; font: 700 20px/1.3 var(--display); color: var(--paper); }
+.home-heading-count {
+    padding: 1px 8px; border-radius: 999px; font: 600 12px/1.4 var(--sans);
+    color: var(--accent); background: rgba(92, 200, 240, .14);
 }
-.home-update.open { display: block; }
-.home-update:hover { color: var(--text); }
-.home-update b { font-weight: 600; color: var(--text); }
-.home-more { margin-top: 12px; padding: 0; border: 0; background: none; cursor: pointer; font: 12.5px var(--sans); color: var(--accent); }
-.home-more:hover { text-decoration: underline; }
+.home-heading-sub { font: 500 12px/1.4 var(--sans); color: var(--text-3); }
+.home-waiting-empty {
+    padding: 18px 0; border-top: 1px solid var(--line);
+    font-size: 13.5px; color: var(--text-2);
+}
+.home-waiting-row { align-items: flex-start !important; gap: 14px !important; padding: 14px 0 !important; }
+.home-waiting-main { flex: 1 1 0; min-width: 0; display: grid; gap: 6px; }
+.home-waiting-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.home-waiting-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; overflow: visible !important; white-space: normal !important; }
+.home-role-badge {
+    padding: 1px 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap;
+}
+.home-role-badge.is-host { color: #FFE394; background: rgba(245, 196, 81, .16); border: 1px solid rgba(245, 196, 81, .42); }
+.home-role-badge.is-joined { color: #8DD7F7; background: rgba(92, 200, 240, .14); border: 1px solid rgba(92, 200, 240, .4); }
+.home-role-badge.is-playing { color: #8FD9A8; background: rgba(74, 222, 128, .12); border: 1px solid rgba(74, 222, 128, .35); }
+.home-waiting-seats {
+    padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    color: #8FD9A8; background: rgba(74, 222, 128, .12); border: 1px solid rgba(74, 222, 128, .35);
+    white-space: nowrap;
+}
+.home-waiting-seats.is-full { color: var(--text-2); background: rgba(255, 255, 255, .06); border-color: var(--line-strong); }
+.home-waiting-mode { font-size: 12.5px; color: var(--text-2); white-space: normal !important; overflow: visible !important; text-overflow: clip !important; line-height: 1.5; }
+.home-waiting-players {
+    margin: 0; font-size: 13px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.home-live-players {
+    white-space: normal;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.home-waiting-countdown {
+    margin: 0; font-size: 12px; color: #FFE394; font-variant-numeric: tabular-nums;
+}
+/* 等待中房间：已入座玩家 + 缺人虚线加号空位 */
+.home-seat-slots {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+}
+.home-seat-pill {
+    display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+    font-size: 12.5px; font-weight: 600; color: var(--text);
+    background: rgba(255, 255, 255, .07); border: 1px solid var(--line-strong);
+    white-space: nowrap;
+}
+.home-seat-pill.is-bot { opacity: .7; font-weight: 500; }
+.home-seat-empty {
+    display: inline-grid; place-items: center;
+    width: 24px; height: 24px; padding: 0; border-radius: 50%;
+    border: 1.5px dashed var(--line-strong); background: transparent;
+    color: var(--text-3); font: 600 14px/1 var(--sans); flex: none;
+}
+.home-seat-empty.is-clickable {
+    cursor: pointer; transition: border-color .15s, color .15s, background .15s;
+}
+.home-seat-empty.is-clickable:hover:not(:disabled) {
+    border-color: var(--accent); color: var(--accent); background: rgba(92, 200, 240, .12);
+}
+.home-seat-empty.is-clickable:disabled { opacity: .45; cursor: not-allowed; }
+/* 首页我的对局分页条 */
+.home-pager {
+    display: flex; align-items: center; justify-content: center; gap: 12px;
+    padding-top: 12px; border-top: 1px solid var(--line);
+}
+.home-pager-info { font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.home-waiting-tags .waitroom-tag { white-space: nowrap; }
+.home-waiting-row > .ui-btn, .home-row-actions { margin-top: 2px; flex: none; }
+.home-row-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.home-btn-danger { color: #FFE9E4; border-color: var(--danger); background: rgba(150, 40, 30, .72); }
+.home-btn-danger:hover:not(:disabled) { background: rgba(178, 48, 36, .85); border-color: #F07A6A; }
 
 .home-rows { list-style: none; }
 .home-rows li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -184,26 +253,43 @@
 .home-rows .home-live-info > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
 .home-live-info small { font-size: 12px; color: var(--text-3); }
 .home-rows .home-live-locked { color: #F5C451; }
+.home-btn-locked:disabled { color: #F5C451; border-color: rgba(245, 196, 81, .35); opacity: .8; }
 
 
-/* ---------- 窄屏：一列 ---------- */
+/* ---------- 中屏 / 窄屏：单列 ---------- */
+@media (max-width: 1120px) {
+    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "waiting" "mine" "live"; gap: 36px; padding-left: var(--gutter); padding-right: var(--gutter); }
+}
 @media (max-width: 960px) {
     .home-hero { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; padding-top: 36px; padding-bottom: 40px; }
     .home-hero::before { background-position: 60% 30%; }
     .home-hero::after { background: linear-gradient(180deg, rgba(11, 16, 24, .55), rgba(11, 16, 24, .92) 45%, var(--bg)); }
     .home-console { max-width: 520px; }
-    .home-lower { grid-template-columns: minmax(0, 1fr); grid-template-areas: "recent" "updates"; gap: 40px; padding-top: 12px; }
-    .home-lower-single { grid-template-areas: "updates"; }
+    .home-lower { padding-top: 12px; }
+}
+@media (max-width: 640px) {
+    .home-lower { padding-bottom: 48px; gap: 32px; }
+    .home-heading { font-size: 18px; gap: 6px 8px; }
+    .home-waiting-row { flex-wrap: wrap; gap: 10px !important; padding: 14px 0 !important; }
+    .home-waiting-main { flex: 1 1 100%; }
+    .home-waiting-row > .ui-btn { width: 100%; height: 36px; margin-left: 0; }
+    .home-row-actions { width: 100%; justify-content: flex-end; margin-left: 0; }
+    .home-row-actions .ui-btn { height: 34px; padding: 0 14px; }
+    .home-seat-empty { width: 28px; height: 28px; font-size: 16px; }
+    .home-pager { gap: 8px; }
+    .home-pager .ui-btn { height: 34px; }
+    .home-filing { padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 520px) {
     .home-console { padding: 20px 16px; }
     .home-title { font-size: min(60px, 14vw); }
-    /* 手机上扫不了自己屏幕上的码：不放二维码，换成"打开 QQ 加群" */
-    .home-qq { margin-top: 20px; padding-top: 16px; }
-    .home-qq img { display: none; }
+    /* 窄屏下二维码与文案折行排布，保留二维码便于长按/截图扫码，同时显示"打开 QQ 加群" */
+    .home-qq { flex-wrap: wrap; gap: 14px; margin-top: 20px; padding-top: 16px; }
+    .home-qr-card img { width: 88px; height: 88px; }
     .home-qq-link { display: inline-flex; }
+    .home-github { margin-top: 14px; padding: 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
     .hexcode-cell, .hexcode-cell::before { animation: none !important; }
 }
-.home-heading-link { margin-left: 12px; font: 600 13px var(--sans); color: var(--accent); }
+.home-heading-link { margin-left: auto; font: 600 13px var(--sans); color: var(--accent); }

@@ -65,6 +65,8 @@ function what(d: Decision): string {
         case "leech": return `吸 ${d.power} 能量`;
         case "tradeBox": return "被贸易：-1 分换 1 箱";
         case "shipPayBox": return "用船抵费：-1 分换 1 箱";
+        case "customSetup": return "自主开局设置";
+        case "customBonusTiles": return "自主设置剩余回合奖励板";
         case "pickSet": return "选开局组合";
         case "draftPick": return "轮抽";
         case "shipSkill": return "选船厂技能板块"; // 船扩：开局按行动顺序各挑一块

@@ -8,6 +8,7 @@
 //  - 可达范围、建桥、终局区域计分都把它当起点 / 连接点；终局每个还在版图上的扣 5 分
 // 版图上一个能放的格子都没有（或者没有学者、板块用完了）时，可以跳过不放。
 import { CHRONO_PENALTY, CHRONO_TOTAL } from "./constants.js";
+import { isHexLocked } from "./extension.js";
 import { chronoHexesOf, isInReach } from "./reach.js";
 import type { Applied } from "./turn.js";
 import type { Decision, GameEvent, GameState, HexId, RuleError, Seat } from "./types.js";
@@ -25,6 +26,7 @@ export function occupiedError(state: GameState, seat: Seat, hex: HexId): RuleErr
     const h = state.hexes[hex];
     if (h.structure !== null) return "hex-occupied";
     if (h.chrono !== undefined && h.chrono !== seat) return "hex-occupied";
+    if (isHexLocked(state, hex)) return "hex-occupied";
     return null;
 }
 
@@ -44,7 +46,7 @@ function chronoSupplyError(state: GameState, seat: Seat): RuleError | null {
 function placeError(state: GameState, seat: Seat, hex: HexId): RuleError | null {
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move"; // 不存在的格子，或者是河流
-    if (h.structure !== null || h.chrono !== undefined) return "hex-occupied";
+    if (h.structure !== null || h.chrono !== undefined || isHexLocked(state, hex)) return "hex-occupied";
     if (!isInReach(state, seat, hex)) return "not-in-reach";
     return chronoSupplyError(state, seat);
 }

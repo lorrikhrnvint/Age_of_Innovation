@@ -138,25 +138,25 @@ describe("船扩：主版图下面的 3 个公共行动", () => {
         expect(after.players[seat].ships).toBe(2);
         expect(Object.values(after.players[seat].shipPos ?? {})).toContain(d.options[0]);
     });
-    it("没有码头：这一格照样能点，4 能量照花、拿不到船（白白浪费 4 点魔力）", () => {
+    it("没有码头或临河船坞：84 版起拦截 4 能量拿船，不白花能量（83 版兼容旧回放）", () => {
         const seat = base.players.find((p) => p.dock !== undefined)!.seat;
         const s = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 3, dock: undefined, docks: [] });
-        expect(validatePowerAction(s, seat, "ship4")).toBeNull();
-        const { state, events } = applyPowerAction(s, seat, "ship4");
+        expect(validatePowerAction(s, seat, "ship4")).toBe("wrong-phase");
+        // 老存档兼容（83 版）：允许空点
+        const legacy = { ...s, contractVersion: 83 };
+        expect(validatePowerAction(legacy, seat, "ship4")).toBeNull();
+        const { state, events } = applyPowerAction(legacy, seat, "ship4");
         expect(state.pending).toEqual([]);
-        expect(state.players[seat].power).toEqual([4, 5, 3]);
-        expect(state.players[seat].ships).toBe(3);
-        expect(state.turn!.mainActionDone).toBe(true);
-        expect(state.board.powerActionsUsed).toEqual(["ship4"]);
         expect(events).toEqual([{ type: "resources", seat, delta: { power: -4 }, reason: "powerAction" }]);
     });
-    it("供应堆里一艘帆船都没有：能量照花，拿不到船", () => {
+    it("供应堆无船或 3 艘帆船都已在版图上：84 版起拦截 4 能量拿船", () => {
         const seat = base.players.find((p) => p.dock !== undefined)!.seat;
-        const s = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 0 });
-        const { state, events } = applyPowerAction(s, seat, "ship4");
-        expect(state.pending).toEqual([]);
-        expect(state.players[seat].power).toEqual([4, 5, 3]);
-        expect(events).toEqual([{ type: "resources", seat, delta: { power: -4 }, reason: "powerAction" }]);
+        const emptySupply = withPlayer(turnOf(base, seat), seat, { power: [0, 5, 7], ships: 0 });
+        expect(validatePowerAction(emptySupply, seat, "ship4")).toBe("limit-reached");
+        const fullMap = withPlayer(turnOf(base, seat), seat, {
+            power: [0, 5, 7], ships: 1, shipPos: { 0: "D9", 1: "D10", 2: "E5" },
+        });
+        expect(validatePowerAction(fullMap, seat, "ship4")).toBe("limit-reached");
     });
     it("4 能量船只移动：直接开始这一次（占主行动，之后一艘一艘点着走）", () => {
         expect(check("shipMove4")).toBeNull();

@@ -50,14 +50,28 @@ describe("额外底版：开局摆放", () => {
         expect(new Set([...onGrid(s), ...slots, ...s.board.competenciesOut]).size).toBe(24);
     });
 
-    it("底版上的 4 种也有张数：和展示区一样随人数（2 人 2 张、3 人 3 张、4 人 4 张）；不用的 8 种是 0 张", () => {
-        for (const [players, copies] of [[2, 2], [3, 3], [4, 4], [5, 4]] as const) {
+    it("底版上的 4 种也有张数：船扩全部 16 种为 2~3 人 2 张、4 人 3 张、5 人 4 张；不用的 8 种是 0 张", () => {
+        for (const [players, copies] of [[2, 2], [3, 2], [4, 3], [5, 4]] as const) {
             const s = newGame(players, true);
             expect(competencyCopies(players)).toBe(copies);
             for (const slot of s.board.extraCompetencySlots ?? []) {
                 expect(s.board.competenciesLeft[slot.tile]).toBe(copies);
             }
             for (const out of s.board.competenciesOut) expect(s.board.competenciesLeft[out] ?? 0).toBe(0);
+        }
+        // 老存档（83 版）仍按旧逻辑 4 人 4 张重放，84 版老存档 2 人 1 张
+        const old4 = newGame(4, true, 83);
+        for (const slot of old4.board.extraCompetencySlots ?? []) {
+            expect(old4.board.competenciesLeft[slot.tile]).toBe(4);
+        }
+        const old2v84 = newGame(2, true, 84);
+        for (const slot of old2v84.board.extraCompetencySlots ?? []) {
+            expect(old2v84.board.competenciesLeft[slot.tile]).toBe(1);
+        }
+        // 不开船扩：仍按基础规则每叠 4 张
+        const noShips4 = createGame({ playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: false, expansion: true }, "extra-comp");
+        for (const id of onGrid(noShips4)) {
+            expect(noShips4.board.competenciesLeft[id]).toBe(4);
         }
     });
 
@@ -122,7 +136,7 @@ describe("额外底版：拿板块", () => {
     it("拿完这一格的张数就空了：不再出现在选项里，也不能再拿", () => {
         let { state, seat, slot } = setup(3);
         const copies = state.board.competenciesLeft[slot.tile] ?? 0;
-        expect(copies).toBe(3);
+        expect(copies).toBe(2);
         // 3 张全拿走（每次重新问一遍，模拟三个人分别来拿）
         for (let i = 0; i < copies; i++) {
             const asking1 = withPlayer(asking(state, seat), seat, { competencies: [] });

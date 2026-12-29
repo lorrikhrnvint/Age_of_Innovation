@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type OrderStep, type Seat,
 } from "@aoi/engine/aoi";
@@ -33,6 +33,8 @@ interface Props {
     onPassing: (on: boolean) => void;
     /** 游戏结束后重新打开终局计分表 */
     onShowFinal?: () => void;
+    /** 自主开局设置弹窗收起后，重新打开弹窗 */
+    onOpenCustomSetup?: () => void;
     /** 同一个人的几个待决定并列：操作的人点了其中一个，要先做它（Table 记着，再把它挪到队列最前面） */
     onFocus?: (d: Decision) => void;
     /** 并列的那几个决定原来的排队顺序（state 里选中的那个已经挪到最前面了；按钮要照原来的顺序摆，点了不乱跳） */
@@ -87,7 +89,7 @@ export function StatusLine({ state, actor, name, send, last }: {
  * 轮到自己时是行动列表（ActionMenu.tsx），有人在等决定时是这个决定的说明和选项，轮到别人时写在等谁。
  * 地图格子、行动格、学者格、板块也可以直接在桌面上点
  */
-export function ActionPanel({ state, actor, name, hexName, send, legal, sendSeq, menu, onMenu, passing, onPassing, onShowFinal, onFocus, queue }: Props) {
+export function ActionPanel({ state, actor, name, hexName, send, legal, sendSeq, menu, onMenu, passing, onPassing, onShowFinal, onOpenCustomSetup, onFocus, queue }: Props) {
     const d = state.pending[0];
     const turn = state.turn;
     const mine = isMine(state, actor, send);
@@ -114,7 +116,7 @@ export function ActionPanel({ state, actor, name, hexName, send, legal, sendSeq,
                     {!mine && run.length > 1 && <span className="prompt-queue">TA 一共有 {run.length} 个决定要做</span>}
                     {others > 0 && <span className="prompt-queue">后面还有别人的 {others} 个决定</span>}
                 </p>
-                {mine && <DecisionControls state={state} d={d} hexName={hexName} send={send!} />}
+                {mine && <DecisionControls state={state} d={d} hexName={hexName} send={send!} onOpenCustomSetup={onOpenCustomSetup} />}
             </>
         );
     } else if (turn) {
@@ -134,8 +136,8 @@ export function ActionPanel({ state, actor, name, hexName, send, legal, sendSeq,
 }
 
 /** 第一个决定的选择按钮。地图、学科板、板块上能点的，这里只给提示 */
-function DecisionControls({ state, d, hexName, send }: {
-    state: GameState; d: Decision; hexName: (id: HexId) => string; send: (move: Move) => void;
+function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
+    state: GameState; d: Decision; hexName: (id: HexId) => string; send: (move: Move) => void; onOpenCustomSetup?: () => void;
 }) {
     /** 一个选项按钮：先问引擎这个回应行不行，不行就变灰，鼠标悬停显示原因 */
     const option = (key: string, choice: DecisionChoice, label: ReactNode, primary = false) => {
@@ -249,10 +251,12 @@ function DecisionControls({ state, d, hexName, send }: {
             if (d.firstHex !== undefined) {
                 // 第一格已经改成家园地形了：多的铲子用在别的格子；行动阶段的铲子都用完了，就问要不要在第一格建工坊
                 if (d.spades === 0) {
+                    const hasShip = d.freeWorkshop !== true && shipNextTo(state, d.seat, d.firstHex) !== null;
                     return (
                         <span className="prompt-buttons">
                             {hint(`铲子都用完了：要不要在 ${hexName(d.firstHex)} 建工坊？`)}
                             {option("build", { kind: "spades", hex: d.firstHex, build: true }, "建工坊", true)}
+                            {hasShip && option("build-ship", { kind: "spades", hex: d.firstHex, build: true, shipPay: true }, "退 1 艘帆船建工坊", true)}
                             {option("skip", { kind: "spades", skip: true }, "不建")}
                         </span>
                     );
@@ -361,6 +365,24 @@ function DecisionControls({ state, d, hexName, send }: {
                 </span>
             );
         }
+        case "customSetup":
+            return (
+                <span className="prompt-buttons">
+                    {hint("请在自主开局设置弹窗中设置回合计分板、创新板块、能力板块和书本行动")}
+                    {onOpenCustomSetup && (
+                        <button type="button" className="btn btn-primary" onClick={onOpenCustomSetup}>打开自主开局设置弹窗</button>
+                    )}
+                </span>
+            );
+        case "customBonusTiles":
+            return (
+                <span className="prompt-buttons">
+                    {hint(`轮抽已完成：请在弹窗中自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`)}
+                    {onOpenCustomSetup && (
+                        <button type="button" className="btn btn-primary" onClick={onOpenCustomSetup}>打开剩余回合奖励板设置弹窗</button>
+                    )}
+                </span>
+            );
         case "travelMark": {
             // 拆城扩 35 时间旅行：放一个时间旅行标记。地图上没有空的陆地格才能跳过
             const none = travelMarkOptions(state, d.seat).length === 0;
@@ -391,13 +413,13 @@ function DecisionControls({ state, d, hexName, send }: {
             );
         }
         case "order": {
-            // 拆城扩 书行动 16、21：两件事先做哪一件。按钮写清每一件是什么
+            // 拆城扩 书行动 16、21：两件事先做哪一件。点哪个就先做哪一步
             return (
                 <span className="prompt-buttons">
                     {hint("两件事先做哪一件由你定")}
                     {d.steps.map((_, i) => {
                         const move: Move = { t: "decide", id: d.id, choice: { kind: "order", first: i } };
-                        return option(String(i), move.choice, `${i === 0 ? "先做" : "后做"}：${orderStepText(d.steps[i])}`);
+                        return option(String(i), move.choice, `先做：${orderStepText(d.steps[i])}`);
                     })}
                 </span>
             );

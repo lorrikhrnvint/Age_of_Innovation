@@ -1,7 +1,7 @@
 // 决策：玩家回应待决策队列里的第一个决定。按决策的种类分给各自的函数处理。
 // 这里还放着两种决策：选书的颜色、免费铲子（沙漠开局、能量行动、书本行动、特殊行动都会给）。
 import { applyBridge, validateBridge } from "./bridge.js";
-import { buildSpadeDiscount, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
+import { applyShipPayWorkshop, buildSpadeDiscount, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTileCopy, applyTravelMark, validateCityTileCopy, validateTravelMark } from "./rebuild.js";
 import {
@@ -12,7 +12,7 @@ import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
 import { applyDock, validateDock } from "./docks.js";
-import { applyShipPayBox, applyShipPlace, applyTradeBox, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
+import { applyShipPayBox, applyShipPlace, applyTradeBox, shipNextTo, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
 import { applyBookPay, applyScienceDrop, validateBookPay, validateScienceDrop } from "./shipSkills.js";
 import { applyClearShipMoveX, validateClearShipMoveX } from "./shipyard.js";
 import {
@@ -30,8 +30,8 @@ import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
-    applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
-    validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
+    applyCustomBonusTiles, applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    validateCustomBonusTiles, validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -142,6 +142,8 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
     const d = state.pending[0];
     if (d.kind !== choice.kind) return "bad-move";
     switch (choice.kind) {
+        case "customSetup": return validateCustomSetup(state, seat, choice);
+        case "customBonusTiles": return validateCustomBonusTiles(state, seat, choice.bonusTiles);
         case "pickSet": return validatePickSet(state, seat, choice.set);
         case "draftPick": return validateDraftPick(state, seat, choice.item);
         case "shipSkill": return validateShipSkillPick(state, seat, choice.tile);
@@ -211,6 +213,11 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
 /** 执行决策：回应的是队列第一个（applyMove 会先用 focusDecision 把选中的挪到最前面）。调用前先用 validateDecide 检查 */
 export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice): Applied {
     switch (choice.kind) {
+        case "customSetup": return { state: applyCustomSetup(state, choice), events: [{ type: "customSetupApplied", seat }] };
+        case "customBonusTiles": return {
+            state: applyCustomBonusTiles(state, choice.bonusTiles),
+            events: [{ type: "customBonusTilesApplied", seat, bonusTiles: [...choice.bonusTiles] }],
+        };
         case "pickSet": return { state: applyPickSet(state, seat, choice.set), events: [] };
         case "draftPick": return { state: applyDraftPick(state, seat, choice.item), events: [] };
         case "shipSkill": {
@@ -320,17 +327,19 @@ export function spadesBuildCost(p: PlayerState, free: number, distance: number, 
     return addBundles(spadeCost(p, Math.max(0, distance - free)), freeWorkshop ? {} : BUILD_WORKSHOP_COST);
 }
 
-/** 免费铲子回应里的 use / toHome / coinSpades（不填就是 {}） */
+/** 免费铲子回应里的 use / toHome / coinSpades / shipPay（不填就是 {}） */
 export interface SpadesHow {
     use?: number;
     toHome?: boolean;
     coinSpades?: number;
+    shipPay?: boolean;
 }
-function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number }): SpadesHow {
+function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean }): SpadesHow {
     return {
         ...(choice.use === undefined ? {} : { use: choice.use }),
         ...(choice.toHome === undefined ? {} : { toHome: choice.toHome }),
         ...(choice.coinSpades === undefined ? {} : { coinSpades: choice.coinSpades }),
+        ...(choice.shipPay === undefined ? {} : { shipPay: choice.shipPay }),
     };
 }
 
@@ -414,6 +423,11 @@ export function validateSpades(
     }
     const tools = tunnel ? { tools: tunnelTools(state, seat) } : {};
     const coinSpades = how.coinSpades ?? 0;
+    const shipPay = how.shipPay === true;
+    if (shipPay) {
+        if (!build || d.freeWorkshop === true) return "bad-move";
+        if (shipNextTo(state, seat, hex) === null) return "bad-move";
+    }
     if (build) {
         if (p.buildingsLeft.workshop === 0) return "limit-reached";
         const paidCount = Math.max(0, needed - d.spades);
@@ -421,7 +435,7 @@ export function validateSpades(
         if (breakdown === null) return "bad-move";
         // 买铲子、挖隧道的工具先付，用铲子马上拿到的派系奖励（哥布林的金币）和宫殿买铲奖励可以拿来付工坊的钱
         const first = addBundles(breakdown.cost, tools);
-        const then = d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST;
+        const then = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
         const instantGain = addBundles(spadeGain(state, seat, needed), breakdown.extraGain);
         if (payWithSpadeGain(p, first, then, instantGain) === null) return "insufficient-resources";
     } else if (how.toHome === true) {
@@ -478,18 +492,27 @@ export function applySpades(
         rest = [...dug.decisions, ...rest];
     }
     const coinSpades = how.coinSpades ?? 0;
+    const shipPay = build && how.shipPay === true;
+    const paidShip = shipPay ? shipNextTo(state, seat, hex) : null;
     if (build) {
         const paidCount = Math.max(0, needed - d.spades);
         const breakdown = paidSpadesBreakdown(state, p, paidCount, coinSpades)!;
-        const cost = addBundles(breakdown.cost, d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST);
+        const workshopCost = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
+        const cost = addBundles(breakdown.cost, workshopCost);
         const instantGain = addBundles(spadeGain(state, seat, steps), breakdown.extraGain);
-        player = payWithSpadeGain(player, breakdown.cost, d.freeWorkshop === true ? {} : BUILD_WORKSHOP_COST, instantGain)!;
+        player = payWithSpadeGain(player, breakdown.cost, workshopCost, instantGain)!;
         if (Object.keys(breakdown.extraGain).length > 0) player = gainResources(player, breakdown.extraGain).player;
         player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
         structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: null };
         turn = { ...turn!, builtHexes: [...turn!.builtHexes, hex] };
         events.push({ type: "built", seat, hex, structure: "workshop" });
-        events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "build" });
+        if (paidShip !== null) {
+            const paid = applyShipPayWorkshop(state, seat, hex, paidShip, player, turn, rest, events);
+            player = paid.player;
+            turn = paid.turn;
+            rest = paid.pending;
+        }
+        if (Object.keys(cost).length > 0) events.push({ type: "resources", seat, delta: negateBundle(cost), reason: "build" });
         if (Object.keys(breakdown.extraGain).length > 0) events.push({ type: "resources", seat, delta: breakdown.extraGain, reason: "palaceAction" });
     } else if (how.toHome === true) {
         const paidCount = steps - used;
@@ -579,12 +602,15 @@ export function applySplit(state: GameState, seat: Seat, first: number): Applied
     if (d.kind !== "split") throw new Error("队列第一个不是几份奖励各挑一样");
     const total = addBundles(scaleBundle(d.options[0], first), scaleBundle(d.options[1], d.count - first));
     const gained = gainResources(state.players[seat], total);
-    const books: Decision[] = gained.bookChoices > 0 ? [{ id: `${d.id}-books`, seat, kind: "bookColor", count: gained.bookChoices }] : [];
+    const extra: Decision[] = [
+        ...(gained.bookChoices > 0 ? [{ id: `${d.id}-books`, seat, kind: "bookColor" as const, count: gained.bookChoices }] : []),
+        ...Array.from({ length: gained.chronos }, (_, i): Decision => ({ id: `${d.id}-chrono-${i}`, seat, kind: "chrono" })),
+    ];
     return {
         state: {
             ...state,
             players: state.players.map((p) => (p.seat === seat ? gained.player : p)),
-            pending: [...books, ...state.pending.slice(1)],
+            pending: [...extra, ...state.pending.slice(1)],
         },
         events: Object.keys(total).length > 0 ? [{ type: "resources", seat, delta: total, reason: "faction" }] : [],
     };

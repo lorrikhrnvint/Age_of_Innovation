@@ -14,8 +14,9 @@ import { occupiedSpecialError } from "./powerActions.js";
 import { shipDecisions } from "./shipSkills.js";
 import { isStacked, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type {
-    BookActionId, BookPayment, Decision, GameEvent, GameState, HexId, ResourceBundle, RuleError, Seat,
+import {
+    CONTRACT_VERSION,
+    type BookActionId, type BookPayment, type Decision, type GameEvent, type GameState, type HexId, type ResourceBundle, type RuleError, type Seat,
 } from "./types.js";
 
 /** 付的书：每种颜色都是学科颜色、都是不小于 0 的整数，总数正好是 cost。不对返回 false */
@@ -77,8 +78,11 @@ export function applyBookAction(
     let builtHexes = turn.builtHexes;
     const events: GameEvent[] = [];
 
-    // 直接拿的东西照这局用的那一份（官方 / DIY 平衡，content/tiles.ts）：固定拿的，加上自己每座行会、每座工坊另拿的
-    const def = bookActionDef(id, state.options);
+    // 直接拿的东西照这局用的那一份（官方 / DIY 平衡 / 船扩带锚修改，content/tiles.ts）：固定拿的，加上自己每座行会、每座工坊另拿的
+    const def = bookActionDef(id, {
+        diyTiles: state.options.diyTiles,
+        ships: state.options.ships === true && (state.contractVersion ?? CONTRACT_VERSION) >= 84,
+    });
     // 拆过的格子（改造家）两座都算，所以摊开数
     const count = (type: "guild" | "workshop") =>
         structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).filter((s) => s.type === type).length;

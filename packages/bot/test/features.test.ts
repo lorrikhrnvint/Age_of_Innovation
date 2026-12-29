@@ -152,8 +152,7 @@ describe("官方专属 ID 条件掩码与已 pass 手牌解耦", () => {
         // 开启 diyBalance 后：被 DIY_FACTIONS 修改的 navigators 变为 false，未修改的 inventors 仍保持 true
         expect(isOfficialUnmodifiedFaction("navigators", diyOpt)).toBe(false);
         expect(isOfficialUnmodifiedFaction("inventors", diyOpt)).toBe(true);
-        // 创新板：INNOVATIONS_BASE 中数值被 DIY 改动的 guild 变 false，同样被 DIY 改过的 colleges 也是 false；
-        // 两版数值一样的 libraries 仍为 true
+        // 创新板：INNOVATIONS_BASE 中数值被 DIY 改动的 guild / colleges 变 false，未改动的 libraries 仍为 true
         expect(isOfficialUnmodifiedInnovation("colleges", diyOpt)).toBe(false);
         expect(isOfficialUnmodifiedInnovation("guild", diyOpt)).toBe(false);
         expect(isOfficialUnmodifiedInnovation("libraries", diyOpt)).toBe(true);

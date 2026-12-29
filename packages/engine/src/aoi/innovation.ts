@@ -10,7 +10,7 @@ import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { structurePower } from "./city.js";
 import { dockHexes, dockOptions, dockRiverHexes } from "./docks.js";
 import { modified } from "./extension.js";
-import { groupHexes, isAdjacent, neighbors } from "./map.js";
+import { groupHexes, hexDistance, isAdjacent, isEdgeHex } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources } from "./resources.js";
 import { advanceScience } from "./science.js";
@@ -18,9 +18,10 @@ import { shipSlots } from "./ships.js";
 import { advanceTrackFree } from "./tracks.js";
 import { structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type {
-    BookColor, BookPayment, Decision, Discipline, GameEvent, GameState, HexId, InnovationId, InnovationSpace, PlayerState,
-    ResourceBundle, RuleError, Seat, Structure, StructureType,
+import {
+    CONTRACT_VERSION,
+    type BookColor, BookPayment, Decision, Discipline, GameEvent, GameState, HexId, InnovationId, InnovationSpace, PlayerState,
+    type ResourceBundle, RuleError, Seat, Structure, StructureType,
 } from "./types.js";
 
 /** 展示区上还没被拿走的这一块；不在展示区上、已经被拿走了返回 undefined */
@@ -67,21 +68,21 @@ export function isBookPaymentFor(books: BookPayment, cost: Partial<Record<BookCo
 /**
  * 拆城扩 27「创新板块少书」能接受哪几种付法：拿着那块回合奖励板块时最多少付 1 本，
  * 减哪一门颜色由玩家自己挑（减的那门不能减成负数；书需求本来就是 0 的不减）。
- * 返回的第一项是原价，后面每项是少付某一门之后的价钱
+ * 有减免时优先把减免后的付法排在前面，原价排最后兜底
  */
 export function innovationCostVariants(
     books: Partial<Record<BookColor, number>>, discount: number,
 ): Partial<Record<BookColor, number>>[] {
-    const out: Partial<Record<BookColor, number>>[] = [books];
-    if (discount <= 0) return out;
+    if (discount <= 0) return [books];
     const total = (Object.values(books) as number[]).reduce((sum, n) => sum + n, 0);
-    if (total <= 0) return out; // 本来就不用付书：减不出负数，也就不减
+    if (total <= 0) return [books]; // 本来就不用付书：减不出负数，也就不减
+    const discounted: Partial<Record<BookColor, number>>[] = [];
     for (const color of Object.keys(books) as BookColor[]) {
         const n = books[color] ?? 0;
         if (n <= 0) continue;
-        out.push({ ...books, [color]: n - Math.min(discount, n) });
+        discounted.push({ ...books, [color]: n - Math.min(discount, n) });
     }
-    return out;
+    return [...discounted, books];
 }
 
 export function validateDevelopInnovation(state: GameState, seat: Seat, tile: InnovationId, books: BookPayment): RuleError | null {
@@ -129,24 +130,6 @@ export function applyDevelopInnovation(state: GameState, seat: Seat, tile: Innov
  */
 const SMALL_STRUCTURES: readonly StructureType[] = ["workshop", "guild", "school", "tower"];
 
-/** 一格在版图上算不算边缘：邻居不足 6 格（版图是锯齿边，最外圈的格子都少邻居） */
-export function isEdgeHex(state: GameState, hex: HexId): boolean {
-    const geo = geometryOf(state);
-    const h = geo.byId[hex];
-    if (h === undefined) return false;
-    const dirs: [number, number][] = h.row % 2 === 0
-        ? [[0, -1], [0, 1], [-1, -1], [-1, 0], [1, -1], [1, 0]]
-        : [[0, -1], [0, 1], [-1, 0], [-1, 1], [1, 0], [1, 1]];
-    let n = 0;
-    for (const [dr, dc] of dirs) {
-        const row = h.row + dr;
-        const col = h.col + dc;
-        if (row < 0 || col < 0) continue;
-        if (String.fromCharCode(65 + row) + (col + 1) in geo.byId) n++;
-    }
-    return n < 6;
-}
-
 /** 数一数 seat 有几个 count（含义见 InnovationCount） */
 export function innovationCount(state: GameState, seat: Seat, count: InnovationCount): number {
     const own = structuresOf(state, seat);
@@ -186,10 +169,14 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             return Object.values(state.hexes).reduce(
                 (sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0,
             );
-        case "edge": // 船扩 26：建在版图边缘的格子上（一格两座都算）
-            return own.reduce((sum, hex) => sum + (isEdgeHex(state, hex) ? structuresOn(state.hexes[hex]).length : 0), 0);
-        case "inland": // 拆城扩 33 三线建设：建在内陆（不沿海，6 个邻居都在版图内）的格子上（一格两座都算）
-            return own.reduce((sum, hex) => sum + (isEdgeHex(state, hex) ? 0 : structuresOn(state.hexes[hex]).length), 0);
+        case "edge": { // 船扩 26 / 拆城扩 27：建在版图边缘的格子上（一格两座都算）
+            const geo = geometryOf(state);
+            return own.reduce((sum, hex) => sum + (isEdgeHex(geo, hex) ? structuresOn(state.hexes[hex]).length : 0), 0);
+        }
+        case "inland": { // 拆城扩 33 三线建设：建在内陆（不沿海，6 个邻居都在版图内）的格子上（一格两座都算）
+            const geo = geometryOf(state);
+            return own.reduce((sum, hex) => sum + (isEdgeHex(geo, hex) ? 0 : structuresOn(state.hexes[hex]).length), 0);
+        }
         case "exemptMarks": // 船扩 26 小额豁免：自己压在"别人的工坊 / 行会 / 塔楼 / 学校"上的贸易标记
             // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）
             return Object.values(state.hexes).reduce((sum, h) => {
@@ -199,39 +186,16 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
                 return sum + (h.marks ?? []).filter((m) => m === seat).length;
             }, 0);
         case "span": { // 船扩 27：自己最远的两座建筑之间要走几格
+            const geo = geometryOf(state);
             let far = 0;
             for (let i = 0; i < own.length; i++) {
                 for (let j = i + 1; j < own.length; j++) {
-                    far = Math.max(far, spanDistance(state, own[i], own[j]));
+                    far = Math.max(far, hexDistance(geo, own[i], own[j]));
                 }
             }
             return far;
         }
     }
-}
-
-/**
- * 船扩 27 水路运输："走几格"就是把最短路线上的格子数出来——相邻两格算 1 步，河流格也算 1 格
- * （河流格不额外加步，只是别把它跳过不数）。全图都能走（不分地形、不绕路），走法取最省的那条。
- * 例：图上 G1 → H8（G1~G5、H5~H8 八座建筑里最远的两座）是 10 格
- */
-function spanDistance(state: GameState, from: HexId, to: HexId): number {
-    if (from === to) return 0;
-    const geo = geometryOf(state);
-    const best = new Map<HexId, number>([[from, 0]]);
-    const queue: HexId[] = [from];
-    while (queue.length > 0) {
-        queue.sort((a, b) => (best.get(a) ?? 0) - (best.get(b) ?? 0));
-        const hex = queue.shift()!;
-        const cost = best.get(hex) ?? 0;
-        if (hex === to) return cost;
-        for (const next of neighbors(geo, hex)) {
-            if (cost + 1 >= (best.get(next) ?? Infinity)) continue;
-            best.set(next, cost + 1);
-            queue.push(next);
-        }
-    }
-    return best.get(to) ?? 0;
 }
 
 /** 按地图上的东西得几分：每个几分，或者够哪一档拿哪一档 */
@@ -267,7 +231,12 @@ export function buildingShapes(state: GameState, seat: Seat): number {
  *  - 要玩家选的（中立建筑放在哪、拿哪块能力板块、任选学科前进）排成决策，插在队列最前面，接着就做
  */
 export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId): Applied {
-    const def = innovationDef(tile, state.options);
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    const baseDef = innovationDef(tile, state.options);
+    // 80 版及更早的老船扩存档中，灯塔给 2 个附楼且不带 3 把免费铲子
+    const def = tile === "lighthouse" && cv <= 80
+        ? { ...baseDef, annexes: 2, buildSpades: undefined }
+        : baseDef;
     const id = `innovation-${state.version}`;
     let player = state.players[seat];
     const events: GameEvent[] = [];

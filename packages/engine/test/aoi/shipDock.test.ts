@@ -2,7 +2,7 @@
 // （船只有两个地方：版图的河流格上、自己的供应堆里；供应堆的数目 = 船位 − 版图上的船）
 import { describe, it, expect } from "vitest";
 import {
-    applyDecide, applyShipMoveEnd, createGame, geometryOf, neighbors, shipSlots,
+    applyDecide, applyMove, applyShipMoveEnd, createGame, dockHexes, geometryOf, isCoastal, neighbors, shipSlots,
     type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { shipDecisions } from "../../src/aoi/shipSkills.ts";
@@ -106,4 +106,65 @@ describe("开局与老存档", () => {
             expect(Object.keys(p.shipPos ?? {})).toHaveLength(0);
         }
     });
+
+    it("开局放完 2 座临河初始工坊后，每人最多只能放置 1 个码头标记（不会因 syncDocks 抢跑变成 2 个）", () => {
+        const g0 = createGame({ playerCount: 2, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: true }, "dock-max-1");
+        let state: GameState = {
+            ...g0,
+            board: {
+                ...g0.board,
+                setupSets: g0.board.setupSets.map((s, i) => (
+                    i === 0 ? { ...s, planning: "plains", faction: "philosophers", bonusTile: "coins6" } :
+                    i === 1 ? { ...s, planning: "swamp", faction: "navigators", bonusTile: "guildBuild" } : s
+                )),
+            },
+        };
+        while (state.pending[0]?.kind === "pickSet") {
+            const d = state.pending[0];
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "pickSet", set: d.options[0] } }).state;
+        }
+        while (state.pending[0]?.kind === "shipSkill") {
+            const d = state.pending[0];
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+        }
+        // 座位 0 的两座初始工坊都挑临河格；座位 1 的两座初始工坊都挑内陆格
+        while (state.phase === "setup") {
+            const d = state.pending[0];
+            if (d?.kind !== "initialWorkshop") throw new Error(`unexpected setup decision: ${d?.kind}`);
+            const terrain = state.players[d.seat].homeTerrain;
+            const candidates = Object.entries(state.hexes)
+                .filter(([, h]) => h.terrain === terrain && h.structure === null)
+                .map(([hex]) => hex);
+            const coastalCandidates = candidates.filter((hex) => isCoastal(state, hex));
+            const inlandCandidates = candidates.filter((hex) => !isCoastal(state, hex));
+            const hex = d.seat === 0
+                ? coastalCandidates[0]
+                : (inlandCandidates[0] ?? candidates[0]);
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "initialWorkshop", hex } }).state;
+        }
+        // 座位 0 有 2 座临河初始工坊，回答 setup-dock 前身上必须是 0 个码头标记
+        expect(dockOptionsCount(state, 0)).toBe(2);
+        for (const p of state.players) {
+            if (state.pending.some((d) => d.seat === p.seat && d.kind === "dock")) {
+                expect(dockHexes(state, p)).toHaveLength(0);
+            }
+        }
+        // 回答所有开局 dock 决策（故意选第 2 座临河建筑，验证第 1 座不会被自动压上码头标记）
+        while (state.pending[0]?.kind === "dock") {
+            const d = state.pending[0];
+            const pick = d.options[d.options.length - 1];
+            const res = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "dock", hex: pick } });
+            state = res.state;
+            expect(dockHexes(state, state.players[d.seat])).toEqual([pick]);
+            expect(res.events.filter((e) => e.type === "dockPlaced")).toHaveLength(1);
+        }
+        expect(dockHexes(state, state.players[0])).toHaveLength(1);
+        for (const p of state.players) {
+            expect(dockHexes(state, p).length).toBeLessThanOrEqual(1);
+        }
+    });
 });
+
+function dockOptionsCount(state: GameState, seat: number): number {
+    return Object.entries(state.hexes).filter(([hex, h]) => h.structure?.owner === seat && isCoastal(state, hex)).length;
+}

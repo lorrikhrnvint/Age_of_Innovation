@@ -177,8 +177,8 @@ export function WorkshopHome() {
                         <button type="button" className="ui-btn" title="自己写一项能力，在自己的浏览器里试：范例、写法说明、上传、检查、试跑清单" onClick={() => navigate({ name: "workshop", code: true })}>
                             能力代码{trialCount > 0 ? `（试跑 ${trialCount}）` : ""}
                         </button>
-                        <button type="button" className={selecting ? "ui-btn is-on" : "ui-btn"} disabled={all.length === 0} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
-                            {selecting ? "不删了" : "批量删除"}
+                        <button type="button" className={selecting ? "ui-btn ws-danger is-on" : "ui-btn ws-danger"} disabled={all.length === 0} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
+                            {selecting ? "不删了" : "删除派系"}
                         </button>
                         <button type="button" className="ui-btn" onClick={() => setShowLog(true)}>修改记录</button>
                     </div>

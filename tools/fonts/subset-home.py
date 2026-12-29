@@ -15,8 +15,8 @@ from fontTools import subset
 from fontTools.merge import Merger
 from fontTools.ttLib import TTFont
 
-# 首页上用这个字体的字：大标题、开房间的框、下面几块的小标题；顺带留了 M8 首页要加的"正在进行的对局""旁观"
-TEXT = "大创造时代开一个房间更新回到测试群正在进行的对局我旁观"
+# 首页上用这个字体的字：大标题、开房间的框、下面几块的小标题（我的对局、等待中的对局、正在进行中的对局、更新公告等）
+TEXT = "大创造时代开一个房间更新回到测试群正在进行的对局我旁观等待中公告往期"
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / "node_modules/@fontsource/noto-serif-sc"

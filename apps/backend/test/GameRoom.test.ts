@@ -5,7 +5,7 @@ import { catalogItem, defaultParams, emptyRecord, normalizeRecord, recordId, reg
 import { BP_BONUS_TILE, BP_FACTION, BP_PLANNING, buildBpTable, serverAi, type BpData } from "@aoi/bot";
 import { matchMaker } from "colyseus";
 import appConfig from "../src/app.config.js";
-import { GameRoom, MAX_SPECTATORS, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, lobbyGames, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
+import { GameRoom, MAX_SPECTATORS, ROOM_CLOSED, ROOM_EMPTY, SEAT_TAKEN, SPECTATE_OFF, WAITING_TIMEOUT_MS, abandonWaitingRoom, lobbyGames, lobbyWaitingRooms, myWaitingRooms, sweepExpiredWaitingRooms, type Snapshot, type SyncReply, type Undone } from "../src/rooms/GameRoom.js";
 import { replay } from "../src/rooms/replay.js";
 import { store } from "../src/rooms/store.js";
 import { accounts } from "../src/accounts/accountStore.js";
@@ -114,15 +114,15 @@ describe("GameRoom", () => {
         await expect(alice.request("start", { setupMode: "sets" })).rejects.toMatchObject({ reason: "already-started" });
     });
 
-    it("开局可以选用派系强化包、DIY 平衡版；不选就是官方版。DIY 平衡一个开关管两项（派系和创新板块、别的板块）", async () => {
+    it("开局默认常开派系强化包；DIY 平衡一个开关管两项（派系和创新板块、别的板块）", async () => {
         const first = await roomWith("Alice", "Bob");
         await first.clients[0].request("start", { setupMode: "sets", enhanced: true, diyBalance: true });
         const on = (await first.clients[0].request("sync")).state!.options;
         expect([on.enhanced, on.diyBalance, on.diyTiles]).toEqual([true, true, true]);
         const second = await roomWith("Carol", "Dave");
-        await second.clients[0].request("start", { setupMode: "sets" });
+        await second.clients[0].request("start", { setupMode: "sets", enhanced: false });
         const off = (await second.clients[0].request("sync")).state!.options;
-        expect([off.enhanced, off.diyBalance, off.diyTiles]).toEqual([false, false, false]);
+        expect([off.enhanced, off.diyBalance, off.diyTiles]).toEqual([true, false, false]);
     });
 
     it("DIY@洛瑞、DIY@pyc 两个开关：板块共用；开了 pyc 才逐个派系写 diyFactions；两个都开时照房主选的", async () => {
@@ -184,11 +184,15 @@ describe("GameRoom", () => {
 
     it("开船扩就自动带上过去与未来扩展，两个都不开时一件船扩内容都不出现", async () => {
         const ships = await roomWith("Eve", "Frank");
-        // 只发 ships：后端要自己把扩展开上
-        await ships.clients[0].request("start", { setupMode: "sets", ships: true });
+        // 只发 ships：后端要自己把扩展开上；同时验证可选的第 2 终局计分开关
+        await ships.clients[0].request("start", { setupMode: "sets", ships: true, secondFinalScore: true });
         const on = (await ships.clients[0].request("sync")).state!;
-        expect([on.options.ships, on.options.expansion]).toEqual([true, true]);
-        expect(on.board.shipSkills).toHaveLength(5); // 2 人：翻开 5 块
+        expect([on.options.ships, on.options.expansion, on.options.secondFinalScore]).toEqual([true, true, true]);
+        // 开船扩默认启用 DIY 板块修改（diyBalance / diyTiles 为 true），但不改派系（diyFactions 为空表）
+        expect([on.options.diyBalance, on.options.diyTiles]).toEqual([true, true]);
+        expect(on.options.diyFactions).toEqual({});
+        expect(on.board.shipSkills).toHaveLength(3); // 2 人：翻开人数 + 1 = 3 块
+        expect(on.board.secondFinalScore).toBeDefined();
         expect(on.board.extraCompetencySlots).toHaveLength(4);
         const pool = Object.keys(on.board.competenciesLeft);
         // 基础 12 + 扩展 5 + 船扩 7，展示区 12 + 底版 4，剩下 8 种
@@ -553,6 +557,17 @@ describe("GameRoom", () => {
         expect(state.finalScores).toHaveLength(3);
         expect(room.state.phase).toBe("ended");
         expect(room.state.activeSeat).toBe(-1);
+        // 终局后立即写穿透 games.outcome_* 与 game_stats_cache，重启零重放
+        const row = store.getGameRow(room.roomId)!;
+        expect(row.steps).toBe(state.version);
+        expect(row.outcomeSteps).toBe(state.version);
+        expect(row.outcomeStatus).toBe("ended");
+        expect(row.outcomeJson).not.toBeNull();
+        const statsRow = store.db.prepare("SELECT steps, status, stats_json FROM game_stats_cache WHERE code = ?").get(room.roomId) as
+            | { steps: number; status: string; stats_json: string | null }
+            | undefined;
+        expect(statsRow).toMatchObject({ steps: state.version, status: "ended" });
+        expect(statsRow?.stats_json).not.toBeNull();
     }, 30000);
 
     it("开局和每一步都写进存档", async () => {
@@ -662,6 +677,7 @@ describe("GameRoom", () => {
         expect(sent.state).toEqual(before);   // 和走这一步之前一模一样
         expect(room.state.version).toBe(v);
         expect(store.load(room.roomId)!.moves).toHaveLength(v);
+        expect(store.getGameRow(room.roomId)).toMatchObject({ steps: v, outcomeSteps: v, outcomeStatus: "playing" });
         const reply: SyncReply = await other.request("sync");
         expect(reply.state).toEqual(before);
         expect(reply.steps).toHaveLength(v);
@@ -938,7 +954,11 @@ describe("GameRoom", () => {
         }
         expect(state.players[botSeat].free).toEqual({ resources: true, tracks: true });
         expect(state.round).toBe(2);
-        const main = ["terraformAndBuild", "upgrade", "powerAction", "bookAction", "developInnovation", "sendScholar", "advanceTrack", "specialAction"];
+        const main = [
+            "terraformAndBuild", "upgrade", "powerAction", "bookAction", "developInnovation",
+            "sendScholar", "advanceTrack", "specialAction", "placeAnnex", "toolBridge",
+            "factionAction", "palaceAction", "shipMoveStart",
+        ];
         const botMain = store.load(code)!.moves.filter((m) => m.seat === botSeat && main.includes(m.move.t));
         expect(botMain.length).toBeGreaterThanOrEqual(4);
 
@@ -1307,8 +1327,8 @@ describe("GameRoom", () => {
             // 管理员也只能看
             await expect(admin.request("undo", { version: 0 })).rejects.toMatchObject({ reason: "not-seated" });
 
-            // 首页的列表：别人看不到这一局，管理员和座位上的人自己看得到
-            expect(lobbyGames(viewer("Carol")).map((g) => g.code)).not.toContain(code);
+            // 首页的列表：所有玩家都能看到这一局（标记 allowSpectate: false），只是普通玩家进不来旁观
+            expect(lobbyGames(viewer("Carol")).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: false, spectators: 1 });
             expect(lobbyGames(viewer("管理员看看", true)).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: false, spectators: 1 });
             expect(lobbyGames(viewer("Alice")).find((g) => g.code === code)).toMatchObject({ allowSpectate: false, mine: true });
 
@@ -1431,6 +1451,8 @@ describe("GameRoom", () => {
 
             const row = lobbyGames(viewer("Erin")).find((g) => g.code === first.room.roomId)!;
             expect(row).toMatchObject({ round: 0, steps: 1, spectators: 1, allowSpectate: true, mine: false });
+            expect(row.options).toMatchObject({ playerCount: 2, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true });
+            expect(row.contractVersion).toBeGreaterThan(0);
             expect(row.players.map((p) => [p.seat, p.nickname, p.bot, p.connected])).toEqual([[0, "Alice", false, true], [1, "Bob", false, true]]);
             expect(row.active).toBe(first.room.state.activeSeat);
             expect(lobbyGames(viewer("Bob")).find((g) => g.code === first.room.roomId)!.mine).toBe(true);
@@ -1438,6 +1460,176 @@ describe("GameRoom", () => {
             // 弃局了的不列
             store.abandon(second.room.roomId);
             expect(codes()).not.toContain(second.room.roomId);
+        });
+
+        it("等待中的对局：默认不开放房间，同步人数与开局开关给首页展示；开放后路人可见，关闭后仅房内与管理员可见；人数上限限制加入与加电脑", async () => {
+            const { room, clients } = await roomWith("HostA", "GuestB");
+            const code = room.roomId;
+
+            // 默认不开放房间：路人在 lobbyWaitingRooms 看不到，房内人和管理员看得到
+            expect(room.state.openRoom).toBe(false);
+            expect(lobbyWaitingRooms(viewer("VisitorC")).some((w) => w.code === code)).toBe(false);
+            const mineBefore = lobbyWaitingRooms(viewer("HostA")).find((w) => w.code === code);
+            expect(mineBefore).toMatchObject({ code, openRoom: false, mine: true });
+            expect(mineBefore!.players.map((p) => p.nickname)).toEqual(["HostA", "GuestB"]);
+
+            // 非房主不能改等待设置
+            await expect(clients[1].request("setWaitingSetup", { maxPlayers: 3 })).rejects.toMatchObject({ reason: "not-host" });
+
+            // 房主设置目标人数 2、开启船扩与 DIY@pyc、全摆轮抽逆序
+            await clients[0].request("setWaitingSetup", {
+                openRoom: true,
+                maxPlayers: 2,
+                mapId: "aoi-small",
+                setupMode: "draftAll",
+                reverse: true,
+                ships: true,
+                secondFinalScore: true,
+                diyPyc: true,
+                communityCount: 3,
+            });
+            const synced = lobbyWaitingRooms(viewer("VisitorC")).find((w) => w.code === code)!;
+            expect(synced.maxPlayers).toBe(2);
+            expect(synced.setup).toMatchObject({
+                maxPlayers: 2,
+                mapId: "aoi-small",
+                setupMode: "draftAll",
+                reverse: true,
+                ships: true,
+                secondFinalScore: true,
+                expansion: true,
+                diyPyc: true,
+                communityCount: 3,
+            });
+            expect(JSON.parse(room.state.setupSummary)).toEqual(synced.setup);
+
+            // 目标人数 2 已坐满 2 人：加电脑被拒，新来的 VisitorC 不占座位（落入旁观）
+            await expect(clients[0].request("addBot", { ai: true })).rejects.toMatchObject({ reason: "room-full" });
+            const c = await colyseus.connectTo(room, join("VisitorC"));
+            expect(room.state.players.size).toBe(2);
+            expect(room.state.spectators.has(c.sessionId)).toBe(true);
+            await c.leave();
+
+            // 房主关闭开放房间：路人看不到，房内人和管理员看得到
+            await clients[0].request("setWaitingSetup", { openRoom: false });
+            expect(lobbyWaitingRooms(viewer("VisitorD")).some((w) => w.code === code)).toBe(false);
+            expect(lobbyWaitingRooms(viewer("HostA")).find((w) => w.code === code)).toMatchObject({ openRoom: false, mine: true });
+            expect(lobbyWaitingRooms(viewer("管理员", true)).find((w) => w.code === code)).toMatchObject({ openRoom: false, mine: false });
+
+            // 开局后从等待列表移出，进入正在进行的对局
+            await clients[0].request("start", { setupMode: "sets" });
+            expect(lobbyWaitingRooms(viewer("HostA")).some((w) => w.code === code)).toBe(false);
+            expect(lobbyGames(viewer("HostA")).some((g) => g.code === code)).toBe(true);
+        });
+
+        it("开放房间离开后保留并支持满员自动开局；房主最多同时创建 2 间、加入房间不限；支持主动关闭与 1 周超时自动弃局", async () => {
+            const hostViewer = viewer("LimitHost");
+            const joinerViewer = viewer("JoinerX");
+
+            // 1. 房主建第 1 间房（3 人船扩），选择开放房间离开：房间销毁后仍持久化在等待列表和我的对局中
+            const r1 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h1 = await colyseus.connectTo(r1, join("LimitHost"));
+            const code1 = r1.roomId;
+            await h1.request("setWaitingSetup", {
+                openRoom: true,
+                maxPlayers: 3,
+                mapId: "aoi-base",
+                setupMode: "draft",
+                ships: true,
+                secondFinalScore: true,
+            });
+            expect(await h1.request("leaveOpen")).toEqual({ ok: true, started: false });
+            await h1.leave();
+            await waitUntilGone(code1);
+
+            const listed1 = lobbyWaitingRooms(joinerViewer).find((w) => w.code === code1)!;
+            expect(listed1).toBeDefined();
+            expect(listed1).toMatchObject({ code: code1, maxPlayers: 3, openRoom: true, mine: false, isHost: false });
+            expect(Date.parse(listed1.expiresAt) - Date.parse(listed1.createdAt)).toBe(WAITING_TIMEOUT_MS);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code1)).toMatchObject({
+                code: code1, status: "waiting", isHost: true, canAbandon: true,
+            });
+
+            // 2. 房主建第 2 间房并开放离开：允许
+            const r2 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h2 = await colyseus.connectTo(r2, join("LimitHost"));
+            const code2 = r2.roomId;
+            await h2.request("setWaitingSetup", { openRoom: true, maxPlayers: 4 });
+            await h2.request("leaveOpen");
+            await h2.leave();
+            await waitUntilGone(code2);
+
+            // 3. 房主尝试建第 3 间房：被 host-room-limit 拒绝
+            await expect(colyseus.createRoom("game", { session: sessionOf("LimitHost") })).rejects.toThrow("host-room-limit");
+
+            // 4. 其他用户（以及另一个房主）可以无限加入多个开放房间（这里让 UnlimitedJoiner 连续加入 3 个不同房间并保留座位）
+            const rOther = await colyseus.createRoom("game", { session: sessionOf("OtherHost") });
+            const hOther = await colyseus.connectTo(rOther, join("OtherHost"));
+            const code3 = rOther.roomId;
+            await hOther.request("setWaitingSetup", { openRoom: true, maxPlayers: 4 });
+            await hOther.request("leaveOpen");
+            await hOther.leave();
+            await waitUntilGone(code3);
+
+            for (const c of [code1, code2, code3]) {
+                const cli = await colyseus.sdk.create("game", { ...join("JoinerX"), resume: c });
+                await cli.request("leaveOpen");
+                await cli.leave();
+                await waitUntilGone(c);
+            }
+            const joinedCodes = myWaitingRooms(joinerViewer.id).filter((w) => w.status === "waiting").map((w) => w.code);
+            expect(joinedCodes).toEqual(expect.arrayContaining([code1, code2, code3]));
+
+            // 5. 第 3 位玩家加入 code1（达到 maxPlayers=3）：即使房主离线也自动开局，并套用房主保存的船扩设置
+            const third = await colyseus.sdk.create("game", { ...join("ThirdPlayer"), resume: code1 });
+            const live1 = colyseus.getRoomById<GameRoom>(code1);
+            expect(live1.state.phase).toBe("playing");
+            const synced = await third.request("sync");
+            expect(synced.state!.options).toMatchObject({ playerCount: 3, ships: true, expansion: true, secondFinalScore: true });
+            expect(lobbyWaitingRooms(joinerViewer).some((w) => w.code === code1)).toBe(false);
+            await third.leave();
+
+            // 6. code1 开局后释放了一个房主名额，LimitHost 可以再建新房并测试主动关闭（closeRoom → manual）
+            const r4 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h4 = await colyseus.connectTo(r4, join("LimitHost"));
+            const code4 = r4.roomId;
+            const closedCode = new Promise<number>((resolve) => h4.onLeave((code) => resolve(code)));
+            await h4.request("closeRoom");
+            expect(await closedCode).toBe(ROOM_CLOSED);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code4)).toMatchObject({
+                code: code4, status: "abandoned", abandonReason: "manual", canAbandon: false,
+            });
+
+            // 7. 模拟超过 1 周未凑满：sweepExpiredWaitingRooms 自动把 code2 和 code3 标为 timeout 弃局
+            const expired = sweepExpiredWaitingRooms(Date.now() + WAITING_TIMEOUT_MS + 1000);
+            expect(expired).toEqual(expect.arrayContaining([code2, code3]));
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code2)).toMatchObject({
+                code: code2, status: "abandoned", abandonReason: "timeout", canAbandon: false,
+            });
+            expect(lobbyWaitingRooms(joinerViewer).some((w) => w.code === code2)).toBe(false);
+
+            // 8. 主动通过 API 工具 abandonWaitingRoom 弃局权限校验（非房主 403，房主成功）
+            const r5 = await colyseus.createRoom("game", { session: sessionOf("LimitHost") });
+            const h5 = await colyseus.connectTo(r5, join("LimitHost"));
+            const code5 = r5.roomId;
+            expect(abandonWaitingRoom(code5, { id: joinerViewer.id, admin: false })).toMatchObject({ status: 403 });
+            const kicked = new Promise<number>((resolve) => h5.onLeave((code) => resolve(code)));
+            expect(abandonWaitingRoom(code5, { id: hostViewer.id, admin: false })).toEqual({ ok: true });
+            expect(await kicked).toBe(ROOM_CLOSED);
+            expect(myWaitingRooms(hostViewer.id).find((w) => w.code === code5)).toMatchObject({
+                code: code5, status: "abandoned", abandonReason: "manual",
+            });
+
+            // 9. 对局进行中关闭房间：多人局仅房主可关，关闭后标为主动弃局并断开所有人
+            const { room: liveRoom, clients: [pHost, pGuest] } = await roomWith("GameHost", "GameGuest");
+            await pHost.request("start", { setupMode: "sets" });
+            const liveCode = liveRoom.roomId;
+            await expect(pGuest.request("closeRoom")).rejects.toMatchObject({ reason: "not-host" });
+            const guestClosed = new Promise<number>((resolve) => pGuest.onLeave((code) => resolve(code)));
+            await pHost.request("closeRoom");
+            expect(await guestClosed).toBe(ROOM_CLOSED);
+            expect(store.abandonedAt(liveCode)).not.toBeNull();
+            expect(store.listGames().find((g) => g.code === liveCode)?.abandonReason).toBe("manual");
         });
     });
 
@@ -1553,14 +1745,15 @@ describe("GameRoom", () => {
         }
 
         it("Bob 一开始没设：吸能要自己点；第一次轮到他吸能时打开（≤2 点吸、超过的不吸）并发 recheckAuto，马上替他回应；之后每次都自动，打到终局，存档能重放", async () => {
-            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：小地图（挨得近），最多打几局，凑够了再停
+            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：3 人小地图（挨得更紧），最多多打几局，凑够了再停
             accounts.updatePrefs(accountOf("Alice"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             accounts.updatePrefs(accountOf("Bob"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
+            accounts.updatePrefs(accountOf("Carol"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             const random = randomFrom(97);
             let turnedOn = false;
             let checked = 0;
-            for (let game = 0; game < 12 && checked < 2; game++) {
-                const { room, clients } = await roomWith("Alice", "Bob");
+            for (let game = 0; game < 24 && checked < 2; game++) {
+                const { room, clients } = await roomWith("Alice", "Bob", "Carol");
                 await clients[0].request("start", { setupMode: "sets", mapId: "aoi-small" });
                 const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
                 const bobSeat = room.state.players.get(clients[1].sessionId)!.seat;
@@ -1786,5 +1979,311 @@ describe("GameRoom", () => {
             s4 = (await alice4p.request("sync")).state!;
             expect(s4.version).toBeGreaterThan(vBefore);
         }, 30_000);
+
+        it("持久化自动托管（setAutoPlay）：保存状态到数据库，玩家掉线与存档重建后仍自动替其行动，关闭后停止", async () => {
+            const waitCond = async (cond: () => boolean, timeoutMs = 5000) => {
+                const end = Date.now() + timeoutMs;
+                while (Date.now() < end) {
+                    if (cond()) return;
+                    await new Promise((r) => setTimeout(r, 10));
+                }
+                throw new Error("等待条件超时");
+            };
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            const code = room.roomId;
+            await alice.request("start", { setupMode: "sets" });
+
+            const s0 = (await alice.request("sync")).state!;
+            const firstSeat = actingSeat(s0);
+            const firstClient = firstSeat === 0 ? alice : bob;
+            const secondClient = firstSeat === 0 ? bob : alice;
+
+            // 先手玩家开启持久化自动托管，并立刻掉线离开房间
+            expect(await firstClient.request("setAutoPlay", { kind: "plus" })).toEqual({ kind: "plus" });
+            expect(store.getAutoPlays(code).get(firstSeat)).toBe("plus");
+            expect([...room.state.players.values()].find((p) => p.seat === firstSeat)?.autoPlay).toBe("plus");
+            await firstClient.leave();
+
+            // 即使开启托管的玩家已掉线，服务器仍会自动替其完成行动
+            await waitCond(() => room.state.version > s0.version && room.state.activeSeat !== firstSeat);
+            expect(room.state.version).toBeGreaterThan(s0.version);
+
+            // 另一位玩家走完连续轮到自己的步交回控制权后，离线托管玩家依然会自动继续走
+            let cur = (await secondClient.request("sync")).state!;
+            let lastSecondMoveVersion = cur.version;
+            while (cur.phase !== "ended" && actingSeat(cur) !== firstSeat) {
+                const seat = actingSeat(cur);
+                const legal = getLegalMoves(cur, seat);
+                lastSecondMoveVersion = cur.version + 1;
+                await secondClient.request("move", { move: legal[0], version: cur.version });
+                cur = (await secondClient.request("sync")).state!;
+                if (cur.version > lastSecondMoveVersion) break;
+            }
+            await waitCond(() => room.state.version > lastSecondMoveVersion);
+
+            // 所有人离开后从存档重建房间：托管状态从 SQLite 恢复并继续生效
+            await secondClient.leave();
+            await waitUntilGone(code);
+            const bobBack = await colyseus.sdk.create("game", { ...join(firstSeat === 0 ? "Bob" : "Alice"), resume: code });
+            const resumed = colyseus.getRoomById<GameRoom>(code);
+            expect([...resumed.state.players.values()].find((p) => p.seat === firstSeat)?.autoPlay).toBe("plus");
+
+            // 原托管玩家重新连回并关闭托管
+            const firstBack = await colyseus.connectTo(resumed, join(firstSeat === 0 ? "Alice" : "Bob"));
+            expect(resumed.state.players.get(firstBack.sessionId)?.autoPlay).toBe("plus");
+            expect(await firstBack.request("setAutoPlay", { kind: null })).toEqual({ kind: null });
+            expect(store.getAutoPlays(code).has(firstSeat)).toBe(false);
+            expect(resumed.state.players.get(firstBack.sessionId)?.autoPlay).toBe("");
+            await bobBack.leave();
+            await firstBack.leave();
+        }, 30_000);
+    });
+
+    describe("超时提醒与房主 AI 接替", () => {
+        afterAll(() => {
+            GameRoom.timeoutDelayMs = null;
+        });
+
+        async function waitFor(cond: () => boolean, timeoutMs = 2000) {
+            const end = Date.now() + timeoutMs;
+            while (Date.now() < end) {
+                if (cond()) return;
+                await new Promise((r) => setTimeout(r, 10));
+            }
+            throw new Error("等待条件超时");
+        }
+
+        it("默认开启超时提醒、默认 3 分钟；房主可自定义开关与分钟数，并随等待设置与存档重建保留", async () => {
+            GameRoom.timeoutDelayMs = 60_000;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            expect(room.state.timeoutReminder).toBe(true);
+            expect(room.state.timeoutMinutes).toBe(3);
+
+            await alice.request("setWaitingSetup", { timeoutReminder: true, timeoutMinutes: 5 });
+            expect(room.state.timeoutReminder).toBe(true);
+            expect(room.state.timeoutMinutes).toBe(5);
+            const summary = JSON.parse(room.state.setupSummary) as { timeoutReminder: boolean; timeoutMinutes: number };
+            expect(summary.timeoutReminder).toBe(true);
+            expect(summary.timeoutMinutes).toBe(5);
+
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 5 });
+            expect(room.state.timeoutReminder).toBe(true);
+            expect(room.state.timeoutMinutes).toBe(5);
+            expect(room.state.turnStartedAt).toBeGreaterThan(0);
+            expect(room.state.turnTimedOut).toBe(false);
+
+            const reply: SyncReply = await alice.request("sync");
+            expect(typeof reply.serverNow).toBe("number");
+
+            // 销毁并从存档重建：超时提醒配置应原样恢复
+            const code = room.roomId;
+            await alice.leave();
+            await bob.leave();
+            await waitUntilGone(code);
+            const resumed = await colyseus.createRoom("game", { resume: code, ...join("Alice") });
+            expect(resumed.state.timeoutReminder).toBe(true);
+            expect(resumed.state.timeoutMinutes).toBe(5);
+            expect(resumed.state.turnStartedAt).toBeGreaterThan(0);
+        });
+
+        it("关闭超时提醒时不触发超时，且拒绝 aiTakeover", async () => {
+            GameRoom.timeoutDelayMs = 30;
+            const { room, clients: [alice] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: false, timeoutMinutes: 3 });
+            await new Promise((r) => setTimeout(r, 80));
+            expect(room.state.timeoutReminder).toBe(false);
+            expect(room.state.turnTimedOut).toBe(false);
+            expect(room.state.timedOutSeat).toBe(-1);
+            expect(room.state.turnStartedAt).toBe(0);
+            await expect(alice.request("aiTakeover", { seat: room.state.activeSeat, kind: "plus" }))
+                .rejects.toMatchObject({ reason: "timeout-disabled" });
+        });
+
+        it("玩家超时后仅房主可让 AI 接替本次行动；未超时或非房主均被拒绝，接替步标有 takeover 标记", async () => {
+            GameRoom.timeoutDelayMs = 60;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const initial: SyncReply = await alice.request("sync");
+            const seat = actingSeat(initial.state!);
+            expect(room.state.turnTimedOut).toBe(false);
+
+            // 未超时前不能接替
+            await expect(alice.request("aiTakeover", { seat, kind: "plus" }))
+                .rejects.toMatchObject({ reason: "not-timed-out" });
+
+            // 等到超时触发
+            await waitFor(() => room.state.turnTimedOut && room.state.timedOutSeat === seat);
+
+            // 非房主不能接替
+            await expect(bob.request("aiTakeover", { seat, kind: "plus" }))
+                .rejects.toMatchObject({ reason: "not-host" });
+            // 指定错误座位不能接替
+            await expect(alice.request("aiTakeover", { seat: seat === 0 ? 1 : 0, kind: "plus" }))
+                .rejects.toMatchObject({ reason: "not-timed-out" });
+
+            // 房主点击 AI 接替本次行动（turn 模式）
+            await alice.request("aiTakeover", { seat, kind: "plus", mode: "turn" });
+            await waitFor(() => room.state.version > initial.state!.version);
+
+            const after: SyncReply = await alice.request("sync");
+            expect(after.steps[0].seat).toBe(seat);
+            expect(after.steps[0].takeover).toBe(true);
+            // 一次性决策完成后接替自动结束
+            expect([...room.state.players.values()].every((p) => p.aiTakeover === "")).toBe(true);
+        });
+
+        it("持续接替模式会连续替超时玩家行动，直到房主取消或该玩家手动操作/恢复手动", async () => {
+            GameRoom.timeoutDelayMs = 40;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const clients = [alice, bob];
+            const targetSeat = room.state.activeSeat;
+            const otherSeat = targetSeat === 0 ? 1 : 0;
+
+            await waitFor(() => room.state.turnTimedOut && room.state.timedOutSeat === targetSeat);
+            await alice.request("aiTakeover", { seat: targetSeat, kind: "plus", mode: "continuous" });
+
+            // AI 替超时玩家走完第一步后，持续接替标记仍然保留在该座位上
+            await waitFor(() => room.state.version >= 1);
+            const targetMeta = [...room.state.players.values()].find((p) => p.seat === targetSeat)!;
+            expect(targetMeta.aiTakeover).toBe("plus");
+            expect(targetMeta.aiTakeoverMode).toBe("continuous");
+
+            // 另一位玩家手动走完自己的步骤，再次轮到被接替玩家时 AI 会自动继续替他走（无需再次超时）
+            let cur: SyncReply = await alice.request("sync");
+            let guard = 0;
+            while (actingSeat(cur.state!) === otherSeat && guard++ < 10) {
+                const moves = getLegalMoves(cur.state!, otherSeat);
+                await clients[otherSeat].request("move", { move: moves[0], version: cur.state!.version });
+                cur = await alice.request("sync");
+            }
+
+            await waitFor(() => room.state.version > cur.state!.version || cur.steps.filter((s) => s.seat === targetSeat && s.takeover).length >= 2);
+            const mid: SyncReply = await alice.request("sync");
+            expect(mid.steps.filter((s) => s.seat === targetSeat && s.takeover).length).toBeGreaterThanOrEqual(2);
+
+            // 被接替玩家本人可以取消接替恢复手动
+            await clients[targetSeat].request("cancelTakeover", { seat: targetSeat });
+            expect(targetMeta.aiTakeover).toBe("");
+            expect(targetMeta.aiTakeoverMode).toBe("");
+        });
+
+        it("超时玩家亲自操作后立即清除超时状态并重新为下一位玩家计时", async () => {
+            GameRoom.timeoutDelayMs = 40;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const firstSeat = room.state.activeSeat;
+            await waitFor(() => room.state.turnTimedOut && room.state.timedOutSeat === firstSeat);
+
+            // 超时玩家（Bob）自己回来走了一步
+            const cur: SyncReply = await bob.request("sync");
+            const moves = getLegalMoves(cur.state!, firstSeat);
+            const actorClient = firstSeat === 0 ? alice : bob;
+            await actorClient.request("move", { move: moves[0], version: cur.state!.version });
+
+            expect(room.state.turnTimedOut).toBe(false);
+            expect(room.state.timedOutSeat).toBe(-1);
+            expect(room.state.activeSeat).not.toBe(firstSeat);
+            expect(room.state.turnStartedAt).toBeGreaterThan(0);
+        });
+
+        it("行动阶段超时后选择「仅本次行动」接替：AI 完整走完本回合（含结束回合）并自动交还控制权", async () => {
+            GameRoom.timeoutDelayMs = 60_000;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const clients = [alice, bob];
+            const random = randomFrom(2026);
+            // 快速走完开局及可能出现的第 1 轮收入阶段决策，进入第 1 轮行动阶段
+            let st = (await alice.request("sync")).state!;
+            while (st.phase === "setup" || st.phase === "income") {
+                const seat = actingSeat(st);
+                const moves = getLegalMoves(st, seat);
+                await clients[seat].request("move", { move: pick(st, moves, random), version: st.version });
+                st = (await alice.request("sync")).state!;
+            }
+            expect(st.phase).toBe("actions");
+            expect(st.round).toBe(1);
+
+            // 切短超时时间：先由当前玩家 pass（并处理可能附带的 pass 后决策），触发下一位超时计时
+            GameRoom.timeoutDelayMs = 40;
+            const firstTurnSeat = actingSeat(st);
+            const passMove = getLegalMoves(st, firstTurnSeat).find((m) => m.t === "pass")!;
+            await clients[firstTurnSeat].request("move", { move: passMove, version: st.version });
+            st = (await alice.request("sync")).state!;
+            while (st.phase === "actions" && actingSeat(st) === firstTurnSeat) {
+                const moves = getLegalMoves(st, firstTurnSeat);
+                const endMove = moves.find((m) => m.t === "endTurn");
+                await clients[firstTurnSeat].request("move", { move: endMove ?? moves[0], version: st.version });
+                st = (await alice.request("sync")).state!;
+            }
+            const timedOutTarget = actingSeat(st);
+            expect(timedOutTarget).not.toBe(firstTurnSeat);
+            const versionBefore = st.version;
+
+            await waitFor(() => room.state.turnTimedOut && room.state.timedOutSeat === timedOutTarget);
+            await alice.request("aiTakeover", { seat: timedOutTarget, kind: "plus", mode: "turn" });
+
+            // 等 AI 完整完成该回合（若中途产生另一位玩家的吸能/决策则代为回应），直到接替标记清除
+            const deadline = Date.now() + 5000;
+            while (Date.now() < deadline) {
+                const targetMeta = [...room.state.players.values()].find((p) => p.seat === timedOutTarget)!;
+                if (room.state.version > versionBefore && targetMeta.aiTakeover === "") break;
+                const cur = (await alice.request("sync")).state!;
+                if (cur.phase !== "ended" && actingSeat(cur) === firstTurnSeat) {
+                    const moves = getLegalMoves(cur, firstTurnSeat);
+                    if (moves.length > 0) {
+                        await clients[firstTurnSeat].request("move", { move: moves[0], version: cur.version });
+                    }
+                }
+                await new Promise((r) => setTimeout(r, 15));
+            }
+            const targetMetaAfter = [...room.state.players.values()].find((p) => p.seat === timedOutTarget)!;
+            expect(room.state.version).toBeGreaterThan(versionBefore);
+            expect(targetMetaAfter.aiTakeover).toBe("");
+
+            const after: SyncReply = await alice.request("sync");
+            const takeoverSteps = after.steps.slice(versionBefore).filter((s) => s.seat === timedOutTarget && s.takeover);
+            expect(takeoverSteps.length).toBeGreaterThanOrEqual(1);
+            // 接替结束后不会停在 mainActionDone 等待 endTurn
+            if (after.state!.turn?.seat === timedOutTarget) {
+                expect(after.state!.turn.mainActionDone).toBe(false);
+            }
+        });
+
+        it("行动阶段撤回行动不重置当前回合计时，且他人吸能期间不把吸能等待时间算给当前回合玩家", async () => {
+            GameRoom.timeoutDelayMs = 60_000;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const clients = [alice, bob];
+            const random = randomFrom(777);
+
+            // 走到第 1 轮行动阶段
+            let st = (await alice.request("sync")).state!;
+            while (st.phase === "setup" || st.phase === "income") {
+                const seat = actingSeat(st);
+                const moves = getLegalMoves(st, seat);
+                await clients[seat].request("move", { move: pick(st, moves, random), version: st.version });
+                st = (await alice.request("sync")).state!;
+            }
+            expect(st.phase).toBe("actions");
+
+            const turnSeat = actingSeat(st);
+            const startAt = room.state.turnStartedAt;
+            expect(startAt).toBeGreaterThan(0);
+
+            // 等待一小段时间后走一步非结束回合的行动，再撤回：turnStartedAt 应保持基本不变（不重置为当前时间）
+            await new Promise((r) => setTimeout(r, 45));
+            const legal = getLegalMoves(st, turnSeat);
+            const undoable = legal.find((m) => m.t === "convert" || m.t === "sacrificePower" || m.t === "advanceTrack" || m.t === "sendScholar" || m.t === "powerAction")
+                ?? legal.find((m) => m.t !== "endTurn" && m.t !== "pass")!;
+            await clients[turnSeat].request("move", { move: undoable, version: st.version });
+            st = (await alice.request("sync")).state!;
+            await new Promise((r) => setTimeout(r, 35));
+            await clients[turnSeat].request("undo", { version: st.version });
+
+            // 撤回后 turnStartedAt 仍接近最初开始时间（绝不重置为 now）
+            expect(Math.abs(room.state.turnStartedAt - startAt)).toBeLessThan(35);
+            expect(Date.now() - room.state.turnStartedAt).toBeGreaterThanOrEqual(70);
+        });
     });
 });

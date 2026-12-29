@@ -131,6 +131,7 @@ export const AOI_VALUE_ROUND_SCORE_ID: Record<RoundScoreId, number> = {
     tradeMarkEngineering: -1,
     cityLaw: -1,
     tradeMarkBanking: -1,
+    tradeMarkBankingSailing: -1,
 };
 
 export const AOI_VALUE_FINAL_ROUND_EXTRA: Record<FinalRoundScoreId, [AoiEventKey, number]> = {

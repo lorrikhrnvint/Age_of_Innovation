@@ -10,15 +10,27 @@ import { create } from "zustand";
 
 export type AssetKind =
     | "faction" | "factionDiy" | "factionPyc" | "factionEnhanced" | "factionCommunity" | "planning" | "planningCard" | "competency" | "palace" | "bonus" | "bookAction"
-    | "roundScore" | "finalRound" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
-    | "brand" | "token" | "palaceDiy" | "competencyDiy" | "bonusDiy" | "bookActionDiy";
+    | "roundScore" | "roundScoreShip" | "finalRound" | "secondFinal" | "marker" | "book" | "board" | "terrain" | "powerAction" | "cityTile" | "innovation" | "innovationDiy"
+    | "brand" | "token" | "palaceDiy" | "competencyDiy" | "bonusDiy" | "bonusShip" | "bookActionDiy";
 
 /** 不在 game-assets 里的图：种类/编号 → 地址（setAssetUrl 登记的） */
 const OTHER_URL = new Map<string, string>();
 
+/** 更新过尺寸或分离过船扩版本的贴图种类：带上版本号避免浏览器沿用旧缓存 */
+const ASSET_VER: Partial<Record<AssetKind, string>> = {
+    bonus: "20261230a",
+    bonusShip: "20261227b",
+    innovationDiy: "20261230a",
+    roundScore: "20261227c",
+    roundScoreShip: "20261227c",
+};
+
 /** public 文件夹里的文件，网页上从根路径 / 开始就能访问到 */
 export function assetUrl(kind: AssetKind, id: string | number): string {
-    return OTHER_URL.get(`${kind}/${id}`) ?? `/game-assets/${kind}/${id}.webp`;
+    const custom = OTHER_URL.get(`${kind}/${id}`);
+    if (custom !== undefined) return custom;
+    const v = ASSET_VER[kind];
+    return v === undefined ? `/game-assets/${kind}/${id}.webp` : `/game-assets/${kind}/${id}.webp?v=${v}`;
 }
 
 /** 替补图（fallback）：这个地址的图取不到时改用哪张（setAssetUrl 登记的） */
@@ -36,7 +48,7 @@ export function setAssetUrl(kind: AssetKind, id: string, url: string, fallback?:
 /** 过去与未来扩展与船扩的创新板块只有一个版本，图放在 innovation 里 */
 const EXPANSION_INNOVATION_ART: readonly string[] = [
     "ponteVecchio", "metropolis", "constitution",
-    ...SHIP_INNOVATION_IDS, ...SHIP_INNOVATION_IDS_OLD,
+    ...SHIP_INNOVATION_IDS,
 ];
 
 /** 拆城与重建扩展（自制）的 9 块：只有 DIY 版一张图，统一放 innovationDiy */
@@ -45,10 +57,15 @@ const REBUILD_INNOVATION_ART: readonly string[] = [
     "tradeCooperation", "threeLine", "cityBuild", "timeTravel",
 ];
 
-/** 创新板块的图：开了"DIY 平衡"用 DIY 版（innovationDiy），没开用基础版（innovation）；扩展的 3 块都用 innovation；拆城扩的 9 块都用 innovationDiy */
-export function innovationArt(options: { diyBalance?: boolean }, tile?: string): "innovation" | "innovationDiy" {
+/** 创新板块的图：开了"DIY 平衡"用 DIY 版（innovationDiy），没开用基础版（innovation）；扩展的 3 块都用 innovation；拆城扩的 9 块都用 innovationDiy（79 版及更早老船扩回放中旧 5 块用 innovation） */
+export function innovationArt(options: { diyBalance?: boolean; rebuild?: boolean; ships?: boolean }, tile?: string): "innovation" | "innovationDiy" {
     if (tile !== undefined && EXPANSION_INNOVATION_ART.includes(tile)) return "innovation";
-    if (tile !== undefined && REBUILD_INNOVATION_ART.includes(tile)) return "innovationDiy";
+    if (tile !== undefined && REBUILD_INNOVATION_ART.includes(tile)) {
+        if ((SHIP_INNOVATION_IDS_OLD as readonly string[]).includes(tile) && options.rebuild !== true && options.ships !== false) {
+            return "innovation";
+        }
+        return "innovationDiy";
+    }
     return options.diyBalance === true ? "innovationDiy" : "innovation";
 }
 
@@ -75,7 +92,7 @@ export function factionArt(
     if (isCommunityFaction(faction)) return "factionCommunity";
     if (options.diyFactions !== undefined) {
         const version = factionVersion(faction as FactionId, options);
-        if (version === "pyc") return "factionPyc";
+        if (version === "pyc") return faction === "mechas" ? "factionDiy" : "factionPyc";
         if (version === "luorui") return "factionDiy";
         return version === "enhanced" && ENHANCED_ART.includes(faction) ? "factionEnhanced" : "faction";
     }
@@ -103,8 +120,14 @@ export function palaceArt(options: TileRules, id: PalaceTileId): "palace" | "pal
     return options.diyTiles === true && (id in DIY_PALACE_TILES || id in DIY_PALACE_TILE_INCOME) ? "palaceDiy" : "palace";
 }
 
-/** 回合奖励板块的图 */
-export function bonusArt(options: TileRules, id: BonusTileId): "bonus" | "bonusDiy" {
+/** 回合计分板块的图片文件名：非船扩时 2 块「大建 +5 分」板用 _noShip 版（不含船厂），船扩用原 id（含船厂与锚） */
+export function roundScoreAssetId(options: Pick<SetupOptions, "ships">, id: string): string {
+    return options.ships !== true && (id === "bigMedicine" || id === "bigBanking") ? `${id}_noShip` : id;
+}
+
+/** 回合奖励板块的图：开了船扩时「大建筑」用船扩替换版（bonusShip，含船厂图标），否则开了 DIY 板块用 bonusDiy */
+export function bonusArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: BonusTileId): "bonus" | "bonusDiy" | "bonusShip" {
+    if (options.ships === true && id === "bigBuildingsPass") return "bonusShip";
     return options.diyTiles === true && id in DIY_BONUS_TILES ? "bonusDiy" : "bonus";
 }
 
@@ -113,9 +136,9 @@ export function competencyArt(options: TileRules, id: CompetencyId): "competency
     return options.diyTiles === true && id in DIY_COMPETENCIES ? "competencyDiy" : "competency";
 }
 
-/** 书本行动的图 */
-export function bookActionArt(options: TileRules, id: BookActionId): "bookAction" | "bookActionDiy" {
-    return options.diyTiles === true && id in DIY_BOOK_ACTIONS ? "bookActionDiy" : "bookAction";
+/** 书本行动的图：开了 DIY 板块，或开了船扩时的「2 书 7 金币」「2 书 1+2 分/公会」带锚修改板，都用 bookActionDiy */
+export function bookActionArt(options: Pick<SetupOptions, "diyTiles" | "ships">, id: BookActionId): "bookAction" | "bookActionDiy" {
+    return (options.diyTiles === true || options.ships === true) && id in DIY_BOOK_ACTIONS ? "bookActionDiy" : "bookAction";
 }
 
 /**

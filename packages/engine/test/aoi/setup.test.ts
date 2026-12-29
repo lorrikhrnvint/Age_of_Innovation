@@ -285,13 +285,13 @@ describe("轮抽开局：createGame", () => {
     const game = createGame(DRAFT_OPTIONS, "seed-1");
     const pool = game.board.draft!;
 
-    it("5 类分开摆：规划板 6 块；派系、宫殿板块各 人数+1 个，回合奖励板块 人数+3 个；船厂技能板块就是这局翻开的 5 块，都不重复", () => {
+    it("5 类分开摆：规划板 6 块；派系、宫殿板块、船厂技能板块各 人数+1 个，回合奖励板块 人数+3 个，都不重复", () => {
         expect(new Set(pool.planning).size).toBe(6);
         expect(new Set(pool.faction).size).toBe(4);
         expect(new Set(pool.bonusTile).size).toBe(6);
         expect(new Set(pool.palaceTile).size).toBe(4);
         expect(pool.shipSkill).toEqual(game.board.shipSkills);
-        expect(new Set(pool.shipSkill).size).toBe(5);
+        expect(new Set(pool.shipSkill).size).toBe(4);
     });
     it("规划板随机拿掉 1 块（7 种地形摆 6 种）：同一个种子一样，换种子拿掉的会不一样", () => {
         const banned = (seed: string) => PLANNING_IDS.filter((id) => !createGame(DRAFT_OPTIONS, seed).board.draft!.planning.includes(id));
@@ -343,7 +343,7 @@ describe("轮抽开局：拿东西", () => {
         const after = applyDraftPick(game, a, planning);
         const options = draftOptions(after.board.draft!, a);
         expect(options.some((o) => o.category === "planning")).toBe(false);
-        expect(options).toHaveLength(4 + 6 + 4 + 5);
+        expect(options).toHaveLength(4 + 6 + 4 + 4);
     });
     it("各种拿不了的情况", () => {
         expect(validateDraftPick(game, b, planning)).toBe("not-your-decision");

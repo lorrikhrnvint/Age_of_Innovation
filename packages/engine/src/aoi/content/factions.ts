@@ -224,7 +224,7 @@ export const DIY_FACTIONS: Partial<Record<FactionId, Partial<FactionDef>>> = {
     blessed: { startScience: { banking: 2, law: 2, engineering: 2, medicine: 2 }, scienceBonusLevels: 4 },
     felines: { startAnnexes: 1 },
     goblins: { perSpade: { coins: 2, power: 1 } },
-    illusionists: { powerAction: { discount: 1, vp: byCount(() => 2), anyOccupied: true } },
+    illusionists: { powerAction: { discount: 1, vp: byCount(() => 2) }, occupiedActions: true },
     lizards: { start: { tools: 1 }, city: { power: 3, spadeAndWorkshop: true }, cityHomeWorkshop: true },
     moles: { tunnel: { tools: 1, vp: byCount(() => 4), levels: 1 } },
     monks: { startScience: {}, scienceChoices: 1, allWorkshopsCompetency: true },
@@ -325,8 +325,9 @@ export const PYC_FACTIONS: Partial<Record<OfficialFactionId, FactionDef>> = {
         powerAction: { discount: 1, vp: byCount(() => 2) },
         occupiedActions: true,
     }),
-    // 机械人：能力和"DIY@洛瑞"的一样，开局没有解锁
+    // 机械人：能力和"DIY@洛瑞"的一样（含开局 1 解锁）
     mechas: faction("mechas", {
+        start: { unlocks: 1 },
         startScience: { engineering: 2 },
         bookAction: { vp: 1, levels: 1, perBook: true },
         occupiedActions: true,

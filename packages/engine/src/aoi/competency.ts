@@ -13,7 +13,7 @@ import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions } from "./shipSkills.js";
 import type { Applied } from "./turn.js";
-import type { CompetencyId, Decision, Discipline, GameEvent, GameState, PlayerState, RuleError, Seat } from "./types.js";
+import { CONTRACT_VERSION, type CompetencyId, type Decision, type Discipline, type GameEvent, type GameState, type PlayerState, type RuleError, type Seat } from "./types.js";
 
 /**
  * 能力板块在展示区的位置：哪门学科那一列、第几行（0~2）。
@@ -182,18 +182,23 @@ function competencyBonus(state: GameState, seat: Seat, tile: CompetencyId): Appl
     if (def.annexes !== undefined) player = { ...player, annexes: player.annexes + def.annexes };
 
     const next: Decision[] = [];
-    // 船扩「箱子码头船」：给 1 个码头标记。有能压的临河建筑就立刻排一个"压哪一座"的决策，
-    // 压好以后接着让那艘帆船从新码头旁边的河里下水；一座都没有就先记下这 1 个，
-    // 等建出临河建筑时由 docks.ts 的 syncDocks 补。拿牌时连码头都还没有的人，
-    // 补的时候第一座临河建筑放这一个、第二座再放"开局没放成"本该补的那一个（规则：第二个临河建筑也立刻放）
+    // 船扩「箱子码头船」：给 1 个码头标记 + 1 艘帆船。
+    // 87 版起：若玩家版图上已有码头且还有可压码头的临河建筑，同时排 dock 与 shipPlace 两个决策，
+    // 玩家可自由选择先放码头还是先放船（先放码头时会刷新 shipPlace 选项，涵盖全部码头旁河格；先放船可在任意已有码头旁下水）。
+    // 若还没有任何码头但有临河建筑，则必须先压码头再下船（thenShips）。
     if (def.dockMarks !== undefined) {
-        const takenHexes = new Set(dockHexes(state, player));
+        const v87 = (state.contractVersion ?? CONTRACT_VERSION) >= 87;
+        const existingDocks = dockHexes(state, player);
+        const takenHexes = new Set(existingDocks);
         const dockable = dockOptions(state, seat).filter((hex) => !takenHexes.has(hex));
-        if (dockable.length > 0) {
+        if (dockable.length > 0 && v87 && existingDocks.length > 0) {
+            next.push({ id: `${tile}-${state.version}-dock`, seat, kind: "dock", options: dockable });
+            next.push(...shipDecisions(state, seat, def.ships ?? 0, `${tile}-${state.version}-ship`));
+        } else if (dockable.length > 0) {
             next.push({
                 id: `${tile}-${state.version}-dock`, seat, kind: "dock", options: dockable, thenShips: def.ships ?? 0,
             });
-        } else if (dockHexes(state, player).length > 0) {
+        } else if (existingDocks.length > 0) {
             // 已经有码头、只是没有能再压一座的临河建筑：码头标记先记着，船还是能从老码头下水
             player = { ...player, pendingDocks: (player.pendingDocks ?? 0) + (def.dockMarks ?? 0) };
             next.push(...shipDecisions(state, seat, def.ships ?? 0, `${tile}-${state.version}-ship`));

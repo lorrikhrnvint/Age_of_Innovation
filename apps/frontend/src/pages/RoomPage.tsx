@@ -6,13 +6,14 @@ import { href, navigate } from "../app/router.ts";
 import { setTurnSound, useTurnSound } from "../app/turnSound.ts";
 import { OnlinePlay } from "../aoi/OnlinePlay.tsx";
 import {
-    NO_SPECTATE_TEXT, SPECTATE_OFF_TEXT, addBot, clearError, isSpectating, joinRoom, leaveRoom, recentSeats, rejoinRoom, removeBot, setBot, setSpectate, startGame, tabSeat, useOnline,
+    NO_SPECTATE_TEXT, SPECTATE_OFF_TEXT, addBot, clearError, closeWaitingRoom, isSpectating, joinRoom, leaveRoom, leaveRoomKeepOpen, recentSeats, rejoinRoom, removeBot, setBot, setSpectate, setWaitingSetup, startGame, tabSeat, useOnline,
     type BotKind, type BotSpeed, type BotStrength,
 } from "../net.ts";
-import { BOT_ACTIONS_PER_ROUND } from "@aoi/engine/aoi";
+import { BOT_ACTIONS_PER_ROUND, diyBothFactionIds } from "@aoi/engine/aoi";
 import { GameSetupForm, SETUP_MODES, SetupHelp } from "../ui/GameSetupForm.tsx";
 import { communityPalacePicks, communityPicks, excludedPicks, factionShortage } from "../aoi/FactionRulesField.tsx";
 import { isDefaultSetup, resetSetupPrefs, setSetupPrefs, useSetupPrefs } from "../ui/setupPrefs.ts";
+import { formatCountdown, parseWaitingSetup, useNow, waitingModeLine, waitingSwitchTags } from "../ui/waitingSetup.ts";
 
 /** 一个房间最多几个座位（和服务器 GameRoom.ts 的 MAX_PLAYERS 一样；旁观的人另算） */
 const MAX_SEATS = 5;
@@ -96,13 +97,26 @@ function AiDeclarationDialog() {
 const FREE_RESOURCES_TEXT ="无视资源：这个电脑做行动不用付金币、工具、能量、书（学者照付），所以每轮能做的事多得多；终局不算它剩余资源的分";
 const FREE_TRACKS_TEXT = "无视航行轨 / 改造轨：这个电脑的这两条轨一直按推到头算：航行 3 级（够得着的范围、终局区域计分都按 3 级），每把铲子 1 个工具；它不用花行动去推轨道，建造时多半挑挨着别人建筑的格子。不是哪里都能建";
 const strengthText = (id: BotStrength) => `强度${BOT_STRENGTHS.find((s) => s.id === id)!.name}：每轮做 ${BOT_ACTIONS_PER_ROUND[id]} 个主行动就 pass`;
+/** "开局设置说明"里超时提醒那一组 */
+const TIMEOUT_HELP = {
+    title: "超时提醒",
+    items: [
+        {
+            name: "超时提醒",
+            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+ 或 NN-Base 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
+        },
+    ],
+};
+
 /** "开局设置说明"里旁观那一组（M8-4） */
 const SPECTATE_HELP = {
     title: "旁观",
-    items: [{
-        name: "允许旁观",
-        text: "开着（默认）：登录了的人能在首页“正在进行的对局”里看到这一局、进来看，打完以后也能看回放；旁观的人只能看，不能替谁走，最多 20 个。关掉：只有座位上的人和管理员能看。开局以后房主还能在桌面右上角改；关掉时正在看的人会被请出去",
-    }],
+    items: [
+        {
+            name: "允许旁观",
+            text: "开着（默认）：登录了的人能在首页“正在进行中的对局”里看到这一局、进来看，打完以后也能看回放；旁观的人只能看，不能替谁走，最多 20 个。关掉：只有座位上的人和管理员能看。开局以后房主还能在桌面右上角改；关掉时正在看的人会被请出去",
+        },
+    ],
 };
 
 /**
@@ -187,22 +201,71 @@ function WaitingRoom() {
     const meta = useOnline((s) => s.meta)!;
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
-    // 地图、开局方式、派系规则、电脑速度：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
+    // 地图、开局方式、派系规则、电脑速度、人数、允许旁观、超时提醒：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
     const turnSound = useTurnSound((s) => s.on);
-    const { mode, reverse, rules, botSpeed, mapId } = prefs;
+    const { playerCount, mode, reverse, customSetup, rules, botSpeed, mapId, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
     const [copied, setCopied] = useState<string | null>(null);
+    const [leavingBusy, setLeavingBusy] = useState(false);
+    const now = useNow(Boolean(meta.expiresAt));
+    const countdown = formatCountdown(meta.expiresAt, now);
 
     const seats = Object.entries(meta.players).sort(([, a], [, b]) => a.seat - b.seat);
     const isHost = meta.hostSessionId === room.sessionId;
     const watching = isSpectating(room, meta);
     const spectators = Object.values(meta.spectators ?? {}).map((s) => s.nickname);
     const botCount = seats.filter(([, p]) => p.bot).length;
+    const targetPlayers = Math.min(MAX_SEATS, Math.max(2, seats.length, playerCount));
+    const seatCap = isHost ? targetPlayers : Math.min(MAX_SEATS, Math.max(2, seats.length, meta.maxPlayers || MAX_SEATS));
+    const excluded = excludedPicks(rules);
+    const community = communityPicks(rules);
+    const diyPalaces = communityPalacePicks(rules);
+    const diyPicksPayload = rules.diyBalance && rules.diyPyc
+        ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
+        : {};
+    const diyPicksKey = JSON.stringify(diyPicksPayload);
+    const excludedKey = excluded.join(",");
+    const communityKey = community.join(",");
+    const diyPalacesKey = diyPalaces.join(",");
+    const guestSetup = parseWaitingSetup(meta.setupSummary);
+
     // 允许旁观（M8-4）：房主在开局设置里选的（记在浏览器里），房间里的跟着它走，等人的时候大家就看得到
-    const { allowSpectate } = prefs;
     useEffect(() => {
         if (isHost && meta.phase === "waiting" && meta.allowSpectate !== allowSpectate) void setSpectate(allowSpectate);
     }, [isHost, meta.phase, meta.allowSpectate, allowSpectate]);
+    const isHotRoom = (meta.hotSourceCode ?? "") !== "";
+    // 人数与完整开局设置：实时同步给服务器（不覆盖 openRoom 状态，默认不开放，点「开放房间等待玩家加入」后才开放；热局房锁定配置不同步）
+    useEffect(() => {
+        if (!isHost || meta.phase !== "waiting" || isHotRoom) return;
+        void setWaitingSetup({
+            maxPlayers: targetPlayers,
+            mapId,
+            setupMode: mode,
+            reverse: mode !== "sets" && reverse,
+            ships: !rules.rebuild && rules.ships,
+            secondFinalScore: (rules.ships || rules.rebuild) && rules.secondFinalScore,
+            rebuild: rules.rebuild,
+            customSetup,
+            expansion: rules.expansion || rules.ships || rules.rebuild,
+            diyBalance: rules.diyBalance,
+            diyPyc: rules.diyPyc,
+            diyPicks: diyPicksPayload,
+            botSpeed,
+            communityFactions: community,
+            communityPalaces: diyPalaces,
+            excludedFactions: excluded,
+            allowSpectate,
+            excludedCount: excluded.length,
+            communityCount: community.length,
+            diyPalacesCount: diyPalaces.length,
+            timeoutReminder,
+            timeoutMinutes,
+        });
+    }, [
+        isHost, meta.phase, targetPlayers, mapId, mode, reverse, customSetup, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
+        rules.ships, rules.secondFinalScore, rules.expansion, rules.diyBalance, rules.diyPyc,
+        diyPicksKey, excludedKey, communityKey, diyPalacesKey,
+    ]);   // eslint-disable-line react-hooks/exhaustive-deps
     // 自选官方派系去掉太多时，剩下的不够摆：不让开始（服务器也会挡，GameRoom.ts 的 too-few-factions）
     const shortage = factionShortage(rules, Math.max(2, seats.length), SETUP_MODES[mode]);
     const link = `${location.origin}${location.pathname}${href({ name: "room", code: room.roomId })}`;
@@ -215,7 +278,19 @@ function WaitingRoom() {
             setCopied("浏览器不让复制，请手动复制上面的链接");
         }
     };
-    const leave = () => {
+    const confirmCloseRoom = async () => {
+        setLeavingBusy(true);
+        const ok = await closeWaitingRoom();
+        setLeavingBusy(false);
+        if (ok) navigate({ name: "home" });
+    };
+    const confirmLeaveOpen = async () => {
+        setLeavingBusy(true);
+        const ok = await leaveRoomKeepOpen();
+        setLeavingBusy(false);
+        if (ok) navigate({ name: "home" });
+    };
+    const confirmGuestExit = () => {
         leaveRoom();
         navigate({ name: "home" });
     };
@@ -223,17 +298,27 @@ function WaitingRoom() {
     return (
         <div className="waitroom">
             <section className="ui-panel ui-pad waitroom-left">
-                <span className="ui-kicker">房间</span>
-                <h1 className="room-code">{room.roomId}</h1>
+                <div className="waitroom-head-row">
+                    <div>
+                        <span className="ui-kicker">房间</span>
+                        <h1 className="room-code">{room.roomId}</h1>
+                    </div>
+                    {countdown && (
+                        <div className="waitroom-countdown" title="房间开启后 1 周内若未凑满人数开始游戏，将自动超时弃局">
+                            <span className="ui-kicker">超时弃局倒计时</span>
+                            <strong className="num">{countdown}</strong>
+                        </div>
+                    )}
+                </div>
                 <div className="invite">
                     <input className="field-input" readOnly value={link} onFocus={(e) => e.currentTarget.select()} aria-label="邀请链接" />
                     <button type="button" className="ui-btn" onClick={() => void copy()}>复制邀请</button>
-                    <p className="muted">{copied ?? "朋友点开链接、登录了就能进来；也可以在首页输入房间码。"}</p>
+                    <p className="muted">{copied ?? "朋友点开链接、登录了就能进来；也可以在首页输入房间码。人数凑满后自动开始游戏。"}</p>
                 </div>
 
-                <h2 className="ui-kicker seats-title">座位 {seats.length} / {MAX_SEATS}</h2>
-                <ol className="seats">
-                    {Array.from({ length: MAX_SEATS }, (_, i) => {
+                    <h2 className="ui-kicker seats-title">座位 {seats.length} / {seatCap}</h2>
+                    <ol className="seats">
+                        {Array.from({ length: seatCap }, (_, i) => {
                         const entry = seats[i];
                         if (entry === undefined) return <li key={i} className="seat seat-empty"><i>{i + 1}</i>等待加入…</li>;
                         const [id, p] = entry;
@@ -300,7 +385,7 @@ function WaitingRoom() {
                     })}
                 </ol>
                 <div className="add-bots">
-                    {isHost && seats.length < MAX_SEATS && (
+                    {isHost && seats.length < seatCap && (
                         <>
                             <button type="button" className="ui-btn add-bot"
                                 title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
@@ -330,7 +415,6 @@ function WaitingRoom() {
                         </label>
                     </div>
                 )}
-                <button type="button" className="ui-btn ui-btn-quiet" onClick={leave}>离开房间</button>
             </section>
 
             <section className="ui-panel ui-pad waitroom-right">
@@ -338,17 +422,52 @@ function WaitingRoom() {
                 {error && <p className="ui-notice ui-notice-error" role="alert">{error}<button type="button" onClick={clearError} aria-label="关闭提示">×</button></p>}
                 {isHost ? (
                     <>
-                        <div className="panel-heading-row">
-                            <h2 className="panel-heading">开局设置</h2>
-                            <SetupHelp extra={[SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
-                        </div>
-                        <GameSetupForm
-                            mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
-                            reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })} rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
-                            shortage={shortage}
-                            allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                            onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["mapId", "mode", "reverse", "rules", "botSpeed", "allowSpectate"])}
-                        />
+                        {isHotRoom ? (
+                            <>
+                                <div className="panel-heading-row">
+                                    <h2 className="panel-heading">热局重放 · #{meta.hotSourceCode}</h2>
+                                </div>
+                                <p className="ui-notice" role="status">
+                                    <span>
+                                        已锁定为热局 <b>#{meta.hotSourceCode}</b> 的开局设置、先后手与 BP 搭配。凑齐 <b>{meta.maxPlayers}</b> 人后即可开始（支持邀请好友或添加 AI 补位），开局直接进入初始工坊阶段，完局自动更新热局最高分。
+                                    </span>
+                                </p>
+                                {guestSetup && (
+                                    <div className="waitroom-guest-setup">
+                                        <p className="waitroom-guest-meta">
+                                            <span>目标人数：{guestSetup.maxPlayers} 人</span>
+                                            <span>{waitingModeLine(guestSetup)}</span>
+                                            <span>超时提醒：{guestSetup.timeoutReminder ? `${guestSetup.timeoutMinutes} 分钟` : "关"}</span>
+                                            <span>{meta.openRoom ? "开放房间" : "仅邀请加入"}</span>
+                                        </p>
+                                        <div className="waitroom-tags">
+                                            {waitingSwitchTags(guestSetup).map((tag) => (
+                                                <span key={tag.key} className={`waitroom-tag is-${tag.group}`} title={tag.title}>{tag.label}</span>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <div className="panel-heading-row">
+                                    <h2 className="panel-heading">开局设置</h2>
+                                    <SetupHelp playerCount extra={[TIMEOUT_HELP, SPECTATE_HELP, { title: "电脑速度", note: "房间里有电脑时才有这一组", items: BOT_SPEEDS }]} />
+                                </div>
+                                <GameSetupForm
+                                    playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
+                                    mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
+                                    reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
+                                    customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
+                                    rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
+                                    shortage={shortage}
+                                    timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
+                                    timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
+                                    allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
+                                    onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
+                                />
+                            </>
+                        )}
                         {botCount > 0 && (
                             <section className="bot-speed">
                                 <h3 className="ui-kicker">电脑速度</h3>
@@ -361,21 +480,93 @@ function WaitingRoom() {
                                 </div>
                             </section>
                         )}
-                        <button
-                            type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
-                            disabled={seats.length < 2 || shortage !== null}
-                            onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, communityPicks(rules), excludedPicks(rules), allowSpectate, communityPalacePicks(rules))}
-                        >
-                            {seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
-                                : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
-                                : `开始游戏（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`}
-                        </button>
+                        <div className="waitroom-actions">
+                            <button
+                                type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
+                                disabled={isHotRoom ? seats.length !== meta.maxPlayers : (seats.length < 2 || shortage !== null)}
+                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup)}
+                            >
+                                {isHotRoom
+                                    ? (seats.length !== meta.maxPlayers
+                                        ? `还差 ${Math.max(0, meta.maxPlayers - seats.length)} 人才能开始（需要 ${meta.maxPlayers} 人）`
+                                        : `开始热局（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`)
+                                    : seats.length < 2 ? "至少 2 个座位才能开始（可以加电脑）"
+                                    : shortage !== null ? `派系不够：要 ${shortage.need} 个，随机池里只有 ${shortage.have} 个`
+                                    : `开始游戏（${seats.length} 人${botCount > 0 ? `，其中 ${botCount} 个电脑` : ""}）`}
+                            </button>
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-primary ui-btn-lg waitroom-open-btn"
+                                disabled={leavingBusy}
+                                title={`保持房间开放并保留你的座位，可继续创建新房间（最多同时作为房主开启 2 间）；凑满 ${targetPlayers} 人自动开局，1 周内未满自动超时弃局`}
+                                onClick={() => void confirmLeaveOpen()}
+                            >
+                                开放房间等待玩家加入
+                            </button>
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-lg leave-dialog-danger waitroom-close-btn"
+                                disabled={leavingBusy}
+                                title="关闭当前等待房间并记为主动弃局，同时释放房主开房名额"
+                                onClick={() => void confirmCloseRoom()}
+                            >
+                                关闭房间
+                            </button>
+                        </div>
                     </>
                 ) : (
                     <div className="waitroom-guest">
                         <i className="loading-dot" aria-hidden />
-                        <h2>{watching ? "旁观中，等房主开始…" : "等房主开始…"}</h2>
-                        <p className="muted">开局方式和派系规则由房主选。开局以后这里会自动换成游戏桌面{watching ? "（只能看）" : ""}。</p>
+                        <h2>
+                            {isHotRoom
+                                ? (watching ? `旁观热局 #${meta.hotSourceCode}，等待开局…` : `热局重放 · #${meta.hotSourceCode}`)
+                                : (watching ? "旁观中，等房主开始…" : "等房主开始…")}
+                        </h2>
+                        <p className="muted">
+                            {isHotRoom
+                                ? `本房间已锁定原热局的开局设置、先后手与 BP 搭配，凑齐 ${meta.maxPlayers} 人后直接进入初始工坊阶段${watching ? "（旁观模式只能查看）" : ""}。`
+                                : `开局方式和派系规则由房主选。人数凑满或房主点击开始后，这里会自动换成游戏桌面${watching ? "（只能看）" : ""}。`}
+                        </p>
+                        {guestSetup && (
+                            <div className="waitroom-guest-setup">
+                                <p className="waitroom-guest-meta">
+                                    <span>目标人数：{guestSetup.maxPlayers} 人</span>
+                                    <span>{waitingModeLine(guestSetup)}</span>
+                                    <span>超时提醒：{guestSetup.timeoutReminder ? `${guestSetup.timeoutMinutes} 分钟` : "关"}</span>
+                                    <span>{meta.openRoom ? "开放房间" : "仅邀请加入"}</span>
+                                </p>
+                                <div className="waitroom-tags">
+                                    {waitingSwitchTags(guestSetup).map((tag) => (
+                                        <span key={tag.key} className={`waitroom-tag is-${tag.group}`} title={tag.title}>{tag.label}</span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                        {watching ? (
+                            <button type="button" className="ui-btn ui-btn-lg waitroom-leave-btn" onClick={confirmGuestExit}>
+                                离开旁观
+                            </button>
+                        ) : (
+                            <div className="waitroom-guest-actions">
+                                <button
+                                    type="button"
+                                    className="ui-btn ui-btn-primary ui-btn-lg"
+                                    disabled={leavingBusy}
+                                    title={`保留当前座位返回首页或加入其他房间，凑满 ${seatCap} 人时自动开局`}
+                                    onClick={() => void confirmLeaveOpen()}
+                                >
+                                    保留座位等待开局
+                                </button>
+                                <button
+                                    type="button"
+                                    className="ui-btn ui-btn-lg leave-dialog-danger"
+                                    disabled={leavingBusy}
+                                    onClick={confirmGuestExit}
+                                >
+                                    退出并让出座位
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
             </section>

@@ -7,6 +7,8 @@ import {
 } from "./app/feedbackNews.ts";
 import { setProposalNews, watchProposalNews } from "./app/proposalNews.ts";
 import { FeedbackWidget } from "./app/FeedbackWidget.tsx";
+import { GlobalChatDock } from "./app/GlobalChatDock.tsx";
+import { UpdateAnnouncementDialog } from "./app/UpdateDialogs.tsx";
 import { AccountPage } from "./pages/account/AccountPage.tsx";
 import { MyFeedbackPage } from "./pages/account/MyFeedbackPage.tsx";
 import { FeedbackPage } from "./pages/admin/FeedbackPage.tsx";
@@ -17,6 +19,7 @@ import { AoiPreview } from "./aoi/AoiPreview.tsx";
 import { BpPage } from "./pages/bp/BpPage.tsx";
 import { CodexPage } from "./pages/codex/CodexPage.tsx";
 import { GamesPage } from "./pages/games/GamesPage.tsx";
+import { HotGamesPage } from "./pages/games/HotGamesPage.tsx";
 import { NeedLogin } from "./pages/games/NeedLogin.tsx";
 import { ReplayPage } from "./pages/games/ReplayPage.tsx";
 import { StatsPage } from "./pages/games/StatsPage.tsx";
@@ -66,7 +69,7 @@ export function App() {
     // 刷新页面以后：这个标签页刚才在一个房间里，自动带着座位令牌回去
     useEffect(() => {
         // 管理页与个人反馈页也不回：在那边刷新不要被拉回房间
-        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "replay" && route.name !== "stats" && route.name !== "users" && route.name !== "proposals" && route.name !== "feedback" && route.name !== "myFeedback") resumeAfterReload();
+        if (route.name !== "local" && route.name !== "preview" && route.name !== "games" && route.name !== "hotGames" && route.name !== "replay" && route.name !== "stats" && route.name !== "users" && route.name !== "proposals" && route.name !== "feedback" && route.name !== "myFeedback") resumeAfterReload();
     }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
     // 提案箱与反馈表的管理员提醒：管理员登录着的时候，隔一会儿问一次有没有没看过的新投稿/新反馈；别的账户不问
@@ -107,6 +110,7 @@ export function App() {
     const page = (() => {
         switch (route.name) {
             case "home": return <HomePage />;
+            case "hotGames": return <HotGamesPage />;
             case "room": return <RoomPage code={route.code} />;
             case "local": return <TrialGate><LocalPage /></TrialGate>;
             case "codex": return <CodexPage category={route.category} item={route.item} />;
@@ -120,7 +124,7 @@ export function App() {
             case "bp": return <BpPage />;
             case "preview": return <AoiPreview />;
             case "games": return <GamesPage />;
-            case "replay": return <ReplayPage code={route.code} />;
+            case "replay": return <ReplayPage code={route.code} initialSeat={route.seat} from={route.from} />;
             case "stats": return <StatsPage />;
             case "account": return <AccountPage />;
             case "myFeedback": return <MyFeedbackPage />;
@@ -143,7 +147,9 @@ export function App() {
     return (
         <>
             {page}
+            <GlobalChatDock />
             <FeedbackWidget />
+            <UpdateAnnouncementDialog />
         </>
     );
 }

@@ -84,10 +84,10 @@ export function isOfficialUnmodifiedBonusTile(tile: BonusTileId | null, options:
     return true;
 }
 
-/** 判断书本行动是否属于官方基础 6 项且本局未被 DIY 修改 */
+/** 判断书本行动是否属于官方基础 6 项且本局未被 DIY / 船扩修改 */
 export function isOfficialUnmodifiedBookAction(id: BookActionId, options: SetupOptions): boolean {
     if (!BASE_BOOK_ACT_SET.has(id)) return false;
-    if (options.diyTiles === true && id in DIY_BOOK_ACTIONS) return false;
+    if ((options.diyTiles === true || options.ships === true) && id in DIY_BOOK_ACTIONS) return false;
     return true;
 }
 

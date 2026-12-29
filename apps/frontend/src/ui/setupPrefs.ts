@@ -12,10 +12,18 @@ export interface SetupPrefs {
     mapId: MapChoice;
     mode: StartMode;
     reverse: boolean;
+    /** 自主设置：开局后在轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动 */
+    customSetup: boolean;
     rules: FactionRules;
     botSpeed: BotSpeed;
     /** 允许旁观（M8-4）：只有联机房间用。关了以后只有座位上的人和管理员能看 */
     allowSpectate: boolean;
+    /** 开放房间：只有联机房间用。开启（默认）后其他用户能在首页「等待中的对局」看到并加入 */
+    openRoom: boolean;
+    /** 超时提醒开关：只有联机房间用，默认开启 */
+    timeoutReminder: boolean;
+    /** 超时提醒时间（分钟）：由房主设置，默认 3 分钟 */
+    timeoutMinutes: number;
 }
 
 export const DEFAULT_SETUP_PREFS: SetupPrefs = {
@@ -23,9 +31,13 @@ export const DEFAULT_SETUP_PREFS: SetupPrefs = {
     mapId: "aoi-base",
     mode: "sets",
     reverse: false,
+    customSetup: false,
     rules: OFFICIAL_RULES,
     botSpeed: "normal",
     allowSpectate: true,
+    openRoom: false,
+    timeoutReminder: true,
+    timeoutMinutes: 3,
 };
 
 const KEY = "aoi.setupPrefs";
@@ -46,11 +58,14 @@ function load(): SetupPrefs {
         mapId: oneOf(raw.mapId, ["aoi-base", "aoi-small"] as const, d.mapId),
         mode: oneOf(raw.mode, ["sets", "draft", "draftAll"] as const, d.mode),
         reverse: raw.reverse === true,
+        customSetup: raw.customSetup === true,
         rules: {
-            enhanced: rules.enhanced === true, diyBalance: rules.diyBalance === true,
-            // 船扩绑在扩展上：存着"开着船扩、没开扩展"这种组合时，读出来把扩展补上（开关显示才不会自相矛盾）
-            expansion: rules.expansion === true || rules.ships === true, ships: rules.ships === true,
+            enhanced: true, diyBalance: rules.diyBalance === true,
+            // 船扩、拆城与重建均绑在扩展上，且两者互斥：读档时自动对齐开关状态
             rebuild: rules.rebuild === true,
+            ships: rules.rebuild !== true && rules.ships === true,
+            expansion: rules.expansion === true || rules.ships === true || rules.rebuild === true,
+            secondFinalScore: (rules.ships === true || rules.rebuild === true) && rules.secondFinalScore === true,
             diyPyc: rules.diyPyc === true,
             // 只留认识的写法（"luorui" / "pyc"）；派系编号对不对开局时再筛
             diyPicks: Object.fromEntries(Object.entries(rules.diyPicks && typeof rules.diyPicks === "object" ? rules.diyPicks : {})
@@ -65,6 +80,11 @@ function load(): SetupPrefs {
         },
         botSpeed: oneOf(raw.botSpeed, ["slow", "normal", "fast"] as const, d.botSpeed),
         allowSpectate: raw.allowSpectate !== false,
+        openRoom: raw.openRoom !== false,
+        timeoutReminder: raw.timeoutReminder !== false,
+        timeoutMinutes: typeof raw.timeoutMinutes === "number" && Number.isInteger(raw.timeoutMinutes) && raw.timeoutMinutes >= 1 && raw.timeoutMinutes <= 120
+            ? raw.timeoutMinutes
+            : d.timeoutMinutes,
     };
 }
 

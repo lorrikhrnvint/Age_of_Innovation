@@ -37,7 +37,7 @@ function buildFrames(game: AdminGame): Frames {
     const states = [state];
     const steps: LogEntry[] = [];
     let broken: Frames["broken"] = null;
-    for (const [i, { seat, move, at }] of game.moves.entries()) {
+    for (const [i, { seat, move, at, auto, takeover, aiPlay }] of game.moves.entries()) {
         const error = validateMove(state, seat, move);
         if (error !== null) {
             broken = { at: i + 1, reason: RULE_ERROR_TEXT[error] ?? error };
@@ -45,7 +45,13 @@ function buildFrames(game: AdminGame): Frames {
         }
         try {
             const { state: next, events } = applyMove(state, seat, move);
-            steps.push({ seat, move, events, ...(at ? { at } : {}) });
+            steps.push({
+                seat, move, events,
+                ...(at ? { at } : {}),
+                ...(auto ? { auto: true as const } : {}),
+                ...(takeover ? { takeover: true as const } : {}),
+                ...(aiPlay ? { aiPlay: true as const } : {}),
+            });
             states.push(next);
             state = next;
         } catch (e) {
@@ -59,7 +65,7 @@ function buildFrames(game: AdminGame): Frames {
 
 type Loaded = { kind: "loading" } | { kind: "failed"; fetched: Fetched<AdminGame> & { ok: false } } | { kind: "error"; message: string } | { kind: "ready"; frames: Frames };
 
-export function ReplayPage({ code }: { code: string }) {
+export function ReplayPage({ code, initialSeat, from }: { code: string; initialSeat?: Seat; from?: "hot" }) {
     const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
     // 输了管理密钥以后再要一次
     // 登录、换账户以后重新拉一次
@@ -89,19 +95,21 @@ export function ReplayPage({ code }: { code: string }) {
                 <section className="ui-panel empty-page">
                     <h1>回放不了</h1>
                     <p className="muted">{loaded.kind === "failed" ? loaded.fetched.message : loaded.message}</p>
-                    <a className="ui-btn" href={href({ name: "games" })}>回对局列表</a>
+                    <a className="ui-btn" href={href(from === "hot" ? { name: "hotGames" } : { name: "games" })}>
+                        {from === "hot" ? "回热局重放" : "回对局列表"}
+                    </a>
                 </section>
             </Shell>
         );
     }
-    return <Replay frames={loaded.frames} />;
+    return <Replay key={`${code}:${initialSeat ?? ""}`} frames={loaded.frames} initialSeat={initialSeat} from={from} />;
 }
 
 type Speed = "slow" | "normal" | "fast";
 const SPEED_DELAY: Record<Speed, number> = { slow: 1000, normal: 450, fast: 120 };
 const SPEED_LABEL: [Speed, string][] = [["slow", "慢"], ["normal", "中"], ["fast", "快"]];
 
-function Replay({ frames }: { frames: Frames }) {
+function Replay({ frames, initialSeat, from }: { frames: Frames; initialSeat?: Seat; from?: "hot" }) {
     const { game, states, steps, broken, roundStarts } = frames;
     const last = states.length - 1;
     // 打开时停在最后一步（打完的局直接看到终局计分）；从头看点 ⏮
@@ -147,8 +155,12 @@ function Replay({ frames }: { frames: Frames }) {
 
     const names = useMemo(() => new Map(game.seats.map((s) => [s.seat, s.nickname])), [game]);
     const name = (seat: Seat) => names.get(seat) ?? `座位 ${seat + 1}`;
-    // "视角"：一开始看谁的玩家板。房主（一般是开房间的人），没有就第一个人；点左边的玩家卡片可以换着看
-    const me: Seat = (game.seats.find((s) => s.host) ?? game.seats.find((s) => !s.bot) ?? game.seats[0])?.seat ?? 0;
+    // "视角"：若指定了目标座位（如从热局重放查看最高分玩家视角）优先看该座位；否则房主或第一个真人
+    const hasInitialSeat = initialSeat !== undefined && game.seats.some((s) => s.seat === initialSeat);
+    const me: Seat = hasInitialSeat
+        ? initialSeat
+        : ((game.seats.find((s) => s.host) ?? game.seats.find((s) => !s.bot) ?? game.seats[0])?.seat ?? 0);
+    const meLabel = from === "hot" && hasInitialSeat ? "最高分视角" : "视角";
     const log = useMemo(() => steps.slice(0, at), [steps, at]);
 
     const notice = broken && showBroken
@@ -167,7 +179,7 @@ function Replay({ frames }: { frames: Frames }) {
                 state={states[at]}
                 name={name}
                 me={me}
-                meLabel="视角"
+                meLabel={meLabel}
                 log={log}
                 notice={notice}
                 onCloseNotice={() => setShowBroken(false)}
@@ -189,7 +201,11 @@ function Replay({ frames }: { frames: Frames }) {
                             </span>
                         )
                 }
-                more={<a className="btn btn-quiet" href={href({ name: "games" })}>← 对局列表</a>}
+                more={
+                    <a className="btn btn-quiet" href={href(from === "hot" ? { name: "hotGames" } : { name: "games" })}>
+                        {from === "hot" ? "← 热局重放" : "← 对局列表"}
+                    </a>
+                }
             />
             {mobile && <ReplayDock c={controls} />}
         </>

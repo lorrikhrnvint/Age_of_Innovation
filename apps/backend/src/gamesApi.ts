@@ -6,15 +6,16 @@
 //   POST   /api/games/:code/abandon     弃局：只有一个真人的局是这个人；多人局是房主
 //   DELETE /api/games/:code             真删：只有一个真人的局，这个人能删；多人局只有管理员能删。房间开着时不能删
 //   POST   /api/account/claim-seats     凭浏览器里记着的座位令牌认领老对局：{ seats: [{ code, seatToken }] }
-//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。不让旁观的局只有管理员和座位上的人自己看得到
+//   GET    /api/lobby                   现在开着、正在打的对局（M8-4，首页"正在进行的对局"）。所有进行中的对局都会返回，不让旁观的通过 allowSpectate=false 标记
 //
 // 都要登录。管理员看所有对局走 admin.ts（/api/admin/…）。
 import express, { type Application, type Response } from "express";
 import type { Seat } from "@aoi/engine/aoi";
-import { gameDetail, listGames, type AdminGameSummary } from "./admin.js";
+import { evictGameOutcome, gameDetail, gameSummary, listGamesByCodes, type AdminGameSummary } from "./admin.js";
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
-import { isLive, lobbyGames, type LobbyGame } from "./rooms/GameRoom.js";
+import { abandonWaitingRoom, isLive, lobbyGames, lobbyWaitingRooms, myWaitingRooms, type LobbyGame, type LobbyWaitingRoom, type MyWaitingRoom, type WaitingRoomSetup } from "./rooms/GameRoom.js";
+import { createRematchGame, type RematchMode } from "./rematch.js";
 import { store } from "./rooms/store.js";
 
 /** "我的对局"里的一局 */
@@ -34,12 +35,14 @@ export interface MyGame extends AdminGameSummary {
 
 export interface MyGameList {
     games: MyGame[];
+    waiting: MyWaitingRoom[];
 }
 
-export type { LobbyGame };
+export type { LobbyGame, LobbyWaitingRoom, MyWaitingRoom, WaitingRoomSetup };
 
 export interface LobbyList {
     games: LobbyGame[];
+    waiting: LobbyWaitingRoom[];
 }
 
 function fail(res: Response, status: number, error: string) {
@@ -67,19 +70,19 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
     const json = express.json({ limit: "16kb" });
     const auth = [siteGuard(guard), requireAccount(accounts)];
     const me = (res: Response) => res.locals.account as Account;
-    /** 找到这一局（列表里的概要）；没有回 404 */
-    const find = async (code: string) => (await listGames()).games.find((g) => g.code === code) ?? null;
+    /** 找到这一局（单局精准读取，不扫描全服对局）；没有回 null */
+    const find = (code: string) => gameSummary(code, accounts);
 
     api.get("/api/games/mine", ...auth, async (_req, res) => {
         const who = me(res);
         const hidden = new Map(store.gamesOf(who.id).map((p) => [p.code, p.hidden]));
         const games: MyGame[] = [];
-        for (const g of (await listGames()).games) {
-            if (!hidden.has(g.code)) continue;
+        for (const g of await listGamesByCodes([...hidden.keys()], accounts)) {
             const r = rights(g, who);
-            games.push({ ...g, mySeat: r.mine!.seat, hidden: hidden.get(g.code)!, live: r.live, humans: r.humans, canAbandon: r.canAbandon, canDelete: r.canDelete });
+            if (r.mine === undefined) continue;
+            games.push({ ...g, mySeat: r.mine.seat, hidden: hidden.get(g.code)!, live: r.live, humans: r.humans, canAbandon: r.canAbandon, canDelete: r.canDelete });
         }
-        const body: MyGameList = { games };
+        const body: MyGameList = { games, waiting: myWaitingRooms(who.id) };
         res.json(body);
     });
 
@@ -89,8 +92,20 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         if (game === null) return fail(res, 404, `没有 ${code} 这局`);
         const who = me(res);
         const seated = game.seats.some((s) => s.accountId === who.id);
-        if (!seated && !who.admin && !store.allowSpectate(code)) return fail(res, 403, "这一局不让别人看");
+        const isHot = store.getHotGame(code) !== null || store.hotSourceOf(code) !== null || store.isHotBestGame(code);
+        if (!seated && !who.admin && !store.allowSpectate(code) && !isHot) return fail(res, 403, "这一局不让别人看");
         res.json(game);
+    });
+
+    api.post("/api/games/:code/rematch", ...auth, json, (req, res) => {
+        const code = String(req.params.code).toUpperCase();
+        const mode = req.body?.mode as RematchMode | undefined;
+        if (mode !== "samePool" && mode !== "sameBp") {
+            return fail(res, 400, "请选择重开方式：同轮抽池（samePool）或同 BP 搭配（sameBp）");
+        }
+        const result = createRematchGame(code, mode, me(res), accounts);
+        if (!result.ok) return fail(res, result.status, result.error);
+        res.json({ code: result.code, mode: result.mode });
     });
 
     api.post("/api/games/:code/hide", ...auth, json, (req, res) => {
@@ -101,16 +116,46 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         res.json({ ok: true });
     });
 
+    api.post("/api/games/abandon-solo-ai", ...auth, async (_req, res) => {
+        const who = me(res);
+        const myCodes = store.gamesOf(who.id).map((p) => p.code);
+        const codes: string[] = [];
+        for (const g of await listGamesByCodes(myCodes, accounts)) {
+            if (g.outcome.status !== "playing" || g.abandonedAt !== null) continue;
+            const humanSeats = g.seats.filter((s) => s.bot !== true);
+            const hasBot = g.seats.some((s) => s.bot === true);
+            if (humanSeats.length === 1 && hasBot && humanSeats[0].accountId === who.id) {
+                store.abandon(g.code, "manual");
+                codes.push(g.code);
+            }
+        }
+        res.json({ ok: true, count: codes.length, codes });
+    });
+
     api.post("/api/games/:code/abandon", ...auth, async (req, res) => {
         const code = String(req.params.code).toUpperCase();
         const game = await find(code);
-        if (game === null) return fail(res, 404, `没有 ${code} 这局`);
+        if (game === null) {
+            if (store.getWaitingRoom(code) !== null) {
+                const out = abandonWaitingRoom(code, me(res));
+                if ("error" in out) return fail(res, out.status, out.error);
+                return res.json({ ok: true });
+            }
+            return fail(res, 404, `没有 ${code} 这局`);
+        }
         const r = rights(game, me(res));
         if (!r.canAbandon) {
             if (game.outcome.status === "ended" || game.abandonedAt !== null) return fail(res, 409, "这一局已经打完了（或者已经弃局了）");
             return fail(res, 403, r.humans > 1 ? "多人局只有房主能弃局" : "你不在这一局里");
         }
-        store.abandon(code);
+        store.abandon(code, "manual");
+        res.json({ ok: true });
+    });
+
+    api.post("/api/waiting/:code/abandon", ...auth, (req, res) => {
+        const code = String(req.params.code).toUpperCase();
+        const out = abandonWaitingRoom(code, me(res));
+        if ("error" in out) return fail(res, out.status, out.error);
         res.json({ ok: true });
     });
 
@@ -122,12 +167,14 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         if (r.live) return fail(res, 409, "房间还开着：等大家都离开以后再删");
         if (!r.canDelete) return fail(res, 403, r.humans > 1 ? "多人局不能自己删：可以弃局、隐藏；真要删找管理员" : "你不在这一局里");
         store.deleteGame(code);
+        evictGameOutcome(code);
         console.log(`${me(res).nickname} 删了对局 ${code}`);
         res.json({ ok: true });
     });
 
     api.get("/api/lobby", ...auth, (_req, res) => {
-        const body: LobbyList = { games: lobbyGames(me(res)) };
+        const who = me(res);
+        const body: LobbyList = { games: lobbyGames(who), waiting: lobbyWaitingRooms(who) };
         res.json(body);
     });
 

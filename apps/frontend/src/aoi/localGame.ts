@@ -27,6 +27,8 @@ export interface Step {
     before: GameState;
     /** 什么时候走的（ISO），日志里写出来 */
     at?: string;
+    /** 由 AI 替该座位执行的这一步（自动替我走） */
+    aiPlay?: true;
 }
 
 /** 本地试玩「自动替我走」可选的 AI 玩家（与联机保持一致） */
@@ -183,13 +185,13 @@ export function quitLocalGame() {
  */
 export function sendLocal(move: Move) {
     if (useLocalGame.getState().auto !== null) return; // 自动走的时候不接受手动操作
-    const problem = execute(move);
+    const problem = execute(move, true);
     useLocalGame.setState({ notice: problem });
     if (problem === null) save();
 }
 
 /** 执行一条指令并记下这一步。成功返回 null，否则返回要显示给人看的原因（局面不变） */
-function execute(move: Move): string | null {
+function execute(move: Move, aiPlay = false): string | null {
     const { state, steps } = useLocalGame.getState();
     if (state === null) return null;
     const seat = actingSeat(state);
@@ -198,7 +200,10 @@ function execute(move: Move): string | null {
     if (error !== null) return `引擎拒绝了这一步：${RULE_ERROR_TEXT[error]}（${error}）`;
     try {
         const { state: next, events } = applyMove(state, seat, move);
-        useLocalGame.setState({ state: next, steps: [...steps, { seat, move, events, before: state, at: new Date().toISOString() }] });
+        useLocalGame.setState({
+            state: next,
+            steps: [...steps, { seat, move, events, before: state, at: new Date().toISOString(), ...(aiPlay ? { aiPlay: true as const } : {}) }],
+        });
         return null;
     } catch (e) {
         // validateMove 说可以、applyMove 却出错了：这是引擎的 bug，把错误显示出来方便查
@@ -312,7 +317,7 @@ async function autoStep(runId: number) {
     const cur = useLocalGame.getState();
     if (runId !== autoRunId || cur.auto === null || cur.state === null || cur.state.version !== reqVersion) return;
 
-    const problem = execute(move);
+    const problem = execute(move, true);
     if (problem !== null) {
         useLocalGame.setState({ notice: `自动替我走停下了：${problem}` });
         return stopAuto();
@@ -360,7 +365,7 @@ interface Saved {
     /** 开局时的接口版本；旧浏览器存档没记这一项时按 49 兼容重放 */
     contractVersion?: number;
     /** at：这一步的时间（以前的存档没有） */
-    moves: { seat: Seat; move: Move; at?: string }[];
+    moves: { seat: Seat; move: Move; at?: string; aiPlay?: true }[];
 }
 
 function save() {
@@ -369,7 +374,7 @@ function save() {
     const saved: Saved = {
         start, names,
         ...(state !== null ? { contractVersion: state.contractVersion } : {}),
-        moves: steps.map((s) => ({ seat: s.seat, move: s.move, ...(s.at ? { at: s.at } : {}) })),
+        moves: steps.map((s) => ({ seat: s.seat, move: s.move, ...(s.at ? { at: s.at } : {}), ...(s.aiPlay ? { aiPlay: true as const } : {}) })),
     };
     try {
         localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
@@ -404,14 +409,14 @@ export function resumeSavedGame() {
         let state = initialState(saved.start, saved.contractVersion ?? 49);
         const steps: Step[] = [];
         let notice: string | null = null;
-        for (const [i, { seat, move, at }] of saved.moves.entries()) {
+        for (const [i, { seat, move, at, aiPlay }] of saved.moves.entries()) {
             const error = validateMove(state, seat, move);
             if (error !== null) {
                 notice = `存档重放到第 ${i + 1} 步时引擎不认了（${RULE_ERROR_TEXT[error]}），停在这一步之前`;
                 break;
             }
             const { state: next, events } = applyMove(state, seat, move);
-            steps.push({ seat, move, events, before: state, ...(at ? { at } : {}) });
+            steps.push({ seat, move, events, before: state, ...(at ? { at } : {}), ...(aiPlay ? { aiPlay: true as const } : {}) });
             state = next;
         }
         useLocalGame.setState({ start: saved.start, names: saved.names, state, steps, notice, auto: null });

@@ -4,7 +4,7 @@
 // 来源：规则书附录 IX，和 Images 里的 105~116 号图核对过。
 // 船扩：bigMedicine / bigBanking 这两块"建宫殿或大学 5 分"换成新版牌面（图上多了个船锚）。
 //       船厂（含白色/中立船厂）从此统一算作"建大建筑一次"，这两块里建船厂同样 +5 分。
-import type { Discipline, FinalRoundScoreId, ResourceBundle, RoundScoreId } from "../types.js";
+import type { Discipline, FinalRoundScoreId, ResourceBundle, RoundScoreId, SecondFinalScoreId } from "../types.js";
 /**
  * 能得分的行动。回合计分板块、回合奖励板块（以后还有能力板块、创新板块）都用这些名字：
   *  - workshop：建工坊；riverWorkshop：在河边建工坊；borderWorkshop：在版图边缘建工坊
@@ -98,14 +98,17 @@ export const ROUND_SCORE_TILES: Record<RoundScoreId, RoundScoreDef> = {
         id: "cityLaw", action: "city", vp: 5,
         science: { discipline: "law", per: 4, reward: {}, ships: 1 },
     },
-    // 左：每次放置贸易标记得 2 分；右：银行每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
+    // 左：每次放置贸易标记得 2 分；右：经济学每 6 级 1 个解锁（用船扩就默认开着过去与未来扩展）
     tradeMarkBanking: {
         id: "tradeMarkBanking", action: "tradeMark", vp: 2,
         science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
     },
+    // 84~85 版曾额外放入池子的 6 经济学 1 航行（86 版起移出新局池子与图鉴，仅保留定义供老存档重放）
+    tradeMarkBankingSailing: {
+        id: "tradeMarkBankingSailing", action: "tradeMark", vp: 2,
+        science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
+    },
 };
-
-export const ROUND_SCORE_IDS = Object.keys(ROUND_SCORE_TILES) as RoundScoreId[];
 
 /** 基础那 12 块（74 版以前池子里的全部）：重放 73 版及更早的存档时照旧只洗这 12 块 */
 export const ROUND_SCORE_IDS_BASE: RoundScoreId[] = [
@@ -113,9 +116,25 @@ export const ROUND_SCORE_IDS_BASE: RoundScoreId[] = [
     "bigBanking", "spadeEngineering", "levelMedicine", "cityEngineering", "trackEngineering", "innovationLaw",
 ];
 
-/** 船扩加的 4 块：74 版起和上面 12 块一起洗，每局从 16 块里挑 6 块 */
+/** 船扩 75~83 版与 86 版起的 4 块规则书新板 */
 export const ROUND_SCORE_IDS_SHIP: RoundScoreId[] = [
     "coloniseMedicine", "tradeMarkEngineering", "cityLaw", "tradeMarkBanking",
+];
+
+/** 船扩 75~83 版旧常量别名（与当前 4 块一致） */
+export const ROUND_SCORE_IDS_SHIP_LEGACY: RoundScoreId[] = ROUND_SCORE_IDS_SHIP;
+
+/** 船扩 84~85 版老存档用的 5 块（额外包含 tradeMarkBankingSailing） */
+export const ROUND_SCORE_IDS_SHIP_V84: RoundScoreId[] = [
+    ...ROUND_SCORE_IDS_SHIP, "tradeMarkBankingSailing",
+];
+
+/** 当前正式使用的全部 16 块回合计分板块（基础 12 + 船扩 4） */
+export const ROUND_SCORE_IDS: RoundScoreId[] = [...ROUND_SCORE_IDS_BASE, ...ROUND_SCORE_IDS_SHIP];
+
+/** 船扩可选的 6 张第 2 终局计分板（第二大链，18 / 12 / 6 分） */
+export const SECOND_FINAL_SCORE_IDS: readonly SecondFinalScoreId[] = [
+    "edge", "clusters", "largestCluster", "maxDistance", "bigBuildingDistance", "tradeMarks",
 ];
 
 /**
@@ -138,13 +157,22 @@ export function pickRoundScores(shuffled: readonly RoundScoreId[]): RoundScoreId
 }
 
 /** id 能不能放在第 round 轮（rounds 里是已经摆好的，没摆的是 null） */
-function fitsRound(id: RoundScoreId, round: number, rounds: (RoundScoreId | null)[]): boolean {
+export function fitsRound(id: RoundScoreId, round: number, rounds: readonly (RoundScoreId | null)[]): boolean {
     const tile = ROUND_SCORE_TILES[id];
     if (round >= 5 && tile.action === "spade") return false;
     if (round <= 5) {
         const discipline = tile.science.discipline;
-        const same = rounds.slice(0, 5).filter((other) => other !== null && ROUND_SCORE_TILES[other].science.discipline === discipline);
+        const same = rounds.slice(0, 5).filter((other, idx) => idx !== round - 1 && other !== null && ROUND_SCORE_TILES[other].science.discipline === discipline);
         if (same.length >= 2) return false;
+    }
+    return true;
+}
+
+/** 一组 6 轮的回合计分板块是否符合开局摆放规则（互不重复、铲子板不在第 5/6 轮、第 1~5 轮同学科最多 2 块） */
+export function isValidRoundScores(rounds: readonly RoundScoreId[]): boolean {
+    if (rounds.length !== 6 || new Set(rounds).size !== 6) return false;
+    for (let r = 1; r <= 6; r++) {
+        if (!fitsRound(rounds[r - 1], r, rounds)) return false;
     }
     return true;
 }
@@ -161,18 +189,23 @@ export const FINAL_ROUND_SCORES: Record<FinalRoundScoreId, FinalRoundScoreDef> =
     borderWorkshop: { id: "borderWorkshop", action: "borderWorkshop", vp: 3 },
     school: { id: "school", action: "school", vp: 4 },
     workshop: { id: "workshop", action: "workshop", vp: 2 },
-    // 船扩加的两块
+    // 船扩规则书加入的 1 块
     tradeMark: { id: "tradeMark", action: "tradeMark", vp: 2 },
+    // 76~83 版曾放入池子的第 2 块（84 版起移出新局池子与图鉴，仅保留定义供老存档重放）
     bigBuilding: { id: "bigBuilding", action: "bigBuilding", vp: 5 },
 };
 
-export const FINAL_ROUND_SCORE_IDS = Object.keys(FINAL_ROUND_SCORES) as FinalRoundScoreId[];
-
-/** 基础那 4 块终局板块（75 版以前池子里的全部）：重放 74 版及更早的存档时照旧只洗这 4 块 */
+/** 基础那 4 块终局板块（75 版以前池子里的全部）：重放 75 版及更早的存档时照旧只洗这 4 块 */
 export const FINAL_ROUND_SCORE_IDS_BASE: FinalRoundScoreId[] = ["guild", "borderWorkshop", "school", "workshop"];
 
-/** 船扩加的 2 块终局板块：75 版起和上面 4 块一起洗，每局从 6 块里挑 1 块盖在第 6 轮上 */
-export const FINAL_ROUND_SCORE_IDS_SHIP: FinalRoundScoreId[] = ["tradeMark", "bigBuilding"];
+/** 76~83 版老存档用的船扩终局板块（2 块） */
+export const FINAL_ROUND_SCORE_IDS_SHIP_LEGACY: FinalRoundScoreId[] = ["tradeMark", "bigBuilding"];
+
+/** 船扩规则书的 1 块终局板块（84 版起和上面 4 块一起洗，共 5 块挑 1 块盖在第 6 轮上） */
+export const FINAL_ROUND_SCORE_IDS_SHIP: FinalRoundScoreId[] = ["tradeMark"];
+
+/** 当前正式使用的全部 5 块终局回合计分板块（基础 4 + 船扩 1） */
+export const FINAL_ROUND_SCORE_IDS: FinalRoundScoreId[] = [...FINAL_ROUND_SCORE_IDS_BASE, ...FINAL_ROUND_SCORE_IDS_SHIP];
 
 /**
  * 终局板块不能压在哪几种左半边行动上（这一轮左半边和它撞同一种行动，等于同一次行动被算两遍）：

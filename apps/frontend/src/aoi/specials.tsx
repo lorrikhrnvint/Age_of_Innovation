@@ -37,8 +37,7 @@ const ASPECT: Partial<Record<AssetKind, number>> = {
 
 const BONUS: Spot = { x: 0.52, y: 0.24, d: 0.66 };
 const FACTION_SPOT: Record<string, Spot> = { philosophers: { x: 0.127, y: 0.8, d: 0.2 }, psychics: { x: 0.137, y: 0.56, d: 0.22 } };
-// 魔术师（DIY）：派系板左下角的八边形是"做一个这轮已经有人做过的能量行动"；
-// 机械人（DIY，"DIY 平衡"补全第 3 步）同一个位置，书本行动、能量行动都行
+// 魔术师（DIY）、机械人（DIY）：派系板左下角的八边形都是"做一个这轮已经有人做过的能量行动或书本行动"
 const FACTION_DIY_SPOT: Record<string, Spot> = {
     philosophers: { x: 0.127, y: 0.76, d: 0.21 }, psychics: { x: 0.133, y: 0.56, d: 0.22 }, illusionists: { x: 0.127, y: 0.82, d: 0.215 },
     mechas: { x: 0.128, y: 0.822, d: 0.215 },
@@ -56,7 +55,7 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         spadeAction: BONUS, bridgeAction: BONUS, levelAction: BONUS,
         // 过去与未来扩展：原图比基础的窄，生成素材时左右补了透明边（make_game_assets.py 的 pad_to_aspect）
         timeTravelAction: { x: 0.521, y: 0.252, d: 0.66 },
-        // 船扩（331 × 1039 的原图，位置是在原图上量的橙色八边形中心）：
+        // 船扩（已统一补透明边缩放至 239 × 640 基础奖励板尺寸）：
         // 03 行会得工人（上方的八边形）、04 贸易标记得分（下方的八边形）、07 船只+移动（中上那条横着的大八边形，能点的地方比叉宽）
         guildTools: { x: 0.533, y: 0.254, d: 0.73, aspect: 331 / 1039 },
         tradeMarkScore: { x: 0.505, y: 0.748, d: 0.73, aspect: 331 / 1039 },
@@ -70,6 +69,7 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },
         actionGuildVpCoins: { x: 0.52, y: 0.53, d: 0.75 }, // 过去与未来扩展：行会得分
+        shipSpecial: { x: 0.492, y: 0.5, d: 0.68 }, // 船扩：帆船（免费获得 1 艘帆船）
         // 拆城与重建 25 按钮铲（354 × 354 的原图，八边形在正中）
         rebuildButtonSpade: { x: 0.501, y: 0.499, d: 0.726, aspect: 1 },
     },
@@ -156,6 +156,8 @@ export interface PlayCtx {
      */
     bookPick: BookMove | null;
     setBookPick: (move: BookMove | null) => void;
+    /** 现在允许在玩家板上点资源转换 / 牺牲魔力的座位（自己回合处理本人待决策时也开放） */
+    convertSeat?: Seat | null;
     /** 轮到操作的人时：引擎觉得这一步现在能不能走（资源转换的小按钮用） */
     check?: (move: Move) => RuleError | null;
 }

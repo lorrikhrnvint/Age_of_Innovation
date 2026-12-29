@@ -22,6 +22,8 @@ export interface Namer {
     diy?: boolean;
     /** 这局开没开"DIY 平衡"的板块部分（options.diyTiles：书本行动、回合奖励板块的说明跟着变） */
     tiles?: boolean;
+    /** 这局开没开船扩（options.ships：影响带锚修改版书本行动文案） */
+    ships?: boolean;
 }
 
 const BOOK_ORDER: BookColor[] = [...DISCIPLINES, "gray"];
@@ -39,6 +41,7 @@ export function describeBundle(b: ResourceBundle): string {
     add(b.power, "能量");
     add(b.spades, "铲");
     add(b.unlocks, "解锁");
+    add(b.chronos, "个时间旅行标记");
     add(b.boxes, "箱");
     for (const color of BOOK_ORDER) {
         const n = b.books?.[color];
@@ -91,6 +94,7 @@ const REASON: Record<string, string> = {
     cityTile: "城市板块",
     finalRoundScore: "终局回合计分板块",
     finalArea: "终局计分：最大区域",
+    finalSecondArea: "终局计分：第 2 终局计分",
     finalScience: "终局计分：学科",
     finalResources: "终局计分：剩余资源",
     faction: "派系能力",
@@ -107,10 +111,10 @@ const REASON: Record<string, string> = {
 };
 
 /** 解锁拿掉叉的那一格写成人看的名字 */
-export function actionSpaceName(space: ActionSpace, diy: boolean, tiles = false): string {
+export function actionSpaceName(space: ActionSpace, diy: boolean, tiles = false, ships = false): string {
     switch (space.kind) {
         case "power": return `能量行动「${POWER_ACTION_LABEL[space.id]}」`;
-        case "book": return `书本行动「${bookActionLabel(space.id, { diyTiles: tiles })}」`;
+        case "book": return `书本行动「${bookActionLabel(space.id, { diyTiles: tiles, ships })}」`;
         case "special": return `特殊行动：${specialSourceName(space.source, diy, tiles)}`;
     }
 }
@@ -173,6 +177,8 @@ function draftItemName(item: DraftItem): string {
 /** 把一条待决策写成一句话。state 传了的话，民间派系的专属决策、开局放的不是工坊时，能写得更具体 */
 export function describeDecision(d: Decision, name: (seat: Seat) => string, state?: GameState): string {
     switch (d.kind) {
+        case "customSetup": return "自主设置本局的回合计分板、创新板块、能力板块和书本行动";
+        case "customBonusTiles": return `轮抽已完成：请自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`;
         case "pickSet": return "选择开局组合（派系、规划板、回合奖励板块）";
         case "initialWorkshop": {
             // 民间派系开局放的可能不是工坊（看它的摆放单）；能挑的（圣禽族，M7-4）写成"工坊或行会"
@@ -289,10 +295,10 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
             return `船厂兑换：${SHIP_EXCHANGES[m.option].boxes} 箱 → ${SHIP_EXCHANGES[m.option].text}${pick}`;
         }
         case "shipMoveStart": return "船只移动（占这个回合的主行动，船厂面板下方盖叉）";
-        case "shipMove": return `把第 ${m.ship + 1} 艘船挪到 ${n.hex(m.to)}${m.power === true ? "（超过免费额度，每多走 1 格付 1 点能量）" : ""}`;
+        case "shipMove": return `把第 ${m.ship + 1} 艘船挪到 ${n.hex(m.to)}${m.power === true ? "（额外付 1 点能量多走 1 格）" : ""}`;
         case "shipMoveEnd": return "结束船只移动（停在别人建筑上的船换成贸易标记）";
         case "riverCity": return `隔着 ${n.hex(m.river)}组成城市`;
-        case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true)}的叉`;
+        case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "terraformAndBuild": {
             const fly = m.flight ? "飞过去，" : m.tunnel ? "挖隧道过去，" : "";
             const pay = m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
@@ -311,7 +317,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "bookAction": {
             const guild = m.id !== "freeGuild" ? "" : m.hex ? `（${n.hex(m.hex)}）` : "（放弃升级）";
             const occupied = m.occupied === true ? "（派系特殊行动：这一格已经有人做过）" : "";
-            return `书本行动：${bookActionLabel(m.id, { diyTiles: n.tiles })}${guild}${occupied}${paid(m.books)}`;
+            return `书本行动：${bookActionLabel(m.id, { diyTiles: n.tiles, ships: n.ships })}${guild}${occupied}${paid(m.books)}`;
         }
         case "specialAction": return `特殊行动：${specialSourceName(m.source, n.diy === true, n.tiles === true)}${m.hex === undefined ? "" : `（${n.hex(m.hex)}）`}${m.round === undefined ? "" : `（拿第 ${m.round} 轮的学科奖励）`}`;
         case "placeAnnex": return `在 ${n.hex(m.hex)} 放附楼`;
@@ -322,6 +328,8 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "decide": {
             const c = m.choice;
             switch (c.kind) {
+                case "customSetup": return "完成自主开局设置（回合计分板、创新板块、能力板块、书本行动）";
+                case "customBonusTiles": return `自主设置场上剩余回合奖励板块：${c.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
                 case "pickSet": return `选了第 ${c.set + 1} 组`;
                 case "draftPick": return `轮抽拿了${DRAFT_CATEGORY_NAME[c.item.category]}：${draftItemName(c.item)}`;
 
@@ -333,13 +341,15 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "leech": return c.accept ? "接受吸能" : "不要这次吸能";
                 case "tradeBox": return c.accept ? "要这 1 个箱子（-1 分）" : "不要这个箱子";
                 case "shipPayBox": return c.accept ? "失 1 分，拿 1 个箱子（交易点）" : "不失分，也不要这个箱子";
-                case "spades":
+                case "spades": {
+                    const shipPayTag = !("skip" in c) && c.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
                     // 多的铲子都用完以后的那一步（决策编号以 -build 结尾）：在第一格建工坊，或者不建
-                    if (m.id.endsWith("-build")) return "skip" in c ? "不建工坊" : `在 ${n.hex(c.hex)} 建工坊`;
+                    if (m.id.endsWith("-build")) return "skip" in c ? "不建工坊" : `在 ${n.hex(c.hex)} 建工坊${shipPayTag}`;
                     if ("skip" in c) return "不用免费铲子";
                     // 蜥蜴的免费工坊直接放在家园地形上（没用铲子，或者铲子已经用在别的格子上了）：这一步没有改造
                     if (c.build && events !== undefined && !events.some((e) => e.type === "terraformed")) return `直接在 ${n.hex(c.hex)} 建免费工坊`;
-                    return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? "并建工坊" : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
+                    return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? `并建工坊${shipPayTag}` : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
+                }
                 case "bridge": return "skip" in c ? "放弃建桥" : `在 ${n.hex(c.a)} 和 ${n.hex(c.b)} 之间建桥`;
                 case "scienceLevels": return "skip" in c ? "放弃学科前进" : `选学科：${DISCIPLINE_NAME[c.discipline]}`;
                 case "scienceKey": return c.useKey ? "使用钥匙继续前进" : "不用钥匙，不前进";
@@ -430,9 +440,11 @@ function factionRewardText(r: FactionReward, orInstead?: string): string {
 /** 把一个事件写成一句话 */
 export function describeEvent(e: GameEvent, n: Namer): string {
     switch (e.type) {
+        case "customSetupApplied": return `${n.name(e.seat)}完成了自主开局设置`;
+        case "customBonusTilesApplied": return `${n.name(e.seat)}设置了场上剩余回合奖励板块：${e.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
         case "phase": return `第 ${e.round} 轮：${PHASE_NAME[e.phase]}`;
         case "areaTileRevealed": return `翻开区域计分板块：中立派系的最大区域算 ${e.area} 座`;
-        case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true)}的叉`;
+        case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "futuristSetup": return `${n.name(e.seat)}摆好了未来人的板块：${futuristSetupText(e.income, e.profit30, e.profit40)}`;
         case "futuristProfit": return `${n.name(e.seat)}到了 ${e.vp} 分，拿利润板块：${FUTURIST_PROFIT_LABEL[e.side].short}`;
         case "milestone": return `${n.name(e.seat)}的建筑能量值合计到了 ${e.value}，拿派系奖励`;

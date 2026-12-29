@@ -10,7 +10,7 @@
 // 图的地址直接写：素材目录里的图都是 webp，这一张是原样的 png，没走 assets.ts 的 assetUrl。
 import { useContext } from "react";
 import {
-    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef,
+    SHIP_EXCHANGES, SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, shipSkillDef, shipSteps,
     type Move, type PlayerState, type RuleError, type ShipOption, type ShipSkillId,
 } from "@aoi/engine/aoi";
 import { PlayContext, type PlayCtx } from "./specials.tsx";
@@ -210,7 +210,8 @@ function shipSkillActionState(p: PlayerState | undefined, ctx: PlayCtx) {
     const def = shipSkillDef(p);
     if (p === undefined || def === undefined || p.shipSkill === undefined) return null;
     const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
-    const error = ctx.check?.(move) ?? "no-ship-skill";
+    // 注意不能写 ctx.check?.(move) ?? "no-ship-skill"：validateMove 返回 null 表示可执行，?? 会把 null 误判成错误
+    const error: RuleError | null = ctx.check ? ctx.check(move) : "no-ship-skill";
     const built = p.buildingsLeft.shipyard === 0;
     const used = (p.specialsUsed ?? []).includes(SHIP_SKILL_SOURCE);
     const unlock = used
@@ -222,9 +223,11 @@ function shipSkillActionState(p: PlayerState | undefined, ctx: PlayCtx) {
     const why = canUse ? null
         : !built ? "还没有船厂：先把行会升级成船厂（4 工具 6 金币）"
             : used ? "这一轮已经做过了"
-                : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
-                    : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
-                        : reasonText(error);
+                : error === "wrong-phase" ? "版图上还没有码头或沿河船厂，无法获得帆船"
+                    : error === "limit-reached" ? "版图上的帆船已满（或供应堆无船），无法再获得新帆船"
+                        : error === "insufficient-resources" ? (def.dropLevels !== undefined ? `没有哪门学科够降 ${def.dropLevels} 级` : "手上的资源（工具、金币、学者、书）不够")
+                            : error === "action-taken" ? "这一轮已经做过一次特殊行动了"
+                                : reasonText(error);
     const actionText = def.text.split("；")[0];
     const tip = canUnlock
         ? `${actionText}（本轮已用）：点一下花 1 个解锁拿掉叉，这回合就能再做`
@@ -325,6 +328,9 @@ function ShipMobileMeta({ p, ownerName, mine }: { p: PlayerState; ownerName?: st
     const moveActive = mine && ctx.legal.some((m) => m.t === "shipMoveEnd");
     const moveCan = mine && (moveActive || ctx.legal.some((m) => m.t === "shipMoveStart" || m.t === "shipMove"));
     const moveUsed = (p.specialsUsed ?? []).includes(SHIP_MOVE_SOURCE);
+    const moveUnlock = mine && moveUsed
+        ? ctx.legal.find((m) => m.t === "unlock" && m.space.kind === "special" && m.space.source === SHIP_MOVE_SOURCE)
+        : undefined;
     return (
         <div className="ships-mobile-meta" aria-label="航运面板信息">
             <div className="ships-mm-head">
@@ -373,11 +379,19 @@ function ShipMobileMeta({ p, ownerName, mine }: { p: PlayerState; ownerName?: st
                                 else ctx.pickShipMove?.();
                             }}
                         >
-                            {moveActive ? "结束船只移动" : `船只移动（航行 ${p.sailing} 格）`}
+                            {moveActive ? "结束船只移动" : `船只移动（航行 ${shipSteps(p, false)} 格）`}
+                        </button>
+                    ) : moveUnlock !== undefined ? (
+                        <button
+                            type="button"
+                            className="btn btn-primary ships-mm-btn"
+                            onClick={() => ctx.send?.(moveUnlock)}
+                        >
+                            花 1 解锁拿掉船只移动的叉
                         </button>
                     ) : (
                         <p className="ships-mm-why">
-                            {moveUsed ? "船只移动本轮已用（可用 4 箱拿掉叉）" : "船只移动：主行动已用完"}
+                            {moveUsed ? "船只移动本轮已用（可用 4 箱或 1 解锁拿掉叉）" : "船只移动：主行动已用完"}
                         </p>
                     )}
                 </div>
@@ -449,23 +463,37 @@ function ShipMoveHot({ p }: { p: PlayerState }) {
     const start = ctx.legal.some((m) => m.t === "shipMoveStart");
     const can = active || start || ctx.legal.some((m) => m.t === "shipMove");
     const ships = Object.keys(p.shipPos ?? {}).length;
-    // 这一轮已经做过这个八边形了：面板下方盖一个叉（拿掉的方法：4 箱兑换第 3 项右边）
+    // 这一轮已经做过这个八边形了：面板下方盖一个叉（拿掉的方法：4 箱兑换或花 1 个解锁标记直接点击）
     const used = p.specialsUsed.includes(SHIP_MOVE_SOURCE);
+    const unlock = used
+        ? ctx.legal.find((m) => m.t === "unlock" && m.space.kind === "special" && m.space.source === SHIP_MOVE_SOURCE)
+        : undefined;
+    const canUnlock = !can && unlock !== undefined;
+    const clickable = can || canUnlock;
     // 不要求先造好船厂：造不造船厂都能做这一次船只移动（船厂只影响牌上的特殊行动）
     const title = active
         ? "结束船只移动：停在别人建筑上的船换成本人的贸易标记"
-        : can
-            ? `船只移动（占这个回合的主行动，每个大轮一次）：挪自己在地图上的帆船${ships > 0 ? `（现在地图上 ${ships} 艘）` : "（现在地图上一艘都没有，点下去直接结束也行）"}；每艘最多挪 ${p.sailing} 格，可以付 1 点能量多挪 1 格`
-            : used
-                ? "船只移动：这一轮已经做过了（4 箱可以拿掉这个叉）"
-                : "船只移动：这个回合的主行动已经用掉了，等下一个回合";
+        : canUnlock
+            ? "船只移动（本轮已用）：点一下花 1 个解锁拿掉叉，这回合就能再做"
+            : can
+                ? `船只移动（占这个回合的主行动，每个大轮一次）：挪自己在地图上的帆船${ships > 0 ? `（现在地图上 ${ships} 艘）` : "（现在地图上一艘都没有，点下去直接结束也行）"}；每艘最多挪 ${shipSteps(p, false)} 格，可以付 1 点能量多挪 1 格`
+                : used
+                    ? "船只移动：这一轮已经做过了（4 箱或 1 解锁可以拿掉这个叉）"
+                    : "船只移动：这个回合的主行动已经用掉了，等下一个回合";
+    const cls = can
+        ? "ship-move-hot"
+        : canUnlock
+            ? "ship-move-hot ship-move-hot-unlock"
+            : "ship-move-hot ship-move-hot-off";
     return (
         <button
-            type="button" className={can ? "ship-move-hot" : "ship-move-hot ship-move-hot-off"} style={box(MOVE_SPOT)}
-            title={title} aria-label={title} disabled={!can}
+            type="button" className={cls} style={box(MOVE_SPOT)}
+            title={title} aria-label={title} disabled={!clickable}
             onClick={(e) => {
                 e.stopPropagation();
-                if (active) {
+                if (canUnlock && unlock !== undefined) {
+                    ctx.send?.(unlock);
+                } else if (active) {
                     ctx.send?.({ t: "shipMoveEnd" });
                 } else {
                     // 点一下先发 shipMoveStart（占掉这个回合的主行动、盖船厂这块的叉），再打开行动列表一艘一艘挪

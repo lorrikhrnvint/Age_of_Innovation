@@ -24,7 +24,7 @@ import { Shell } from "../../app/Shell.tsx";
 import { requireLogin, useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
 import {
-    artToUpload, artUrl, canEditFaction, composeBoard, deleteFaction, keepLocalArt, loadCustomFactions, registerCustom, saveFaction, setAdopted, setOwner, uploadArt,
+    artToUpload, artUrl, canEditFaction, composeBoard, keepLocalArt, loadCustomFactions, registerCustom, saveFaction, setAdopted, setOwner, uploadArt,
     useCustomFactions,
     type FactionEntry,
 } from "../../aoi/customFactions.ts";
@@ -55,7 +55,7 @@ const COPYABLE: OfficialFactionId[] = ALL_FACTION_IDS.filter((id) => defToRecord
 
 /** 一份资源里每一样的短名字（表头、紧凑的一行用；完整的名字在鼠标说明里） */
 const BUNDLE_SHORT: Record<(typeof BUNDLE_KEYS)[number], string> = {
-    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分", unlocks: "解锁",
+    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书", vp: "分", unlocks: "解锁", chronos: "时间旅行",
 };
 
 /** 一个整数输入框。空着当 0；填的数超出范围不在这里拦，由上面的问题列表说出来。能填的范围写在鼠标说明里 */
@@ -333,7 +333,6 @@ export function WorkshopPage() {
     const notice = useWorkshopNotice((s) => (s.notice?.page === "home" ? null : s.notice));
     const setNotice = setWorkshopNotice;
     const [busy, setBusy] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
     const [copyFrom, setCopyFrom] = useState<OfficialFactionId>(COPYABLE[0]);
     const [copyVersion, setCopyVersion] = useState("diy");
     /** 正在裁的原图（浏览器里的临时地址）；没在裁是 null */
@@ -404,12 +403,10 @@ export function WorkshopPage() {
 
     const edit = (patch: Partial<FactionRecord>) => {
         setDraft((d) => ({ ...d, record: { ...d.record, ...patch } }));
-        setConfirmDelete(false);
     };
     /** 表单换成别的派系。key 不写：算一份新的草稿（原来那一份草稿留着，首页还看得到） */
     const open = (next: Omit<Draft, "key"> & { key?: string | null }, text?: string) => {
         setDraft({ key: null, ...next });
-        setConfirmDelete(false);
         setNotice(text === undefined ? null : { text });
     };
 
@@ -487,7 +484,7 @@ export function WorkshopPage() {
     };
 
     /** 派系用到"解锁"（扩展的东西）：试玩、自检都要开扩展 */
-    const needsExpansion = ready !== null && JSON.stringify(ready.record).includes('"unlocks"');
+    const needsExpansion = ready !== null && (JSON.stringify(ready.record).includes('"unlocks"') || JSON.stringify(ready.record).includes('"chronos"'));
 
     /** 不用保存，直接用现在填的开一局本地试玩：2 人、全摆轮抽，所有派系都摆出来，这个派系一定在里面 */
     const tryOut = () => {
@@ -559,18 +556,6 @@ export function WorkshopPage() {
         setBusy(false);
         setNotice(reply.ok ? { text: reply.data.adopted ? "收录了：开局设置的“民间”一栏里默认勾着它" : "取消收录了：它回到“未收录”一栏，默认不勾" } : { text: `没成功：${reply.message}`, bad: true });
         void reload();
-    };
-
-    const remove = async () => {
-        if (saved === undefined) return;
-        setBusy(true);
-        const reply = await deleteFaction(saved.id);
-        setBusy(false);
-        if (!reply.ok) return setNotice({ text: `没删掉：${reply.message}`, bad: true });
-        open({ record: emptyRecord(), base: null, key: draft.key });
-        setNotice({ text: `删掉了“${factionName(saved.id as FactionId)}”（连以前的各版一共 ${reply.data.records} 份）`, page: "home" });
-        void reload();
-        navigate({ name: "workshop" });
     };
 
     /** 别人的派系：复制一份（新的派系，名字后面加"改"），改好了存成自己的 */
@@ -646,14 +631,6 @@ export function WorkshopPage() {
                                 {saved.adopted ? "取消收录" : "收录"}
                             </button>
                         )}
-                        {saved !== undefined && (confirmDelete ? (
-                            <>
-                                <button type="button" className="ui-btn ws-danger" disabled={busy} onClick={() => void remove()}>确定删除</button>
-                                <button type="button" className="ui-btn ui-btn-quiet" onClick={() => setConfirmDelete(false)}>不删了</button>
-                            </>
-                        ) : (
-                            <button type="button" className="ui-btn ui-btn-quiet" disabled={busy || !writable || locked} title={tryOnly ? TRY_ONLY_TITLE : locked ? LOCKED_TITLE : undefined} onClick={() => setConfirmDelete(true)}>删除</button>
-                        ))}
                     </div>
                     {locked && <p className="ws-warn">这是{saved?.ownerName !== null ? ` ${saved?.ownerName} ` : "没有主人"}的派系：只有作者和管理员能改、能删。想改的话点“复制一份”，存成你自己的；也能试玩、自检、导出。</p>}
                     {trialUsed.length > 0 && (
@@ -670,7 +647,6 @@ export function WorkshopPage() {
                             <button type="submit" className="ui-btn ui-btn-sm" disabled={busy}>转</button>
                         </form>
                     )}
-                    {confirmDelete && <p className="ws-warn">删除会把“{saved?.record.name}”和它以前的各版都从服务器上拿掉，没有别的派系在用的图也一起拿掉。带它的老对局不受影响。删了就找不回来了。</p>}
                 </section>
 
                 {notice !== null && (

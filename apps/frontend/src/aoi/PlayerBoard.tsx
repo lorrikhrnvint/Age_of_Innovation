@@ -297,32 +297,39 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
         + (p.bonusTile === null ? 0 : BONUS_TILES[p.bonusTile].incomeLevels ?? 0);
     // 宫殿板块 11 的 DIY 版：收入时一门学科前进 2 级（同一门）；第 6 轮没有下一轮收入
     const palaceLevels = lastRound ? 0 : palaceIncomeLevels(p, options);
+    const hasExtra = (income.vp ?? 0) > 0 || levels > 0 || palaceLevels > 0 || (income.spades ?? 0) > 0 || ships > 0;
     return (
         <div className="pboard-zone pboard-income" aria-label="收入" title={title}>
             <h4 className="pboard-zone-title">收入</h4>
-            <div className="income-row">
-                <span title="工具"><ToolIcon size={15} /><b className="num">+{income.tools ?? 0}</b></span>
-                <span title="金币"><CoinIcon size={15} /><b className="num">+{income.coins ?? 0}</b></span>
-                <span title="学者"><ScholarIcon color={color} size={15} /><b className="num">+{income.scholars ?? 0}</b></span>
-                <span title="能量"><PowerIcon size={15} /><b className="num">+{income.power ?? 0}</b></span>
-                {books.map((d) => (
-                    <span key={d} title={`${BOOK_NAME[d]}书`}><BookIcon color={d} /><b className="num">+{income.books![d]}</b></span>
-                ))}
-                {(anyBooks > 0 || books.length === 0) && (
-                    <span className={anyBooks === 0 ? "income-none" : undefined} title="任选颜色的书（拿到时选颜色）">
-                        <AnyBookIcon /><b className="num">+{anyBooks}</b>
-                    </span>
-                )}
-                {(income.vp ?? 0) > 0 && <span title="分数"><em>分</em><b className="num">+{income.vp}</b></span>}
-                {levels > 0 && <span title="能力板块：收入时任选一门学科前进 1 级"><em>学科</em><b className="num">+{levels}</b></span>}
-                {palaceLevels > 0 && (
-                    <span title={`宫殿板块：收入时一门学科前进 ${palaceLevels} 级`}><em>同一门学科</em><b className="num">+{palaceLevels}</b></span>
-                )}
-                {(income.spades ?? 0) > 0 && <span title="免费铲子（轮末科学奖励）"><em>铲</em><b className="num">+{income.spades}</b></span>}
-                {ships > 0 && (
-                    <span title="收入时拿到帆船：获得时按通常规则放到码头标记相邻的水格上">
-                        <img className="income-ship" src={pieceSprite("ship", color)} alt="帆船" draggable={false} /><b className="num">+{ships}</b>
-                    </span>
+            <div className="income-lines">
+                <div className="income-row">
+                    <span title="工具"><ToolIcon size={15} /><b className="num">+{income.tools ?? 0}</b></span>
+                    <span title="金币"><CoinIcon size={15} /><b className="num">+{income.coins ?? 0}</b></span>
+                    <span title="学者"><ScholarIcon color={color} size={15} /><b className="num">+{income.scholars ?? 0}</b></span>
+                    <span title="能量"><PowerIcon size={15} /><b className="num">+{income.power ?? 0}</b></span>
+                    {books.map((d) => (
+                        <span key={d} title={`${BOOK_NAME[d]}书`}><BookIcon color={d} /><b className="num">+{income.books![d]}</b></span>
+                    ))}
+                    {(anyBooks > 0 || books.length === 0) && (
+                        <span className={anyBooks === 0 ? "income-none" : undefined} title="任选颜色的书（拿到时选颜色）">
+                            <AnyBookIcon /><b className="num">+{anyBooks}</b>
+                        </span>
+                    )}
+                </div>
+                {hasExtra && (
+                    <div className="income-row income-row-extra">
+                        {(income.vp ?? 0) > 0 && <span title="分数"><em>分</em><b className="num">+{income.vp}</b></span>}
+                        {levels > 0 && <span title="能力板块：收入时任选一门学科前进 1 级"><em>学科</em><b className="num">+{levels}</b></span>}
+                        {palaceLevels > 0 && (
+                            <span title={`宫殿板块：收入时一门学科前进 ${palaceLevels} 级`}><em>同一门学科</em><b className="num">+{palaceLevels}</b></span>
+                        )}
+                        {(income.spades ?? 0) > 0 && <span title="免费铲子（轮末科学奖励）"><em>铲</em><b className="num">+{income.spades}</b></span>}
+                        {ships > 0 && (
+                            <span title="收入时拿到帆船：获得时按通常规则放到码头标记相邻的水格上">
+                                <img className="income-ship" src={pieceSprite("ship", color)} alt="帆船" draggable={false} /><b className="num">+{ships}</b>
+                            </span>
+                        )}
+                    </div>
                 )}
             </div>
         </div>
@@ -335,8 +342,8 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
  */
 function Owned({ p, color, options }: { p: PlayerState; color: string; options: SetupOptions }) {
     const ctx = useContext(PlayContext);
-    // 轮到这位玩家（看的是自己的板子）时，资源旁边出现转换的小按钮
-    const conv = ctx.check !== undefined && ctx.seat === p.seat;
+    // 轮到这位玩家（看的是自己的板子）时，资源旁边出现转换的小按钮（含本回合回应待决策期间）
+    const conv = ctx.check !== undefined && (ctx.convertSeat ?? ctx.seat) === p.seat;
     return (
         <div className="pboard-zone pboard-owned" aria-label="当前拥有">
             <h4 className="pboard-zone-title">当前拥有</h4>

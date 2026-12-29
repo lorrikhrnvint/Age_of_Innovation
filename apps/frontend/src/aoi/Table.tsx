@@ -14,17 +14,18 @@ import { GameLog, type LogEntry } from "./GameLog.tsx";
 import { HexPanel } from "./HexPanel.tsx";
 import { InnovationBoard } from "./InnovationBoard.tsx";
 import { MapBoard } from "./MapBoard.tsx";
-import { NeutralPanel, NeutralSlot } from "./NeutralPanel.tsx";
+import { NeutralPanel, NeutralSlot, SecondFinalPanel } from "./NeutralPanel.tsx";
 import { boardLabels, mapGeometry, reachableEmpty } from "./mapView.ts";
 import { decisionKey, focusedState, type DecisionFocus } from "./decisions.ts";
 import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMoveTargets } from "./options.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
 import { PlayContext, type BookMove, type PlayCtx } from "./specials.tsx";
 import { PieceFilters } from "./pieces.tsx";
-import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus } from "./PlayerList.tsx";
+import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus, type PlayerCardTimeout } from "./PlayerList.tsx";
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
+import { CustomBonusTilesPanel, CustomSetupPanel } from "./CustomSetupPanel.tsx";
 import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
@@ -42,6 +43,8 @@ export interface ExtraSideTab {
     mobileLabel?: string;
     /** 当前总条数（比如聊天消息条数）：不在这一页时新增的条数会显示成未读角标 */
     count?: number;
+    /** 直接指定的未读条数（比如服务端统计的全局聊天离线未读数）；传了它时优先于 count 差值 */
+    unread?: number;
     /** 页签角上亮一个小圆点（比如笔记里有字时） */
     dot?: boolean;
     /** 面板内容占满左边栏高度（聊天输入框贴底、笔记文本框撑满） */
@@ -78,6 +81,8 @@ interface Props {
     meLabel?: string;
     /** 联机时掉线了的座位，玩家卡片上标"离线" */
     offline?: readonly Seat[];
+    /** 联机超时提醒与房主 AI 接替状态（本地试玩、回放不传） */
+    timeout?: PlayerCardTimeout;
     /** 「⋯」菜单里要不要"回首页"的链接。联机时离开房间要点"离开房间"，就不要这个链接 */
     lobbyLink?: boolean;
     /** 左下角独立可收起、可调高度的面板页签（联机房间的聊天、仅自己可见的笔记），和左边栏同宽 */
@@ -94,7 +99,7 @@ interface Props {
  * 手机（窄屏、横过来的矮屏）换一种排法：一列往下滚，行动面板吸在顶上（见下面 mobile 那一段）
  * 预览页、本地试玩、联机共用这一个组件：预览页没有 send；本地试玩的 send 交给浏览器里的引擎；联机的 send 发给服务器
  */
-export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, lobbyLink = true, sideBottomTabs = [] }: Props) {
+export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice, onCloseNotice, tools, more, meLabel, offline, timeout, lobbyLink = true, sideBottomTabs = [] }: Props) {
     // 同一个人的几个待决定并列，可以挑先做哪个：记住操作的人点了哪个（focus）。
     // 把它挪到队列最前面以后的局面叫 state，下面各块（地图高亮、学科板、板块区、行动面板）都照它画；
     // 发出去的回应带着决定的编号，引擎认并列里的任意一个，所以不用另外告诉引擎
@@ -108,7 +113,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     const geo = mapGeometry(state.options.mapId);
     const labels = useMemo(() => boardLabels(geo), [geo]);
-    const namer: Namer = { name, hex: (id) => labels[id] ?? id, diy: state.options.diyBalance === true, tiles: state.options.diyTiles === true };
+    const namer: Namer = { name, hex: (id) => labels[id] ?? id, diy: state.options.diyBalance === true, tiles: state.options.diyTiles === true, ships: state.options.ships === true };
     const missing = useMissingAssets((s) => s.urls);
     // 自制派系的图取不到时会换成占位图：看着这个数，换了整张桌面重画一遍
     useMissingAssets((s) => s.swapped);
@@ -123,6 +128,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     // 游戏结束时盖在桌面上的计分表。收起以后，点提示条上的"看终局计分"再打开
     const ended = state.phase === "ended" && state.finalScores !== null;
     const [showFinal, setShowFinal] = useState(true);
+    // 自主开局设置弹窗（房主可收起查看地图后再重新打开）
+    const [showCustomSetup, setShowCustomSetup] = useState(true);
     // 右边公共版图看哪一页；底部抽屉开着还是收起
     const [tab, setTab] = useState<PublicTab>("science");
     const [drawerOpen, setDrawerOpen] = useState(true);
@@ -254,8 +261,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         return ships.length > 0 ? { seat: actor, ships } : undefined;
     }, [myTurn, actor, legal, state]);
     const viewedPlayer = state.players[viewed];
-    // 船扩的“挑船厂技能板块”也在开局阶段挑，所以同样把底栏换成选牌面板
-    const choosingSetup = d !== undefined && (d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    // 船扩的“挑船厂技能板块”与“自主开局设置 / 自主设置剩余回合奖励板”也在开局阶段，同样把底栏换成开局面板
+    const choosingSetup = d !== undefined && (d.kind === "customSetup" || d.kind === "customBonusTiles" || d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    const myCustomSetup = myDecision?.kind === "customSetup" ? myDecision : null;
+    const myCustomBonusTiles = myDecision?.kind === "customBonusTiles" ? myDecision : null;
+    const customModalId = myCustomSetup?.id ?? myCustomBonusTiles?.id ?? null;
+    useEffect(() => {
+        if (customModalId !== null) setShowCustomSetup(true);
+    }, [customModalId]);
     // 现在等操作的人做事（抽屉收起时，把手上提醒一下）
     const isMyMove = actor !== null && (d !== undefined ? d.seat === actor : state.turn?.seat === actor);
 
@@ -311,9 +324,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (wantedTab) scrollToTab(wantedTab);
     }, [wantedTab]);
 
+    // 自己回合的行动阶段里，即使正在回应本人的待决策（如拿完能力板块爬轨转魔后要用免费铲子建工坊、放中立建筑等），也允许随时牺牲魔力与资源转换
+    const canConvert = actor !== null && !passing && state.phase === "actions" && state.turn?.seat === actor
+        && (state.pending.length === 0 || (state.pending[0].seat === actor && state.pending[0].kind !== "leech"));
+
     // 桌面上直接点着做的东西（特殊行动的八边形、规划板上的航行轨和改造轨）：轮到操作的人、不在选 pass 板块时才亮
     const play = useMemo<PlayCtx>(() => ({
         seat: myTurn && !passing ? actor : null,
+        convertSeat: canConvert ? actor : null,
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
         pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
@@ -335,8 +353,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         },
         sendSeq: seq,
         bookPick, setBookPick,
-        check: myTurn && !passing && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
-    }), [myTurn, passing, actor, legal, send, seq, bookPick, state]);
+        check: canConvert && actor !== null ? (move: Move) => validateMove(state, actor, move) : undefined,
+    }), [myTurn, canConvert, passing, actor, legal, send, seq, bookPick, state]);
 
     const roundText = state.round === 0 ? "开局" : `第 ${state.round} 轮`;
     const actionPanel = (
@@ -345,6 +363,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             legal={legal} menu={menu} onMenu={setMenu} sendSeq={seq}
             passing={passing && canAct} onPassing={(on) => { setPassing(on); setMenu(NO_MENU); }}
             onShowFinal={ended ? () => setShowFinal(true) : undefined}
+            onOpenCustomSetup={customModalId !== null ? () => setShowCustomSetup(true) : undefined}
             onFocus={(d) => { setFocus({ id: d.id, key: decisionKey(d) }); setSelected(null); }}
             queue={queue}
         />
@@ -425,6 +444,19 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const overlays = (
         <>
             {ended && showFinal && <FinalScoreSheet state={state} name={name} log={log} onClose={() => setShowFinal(false)} />}
+            {myCustomSetup !== null && send !== undefined && showCustomSetup && (
+                <CustomSetupPanel state={state} decisionId={myCustomSetup.id} send={send} onMinimize={() => setShowCustomSetup(false)} />
+            )}
+            {myCustomBonusTiles !== null && send !== undefined && showCustomSetup && (
+                <CustomBonusTilesPanel
+                    state={state}
+                    decisionId={myCustomBonusTiles.id}
+                    count={myCustomBonusTiles.count}
+                    options={myCustomBonusTiles.options}
+                    send={send}
+                    onMinimize={() => setShowCustomSetup(false)}
+                />
+            )}
 
             {(notice || missing.length > 0) && (
                 <div className="toasts">
@@ -446,7 +478,18 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     );
 
     const players = (
-        <PlayerList state={state} name={name} me={me} meLabel={meLabel ?? (send ? "操作中" : "你")} offline={offline} viewed={viewed} onView={setViewed} />
+        <PlayerList
+            state={real}
+            name={name}
+            me={me}
+            meLabel={meLabel ?? (send ? "操作中" : "你")}
+            offline={offline}
+            viewed={viewed}
+            onView={setViewed}
+            timeout={timeout}
+            liveClock={send !== undefined || timeout !== undefined}
+            log={log}
+        />
     );
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
@@ -511,6 +554,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                     send={send}
                 />
                 <NeutralPanel state={state} />
+                <SecondFinalPanel state={state} name={name} />
             </section>
             <section className="pub-sec" ref={(el) => { pubSecs.current.display = el; }} aria-label="创新板块和能力板块">
                 {/* 创新板块和能力板块是同一块展示板的上下两半，紧挨着放，看起来是一整块 */}
@@ -550,7 +594,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     // 抽屉左边那块：开局时是选组合 / 轮抽，之后是正在看的那位玩家的规划板
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
-        ? <SetupPanel state={state} actor={actor} name={name} send={send} />
+        ? <SetupPanel state={state} actor={actor} name={name} send={send} onOpenCustomSetup={customModalId !== null ? () => setShowCustomSetup(true) : undefined} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
             income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
             ships={nextIncomeShips(state, viewedPlayer)} />;
@@ -583,7 +627,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                 </details>
                 {sideBottomTabs.length > 0 && activeBottom !== undefined && (() => {
                     const totalUnread = sideBottomTabs.reduce(
-                        (sum, t) => sum + Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0))),
+                        (sum, t) => sum + (t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)))),
                         0,
                     );
                     return (
@@ -598,7 +642,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                             <div className="side-log side-mobile-extra">
                                 <div className="seg side-bottom-mobile-tabs" role="tablist">
                                     {sideBottomTabs.map((t) => {
-                                        const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                        const tabUnread = t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
                                         const on = activeBottom.key === t.key;
                                         return (
                                             <button
@@ -647,6 +691,9 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         <div className="seg" role="tablist">
                             <button type="button" role="tab" aria-selected={sideTab === "players"} className={sideTab === "players" ? "seg-on" : undefined} onClick={() => setSideTab("players")}>
                                 玩家
+                                {sideTab !== "players" && timeout?.enabled && timeout.timedOutSeat !== null && (
+                                    <i className="seg-dot seg-dot-warn" aria-label="有玩家已超时" />
+                                )}
                             </button>
                             <button type="button" role="tab" aria-selected={sideTab === "log"} className={sideTab === "log" ? "seg-on" : undefined} onClick={() => setSideTab("log")}>
                                 日志
@@ -677,7 +724,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         <div className="panel-head side-bottom-head">
                             <div className="seg seg-compact" role="tablist">
                                 {sideBottomTabs.map((t) => {
-                                    const tabUnread = Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
+                                    const tabUnread = t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)));
                                     const on = bottomOpen && activeBottom.key === t.key;
                                     return (
                                         <button

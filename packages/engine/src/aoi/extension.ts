@@ -82,6 +82,10 @@ export interface Modifiers {
     innovationCost(
         base: { books: Partial<Record<BookColor, number>>; coins: number }, ctx: { player: PlayerState; space: InnovationSpace },
     ): { books: Partial<Record<BookColor, number>>; coins: number };
+    /** 常规建筑/升级吸能是否禁用：give 为真时自己建造/升级不给别人吸能；receive 为真时别人建造/升级自己不吸能 */
+    leechDisabled(base: { give: boolean; receive: boolean }, ctx: { state: GameState; player: PlayerState }): { give: boolean; receive: boolean };
+    /** 当前被该派系能力封锁的格子列表（不能改造、不能新建工坊/中立建筑/时间旅行板块、已有建筑不能放附楼；不影响升级与建桥） */
+    lockedHexes(base: HexId[], ctx: { state: GameState; player: PlayerState }): HexId[];
 }
 
 /** 一个派系模块 */
@@ -166,6 +170,26 @@ export function modified<K extends keyof Modifiers>(
     if (registry.size === 0 || player === undefined) return base;
     const f = registry.get(player.faction)?.modify?.[point] as ((b: typeof base, c: typeof ctx) => typeof base) | undefined;
     return f === undefined ? base : f(base, ctx);
+}
+
+/** 当前局面里被任意派系能力封锁的所有格子集合（如领域展开：无量空处） */
+export function allLockedHexes(state: GameState): Set<HexId> {
+    const out = new Set<HexId>();
+    if (registry.size === 0) return out;
+    for (const player of state.players) {
+        const list = modified("lockedHexes", player, [], { state, player });
+        for (const hex of list) out.add(hex);
+    }
+    return out;
+}
+
+/** hex 是否当前被任意派系能力封锁 */
+export function isHexLocked(state: GameState, hex: HexId): boolean {
+    if (registry.size === 0) return false;
+    for (const player of state.players) {
+        if (modified("lockedHexes", player, [], { state, player }).includes(hex)) return true;
+    }
+    return false;
 }
 
 // ---------- 开局 ----------

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "../../app/Shell.tsx";
 import { ApiError, useAccount } from "../../app/account.ts";
 import {
-    FEEDBACK_NOTE_MAX, FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL,
-    fetchFeedbackImageUrl, listAllFeedback, markAdminFeedbackSeen, updateFeedback,
+    FEEDBACK_NOTE_MAX, FEEDBACK_REPLY_MAX, FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL,
+    fetchFeedbackImageUrl, listAllFeedback, markAdminFeedbackSeen, replyAdminFeedback, updateFeedback,
     type FeedbackStatus, type FeedbackView,
 } from "../../app/feedbackApi.ts";
 import { setAdminFeedbackNews } from "../../app/feedbackNews.ts";
@@ -171,6 +171,9 @@ function FeedbackCard({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [saved, setSaved] = useState(false);
+    const [replyText, setReplyText] = useState("");
+    const [replyBusy, setReplyBusy] = useState(false);
+    const [replySent, setReplySent] = useState(false);
     const [imgUrl, setImgUrl] = useState<string | null>(null);
     const [imgError, setImgError] = useState<string | null>(null);
 
@@ -216,6 +219,25 @@ function FeedbackCard({
         }
     };
 
+    const sendReply = async () => {
+        const trimmed = replyText.trim();
+        if (trimmed === "" || replyBusy) return;
+        setReplyBusy(true);
+        setError(null);
+        setReplySent(false);
+        try {
+            const next = await replyAdminFeedback(item.id, trimmed);
+            onChanged(next);
+            setReplyText("");
+            setReplySent(true);
+            setTimeout(() => setReplySent(false), 2000);
+        } catch (e) {
+            setError(errorText(e));
+        } finally {
+            setReplyBusy(false);
+        }
+    };
+
     return (
         <li className={[
             "fb-admin-card",
@@ -244,6 +266,20 @@ function FeedbackCard({
             </div>
 
             <p className="fb-admin-content">{item.content}</p>
+
+            {item.replies.length > 0 && (
+                <ul className="fb-thread" aria-label="对话回复记录">
+                    {item.replies.map((r) => (
+                        <li key={r.id} className={r.sender === "admin" ? "fb-thread-item is-admin" : "fb-thread-item is-user"}>
+                            <div className="fb-thread-head">
+                                <strong>{r.sender === "admin" ? `管理员${r.nickname ? `（${r.nickname}）` : ""}` : `玩家回复（${r.nickname || item.nickname || "玩家"}）`}</strong>
+                                <span title={r.createdAt}>{shortTime(r.createdAt)}</span>
+                            </div>
+                            <p>{r.content}</p>
+                        </li>
+                    ))}
+                </ul>
+            )}
 
             {item.hasImage && (
                 <div className="fb-admin-img-box">
@@ -292,6 +328,27 @@ function FeedbackCard({
                     {busy ? "保存中…" : "保存"}
                 </button>
                 {saved && <span className="fb-admin-saved">已保存</span>}
+            </div>
+
+            <div className="fb-reply-bar">
+                <input
+                    className="field-input fb-reply-input"
+                    maxLength={FEEDBACK_REPLY_MAX}
+                    placeholder="追加回复给玩家（显示在对话记录中并触发玩家未读提醒，最多 500 字）"
+                    aria-label="回复玩家"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && replyText.trim() !== "" && !replyBusy) void sendReply(); }}
+                />
+                <button
+                    type="button"
+                    className="ui-btn ui-btn-sm"
+                    disabled={replyBusy || replyText.trim() === ""}
+                    onClick={() => void sendReply()}
+                >
+                    {replyBusy ? "发送中…" : "回复玩家"}
+                </button>
+                {replySent && <span className="fb-admin-saved">已回复</span>}
             </div>
 
             {error !== null && <p className="ui-notice ui-notice-error" role="alert">{error}</p>}

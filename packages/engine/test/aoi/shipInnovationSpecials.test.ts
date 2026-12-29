@@ -6,7 +6,7 @@
 //  - 效果结算：22 拿 1 艘帆船 / 25 进入船只移动 / 30 出对调决策
 import { describe, it, expect } from "vitest";
 import {
-    SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, applyDecide, applyShipMoveEnd, applyShipMoveStart, applySpecialAction, applyUnlock,
+    SHIP_MOVE_SOURCE, SHIP_SKILL_SOURCE, applyDecide, applyShipMove, applyShipMoveEnd, applyShipMoveStart, applySpecialAction, applyUnlock,
     endActions, geometryOf, getLegalMoves, neighbors, validateShipMoveStart, validateShipSkillAction, validateSpecialAction,
     validateUnlock,
     type GameState, type HexId,
@@ -91,6 +91,16 @@ describe("25 贸易船队：特殊行动是船只移动", () => {
         expect(state.turn!.mainActionDone).toBe(true); // 橙色八边形占主行动
         expect(state.players[plains].specialsUsed).toEqual(["innovation:tradeFleet"]);
         expect(state.players[plains].specialsUsed).not.toContain(SHIP_MOVE_SOURCE); // 不盖船厂那块八边形的叉
+        // 实际移动帆船后也不能把个人面板的 shipyard 盖叉
+        const realRiver = Object.keys(geo.byId).find((h) => geo.byId[h].river === true && neighbors(geo, h).some((n) => geo.byId[n]?.river === true))!;
+        const nextRiver = neighbors(geo, realRiver).find((n) => geo.byId[n]?.river === true)!;
+        const sailingState = withPlayer(state, plains, { shipPos: { 0: realRiver }, sailing: 2 });
+        const moved = applyShipMove(sailingState, plains, 0, nextRiver).state;
+        const ended = applyShipMoveEnd(moved, plains).state;
+        expect(ended.players[plains].specialsUsed).toEqual(["innovation:tradeFleet"]);
+        expect(ended.players[plains].specialsUsed).not.toContain(SHIP_MOVE_SOURCE);
+        // 换到同一大轮下一个回合，个人面板的船只移动仍可正常使用
+        expect(validateShipMoveStart(turnOf(ended, plains), plains)).toBeNull();
         // 船厂面板最下面那块：叉没被占，但这个回合的主行动已经用掉，所以这个回合开不了
         expect(validateShipMoveStart({ ...state, turn: { ...state.turn!, shipMoveActive: false } }, plains)).toBe("main-action-done");
     });

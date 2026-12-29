@@ -4,7 +4,7 @@
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
-    activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
+    activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
     rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
@@ -216,8 +216,8 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const h = state.hexes[hex];
     const p = state.players[seat];
 
-    // 别人的时间旅行板块（过去与未来扩展）：不能改造、建造，只剩鼹鼠建桥
-    if (h.structure === null && h.chrono !== undefined && h.chrono !== seat) return toolBridgeChoices(state, seat, hex, hexName);
+    // 别人的时间旅行板块（过去与未来扩展）或领域封锁（无量空处）：不能改造、建造，只剩鼹鼠建桥
+    if (h.structure === null && ((h.chrono !== undefined && h.chrono !== seat) || isHexLocked(state, hex))) return toolBridgeChoices(state, seat, hex, hexName);
     if (h.structure === null) {
         const distance = terrainDistance(h.terrain, p.homeTerrain);
         const discount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
@@ -258,8 +258,8 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const result: Choice[] = [];
     if (!h.structure.neutral) {
         const from = h.structure.type;
-        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）
-        for (const to of UPGRADE_TARGETS.filter((t) => modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
+        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
+        for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
             result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
         }
     }
@@ -338,8 +338,15 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     const free = d.freeWorkshop === true; // 蜥蜴组成城市以后的那一次：建工坊不花钱
     const extra = d.firstHex !== undefined; // 第一格已经改成家园地形了：现在用的是多的铲子，或者只剩建不建
     if (extra && spades === 0) {
-        // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）
-        return hex === d.firstHex ? [choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST)] : [];
+        // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）；旁边有自己的帆船时也可退船免掉工坊花费
+        if (hex !== d.firstHex) return [];
+        const hasShip = !free && shipNextTo(state, seat, hex) !== null;
+        return [
+            choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST),
+            ...(hasShip ? [choice(state, seat,
+                "建工坊：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）",
+                { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true } })] : []),
+        ];
     }
     if (distance === 0) {
         // 蜥蜴的免费工坊：可以直接建在家园地形上；铲子还没用的话，等于放弃铲子
@@ -387,14 +394,21 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         const bought = Math.max(0, buildNeeded - spades);
         const maxCs = coinPrice !== null ? bought : 0;
         const discountTag = discount > 0 && distance > 0 ? `（边缘格减 ${Math.min(distance, discount)} 铲）` : "";
+        const hasShip = !free && shipNextTo(state, seat, hex) !== null;
         for (let cs = 0; cs <= maxCs; cs++) {
             const bd = paidSpadesBreakdown(state, p, bought, cs)!;
             const coinTag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
             const cost = addBundles(bd.cost, free ? {} : BUILD_WORKSHOP_COST);
-            result.push(choice(state, seat,
-                `改成${TERRAIN_NAME[p.homeTerrain]}并建工坊${free ? "（工坊不花钱）" : ""}${discountTag}${bought > 0 ? `（另买 ${bought} 铲）` : ""}${coinTag}${rest}`,
+            const baseLabel = `改成${TERRAIN_NAME[p.homeTerrain]}并建工坊${free ? "（工坊不花钱）" : ""}${discountTag}${bought > 0 ? `（另买 ${bought} 铲）` : ""}${coinTag}${rest}`;
+            result.push(choice(state, seat, baseLabel,
                 { t: "decide", id, choice: { kind: "spades", hex, build: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
                 cost));
+            if (hasShip) {
+                result.push(choice(state, seat,
+                    `${baseLabel}：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    bd.cost));
+            }
         }
     }
     // 开局、轮末科学奖励给的铲子不能挖隧道，挖过一次以后剩下的铲子也不能再挖，引擎会说不行，这里就不列了

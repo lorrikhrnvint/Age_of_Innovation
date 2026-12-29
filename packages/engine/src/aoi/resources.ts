@@ -2,8 +2,8 @@ import { BOX_MAX } from "./constants.js";
 import { gainPower, spendPower } from "./power.js";
 import type { BookColor, GameEvent, PlayerState, ResourceBundle } from "./types.js";
 
-/** 书以外的 8 种数量 */
-const AMOUNT_KEYS = ["coins", "tools", "scholars", "vp", "power", "spades", "unlocks", "boxes"] as const;
+/** 书以外的 9 种数量 */
+const AMOUNT_KEYS = ["coins", "tools", "scholars", "vp", "power", "spades", "unlocks", "chronos", "boxes"] as const;
 
 /** 两组资源相加。书按颜色分别相加；结果里不保留 0 */
 export function addBundles(a: ResourceBundle, b: ResourceBundle): ResourceBundle {
@@ -34,11 +34,12 @@ export function scaleBundle(b: ResourceBundle, times: number): ResourceBundle {
  * - 学者从个人供应区拿，供应区不够就能拿几个拿几个
  * - 能量按能量碗的规则流动
  * - 灰色的书（任选颜色）不直接加，算进 bookChoices，由调用的人生成 bookColor 决策
+ * - 时间旅行标记（chronos）不存手上，算进 chronos，由调用的人生成 chrono 决策放到版图上
  */
 export function gainResources(
     p: PlayerState,
     bundle: ResourceBundle,
-): { player: PlayerState; bookChoices: number } {
+): { player: PlayerState; bookChoices: number; chronos: number } {
     if (bundle.spades) throw new Error("铲子不能存起来，要用 spades 决策处理");
     const scholars = Math.min(bundle.scholars ?? 0, p.scholarsInSupply);
     const books = { ...p.books };
@@ -63,6 +64,7 @@ export function gainResources(
             books,
         },
         bookChoices,
+        chronos: bundle.chronos ?? 0,
     };
 }
 
@@ -114,6 +116,7 @@ export function dropFreeCosts(players: readonly PlayerState[], events: GameEvent
  */
 export function payResources(p: PlayerState, whole: ResourceBundle): PlayerState | null {
     if (whole.spades) throw new Error("铲子不能用来付费");
+    if (whole.chronos) throw new Error("时间旅行标记不能用来付费");
     const bundle = chargedPart(p, whole);
     const coins = p.coins - (bundle.coins ?? 0);
     const tools = p.tools - (bundle.tools ?? 0);

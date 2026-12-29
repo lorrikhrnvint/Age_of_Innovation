@@ -13,6 +13,11 @@ export const PlayerMeta = schema({
     freeResources: t.boolean().default(false),   // 无视资源
     freeTracks: t.boolean().default(false),      // 无视航行轨 / 改造轨
     strength: t.string().default("mid"),         // 强度："low" | "mid" | "high"，开了无视资源才有用
+    // 真人超时后被房主指派 AI 接替的状态（空字符串 = 未被接替）
+    aiTakeover: t.string().default(""),          // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
+    aiTakeoverMode: t.string().default(""),      // "" | "turn"（仅本次行动） | "continuous"（持续接替）
+    // 真人自己开启的“自动替我走”托管状态（持久化到本局，掉线/刷新后依然自动代打，直到本人关闭或切换）
+    autoPlay: t.string().default(""),            // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
 });
 
 export type PlayerMeta = SchemaType<typeof PlayerMeta>;
@@ -32,6 +37,17 @@ export const RoomMeta = schema({
     version: t.uint32().default(0),
     botSpeed: t.string().default("normal"),  // 电脑走得多快："slow" | "normal" | "fast"（房主开局时选）
     allowSpectate: t.boolean().default(true),   // 允许旁观（M8-4）：房主在开局设置里选，开局以后也能改。关了只有管理员能看
+    openRoom: t.boolean().default(false),       // 是否已开放到首页「等待中的对局」：默认关闭，房主点击「开放房间等待玩家加入」后开启
+    maxPlayers: t.uint8().default(5),           // 开局设置里的目标人数（2~5），开局前由房主同步
+    setupSummary: t.string().default(""),       // 等待中房间的开局设置摘要 JSON（供非房主玩家预览）
+    createdAt: t.string().default(""),          // 等待房间创建时间（ISO UTC）
+    expiresAt: t.string().default(""),          // 等待房间 1 周超时弃局截止时间（ISO UTC）
+    timeoutReminder: t.boolean().default(true), // 开局设置：是否开启超时提醒（默认开启）
+    timeoutMinutes: t.uint16().default(3),      // 开局设置：超时提醒时间（分钟，默认 3 分钟）
+    turnStartedAt: t.float64().default(0),      // 当前等待人类玩家行动/决策开始的时间戳（ms，服务器时钟）；0 表示不计时
+    turnTimedOut: t.boolean().default(false),   // 当前行动玩家是否已超过提醒时间
+    timedOutSeat: t.int8().default(-1),         // 当前已超时的座位号；-1 表示无人超时
+    hotSourceCode: t.string().default(""),      // 从哪一局热局重放创建的房间（空字符串表示普通房间）
     spectators: t.map(SpectatorMeta),   // 旁观的人，key = sessionId
 });
 

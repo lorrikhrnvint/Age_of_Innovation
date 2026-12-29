@@ -16,16 +16,17 @@ function disciplineCounts(rounds: RoundScoreId[]): Record<string, number> {
 }
 
 describe("回合计分板块的数据", () => {
-    it("16 块（基础 12 + 船扩 4），编号和 id 一致", () => {
+    it("16 块（基础 12 + 船扩规则书 4 块，不再抽 tradeMarkBankingSailing），编号和 id 一致", () => {
         expect(ROUND_SCORE_IDS).toHaveLength(16);
+        expect(ROUND_SCORE_IDS).not.toContain("tradeMarkBankingSailing");
         for (const id of ROUND_SCORE_IDS) expect(ROUND_SCORE_TILES[id].id).toBe(id);
     });
-    it("每门学科的科学奖励正好 4 块", () => {
+    it("每门学科的科学奖励都是 4 块", () => {
         for (const d of DISCIPLINES) {
             expect(ROUND_SCORE_IDS.filter((id) => ROUND_SCORE_TILES[id].science.discipline === d)).toHaveLength(4);
         }
     });
-    it("船扩那 4 块：左半边的行动、分数，右半边给的是帆船 / 解锁 / 航海等级", () => {
+    it("船扩那 4 块（含老存档保留的 tradeMarkBankingSailing）：左半边的行动、分数，右半边给的是帆船 / 解锁 / 航海等级", () => {
         expect(ROUND_SCORE_TILES.coloniseMedicine).toEqual({
             id: "coloniseMedicine", action: "colonise", vp: 3,
             science: { discipline: "medicine", per: 4, reward: {}, ships: 1 },
@@ -38,6 +39,10 @@ describe("回合计分板块的数据", () => {
         expect(ROUND_SCORE_TILES.tradeMarkBanking).toEqual({
             id: "tradeMarkBanking", action: "tradeMark", vp: 2,
             science: { discipline: "banking", per: 6, reward: { unlocks: 1 } },
+        });
+        expect(ROUND_SCORE_TILES.tradeMarkBankingSailing).toEqual({
+            id: "tradeMarkBankingSailing", action: "tradeMark", vp: 2,
+            science: { discipline: "banking", per: 6, reward: {}, sailing: 1 },
         });
     });
     it("核对几块：建学校 4 分、银行每 1 级 1 金币；拿城市板块 5 分、工程每 4 级 1 铲", () => {
@@ -109,8 +114,9 @@ describe("开局摆回合计分板块", () => {
 });
 
 describe("最终轮次计分板块", () => {
-    it("6 块（基础 4 + 船扩 2）：两块新的分数与行动", () => {
-        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(6);
+    it("5 块（基础 4 + 船扩规则书 1 块 tradeMark）：新局不抽 bigBuilding", () => {
+        expect(FINAL_ROUND_SCORE_IDS).toHaveLength(5);
+        expect(FINAL_ROUND_SCORE_IDS).not.toContain("bigBuilding");
         expect(FINAL_ROUND_SCORES.tradeMark).toEqual({ id: "tradeMark", action: "tradeMark", vp: 2 });
         expect(FINAL_ROUND_SCORES.bigBuilding).toEqual({ id: "bigBuilding", action: "bigBuilding", vp: 5 });
     });

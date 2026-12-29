@@ -19,13 +19,14 @@
 import { BOX_MAX, MARKS_TOTAL, SHIPS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { settleLeeches } from "./leech.js";
-import { geometryOf, sailingLevel } from "./reach.js";
+import { geometryOf, reachRange, sailingLevel } from "./reach.js";
 import { spendPower } from "./power.js";
 import { shipsOf } from "./rules.js";
 import { shipUseScience, tradeBoxes } from "./shipSkills.js";
 import { checkFreeAction, type Applied } from "./turn.js";
-import type {
-    GameEvent, GameState, HexId, MapGeometry, PlayerState, RuleError, Seat, StructureType, TurnInfo,
+import {
+    CONTRACT_VERSION,
+    type GameEvent, type GameState, type HexId, type MapGeometry, type PlayerState, type RuleError, type Seat, type StructureType, type TurnInfo,
 } from "./types.js";
 
 /**
@@ -133,6 +134,7 @@ export function shipReachSet(state: GameState, seat: Seat): ReadonlySet<HexId> {
     const geo = geometryOf(state);
     const reach = new Set<HexId>();
     for (const s of ships) {
+        if (geo.byId[s.hex]?.river !== true) continue; // 只有河流格上的帆船才提供相邻陆地可达性
         for (const n of around(geo, s.hex)) {
             if (geo.byId[n]?.river === true) continue; // 河流格不能改造、不能建
             reach.add(n);
@@ -143,23 +145,27 @@ export function shipReachSet(state: GameState, seat: Seat): ReadonlySet<HexId> {
 }
 
 /**
- * 这一格旁边有没有自己的帆船：有就返回那艘船的编号（建工坊时把它退回供应堆，工坊就免费），没有返回 null。
- * 船停在河里、停在别人建筑上都算（船在自己建筑上不存在）
+ * 这一格旁边有没有自己位于河流格上的帆船：有就返回那艘船的编号（建工坊时把它退回供应堆，工坊就免费），没有返回 null。
+ * 按规则书规定，只有处于河流格上的己方帆船才算数（已上岸停在他人建筑上待结算交易的船不算）
  */
 export function shipNextTo(state: GameState, seat: Seat, hex: HexId): number | null {
     const p = state.players[seat];
     if (p === undefined) return null;
-    const near = around(geometryOf(state), hex);
-    for (const s of shipsOnMap(p)) if (near.includes(s.hex)) return s.ship;
+    const geo = geometryOf(state);
+    const near = around(geo, hex);
+    for (const s of shipsOnMap(p)) {
+        if (geo.byId[s.hex]?.river === true && near.includes(s.hex)) return s.ship;
+    }
     return null;
 }
 
 /**
- * 这艘船这次最多能挪几格：航行科技等级（p.sailing；派系的 +N、能力板块的 +1 不算——
- * 那些是"够得着的建筑范围"，这里按规则只认轨道等级），付 1 点能量再多 1 格
+ * 这艘船这次最多能免费挪几格（84 版起）：航行轨等级 + 过去与未来扩展「航行 +1」能力板块 + 当轮持有的「河边工坊（航行 +1）」跳过奖励板
+ * （即 reachRange(p)）；付 1 点能量再多 1 格。83 版及更早老存档仅按航行轨等级算
  */
-export function shipSteps(p: PlayerState, extraPower: boolean): number {
-    return Math.max(0, sailingLevel(p)) + (extraPower ? 1 : 0);
+export function shipSteps(p: PlayerState, extraPower: boolean, legacyTrackOnly = false): number {
+    const base = legacyTrackOnly ? sailingLevel(p) : reachRange(p);
+    return Math.max(0, base) + (extraPower ? 1 : 0);
 }
 
 /** 从一个河流格出发，只走河流格，最多 steps 步能到的河流格（含步数）。运河接上了以后也走这里 */
@@ -216,7 +222,7 @@ export function shipTargets(state: GameState, seat: Seat, ship: number): ShipTar
     const from = p.shipPos?.[ship];
     if (from === undefined || !isRiver(state, from)) return [];
     const reach = shipReach(state, seat, ship);
-    // 免费额度剩下的 + 现在碗里还能付的每点能量各多走 1 格（付得起就一直走，直到自己停下）
+    // 免费额度剩下的 + 还能额外用能量多走的步数（85 版起每艘船至多额外付 1 点能量多走 1 格）
     const max = reach.free + reach.power;
     const dist = riverDistances(state, from, max);
     const result: ShipTarget[] = [];
@@ -278,22 +284,21 @@ export const SHIP_MOVE_SOURCE = "shipyard";
 
 /**
  * 这次船只移动里，这一艘船还能怎么走。
- * 规则：每艘船有"航行等级"格免费额度；免费额度用完以后，只要碗里还有能量，
- * 每多走 1 格就付 1 点能量，可以一直走，直到自己选择停下来（或者能量花光）。
- * 走法由玩家自己决定一步步点，所以这里按"已经走了几格"算剩下的
+ * 规则：每艘船有"有效航行值"格免费额度；85 版起每艘船至多额外支付 1 点能量多走 1 格（付过一次就不能再付）。
+ * 84 版及更早老存档保留无限付能量重放兼容。
  */
 export interface ShipReach {
     /** 这次行动里这艘船已经走了几格 */
     walked: number;
-    /** 这艘船这次的免费额度（航行等级） */
+    /** 这艘船这次的免费额度（有效航行值） */
     total: number;
     /** 还能免费走几格 */
     free: number;
-    /** 这艘船这次已经付过能量（只是记下来，付过也还能继续付） */
+    /** 这艘船这次是否已经付过额外能量 */
     paid: boolean;
-    /** 现在碗 III 里还能付几点能量（每点让这艘船多走 1 格） */
+    /** 这艘船还能额外付几点能量多走几格（85 版起最多 1，已付过则为 0） */
     power: number;
-    /** 不能再动：上了别人的建筑，或者既没免费额度也没能量了 */
+    /** 不能再动：上了别人的建筑，或者既没免费额度也不能再付能量了 */
     finished: boolean;
 }
 
@@ -304,10 +309,12 @@ export function shipReach(state: GameState, seat: Seat, ship: number): ShipReach
     const walked = (turn.shipWalk ?? {})[ship] ?? 0;
     // 船扩书本行动 1（shipMoveSteps）：每艘船固定几格，不看航行等级，也不能付能量多走（power 恒为 0，界面就不显示发光的格子）
     const fixed = turn.shipMoveSteps;
-    const total = fixed === undefined ? shipSteps(p, false) : fixed;
+    const cv = state.contractVersion ?? CONTRACT_VERSION;
+    const legacy = cv < 84;
+    const total = fixed === undefined ? shipSteps(p, false, legacy) : fixed;
     const done = (turn.shipDone ?? []).includes(ship);
     const free = Math.max(0, total - walked);
-    const power = fixed === undefined ? Math.max(0, p.power[2]) : 0;
+    const power = fixed !== undefined ? 0 : cv >= 85 ? (paid ? 0 : Math.min(1, Math.max(0, p.power[2]))) : Math.max(0, p.power[2]);
     return { walked, total, free, paid, power, finished: done || (free === 0 && power === 0) };
 }
 

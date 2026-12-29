@@ -1,21 +1,21 @@
 // 组件图鉴的内容：每一类有哪些组件、叫什么、效果是什么、用哪张图。
 // 名字和效果都从引擎的内容表、labels.ts、describe.ts 来，不另记一份：引擎改了规则，图鉴跟着变。
 // 加一类：在 CATEGORIES 里加一项（图要先由 tools/assets/make_game_assets.py 生成到 game-assets/ 下）
-// 上面那排"官方基础 / 强化包 / DIY@洛瑞 / DIY@pyc / 官方扩展"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
+// 上面那排"官方基础 / DIY@洛瑞 / DIY@pyc / 官方扩展 / 船扩 / 民间"（edition.ts）决定：每个组件显示哪个版本、扩展的组件出不出来
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, REBUILD_POWER_ACTIONS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
-import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt } from "../../aoi/assets.ts";
+import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt, roundScoreAssetId } from "../../aoi/assets.ts";
 import { TERRAIN_COLOR } from "../../aoi/colors.ts";
 import type { FactionEntry } from "../../aoi/customFactions.ts";
 import { describeBundle, factionAbilityLines } from "../../aoi/describe.ts";
 import {
     BOOK_ACTION_LABEL, BONUS_TILE_LABEL, CITY_TILE_LABEL, CITY_TILES_IN_ORDER, COMPETENCY_LABEL, DISCIPLINE_NAME, FINAL_ROUND_LABEL,
-    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect,
+    POWER_ACTION_LABEL, ROUND_SCORE_LABEL, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, bookActionLabel, competencyLabel, factionName, innovationLabel, palaceEffect, roundScoreLabel,
 } from "../../aoi/labels.ts";
 import { shipSkillUrl } from "../../aoi/shipSkillArt.tsx";
 import type { CodexEdition } from "./edition.ts";
@@ -24,7 +24,7 @@ import {
     EXPANSION_PALACES, EXPANSION_TOKENS, FUTURIST_TILES, LIBELLAS_TILES,
 } from "./expansion.ts";
 
-/** 同一个组件在某一套里的样子（派系：强化包 / DIY@洛瑞 / DIY@pyc；板块：两套 DIY 用同一份）。没写的那几套用组件本身的 */
+/** 同一个组件在某一套里的样子（派系：DIY@洛瑞 / DIY@pyc；板块：两套 DIY 用同一份）。没写的那几套用组件本身的 */
 export interface CodexVersion {
     /** 这个版本的名字跟组件名不一样时填（创新板块两版有几块名字不同） */
     name?: string;
@@ -78,6 +78,12 @@ export interface CodexCategory {
 }
 
 export interface CodexGroup {
+    /** 小类筛选页签用的编号（船扩这种单分类多分组里，按这个切小类） */
+    id?: string;
+    /** 小类页签上的短名字（不写就用 title） */
+    tabLabel?: string;
+    /** 卡片网格一行几张（不写用所在分类的 cols） */
+    cols?: number;
     title: string | null;
     items: CodexItem[];
     /** 只在这几套里出现（扩展的组件）；不写就是每套都有 */
@@ -102,13 +108,13 @@ function factionLines(id: FactionId, rules: FactionRules) {
     return factionAbilityLines(id, { playerCount: 4, ...rules });
 }
 
-/** 只开"DIY@pyc"时的开局设置（和开局时写的一样）：pyc 改过的派系用 pyc 版 */
-const PYC_RULES: FactionRules = { diyBalance: true, diyTiles: true, diyFactions: diyFactionsOf({ luorui: false, pyc: true }) };
+/** 只开"DIY@pyc"时的开局设置（和开局时写的一样）：pyc 改过的派系用 pyc 版，其余含强化包 */
+const PYC_RULES: FactionRules = { enhanced: true, diyBalance: true, diyTiles: true, diyFactions: diyFactionsOf({ luorui: false, pyc: true }) };
 
 /** "DIY@pyc"那一套里这个派系的样子；这一套没改（或者还没做到）的派系没有，显示官方的 */
 function pycVersion(id: string): { pyc?: CodexVersion } {
     if (PYC_FACTIONS[id as OfficialFactionId] === undefined) return {};
-    return { pyc: { img: assetUrl("factionPyc", id), lines: factionLines(id as FactionId, PYC_RULES) } };
+    return { pyc: { img: assetUrl(id === "mechas" ? "factionDiy" : "factionPyc", id), lines: factionLines(id as FactionId, PYC_RULES) } };
 }
 
 /** 板块两套 DIY 用的是同一份：同一个版本在"DIY@洛瑞""DIY@pyc"两套里都显示 */
@@ -117,12 +123,11 @@ function bothDiy(version: CodexVersion): { diy: CodexVersion; pyc: CodexVersion 
 }
 
 const factions: CodexItem[] = FACTION_IDS.map((id) => {
-    const official = factionLines(id, { enhanced: false, diyBalance: false });
+    const official = factionLines(id, { enhanced: true, diyBalance: false });
     return {
-        id, name: factionName(id), note: official.join("；"), lines: official, img: assetUrl("faction", id),
+        id, name: factionName(id), note: official.join("；"), lines: official, img: assetUrl(factionArt({ enhanced: true }, id), id),
         versions: {
-            enhanced: { img: assetUrl(factionArt({ enhanced: true }, id), id), lines: factionLines(id, { enhanced: true, diyBalance: false }) },
-            diy: { img: assetUrl("factionDiy", id), lines: factionLines(id, { enhanced: false, diyBalance: true }) },
+            diy: { img: assetUrl("factionDiy", id), lines: factionLines(id, { enhanced: true, diyBalance: true }) },
             ...pycVersion(id),
         },
     };
@@ -237,7 +242,10 @@ const shipBonuses: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
 
 const roundScores: CodexItem[] = ROUND_SCORE_IDS.map((id) => {
     const label = ROUND_SCORE_LABEL[id];
-    return { id, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`], img: assetUrl("roundScore", id) };
+    return {
+        id, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
+        img: assetUrl("roundScore", roundScoreAssetId({ ships: false }, id)),
+    };
 });
 
 const finalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS.map((id) => ({
@@ -336,29 +344,71 @@ const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
     lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 260 / 251,
 }));
 
-const shipBookActions: CodexItem[] = SHIP_BOOK_ACTION_IDS.map((id) => ({
-    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
-    lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
-    img: assetUrl("bookAction", id), ratio: 377 / 191,
-}));
+const shipBookActions: CodexItem[] = [
+    ...(["coins6", "guildVp"] as const).map((id) => ({
+        id: `book-ship-${id}`,
+        name: bookActionLabel(id, { ships: true }),
+        note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书（船扩修改）`,
+        lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { ships: true })}`, "船扩修改对应基础书本行动"],
+        img: assetUrl("bookActionDiy", id),
+        ratio: 377 / 191,
+    })),
+    ...SHIP_BOOK_ACTION_IDS.map((id) => ({
+        id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
+        lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
+        img: assetUrl("bookAction", id), ratio: 377 / 191,
+    })),
+];
 
-const shipRoundScores: CodexItem[] = ROUND_SCORE_IDS_SHIP.map((id) => {
-    const label = ROUND_SCORE_LABEL[id];
-    return {
-        id: `round-${id}`, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
-        img: assetUrl("roundScore", id), ratio: 360 / 194,
-    };
-});
+const shipRoundScores: CodexItem[] = [
+    ...(["bigMedicine", "bigBanking"] as const).map((id) => {
+        const label = roundScoreLabel(id, { ships: true })!;
+        return {
+            id: `round-ship-${id}`,
+            name: label.action,
+            note: `轮末：${label.science}（替换原大建计分板）`,
+            lines: [label.action, `轮末：${label.science}`, "船扩替换原大建回合计分板块（船厂也算大建筑）"],
+            img: assetUrl("roundScore", roundScoreAssetId({ ships: true }, id)),
+            ratio: 360 / 194,
+        };
+    }),
+    ...ROUND_SCORE_IDS_SHIP.map((id) => {
+        const label = ROUND_SCORE_LABEL[id];
+        return {
+            id: `round-${id}`, name: label.action, note: `轮末：${label.science}`, lines: [label.action, `轮末：${label.science}`],
+            img: assetUrl("roundScore", id), ratio: 360 / 194,
+        };
+    }),
+];
 
 const shipFinalRounds: CodexItem[] = FINAL_ROUND_SCORE_IDS_SHIP.map((id) => ({
     id: `final-${id}`, name: FINAL_ROUND_LABEL[id].replace("最后一轮：", ""), note: FINAL_ROUND_LABEL[id],
     lines: [FINAL_ROUND_LABEL[id], "盖在第 6 轮回合计分板块的右半边"], img: assetUrl("finalRound", id), ratio: 360 / 194,
 }));
 
-const shipBonusItems: CodexItem[] = SHIP_BONUS_TILE_IDS.map((id) => ({
-    id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
-    lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
-}));
+const shipSecondFinals: CodexItem[] = SECOND_FINAL_SCORE_IDS.map((id) => {
+    const info = SECOND_FINAL_LABEL[id];
+    return {
+        id: `secondFinal-${id}`, name: info.name, note: info.short,
+        lines: [info.text, "船扩可选规则：开启「第 2 终局计分」后开局随机抽 1 张作第二大链"],
+        img: assetUrl("secondFinal", id), ratio: 420 / 363,
+    };
+});
+
+const shipBonusItems: CodexItem[] = [
+    {
+        id: "bonus-ship-bigBuildingsPass",
+        name: bonusTileLabel("bigBuildingsPass", { ships: true }).short,
+        note: `${bonusTileLabel("bigBuildingsPass", { ships: true }).text}（替换原大建板）`,
+        lines: [...bonusTileLabel("bigBuildingsPass", { ships: true }).text.split("；"), "船扩替换原大建回合奖励板块（船厂也算大建筑）"],
+        img: assetUrl("bonusShip", "bigBuildingsPass"),
+        ratio: 239 / 640,
+    },
+    ...SHIP_BONUS_TILE_IDS.map((id) => ({
+        id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
+        lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 239 / 640,
+    })),
+];
 
 const shipCities: CodexItem[] = SHIP_CITY_TILE_IDS.map((id) => ({
     id: `city-${id}`, name: CITY_TILE_LABEL[id], note: "另外都拿 1 把钥匙",
@@ -422,7 +472,7 @@ export const CATEGORIES: CodexCategory[] = [
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
-            { title: "能量行动", items: minusShip(powerActions, SHIP_POWER_ACTIONS) },
+            { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...REBUILD_POWER_ACTIONS]) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
         ],
@@ -442,15 +492,16 @@ export const CATEGORIES: CodexCategory[] = [
         editions: ["ships"],
         shape: { kind: "contain", ratio: 663 / 404 },
         groups: [
-            { title: "船厂技能板块（10 块）", items: shipSkillItems },
-            { title: "创新板块 22~26（5 块）", items: shipInnovations },
-            { title: "能力板块（7 种）", items: shipCompetencies },
-            { title: "书本行动（3 个）", items: shipBookActions },
-            { title: "回合计分板块（4 块）", items: shipRoundScores },
-            { title: "终局回合计分板块（2 块）", items: shipFinalRounds },
-            { title: "回合奖励板块（7 块）", items: shipBonusItems },
-            { title: "城市板块（2 种）", items: shipCities },
-            { title: "公共行动（3 格，各 4 能量）", items: shipPowerActions },
+            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块", cols: 6, items: shipSkillItems },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26", cols: 4, items: shipInnovations },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块", cols: 6, items: shipCompetencies },
+            { id: "book", tabLabel: "书本行动", title: "书本行动", cols: 4, items: shipBookActions },
+            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块", cols: 4, items: shipRoundScores },
+            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块", cols: 4, items: shipFinalRounds },
+            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（可选）", cols: 6, items: shipSecondFinals },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块", cols: 10, items: shipBonusItems },
+            { id: "city", tabLabel: "城市板块", title: "城市板块", cols: 7, items: shipCities },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（各 4 能量）", cols: 4, items: shipPowerActions },
         ],
     },
     {
@@ -458,11 +509,11 @@ export const CATEGORIES: CodexCategory[] = [
         id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 4,
         shape: { kind: "contain", ratio: 663 / 404 }, editions: ["rebuild"],
         groups: [
-            { title: "创新板块 27~35（9 块）", items: rebuildInnovations, editions: ["rebuild"] },
-            { title: "回合奖励板块 21~27（7 块）", items: rebuildBonusItems, editions: ["rebuild"] },
-            { title: "能力板块 25~31（7 块）", items: rebuildCompetencies, editions: ["rebuild"] },
-            { title: "书本行动 13~21（9 个）", items: rebuildBookActions, editions: ["rebuild"] },
-            { title: "公共行动（3 个，画在同一块板件上）", items: rebuildPowerStrip, editions: ["rebuild"] },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 27~35（9 块）", cols: 4, items: rebuildInnovations, editions: ["rebuild"] },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块 21~27（7 块）", cols: 7, items: rebuildBonusItems, editions: ["rebuild"] },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块 25~31（7 块）", cols: 7, items: rebuildCompetencies, editions: ["rebuild"] },
+            { id: "book", tabLabel: "书本行动", title: "书本行动 13~21（9 个）", cols: 5, items: rebuildBookActions, editions: ["rebuild"] },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（3 个，画在同一块板件上）", cols: 2, items: rebuildPowerStrip, editions: ["rebuild"] },
         ],
     },
 ];

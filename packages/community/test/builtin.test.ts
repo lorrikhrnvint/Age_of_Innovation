@@ -15,13 +15,15 @@ afterAll(() => clearFactions());
 
 describe("记录本身", () => {
     for (const { from, record } of BUILTIN_RECORDS) {
-        it(`${record.name}：记录合法，翻成模块以后数值表和代码版一样`, () => {
+        it(`${record.name}：记录合法，翻成模块正常（有代码版时与代码版一致）`, () => {
             registerCommunity();
             expect(validateRecord(record)).toEqual([]);
-            const code = factionModule(from)!;
             const made = recordToModule(record);
-            expect(made.def).toEqual({ ...code.def, id: made.def.id });
-            expect(made.setup).toEqual(code.setup);
+            const code = factionModule(from);
+            if (code !== undefined) {
+                expect(made.def).toEqual({ ...code.def, id: made.def.id });
+                expect(made.setup).toEqual(code.setup);
+            }
         });
     }
 });
@@ -61,8 +63,10 @@ function start(options: SetupOptions, seed: string, faction: FactionId): GameSta
 }
 
 describe("对照测试：记录版和代码版照同样的指令打一局，每一步都一样", () => {
+    registerCommunity();
+    const withLegacyCode = BUILTIN_RECORDS.filter(({ from }) => factionModule(from) !== undefined);
     let n = 0;
-    for (const [index, { from, record }] of BUILTIN_RECORDS.entries()) {
+    for (const [index, { from, record }] of withLegacyCode.entries()) {
         for (const [m, { name, mode }] of MODES.entries()) {
             for (let playerCount = 2; playerCount <= 5; playerCount++) {
                 n++;

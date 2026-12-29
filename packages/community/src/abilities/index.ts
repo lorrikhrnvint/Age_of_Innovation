@@ -8,6 +8,12 @@ import cityTileWorkshop from "./cityTileWorkshop.js";
 import divinerSeer from "./divinerSeer.js";
 import godOfContract from "./godOfContract.js";
 import godOfGold from "./godOfGold.js";
+import gojoBlue from "./gojoBlue.js";
+import gojoInfiniteVoid from "./gojoInfiniteVoid.js";
+import gojoLimitless from "./gojoLimitless.js";
+import gojoPurple from "./gojoPurple.js";
+import gojoRed from "./gojoRed.js";
+import gojoSixEyes from "./gojoSixEyes.js";
 import houseOfWisdom from "./houseOfWisdom.js";
 import magicianIncome from "./magicianIncome.js";
 import myAnastasyaGift from "./myAnastasyaGift.js";
@@ -43,7 +49,7 @@ import witchBoard from "./witchBoard.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, bountyHunter, cityTileWorkshop, divinerSeer, godOfContract, godOfGold, houseOfWisdom, magicianIncome, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, octopus, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, bountyHunter, cityTileWorkshop, divinerSeer, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, octopus, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

@@ -190,6 +190,7 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         player = gained.player;
         events.push({ type: "resources", seat, delta: bundle, reason });
         if (gained.bookChoices > 0) pending.push({ id: `${id}-books`, seat, kind: "bookColor", count: gained.bookChoices });
+        for (let i = 0; i < gained.chronos; i++) pending.push(chronoDecision(`${id}-chrono-${i}`, seat));
     };
     /** hex 上自己的建筑换成行会：from 放回规划板，行会从规划板上拿走，算建了一座行会（邻居吸能） */
     const toGuild = (at: HexId): HexState => {
@@ -330,7 +331,8 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         return {
             state: {
                 ...after,
-                turn: { ...after.turn!, mainActionDone: true, shipMoveActive: true, shipWalk: {}, shipPower: [], shipDone: [] },
+                // 这是回合奖励板块 / 创新板块 25 自己的船只移动，后续挪船不能把船厂面板的 SHIP_MOVE_SOURCE 也盖叉
+                turn: { ...after.turn!, mainActionDone: true, shipMoveActive: true, shipMoveNoCross: true, shipWalk: {}, shipPower: [], shipDone: [] },
             },
             events,
         };

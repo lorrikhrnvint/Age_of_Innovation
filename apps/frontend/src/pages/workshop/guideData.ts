@@ -52,7 +52,7 @@ export const GIVE_PAY_DOCS: Record<Extract<keyof Kit, "give" | "pay">, { call: s
 /** 一份资源里能写的几样 */
 export const RESOURCE_DOCS: Record<BundleKey, string> = {
     coins: "金币", tools: "工具", scholars: "学者（从自己的供应区拿，拿光了就拿不到）", power: "能量（照能量碗的规矩流动）",
-    books: "书（写数字是任选颜色，玩家自己挑）", vp: "分", unlocks: "解锁（过去与未来扩展）",
+    books: "书（写数字是任选颜色，玩家自己挑）", vp: "分", unlocks: "解锁（过去与未来扩展）", chronos: "时间旅行标记（过去与未来扩展）",
 };
 
 export const STRUCTURE_DOCS: Record<StructureType, string> = {
@@ -73,6 +73,8 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     powerActionCost: { what: "能量行动花多少能量、得几分", shape: "base 是 { power, vp }；ctx.id 是哪个能量行动" },
     innovationCost: { what: "研发创新板块的费用", shape: "base 是 { books, coins }；ctx.space 是哪一格" },
     buildSpadeDiscount: { what: "铲并建造工坊时要几把铲子，减免几把", shape: "base 是数字（已经减过宫殿板块那一层）；ctx.hex 哪一格、ctx.build 是不是要建工坊" },
+    leechDisabled: { what: "是否禁用常规建筑/升级吸能", shape: "base 是 { give: false, receive: false }；give 为 true 不给别人吸能，receive 为 true 自己不吸能" },
+    lockedHexes: { what: "当前被领域/能力封锁的格子列表（禁止改造、新建建筑与放附楼，不影响升级与建桥）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */
@@ -87,6 +89,8 @@ type EventDocs = {
 const WHO = "谁（座位号）";
 const HEX = "哪一格";
 export const EVENT_DOCS: EventDocs = {
+    customSetupApplied: { what: "房主完成了自主开局设置（回合计分板、创新板块、能力板块、书本行动）", fields: { seat: WHO } },
+    customBonusTilesApplied: { what: "房主在轮抽完成后自主设置了摆放到场上的剩余回合奖励板块", fields: { seat: WHO, bonusTiles: "摆放到场上的回合奖励板块编号列表" } },
     built: { what: "建了一座建筑（开局摆放的也算，见表下面的说明）", common: true, fields: { seat: WHO, hex: HEX, structure: "建筑的种类" } },
     upgraded: { what: "升级了一座建筑", common: true, fields: { seat: WHO, hex: HEX, from: "原来是什么", to: "升成了什么" } },
     terraformed: { what: "改造了一格地形（用几把铲子就有几次）", common: true, fields: { seat: WHO, hex: HEX, from: "原来的地形", to: "改成的地形", spades: "实际消耗了多少把铲子（缺省按 1 计；如边D宫殿省铲为 0）" } },

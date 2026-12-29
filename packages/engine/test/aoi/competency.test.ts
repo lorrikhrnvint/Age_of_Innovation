@@ -16,13 +16,13 @@ describe("开局摆放", () => {
         expect(Object.values(grid).flat()).toHaveLength(12);
         expect(new Set(Object.values(grid).flat()).size).toBe(12);
     });
-    it("每种 3 张（3 人局）：展示区 12 种和底下额外底版上的 4 种都是 3 张", () => {
+    it("每种 2 张（3 人局船扩：人数减 1）：展示区 12 种和底下额外底版上的 4 种都是 2 张", () => {
         const shown = Object.values(base.board.competencyGrid).flat();
-        for (const id of shown) expect(base.board.competenciesLeft[id]).toBe(3);
+        for (const id of shown) expect(base.board.competenciesLeft[id]).toBe(2);
         const extra = (base.board.extraCompetencySlots ?? []).map((s) => s.tile);
-        for (const id of extra) expect(base.board.competenciesLeft[id]).toBe(3);
+        for (const id of extra) expect(base.board.competenciesLeft[id]).toBe(2);
         // 这局上桌的一共 16 种
-        expect(Object.values(base.board.competenciesLeft).filter((n) => n === 3)).toHaveLength(16);
+        expect(Object.values(base.board.competenciesLeft).filter((n) => n === 2)).toHaveLength(16);
     });
     it("同一个 seed 摆法一样，换一个 seed 摆法不一样", () => {
         const options = { playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" as const } };
@@ -108,7 +108,7 @@ describe("选能力板块", () => {
     it("板块归这位玩家，那一叠少一张，决策移出队列", () => {
         const after = take("law", 0);
         expect(after.players[plains].competencies).toEqual([grid.law[0]]);
-        expect(after.board.competenciesLeft[grid.law[0]]).toBe(2);
+        expect(after.board.competenciesLeft[grid.law[0]]).toBe(1);
         expect(after.pending).toEqual([]);
     });
     it("事件：拿板块、拿书、学科前进", () => {

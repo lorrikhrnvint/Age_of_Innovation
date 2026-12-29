@@ -8,8 +8,8 @@
 //  - shipPassTrade：pass 时 1 分，再每 3 个贸易标记 2 分
 import { describe, it, expect } from "vitest";
 import {
-    applyBookAction, applyCompetency, applyDecide, applyPowerAction, applySpecialAction, applyTerraformAndBuild,
-    competencyPassVp, createGame, geometryOf, neighbors, validateSpecialAction, applyShipMoveEnd,
+    applyBookAction, applyCompetency, applyDecide, applyDock, applyMove, applyPowerAction, applyShipPlace, applySpecialAction, applyTerraformAndBuild,
+    competencyPassVp, createGame, decisionGroup, dockOptions, dockRiverHexes, geometryOf, getLegalMoves, isCoastal, neighbors, validateMove, validateSpecialAction, applyShipMoveEnd,
     type CompetencyId, type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { SHIP_COMPETENCY_IDS } from "../../src/aoi/content/competencies.ts";
@@ -57,11 +57,14 @@ describe("抽取池与张数", () => {
         for (const id of SHIP_COMPETENCY_IDS) expect(seen).toContain(id);
     });
 
-    it("每种张数随人数：2 人 2 张、3 人 3 张、4~5 人 4 张", () => {
-        for (const [players, copies] of [[2, 2], [3, 3], [4, 4], [5, 4]] as const) {
+    it("船扩全部 16 种能力板块张数：2~3 人 2 张、4 人 3 张、5 人 4 张", () => {
+        for (const [players, copies] of [[2, 2], [3, 2], [4, 3], [5, 4]] as const) {
             const g = createGame({ playerCount: players, mapId: "aoi-base", setupMode: { kind: "sets" } }, "ship-copies");
             for (const id of Object.values(g.board.competencyGrid).flat()) {
                 expect(g.board.competenciesLeft[id]).toBe(copies);
+            }
+            for (const slot of g.board.extraCompetencySlots ?? []) {
+                expect(g.board.competenciesLeft[slot.tile]).toBe(copies);
             }
         }
     });
@@ -91,6 +94,87 @@ describe("殖民得分：用船抵掉工坊的建造费用", () => {
     it("没有这块牌：不加分（照样能抵掉费用）", () => {
         const s = withPlayer(turnOf({ ...base, pending: [] }, seat), seat, { shipPos: { 0: riverNear }, ships: 2 });
         expect(pay(s).players[seat].vp).toBe(s.players[seat].vp);
+    });
+
+    it("免费铲子铲+造时，也可以立即退 1 艘相邻帆船支付工坊费用（0 工具 0 金币也能建，照常触发殖民得分与换箱）", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2, competencies: ["shipColonise"],
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "sp-1", seat, kind: "spades", spades: 1, canBuild: true }],
+        };
+        const { state: after, events } = applyDecide(s, seat, { kind: "spades", hex: coastal, build: true, shipPay: true });
+        expect(after.hexes[coastal].terrain).toBe(home);
+        expect(after.hexes[coastal].structure).toMatchObject({ owner: seat, type: "workshop" });
+        expect(after.players[seat].tools).toBe(0);
+        expect(after.players[seat].coins).toBe(0);
+        expect(after.players[seat].ships).toBe(3);
+        expect(after.players[seat].shipPos).toEqual({});
+        expect(after.players[seat].vp).toBe(13); // shipColonise +3 分
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+    });
+
+    it("经由 applyMove 执行免费铲+造退船抵费：触发 -1 分换 1 箱、回合计分/奖励板殖民得分与工坊/河边工坊得分", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2,
+                competencies: ["shipColonise"], bonusTile: "coloniseScore",
+            }),
+            board: { ...base.board, roundScores: ["coloniseMedicine", ...base.board.roundScores.slice(1)] },
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "sp-1", seat, kind: "spades", spades: 1, canBuild: true }],
+        };
+        const move = { t: "decide" as const, id: "sp-1", choice: { kind: "spades" as const, hex: coastal, build: true, shipPay: true } };
+        expect(validateMove(s, seat, move)).toBeNull();
+        const { state: after, events } = applyMove(s, seat, move);
+        // shipColonise (+3) + coloniseMedicine (+3) + coloniseScore (+3) = +9 分
+        expect(after.players[seat].vp).toBe(19);
+        expect(events.some((e) => e.type === "built" && e.hex === coastal && e.structure === "workshop")).toBe(true);
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+        // 再确认选"失 1 分，拿 1 箱"生效
+        const payBoxMove = { t: "decide" as const, id: after.pending[0].id, choice: { kind: "shipPayBox" as const, accept: true } };
+        expect(validateMove(after, seat, payBoxMove)).toBeNull();
+        const boxed = applyMove(after, seat, payBoxMove).state;
+        expect(boxed.players[seat].vp).toBe(18);
+        expect(boxed.players[seat].boxes).toBe((after.players[seat].boxes ?? 0) + 1);
+    });
+
+    it("免费铲子多铲用完后在第一格建工坊（spades=0, firstHex）也支持退船抵费", () => {
+        const home = base.players[seat].homeTerrain;
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2,
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: home, structure: null } },
+            pending: [{ id: "sp-1-build", seat, kind: "spades", spades: 0, canBuild: true, firstHex: coastal }],
+        };
+        const { state: after, events } = applyDecide(s, seat, { kind: "spades", hex: coastal, build: true, shipPay: true });
+        expect(after.hexes[coastal].structure).toMatchObject({ owner: seat, type: "workshop" });
+        expect(after.players[seat].ships).toBe(3);
+        expect(events.some((e) => e.type === "shipReturned" && e.forBuild === true)).toBe(true);
+        expect(after.pending[0]).toMatchObject({ seat, kind: "shipPayBox", hex: coastal });
+    });
+
+    it("自带免费工坊的铲+造（如蜥蜴起城奖励 freeWorkshop）不能用船替代支付费用", () => {
+        const home = base.players[seat].homeTerrain;
+        const otherTerrain = home === "plains" ? "swamp" : "plains";
+        const s: GameState = {
+            ...withPlayer(turnOf({ ...base, pending: [] }, seat), seat, {
+                tools: 0, coins: 0, vp: 10, shipPos: { 0: riverNear }, ships: 2, competencies: ["shipColonise"],
+            }),
+            hexes: { ...base.hexes, [coastal]: { ...base.hexes[coastal], terrain: otherTerrain, structure: null } },
+            pending: [{ id: "lizard-city-spade", seat, kind: "spades", spades: 1, canBuild: true, freeWorkshop: true }],
+        };
+        expect(validateMove(s, seat, { t: "decide", id: "lizard-city-spade", choice: { kind: "spades", hex: coastal, build: true, shipPay: true } })).toBe("bad-move");
+        const legal = getLegalMoves(s, seat);
+        expect(legal.some((m) => m.t === "decide" && m.choice.kind === "spades" && "shipPay" in m.choice && m.choice.shipPay === true)).toBe(false);
     });
 });
 
@@ -192,12 +276,53 @@ describe("帆船：特殊行动免费拿 1 艘", () => {
 });
 
 describe("箱子码头船：3 箱 + 1 船 + 1 码头标记", () => {
-    it("有临河建筑：箱子 +3，排一个压码头的决策（压好后接着下水）", () => {
+    it("还没有码头、但有临河建筑：箱子 +3，排一个压码头的决策（压好后接着下水）", () => {
         const s = offering(docked({ competencies: [], ships: 1, boxes: 5, dock: undefined, docks: [] }), "shipGoodsPort");
         const { state } = applyCompetency(s, seat, "shipGoodsPort");
         expect(state.players[seat].boxes).toBe((s.players[seat].boxes ?? 0) + 3);
         const dockDecision = state.pending.find((d) => d.kind === "dock");
         expect(dockDecision).toMatchObject({ seat, kind: "dock", thenShips: 1 });
+    });
+
+    it("已有码头且还有其他可压码头的临河建筑：同时排 dock 与 shipPlace，可自由选择先放码头或先放船，且新船可放在任意码头旁河格", () => {
+        const baseState = docked({ competencies: [], ships: 2, boxes: 5 });
+        const secondCoastal = Object.keys(baseState.hexes).find((hex) => hex !== coastal && baseState.hexes[hex].structure === null && isCoastal(baseState, hex))!;
+        const withSecond: GameState = {
+            ...baseState,
+            hexes: {
+                ...baseState.hexes,
+                [secondCoastal]: { terrain: baseState.players[seat].homeTerrain, structure: { owner: seat, type: "workshop", neutral: false, annex: false, city: null } },
+            },
+        };
+        const s = offering(withSecond, "shipGoodsPort");
+        const { state } = applyCompetency(s, seat, "shipGoodsPort");
+
+        // 两个决策并列在 decisionGroup 里，可自由选择先后顺序
+        const group = decisionGroup(state);
+        const dockD = group.find((d) => d.kind === "dock");
+        const shipD = group.find((d) => d.kind === "shipPlace");
+        expect(dockD).toBeDefined();
+        expect(shipD).toBeDefined();
+        expect(dockD!.kind === "dock" && dockD!.thenShips).toBeUndefined();
+        expect(dockOptions(state, seat)).toContain(secondCoastal);
+
+        // 路径 A：先放船（摆在旧码头旁河格），再放新码头
+        const shipFirst = applyMove(state, seat, { t: "decide", id: shipD!.id, choice: { kind: "shipPlace", hex: riverNear } }).state;
+        expect(shipFirst.players[seat].shipPos?.[0]).toBe(riverNear);
+        expect(shipFirst.pending.some((d) => d.kind === "dock")).toBe(true);
+        const dockSecond = applyMove(shipFirst, seat, { t: "decide", id: dockD!.id, choice: { kind: "dock", hex: secondCoastal } }).state;
+        expect(dockSecond.players[seat].docks).toContain(secondCoastal);
+
+        // 路径 B：先放新码头，放完后 shipPlace 选项刷新为包含新旧所有码头旁的河格，仍可摆在旧码头旁河格
+        const dockFirst = applyDock(state, seat, secondCoastal).state;
+        const refreshedShip = dockFirst.pending.find((d) => d.kind === "shipPlace");
+        expect(refreshedShip).toBeDefined();
+        const allRivers = dockRiverHexes(dockFirst, seat);
+        expect(refreshedShip!.kind === "shipPlace" ? refreshedShip!.options : []).toEqual(allRivers);
+        expect(allRivers).toContain(riverNear);
+        expect(validateMove(dockFirst, seat, { t: "decide", id: refreshedShip!.id, choice: { kind: "shipPlace", hex: riverNear } })).toBeNull();
+        const shipSecond = applyShipPlace(dockFirst, seat, riverNear).state;
+        expect(shipSecond.players[seat].shipPos?.[0]).toBe(riverNear);
     });
 
     it("一座临河建筑都没有：先记下要补的码头标记，箱子照拿", () => {

@@ -4,8 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Shell } from "../../app/Shell.tsx";
 import { ApiError, useAccount } from "../../app/account.ts";
 import {
-    FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL,
-    fetchMyFeedbackImageUrl, listMyFeedback, markMyFeedbackSeen,
+    FEEDBACK_REPLY_MAX, FEEDBACK_STATUSES, FEEDBACK_STATUS_LABEL,
+    fetchMyFeedbackImageUrl, listMyFeedback, markMyFeedbackSeen, replyMyFeedback,
     type FeedbackStatus, type MyFeedbackView,
 } from "../../app/feedbackApi.ts";
 import { setFeedbackNews } from "../../app/feedbackNews.ts";
@@ -58,6 +58,10 @@ export function MyFeedbackPage() {
         if (zoomUrl !== null && !d.open) d.showModal();
         if (zoomUrl === null && d.open) d.close();
     }, [zoomUrl]);
+
+    const replace = (updated: MyFeedbackView) => {
+        setList((all) => all?.map((x) => (x.id === updated.id ? updated : x)) ?? null);
+    };
 
     const counts = useMemo(() => {
         const c = { all: 0, received: 0, resolved: 0, pending: 0, unseen: 0 };
@@ -123,7 +127,7 @@ export function MyFeedbackPage() {
                 )}
                 <ul className="fb-admin-list">
                     {shown.map((item) => (
-                        <MyFeedbackCard key={item.id} item={item} onZoom={setZoomUrl} />
+                        <MyFeedbackCard key={item.id} item={item} onChanged={replace} onZoom={setZoomUrl} />
                     ))}
                 </ul>
             </section>
@@ -144,9 +148,21 @@ export function MyFeedbackPage() {
     );
 }
 
-function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: string) => void }) {
+function MyFeedbackCard({
+    item,
+    onChanged,
+    onZoom,
+}: {
+    item: MyFeedbackView;
+    onChanged: (next: MyFeedbackView) => void;
+    onZoom: (url: string) => void;
+}) {
     const [imgUrl, setImgUrl] = useState<string | null>(null);
     const [imgError, setImgError] = useState<string | null>(null);
+    const [replyText, setReplyText] = useState("");
+    const [replyBusy, setReplyBusy] = useState(false);
+    const [replyError, setReplyError] = useState<string | null>(null);
+    const [replySent, setReplySent] = useState(false);
 
     useEffect(() => {
         if (!item.hasImage) return;
@@ -166,6 +182,25 @@ function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: 
             if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
         };
     }, [item.id, item.hasImage]);
+
+    const sendReply = async () => {
+        const trimmed = replyText.trim();
+        if (trimmed === "" || replyBusy) return;
+        setReplyBusy(true);
+        setReplyError(null);
+        setReplySent(false);
+        try {
+            const next = await replyMyFeedback(item.id, trimmed);
+            onChanged(next);
+            setReplyText("");
+            setReplySent(true);
+            setTimeout(() => setReplySent(false), 2000);
+        } catch (e) {
+            setReplyError(errorText(e));
+        } finally {
+            setReplyBusy(false);
+        }
+    };
 
     return (
         <li className={[
@@ -201,6 +236,20 @@ function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: 
                 </div>
             )}
 
+            {item.replies.length > 0 && (
+                <ul className="fb-thread" aria-label="回复记录">
+                    {item.replies.map((r) => (
+                        <li key={r.id} className={r.sender === "admin" ? "fb-thread-item is-admin" : "fb-thread-item is-user"}>
+                            <div className="fb-thread-head">
+                                <strong>{r.sender === "admin" ? `管理员${r.nickname ? `（${r.nickname}）` : ""}` : "我的回复"}</strong>
+                                <span title={r.createdAt}>{shortTime(r.createdAt)}</span>
+                            </div>
+                            <p>{r.content}</p>
+                        </li>
+                    ))}
+                </ul>
+            )}
+
             {item.hasImage && (
                 <div className="fb-admin-img-box">
                     {imgUrl !== null ? (
@@ -214,6 +263,28 @@ function MyFeedbackCard({ item, onZoom }: { item: MyFeedbackView; onZoom: (url: 
                     )}
                 </div>
             )}
+
+            <div className="fb-reply-bar">
+                <input
+                    className="field-input fb-reply-input"
+                    maxLength={FEEDBACK_REPLY_MAX}
+                    placeholder="回复管理员（补充说明、复现细节或跟进追问，最多 500 字）"
+                    aria-label="回复管理员"
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter" && replyText.trim() !== "" && !replyBusy) void sendReply(); }}
+                />
+                <button
+                    type="button"
+                    className="ui-btn ui-btn-primary ui-btn-sm"
+                    disabled={replyBusy || replyText.trim() === ""}
+                    onClick={() => void sendReply()}
+                >
+                    {replyBusy ? "发送中…" : "回复管理员"}
+                </button>
+                {replySent && <span className="fb-admin-saved">已发送</span>}
+            </div>
+            {replyError !== null && <p className="ui-notice ui-notice-error" role="alert">{replyError}</p>}
         </li>
     );
 }

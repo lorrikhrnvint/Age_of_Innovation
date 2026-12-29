@@ -1,14 +1,17 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-    CHRONO_PENALTY, DISCIPLINES, SCIENCE_SCORE_POINTS, chronoHexesOf, largestArea, rankPoints, resourceValue,
+    CHRONO_PENALTY, DISCIPLINES, SCIENCE_SCORE_POINTS, chronoHexesOf, largestArea, rankPoints, resourceValue, secondFinalValue,
     type BonusTileId, type FinalScore, type GameState, type Seat,
 } from "@aoi/engine/aoi";
 import { bonusArt, palaceArt } from "./assets.ts";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { palaceTitle } from "./describe.ts";
 import type { LogEntry } from "./GameLog.tsx";
-import { computeGameStats, type BuildingCurveKind, type CurveSeries, type GameStats, type StatRow } from "./gameStats.ts";
-import { DISCIPLINE_NAME, TERRAIN_NAME, bonusTileLabel, factionName } from "./labels.ts";
+import {
+    computeGameStats, formatDurationDelta, formatDurationSec, formatDurationTick,
+    type BuildingCurveKind, type CurveSeries, type GameStats, type StatRow,
+} from "./gameStats.ts";
+import { DISCIPLINE_NAME, SECOND_FINAL_LABEL, TERRAIN_NAME, bonusTileLabel, factionName } from "./labels.ts";
 import { Art, FactionToken } from "./pieces.tsx";
 
 /** 计分表上的一行：引擎算好的终局分，加上名次 */
@@ -70,6 +73,9 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
     const scores = state.finalScores ?? [];
     // 过去与未来扩展：时间旅行板块扣分单独一列（没开扩展的局没有这一项）
     const chrono = state.options.expansion === true;
+    // 船扩可选：第 2 终局计分板（第二大链）
+    const secondTile = state.board.secondFinalScore ?? null;
+    const secondInfo = secondTile !== null ? SECOND_FINAL_LABEL[secondTile] : null;
     const rows = useMemo(() => rankFinalScores(scores), [scores]);
     const stats = useMemo(
         () => computeGameStats(state, rows.map((r) => r.score), log ?? []),
@@ -95,6 +101,7 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
             {tab === "scores" && (
                 <>
                     最大区域：自己互相够得着的建筑连成一片，按最大那片的座数排名，18 / 12 / 6 分。
+                    {secondInfo && ` 第 2 终局计分（${secondInfo.name}）：${secondInfo.text}。`}
                     学科：每门按等级排名，8 / 4 / 2 分，0 级不算。并列的平分，向下取整。
                     剩余资源：金币、工具、书、学者、碗 III 的能量各算 1 金币，5 金币 1 分。
                     {chrono && ` 时间旅行：版图上每个还放着自己学者的时间旅行板块扣 ${CHRONO_PENALTY} 分。`}
@@ -113,7 +120,7 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
             )}
             {tab === "curve" && (
                 stats.hasLog
-                    ? "切换查看每轮全员 pass 结算后的分数曲线（虚线段为终局计分加成）及各类建筑数量变化曲线。悬停或点击节点查看明细，点击图例或表格行可高亮单人曲线。"
+                    ? "切换查看每轮全员 pass 结算后的分数曲线（虚线段为终局计分加成）、各轮思考时间变化及各类建筑数量变化曲线。悬停或点击节点查看明细，点击图例或表格行可高亮单人曲线。"
                     : "当前页面没有完整对局日志，仅展示开局与终局数据。"
             )}
         </>
@@ -168,6 +175,7 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                         <th scope="col" className="finalsheet-setup">开局配置</th>
                                         <th scope="col">游戏中</th>
                                         <th scope="col">最大区域</th>
+                                        {secondInfo && <th scope="col" title={secondInfo.text}>{secondInfo.name}</th>}
                                         <th scope="col">学科</th>
                                         <th scope="col">剩余资源</th>
                                         {chrono && <th scope="col">时间旅行</th>}
@@ -223,6 +231,14 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                                 </td>
                                                 <td><Points n={part("game")} /></td>
                                                 <td><Points n={part("area")} plus detail={`最大一片 ${largestArea(state, p.seat)} 座`} /></td>
+                                                {secondTile !== null && secondInfo !== null && (
+                                                    <td>
+                                                        <Points
+                                                            n={part("secondArea")} plus
+                                                            detail={`${secondFinalValue(state, p.seat, secondTile)} ${secondInfo.unit}`}
+                                                        />
+                                                    </td>
+                                                )}
                                                 <td>
                                                     <Points
                                                         n={part("science")} plus
@@ -276,6 +292,12 @@ export function FinalScoreSheet({ state, name, log, onClose }: Props) {
                                                 <dt>最大区域</dt>
                                                 <dd><Points n={part("area")} plus detail={areaDetail} /></dd>
                                             </div>
+                                            {secondTile !== null && secondInfo !== null && (
+                                                <div className="fs-score-card-item">
+                                                    <dt>{secondInfo.name}</dt>
+                                                    <dd><Points n={part("secondArea")} plus detail={`${secondFinalValue(state, p.seat, secondTile)} ${secondInfo.unit}`} /></dd>
+                                                </div>
+                                            )}
                                             <div className="fs-score-card-item">
                                                 <dt>学科</dt>
                                                 <dd><Points n={part("science")} plus detail={sciDetail} /></dd>
@@ -487,9 +509,9 @@ function StatSectionRows({
     );
 }
 
-// ---------- Tab 3：数值曲线（左侧切换分数曲线与各类建筑数量曲线） ----------
+// ---------- Tab 3：数值曲线（左侧切换分数曲线、回合思考时间与各类建筑数量曲线） ----------
 
-type CurveTabId = "score" | BuildingCurveKind;
+type CurveTabId = "score" | "thinking" | BuildingCurveKind;
 
 function niceScale(minVal: number, maxVal: number, minStep = 1): number[] {
     if (minStep === 1 && minVal >= 0 && maxVal <= 5) {
@@ -523,12 +545,14 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
     const [activeCurve, setActiveCurve] = useState<CurveTabId>("score");
     const toggleSeat = (seat: Seat) => setFocusSeat((cur) => (cur === seat ? null : seat));
 
-    const curveTabs: { id: CurveTabId; label: string; group?: "score" | "building" }[] = [
-        { id: "score", label: "每轮分数", group: "score" },
-        ...stats.buildingCurves.map((g) => ({ id: g.kind as CurveTabId, label: g.label, group: "building" as const })),
+    const curveTabs: { id: CurveTabId; label: string; splitBefore?: boolean }[] = [
+        { id: "score", label: "每轮分数" },
+        ...(stats.thinkingSeries !== null ? [{ id: "thinking" as const, label: "思考时间" }] : []),
+        ...stats.buildingCurves.map((g, idx) => ({ id: g.kind as CurveTabId, label: g.label, splitBefore: idx === 0 })),
     ];
 
     const isScore = activeCurve === "score";
+    const isThinking = activeCurve === "thinking" && stats.thinkingSeries !== null;
     const activeBld = stats.buildingCurves.find((g) => g.kind === activeCurve) ?? stats.buildingCurves[0];
 
     return (
@@ -537,8 +561,13 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
                 {stats.curveSeries.map((s) => {
                     const p = state.players[s.seat];
                     const active = focusSeat === null || focusSeat === s.seat;
-                    const displaySeries = isScore ? s : activeBld?.series.find((b) => b.seat === s.seat) ?? s;
-                    const endVal = displaySeries.scores[displaySeries.scores.length - 1];
+                    const chipValue = isScore
+                        ? `${s.scores[s.scores.length - 1]} 分`
+                        : isThinking
+                            ? formatDurationSec(
+                                (stats.thinkingSeries!.find((t) => t.seat === s.seat)?.scores ?? []).reduce((a, b) => a + b, 0),
+                            )
+                            : `${(activeBld?.series.find((b) => b.seat === s.seat) ?? s).scores.at(-1) ?? 0} 座`;
                     return (
                         <button
                             key={s.seat}
@@ -550,7 +579,7 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
                             <i style={{ background: s.color }} aria-hidden />
                             <b>{name(s.seat)}</b>
                             <small>{factionName(p.faction)}</small>
-                            <span className="num">{endVal} {isScore ? "分" : "座"}</span>
+                            <span className="num">{chipValue}</span>
                         </button>
                     );
                 })}
@@ -558,7 +587,7 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
 
             <div className="fs-curve-layout">
                 <nav className="fs-curve-nav" role="tablist" aria-label="切换数值曲线" aria-orientation="vertical">
-                    {curveTabs.map((item, i) => (
+                    {curveTabs.map((item) => (
                         <button
                             key={item.id}
                             type="button"
@@ -567,7 +596,7 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
                             className={[
                                 "fs-curve-nav-item",
                                 activeCurve === item.id ? "is-on" : "",
-                                i === 1 ? "is-split" : "",
+                                item.splitBefore ? "is-split" : "",
                             ].filter(Boolean).join(" ")}
                             onClick={() => setActiveCurve(item.id)}
                         >
@@ -586,6 +615,21 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
                             series={stats.curveSeries}
                             dashedLast
                             minStep={5}
+                            focusSeat={focusSeat}
+                            onToggleSeat={toggleSeat}
+                            name={name}
+                        />
+                    ) : isThinking ? (
+                        <CurveBlock
+                            key="thinking"
+                            title="各轮回合思考时间变化"
+                            unit=""
+                            points={stats.thinkingPoints}
+                            series={stats.thinkingSeries!}
+                            minStep={10}
+                            formatValue={formatDurationSec}
+                            formatDelta={formatDurationDelta}
+                            formatTick={formatDurationTick}
                             focusSeat={focusSeat}
                             onToggleSeat={toggleSeat}
                             name={name}
@@ -610,7 +654,7 @@ function ScoreCurveView({ state, name, stats }: { state: GameState; name: (seat:
 }
 
 function CurveBlock({
-    title, unit, points, series, dashedLast = false, minStep = 1, focusSeat, onToggleSeat, name,
+    title, unit, points, series, dashedLast = false, minStep = 1, formatValue, formatDelta, formatTick, focusSeat, onToggleSeat, name,
 }: {
     title: string;
     unit: string;
@@ -619,10 +663,17 @@ function CurveBlock({
     /** 最后一段用虚线+竖向分隔线标示（用于分数曲线的「第 6 轮 → 终局」） */
     dashedLast?: boolean;
     minStep?: number;
+    formatValue?: (v: number) => string;
+    formatDelta?: (d: number) => string;
+    formatTick?: (v: number) => string;
     focusSeat: Seat | null;
     onToggleSeat: (seat: Seat) => void;
     name: (seat: Seat) => string;
 }) {
+    const fmtVal = (v: number) => (formatValue ? formatValue(v) : unit ? `${v} ${unit}` : String(v));
+    const fmtCell = (v: number) => (formatValue ? formatValue(v) : String(v));
+    const fmtDel = (d: number) => (formatDelta ? formatDelta(d) : d >= 0 ? `+${d}` : String(d));
+    const fmtTick = (v: number) => (formatTick ? formatTick(v) : String(v));
     const [hoverIdx, setHoverIdx] = useState<number | null>(null);
     const [compact, setCompact] = useState(() => typeof window !== "undefined" && window.innerWidth <= 560);
     const tipId = useId();
@@ -692,7 +743,7 @@ function CurveBlock({
                     {ticks.map((t) => (
                         <g key={t}>
                             <line className="fs-curve-grid" x1={pad.left} x2={chartW - pad.right} y1={yOf(t)} y2={yOf(t)} />
-                            <text className="fs-curve-tick" x={pad.left - 6} y={yOf(t)} dy="0.32em" textAnchor="end">{t}</text>
+                            <text className="fs-curve-tick" x={pad.left - 6} y={yOf(t)} dy="0.32em" textAnchor="end">{fmtTick(t)}</text>
                         </g>
                     ))}
 
@@ -791,7 +842,7 @@ function CurveBlock({
                                 height={plotH}
                                 tabIndex={0}
                                 aria-describedby={hoverIdx === i ? tipId : undefined}
-                                aria-label={`${label}：${sortedAt(i).map((r) => `${name(r.seat)} ${r.score} ${unit}`).join("，")}`}
+                                aria-label={`${label}：${sortedAt(i).map((r) => `${name(r.seat)} ${fmtVal(r.score)}`).join("，")}`}
                                 onPointerEnter={(e) => { if (e.pointerType !== "touch") setHoverIdx(i); }}
                                 onPointerDown={(e) => {
                                     if (e.pointerType === "touch") {
@@ -832,10 +883,10 @@ function CurveBlock({
                                 <span key={r.seat} className="fs-curve-tip-row">
                                     <i style={{ background: r.color }} aria-hidden />
                                     <span className="fs-curve-tip-name">{name(r.seat)}</span>
-                                    <b className="num">{r.score} {unit}</b>
+                                    <b className="num">{fmtVal(r.score)}</b>
                                     {r.delta !== null && (
                                         <em className={r.delta > 0 ? "num fs-delta-up" : r.delta < 0 ? "num fs-delta-down" : "num"}>
-                                            {r.delta >= 0 ? `+${r.delta}` : r.delta}
+                                            {fmtDel(r.delta)}
                                         </em>
                                     )}
                                 </span>
@@ -870,10 +921,10 @@ function CurveBlock({
                                     const d = s.deltas[i];
                                     return (
                                         <td key={i} className={i === s.scores.length - 1 ? "fs-curve-td-final num" : "num"}>
-                                            <b>{v}</b>
+                                            <b>{fmtCell(v)}</b>
                                             {d !== null && (
                                                 <small className={d > 0 ? "fs-delta-up" : d < 0 ? "fs-delta-down" : undefined}>
-                                                    {d >= 0 ? `+${d}` : d}
+                                                    {fmtDel(d)}
                                                 </small>
                                             )}
                                         </td>

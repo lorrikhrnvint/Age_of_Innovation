@@ -68,6 +68,22 @@ describe("MoveSchema：指令的格式检查", () => {
         }
     });
 
+    it("自主开局设置（customSetup 与 customBonusTiles）", () => {
+        const state = createGame({
+            playerCount: 3, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" },
+            expansion: true, ships: true, secondFinalScore: true, customSetup: true, customSetupSeat: 0,
+        }, "schema-custom");
+        const legal = getLegalMoves(state, 0);
+        expect(legal).toHaveLength(1);
+        expect(MoveSchema.parse(legal[0])).toEqual(legal[0]);
+        const bonusMove: Move = {
+            t: "decide",
+            id: "customBonusTiles",
+            choice: { kind: "customBonusTiles", bonusTiles: ["coins6", "spadeAction", "bridgeAction"] },
+        };
+        expect(MoveSchema.parse(bonusMove)).toEqual(bonusMove);
+    });
+
     it("用解锁（过去与未来扩展）", () => {
         const good: Move[] = [
             { t: "unlock", space: { kind: "power", id: "coins7" } },
@@ -345,6 +361,8 @@ describe("MoveSchema：指令的格式检查", () => {
             { t: "decide", id: "d-7", choice: { kind: "tradeBox", accept: true } },
             { t: "decide", id: "d-8", choice: { kind: "shipPayBox", accept: false } },
             { t: "decide", id: "d-9", choice: { kind: "draftPick", item: { category: "shipSkill", id: "05" } } },
+            { t: "decide", id: "d-10", choice: { kind: "spades", hex: "C10", build: true, shipPay: true } },
+            { t: "decide", id: "d-11", choice: { kind: "spades", hex: "C10", build: true, shipPay: true, coinSpades: 1 } },
         ];
         for (const move of good) expect(MoveSchema.parse(move)).toEqual(move);
         const bad: unknown[] = [

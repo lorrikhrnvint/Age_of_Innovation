@@ -2,7 +2,7 @@
 // 派系、地形的中文名照中文版配件；学科的中文名还是暂定译名。
 import type {
     BonusTileId, BookActionId, BookColor, BuildingType, CityTileId, CompetencyId, ConversionId, Discipline, DraftCategory,
-    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SetupOptions,
+    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SecondFinalScoreId, SetupOptions,
     StructureType, Terrain,
 } from "@aoi/engine/aoi";
 import { factionModule, palaceModule } from "@aoi/engine/aoi";
@@ -85,9 +85,9 @@ export const BOOK_ACTION_LABEL_DIY: Partial<Record<BookActionId, string>> = {
     guildVp: "得 1 分，每个行会再得 2 分",
 };
 
-/** 书本行动的说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
-export function bookActionLabel(id: BookActionId, options: Pick<SetupOptions, "diyTiles"> = {}): string {
-    return (options.diyTiles === true ? BOOK_ACTION_LABEL_DIY[id] : undefined) ?? BOOK_ACTION_LABEL[id];
+/** 书本行动的说明：开了"DIY 平衡"或船扩时用新版说明，没开用官方基础版 */
+export function bookActionLabel(id: BookActionId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): string {
+    return (options.diyTiles === true || options.ships === true ? BOOK_ACTION_LABEL_DIY[id] : undefined) ?? BOOK_ACTION_LABEL[id];
 }
 
 export const PHASE_NAME: Record<Phase, string> = {
@@ -202,7 +202,7 @@ export const COMPETENCY_LABEL: Record<CompetencyId, { short: string; text: strin
     bookUnlock: { short: "书和解锁", text: "立即：1 本任选颜色的书、1 解锁" },
     timeTravelPowerTool: { short: "时间旅行", text: "立即：拿 1 个时间旅行板块并放下（放 1 个学者上去）；6 能量、1 工具" },
     cityVpBook: { short: "组城得分", text: "每组成一座城市：4 分、1 本任选颜色的书" },
-    sailingTool: { short: "航行 +1", text: "立即：1 工具；航行范围一直 +1（不动航行轨，终局区域计分也算）" },
+    sailingTool: { short: "航行 +1", text: "立即：1 工具；航行范围与移动帆船步数一直 +1（不动航行轨，终局区域计分也算）" },
     actionGuildVpCoins: { short: "行会得分", text: "特殊行动：自己的每座行会 1 分、1 金币" },
     // 船扩
     shipColonise: { short: "殖民得分", text: "每用 1 艘帆船代替支付 1 个工坊的建造费用，得 3 分" },
@@ -420,10 +420,10 @@ export const REWARD_PACKAGE_LABEL: Record<RewardPackage, string> = {
 
 /** 10 个回合奖励板块：short 是短名字（自己起的），text 是板块上印的内容 */
 export const BONUS_TILE_LABEL: Record<BonusTileId, { short: string; text: string }> = {
-    riverWorkshop: { short: "河边工坊", text: "在河边建工坊得 2 分；航行范围 +1" },
+    riverWorkshop: { short: "河边工坊", text: "在河边建工坊得 2 分；航行范围与移动帆船步数 +1" },
     scholarSend: { short: "派学者", text: "派学者得 2 分；收入 1 学者" },
     guildBuild: { short: "建行会", text: "建行会得 3 分；收入 3 能量" },
-    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿、船厂（含白色船厂）得 4 分；收入 1 工具" },
+    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿得 4 分；收入 1 工具" },
     spadeAction: { short: "铲子", text: "特殊行动：1 铲改造并建造；收入 1 本任选颜色的书" },
     bridgeAction: { short: "建桥", text: "特殊行动：免费建桥；收入 1 本任选颜色的书" },
     levelAction: { short: "学科", text: "特殊行动：任选学科前进 1 级；收入 2 工具" },
@@ -457,8 +457,14 @@ export const BONUS_TILE_LABEL_DIY: Partial<Record<BonusTileId, { short: string; 
     power4coins2: { short: "能量和金币", text: "收入 4 能量、3 金币" },
 };
 
-/** 回合奖励板块的名字和说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
-export function bonusTileLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles"> = {}): { short: string; text: string } {
+/** 回合奖励板块开了船扩（ships）以后替换牌面的说明（大建筑含船厂） */
+export const BONUS_TILE_LABEL_SHIP: Partial<Record<BonusTileId, { short: string; text: string }>> = {
+    bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿、船厂（含白色船厂）得 4 分；收入 1 工具" },
+};
+
+/** 回合奖励板块的名字和说明：开了船扩时大建筑用船扩替换版，开了"DIY 平衡"用 DIY 版，没开用官方的 */
+export function bonusTileLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): { short: string; text: string } {
+    if (options.ships === true && BONUS_TILE_LABEL_SHIP[id] !== undefined) return BONUS_TILE_LABEL_SHIP[id]!;
     return (options.diyTiles === true ? BONUS_TILE_LABEL_DIY[id] : undefined) ?? BONUS_TILE_LABEL[id];
 }
 
@@ -521,18 +527,71 @@ export const ROUND_SCORE_LABEL: Record<string, { action: string; science: string
     guildLaw: { action: "每建 1 个行会 +3 分", science: "法律每 3 级：1 本任选颜色的书" },
     guildMedicine: { action: "每建 1 个行会 +3 分", science: "医学每 4 级：1 把免费铲子" },
     schoolBanking: { action: "每建 1 个学校 +4 分", science: "银行每 1 级：1 金币" },
-    bigMedicine: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "医学每 2 级：1 个工具" },
-    bigBanking: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "银行每 2 级：1 个工具" },
+    bigMedicine: { action: "每建 1 个宫殿或大学 +5 分", science: "医学每 2 级：1 个工具" },
+    bigBanking: { action: "每建 1 个宫殿或大学 +5 分", science: "银行每 2 级：1 个工具" },
     spadeEngineering: { action: "每用 1 把铲子 +2 分", science: "工程每 1 级：1 金币" },
     levelMedicine: { action: "学科每前进 1 级 +1 分", science: "医学每 3 级：1 本任选颜色的书" },
     cityEngineering: { action: "每拿 1 个城市板块 +5 分", science: "工程每 4 级：1 把免费铲子" },
     trackEngineering: { action: "每推进 1 次航行轨或改造轨 +3 分", science: "工程每 3 级：1 个学者" },
     innovationLaw: { action: "每拿 1 个创新板块 +5 分", science: "法律每 2 级：3 能量" },
-    // 船扩加的 4 块
+    // 船扩加的 5 块（同时保留 6 经济学 1 解锁与 6 经济学 1 航行）
     coloniseMedicine: { action: "每殖民 1 次（退 1 艘紧邻的船抵掉工坊的 1 工具 2 金币）+3 分", science: "医学每 4 级：1 艘帆船（照通常规则下水）" },
     tradeMarkEngineering: { action: "每放置 1 个贸易标记 +2 分", science: "工程每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
     cityLaw: { action: "每拿 1 个城市板块 +5 分", science: "法律每 4 级：1 艘帆船（照通常规则下水）" },
     tradeMarkBanking: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：1 个解锁标记" },
+    tradeMarkBankingSailing: { action: "每放置 1 个贸易标记 +2 分", science: "银行每 6 级：免费 1 级航行（照常拿新格子的奖励）" },
+};
+
+/** 回合计分板块开了船扩（ships）以后替换牌面的说明（大建含船厂） */
+export const ROUND_SCORE_LABEL_SHIP: Record<string, { action: string; science: string }> = {
+    bigMedicine: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "医学每 2 级：1 个工具" },
+    bigBanking: { action: "每建 1 个宫殿、大学或船厂（含白色船厂）+5 分", science: "银行每 2 级：1 个工具" },
+};
+
+/** 回合计分板块说明：开了船扩时 2 块大建板用船扩替换版，否则用官方基础版 */
+export function roundScoreLabel(id: string, options: Pick<SetupOptions, "ships"> = {}): { action: string; science: string } | undefined {
+    if (options.ships === true && ROUND_SCORE_LABEL_SHIP[id] !== undefined) return ROUND_SCORE_LABEL_SHIP[id];
+    return ROUND_SCORE_LABEL[id];
+}
+
+/** 船扩可选的第 2 终局计分板（第二大链，6 选 1，第 1/2/3 名 18/12/6 分） */
+export const SECOND_FINAL_LABEL: Record<SecondFinalScoreId, { name: string; unit: string; short: string; text: string }> = {
+    edge: {
+        name: "边地建筑数",
+        unit: "座",
+        short: "相连建筑群内位于版图边缘格的建筑数",
+        text: "计算位于游戏版图边缘格的建筑数量（遵循区域计分规则：只计单个直接或间接相连建筑群内的最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    clusters: {
+        name: "建筑聚落数",
+        unit: "块",
+        short: "相连建筑群内直接相连聚落的数量",
+        text: "计算游戏版图上建筑聚落（直接相邻或过桥连成的一块聚落）的数量（遵循区域计分规则：只计单个直接或间接相连建筑群内的最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    largestCluster: {
+        name: "最大聚落建筑数",
+        unit: "座",
+        short: "最大一块直接相连聚落内的建筑数",
+        text: "计算游戏版图上最大一块聚落（仅直接相邻或过桥相连）内的建筑数量；第 1/2/3 名得 18/12/6 分",
+    },
+    maxDistance: {
+        name: "最大距离",
+        unit: "格",
+        short: "相连建筑群中最远两座建筑之间的格数",
+        text: "计算同一直接或间接相连建筑群中，2 座彼此分开最长距离的建筑之间的最短路径格数；第 1/2/3 名得 18/12/6 分",
+    },
+    bigBuildingDistance: {
+        name: "大型建筑最大距离",
+        unit: "格",
+        short: "相连的宫殿、大学、船厂间最长距离",
+        text: "计算同一直接或间接相连建筑群中，宫殿、大学、船厂之间任意 2 座的最长最短路径格数（3 座都建取最大值）；第 1/2/3 名得 18/12/6 分",
+    },
+    tradeMarks: {
+        name: "最多贸易标记数",
+        unit: "个",
+        short: "版图上自己贸易标记的总数（无需相连）",
+        text: "计算游戏版图上自己贸易标记的数量（无需任何方式相连）；第 1/2/3 名得 18/12/6 分",
+    },
 };
 
 /** 终局回合计分板块：盖在第 6 轮板块的右半边，第 6 轮时和那一轮的回合计分板块一起算分 */

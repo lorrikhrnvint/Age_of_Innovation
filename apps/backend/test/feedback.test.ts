@@ -10,8 +10,8 @@ import { hashPassword } from "../src/accounts/passwords.js";
 import { RateLimiter } from "../src/accounts/rateLimit.js";
 import { FeedbackStore } from "../src/feedbackStore.js";
 import {
-    FEEDBACK_CONTENT_MAX, FEEDBACK_NOTE_MAX, FEEDBACK_PER_HOUR, feedbackRoutes,
-    type FeedbackList, type FeedbackSubmitted, type FeedbackUnseen, type MyFeedbackList,
+    FEEDBACK_CONTENT_MAX, FEEDBACK_NOTE_MAX, FEEDBACK_PER_HOUR, FEEDBACK_REPLY_MAX, feedbackRoutes,
+    type FeedbackList, type FeedbackSubmitted, type FeedbackUnseen, type MyFeedbackList, type MyFeedbackUpdated,
 } from "../src/feedbackApi.js";
 
 let server: Server | null = null;
@@ -251,5 +251,43 @@ describe("玩家反馈与管理员反馈表", () => {
 
         // 非法 ids 校验
         expect((await call("POST", "/api/admin/feedback/seen", { ids: [""] }, as.boss)).status).toBe(400);
+    });
+
+    it("玩家可在「我的反馈」中回复管理员，管理员也可在反馈表中回复玩家，双方互推未读提醒且权限受控", async () => {
+        const { as, call } = await serve();
+        const created = ((await call("POST", "/api/feedback", { source: "房间 66XYZ", content: "技能触发后卡住了" }, as.player)).data as unknown as FeedbackSubmitted).feedback;
+        // 管理员先标已看
+        await call("POST", "/api/admin/feedback/seen", { ids: [created.id] }, as.boss);
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(0);
+
+        // 未登录不可回复、其他玩家不可回复别人的反馈、空内容/超长内容被拒绝
+        expect((await call("POST", `/api/feedback/${created.id}/reply`, { content: "游客" }, as.guest)).status).toBe(401);
+        expect((await call("POST", `/api/feedback/${created.id}/reply`, { content: "越权" }, as.other)).status).toBe(404);
+        expect((await call("POST", `/api/feedback/${created.id}/reply`, { content: "   " }, as.player)).status).toBe(400);
+        expect((await call("POST", `/api/feedback/${created.id}/reply`, { content: "字".repeat(FEEDBACK_REPLY_MAX + 1) }, as.player)).status).toBe(400);
+
+        // 本人回复管理员：写入 replies 并重新触发管理员未读提醒
+        const r1 = await call("POST", `/api/feedback/${created.id}/reply`, { content: "补充：是在第 3 轮拿完能力板块之后触发的" }, as.player);
+        expect(r1.status).toBe(200);
+        const fAfterUser = (r1.data as unknown as MyFeedbackUpdated).feedback;
+        expect(fAfterUser.replies).toHaveLength(1);
+        expect(fAfterUser.replies[0]).toMatchObject({ sender: "user", nickname: "小创", content: "补充：是在第 3 轮拿完能力板块之后触发的" });
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(1);
+
+        // 管理员可在反馈表看到玩家回复并直接回复玩家（普通玩家无权调用管理回复接口）
+        expect((await call("POST", `/api/admin/feedback/${created.id}/reply`, { content: "越权" }, as.player)).status).toBe(403);
+        const r2 = await call("POST", `/api/admin/feedback/${created.id}/reply`, { content: "收到，已经定位到原因并修复了" }, as.boss);
+        expect(r2.status).toBe(200);
+        const fAfterAdmin = (r2.data as unknown as FeedbackSubmitted).feedback;
+        expect(fAfterAdmin.replies).toHaveLength(2);
+        expect(fAfterAdmin.replies[1]).toMatchObject({ sender: "admin", nickname: "管理员", content: "收到，已经定位到原因并修复了" });
+        // 管理员回复后，管理员未读清零、玩家收到未读提醒
+        expect(((await call("GET", "/api/admin/feedback/unseen", undefined, as.boss)).data as unknown as FeedbackUnseen).count).toBe(0);
+        expect(((await call("GET", "/api/feedback/mine/unseen", undefined, as.player)).data as unknown as FeedbackUnseen).count).toBe(1);
+        const mine = ((await call("GET", "/api/feedback/mine", undefined, as.player)).data as unknown as MyFeedbackList).feedbacks;
+        expect(mine[0].replies.map((x) => [x.sender, x.content])).toEqual([
+            ["user", "补充：是在第 3 轮拿完能力板块之后触发的"],
+            ["admin", "收到，已经定位到原因并修复了"],
+        ]);
     });
 });

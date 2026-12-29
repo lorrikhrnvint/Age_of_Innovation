@@ -4,6 +4,7 @@
 // 第二次按第一次拿完以后的能量碗和分数算。
 // 谁和这一格相邻，按建造、升级那一刻的桥算：同一回合后来才建的桥不算（endturn.ts 把当时的桥传进来）。
 import { structurePower } from "./city.js";
+import { modified } from "./extension.js";
 import { gainPower, leechOffer } from "./power.js";
 import { isAdjacent, neighbors } from "./map.js";
 import { palaceModified } from "./palaceExtension.js";
@@ -45,6 +46,10 @@ function hexesWithinSteps(geo: MapGeometry, bridges: readonly Bridge[], hex: Hex
  * 相邻按 state.bridges 算：要按"建造那一刻的桥"算时，传一份 bridges 换成当时那些桥的局面（leechDecisions 就是这样做的）。
  */
 export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { seat: Seat; power: number }[] {
+    const builderPlayer = state.players[builder];
+    if (modified("leechDisabled", builderPlayer, { give: false, receive: false }, { state, player: builderPlayer }).give) {
+        return [];
+    }
     const geo = geometryOf(state);
     const totals = new Map<Seat, number>();
     const rangeCache = new Map<number, Set<HexId>>();
@@ -61,7 +66,9 @@ export function leechAmounts(state: GameState, builder: Seat, hex: HexId): { sea
         // 这一格算一块地：拆过的格子（改造家）两座的能量值加起来，不分成两块
         for (const s of structuresOn(h)) {
             if (s.owner === builder || id === hex) continue;
-            const range = leechParamsOf(state, state.players[s.owner]).range;
+            const ownerPlayer = state.players[s.owner];
+            if (modified("leechDisabled", ownerPlayer, { give: false, receive: false }, { state, player: ownerPlayer }).receive) continue;
+            const range = leechParamsOf(state, ownerPlayer).range;
             if (!inRange(range, id)) continue;
             totals.set(s.owner, (totals.get(s.owner) ?? 0) + structurePower(s, state));
         }

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { factionDef } from "@aoi/engine/aoi";
+import { factionDef, factionModule } from "@aoi/engine/aoi";
 import { BUILTIN_RECORDS, recordId, registerRecord, validateRecord, type FactionRecord } from "@aoi/community";
 import "../src/community.js";
 import { BUILTIN_AUTHOR, BUILTIN_MOVED, builtinMovedKey, moveBuiltinFactions } from "../src/builtinFactions.js";
@@ -25,9 +25,9 @@ function artDir(files: Record<string, Uint8Array>): string {
 }
 
 describe("第一次启动：搬过来", () => {
-    it("三个派系存进存档：收录、作者“内置”、带图、修改记录各一条“新建”", () => {
+    it("四个内置派系存进存档：收录、作者“内置”、带图、修改记录各一条“新建”", () => {
         const store = new GameStore(":memory:");
-        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.png": PNG, "c-reformer.webp": WEBP });
+        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.png": PNG, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP });
         const report = moveBuiltinFactions(store, [dir]);
         expect(report.moved).toBe(true);
         expect(report.notes).toEqual([]);
@@ -35,6 +35,7 @@ describe("第一次启动：搬过来", () => {
             ["c-bison", "野牛族", `${sha(WEBP)}.webp`],
             ["c-lava", "熔岩族", `${sha(PNG)}.png`],
             ["c-reformer", "改造家", `${sha(WEBP)}.webp`],
+            ["c-gojo", "五条悟", `${sha(WEBP)}.webp`],
         ]);
         const list = store.listFactions();
         expect(list.map((f) => [f.id, f.author, f.adopted])).toEqual(report.factions.map((f) => [f.id, BUILTIN_AUTHOR, true]));
@@ -42,6 +43,7 @@ describe("第一次启动：搬过来", () => {
         expect(store.getArt(`${sha(PNG)}.png`)).toEqual(PNG);
         const log = store.listFactionLog(10);
         expect(log.map((e) => [e.action, e.by, e.name])).toEqual([
+            ["create", "内置", "五条悟"],
             ["create", "内置", "改造家"],
             ["create", "内置", "熔岩族"],
             ["create", "内置", "野牛族"],
@@ -49,7 +51,7 @@ describe("第一次启动：搬过来", () => {
         expect(store.getMeta(BUILTIN_MOVED)).not.toBeNull();
         for (const { from } of BUILTIN_RECORDS) expect(store.getMeta(builtinMovedKey(from))).not.toBeNull();
     });
-    it("存进去的记录合法，编号就是内容算出来的；人物位置和代码版一样；登记以后和代码版的数值表一样", () => {
+    it("存进去的记录合法，编号就是内容算出来的；人物位置和代码版一样；登记以后（有代码版的）和代码版的数值表一样", () => {
         const store = new GameStore(":memory:");
         moveBuiltinFactions(store, [artDir({ "c-bison.webp": WEBP })]);
         for (const [i, saved] of store.listFactions().entries()) {
@@ -59,7 +61,9 @@ describe("第一次启动：搬过来", () => {
             const { from, avatar } = BUILTIN_RECORDS[i];
             if (record.art !== null) expect(record.art.avatar).toEqual(avatar);
             const id = registerRecord(record);
-            expect(factionDef(id)).toEqual({ ...factionDef(from), id });
+            if (factionModule(from) !== undefined) {
+                expect(factionDef(id)).toEqual({ ...factionDef(from), id });
+            }
         }
     });
 });
@@ -67,12 +71,12 @@ describe("第一次启动：搬过来", () => {
 describe("以后再启动", () => {
     it("不再搬：不多存、不多记", () => {
         const store = new GameStore(":memory:");
-        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP });
+        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP });
         moveBuiltinFactions(store, [dir]);
         const again = moveBuiltinFactions(store, [dir]);
         expect(again.moved).toBe(false);
-        expect(store.listFactions()).toHaveLength(3);
-        expect(store.listFactionLog(10)).toHaveLength(3);
+        expect(store.listFactions()).toHaveLength(BUILTIN_RECORDS.length);
+        expect(store.listFactionLog(10)).toHaveLength(BUILTIN_RECORDS.length);
     });
     it("删了以后再启动：不会回来（问题 8）", () => {
         const store = new GameStore(":memory:");
@@ -83,7 +87,7 @@ describe("以后再启动", () => {
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
         expect(store.listFactions()).toEqual([]);
     });
-    it("M7-3 老存档升级（以前只记过总标记 BUILTIN_MOVED）：只补搬新加的改造家，不重搬野牛族、熔岩族；删掉改造家以后也不会再回来", () => {
+    it("M7-3 老存档升级（以前只记过总标记 BUILTIN_MOVED）：只补搬新加的派系，不重搬野牛族、熔岩族；删掉以后也不会再回来", () => {
         const store = new GameStore(":memory:");
         store.setMeta(BUILTIN_MOVED, "2026-12-10T00:00:00.000Z");
         const dir = artDir({ "c-bison.webp": WEBP, "c-lava.png": PNG });
@@ -91,10 +95,11 @@ describe("以后再启动", () => {
         expect(report.moved).toBe(true);
         expect(report.factions.map((f) => [f.from, f.name, f.art])).toEqual([
             ["c-reformer", "改造家", null],
+            ["c-gojo", "五条悟", null],
         ]);
-        expect(store.listFactions().map((f) => (f.record as FactionRecord).name)).toEqual(["改造家"]);
+        expect(store.listFactions().map((f) => (f.record as FactionRecord).name)).toEqual(["改造家", "五条悟"]);
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
-        store.deleteFaction(report.factions[0].id);
+        for (const f of report.factions) store.deleteFaction(f.id);
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
         expect(store.listFactions()).toEqual([]);
     });
@@ -104,8 +109,8 @@ describe("找不到图、图不对", () => {
     it("照样搬，先不带图；说明里写一句", () => {
         const store = new GameStore(":memory:");
         const report = moveBuiltinFactions(store, [artDir({})]);
-        expect(report.factions.map((f) => f.art)).toEqual([null, null, null]);
-        expect(report.notes).toHaveLength(3);
+        expect(report.factions.map((f) => f.art)).toEqual(BUILTIN_RECORDS.map(() => null));
+        expect(report.notes).toHaveLength(BUILTIN_RECORDS.length);
         expect(store.listFactions().every((f) => (f.record as FactionRecord).art === null)).toBe(true);
         expect(store.countArt()).toBe(0);
     });
@@ -117,9 +122,9 @@ describe("找不到图、图不对", () => {
     });
     it("几个文件夹按顺序找：第一个没有就找第二个", () => {
         const store = new GameStore(":memory:");
-        const report = moveBuiltinFactions(store, [artDir({}), artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP })]);
-        expect(report.factions.map((f) => f.art)).toEqual([`${sha(WEBP)}.webp`, `${sha(WEBP)}.webp`, `${sha(WEBP)}.webp`]);
-        expect(store.countArt()).toBe(1); // 三个用同一张图，只存一份
+        const report = moveBuiltinFactions(store, [artDir({}), artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP })]);
+        expect(report.factions.map((f) => f.art)).toEqual(BUILTIN_RECORDS.map(() => `${sha(WEBP)}.webp`));
+        expect(store.countArt()).toBe(1); // 共用同一张图，只存一份
     });
 });
 
@@ -138,6 +143,6 @@ describe("搬到一半出错", () => {
         expect(store.getMeta(BUILTIN_MOVED)).toBeNull();
         for (const { from } of BUILTIN_RECORDS) expect(store.getMeta(builtinMovedKey(from))).toBeNull();
         store.setFactionAdopted = original;
-        expect(moveBuiltinFactions(store, [artDir({})]).factions).toHaveLength(3);
+        expect(moveBuiltinFactions(store, [artDir({})]).factions).toHaveLength(BUILTIN_RECORDS.length);
     });
 });

@@ -11,7 +11,7 @@ import type { ByPlayerCount, FactionDef, ResourceBundle, StructureType } from "@
 // ---------- 一份资源 ----------
 
 /** 记录里"一份资源"能写的几样。书只有"任选颜色"的 */
-export const BUNDLE_KEYS = ["coins", "tools", "scholars", "power", "books", "vp", "unlocks"] as const;
+export const BUNDLE_KEYS = ["coins", "tools", "scholars", "power", "books", "vp", "unlocks", "chronos"] as const;
 export type BundleKey = typeof BUNDLE_KEYS[number];
 /** 记录里的一份资源：哪样几个。0 的不写 */
 export type RecordBundle = Partial<Record<BundleKey, number>>;
@@ -19,17 +19,17 @@ export type RecordBundle = Partial<Record<BundleKey, number>>;
 export type BundleLimits = Partial<Record<BundleKey, number>>;
 
 export const BUNDLE_LABEL: Record<BundleKey, string> = {
-    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书（任选颜色）", vp: "分数", unlocks: "解锁（要开扩展）",
+    coins: "金币", tools: "工具", scholars: "学者", power: "能量", books: "书（任选颜色）", vp: "分数", unlocks: "解锁（要开扩展）", chronos: "时间旅行标记（要开扩展）",
 };
 
 /** 开局另外多拿的上限（开局不给分数） */
-export const START_MAX: BundleLimits = { coins: 10, tools: 5, scholars: 3, power: 8, books: 4, unlocks: 3 };
+export const START_MAX: BundleLimits = { coins: 10, tools: 5, scholars: 3, power: 8, books: 4, unlocks: 3, chronos: 3 };
 /** 能力里"得到一份资源"的上限 */
-export const GAIN_MAX: BundleLimits = { coins: 8, tools: 4, scholars: 2, power: 8, books: 3, vp: 6, unlocks: 2 };
+export const GAIN_MAX: BundleLimits = { coins: 8, tools: 4, scholars: 2, power: 8, books: 3, vp: 6, unlocks: 2, chronos: 2 };
 /** pass 时"每座中立建筑得到"的上限：中立建筑可能有好几座，每座给的比一次性的少 */
-export const PER_NEUTRAL_MAX: BundleLimits = { coins: 3, tools: 2, power: 4, books: 1, vp: 3 };
+export const PER_NEUTRAL_MAX: BundleLimits = { coins: 3, tools: 2, power: 4, books: 1, vp: 3, chronos: 1 };
 /** "收入时 / pass 时，按数量"每个给的上限（M7-3）：和"每座中立建筑"一样，数量可能很多，每个给的少一点 */
-export const PER_COUNT_MAX: BundleLimits = { coins: 3, tools: 2, power: 4, books: 1, vp: 3 };
+export const PER_COUNT_MAX: BundleLimits = { coins: 3, tools: 2, power: 4, books: 1, vp: 3, chronos: 1 };
 
 /** 记录里的一份资源 → 引擎的写法（书写成"任选颜色的书"） */
 export function toEngineBundle(bundle: RecordBundle): ResourceBundle {
@@ -251,7 +251,7 @@ const PICK_LABEL = ["第一样", "第二样", "第三样", "第四样"];
 /** （书不能当代价：付书要说清楚颜色，记录里的书只有"任选颜色"的） */
 export const COST_MAX: BundleLimits = { coins: 10, tools: 5, scholars: 2, power: 8, vp: 6 };
 /** "手上少的补上"看哪几样：资源、名字 */
-export const REFILL_KEYS: readonly [Exclude<BundleKey, "vp" | "unlocks">, string][] = [
+export const REFILL_KEYS: readonly [Exclude<BundleKey, "vp" | "unlocks" | "chronos">, string][] = [
     ["coins", "金币"], ["tools", "工具"], ["books", "书（各色加起来）"], ["power", "能量（第 III 区能用的）"], ["scholars", "学者"],
 ];
 /**

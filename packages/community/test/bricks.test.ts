@@ -44,8 +44,18 @@ describe("清单和代码对得上", () => {
         const ids: string[] = [];
         for (const id of ALL_FACTION_IDS) {
             for (const r of rules) {
-                // 12-15：DIY@洛瑞 的蜥蜴多了一项 cityHomeWorkshop（组城二选一）。以前复制的是没有这一项的那一份，照那一份算
-                const { cityHomeWorkshop: _added, ...def } = factionDef(id, r);
+                // 12-15：DIY@洛瑞 的蜥蜴多了一项 cityHomeWorkshop（组城二选一）。
+                // 12-27：DIY@洛瑞 的魔术师改为与 DIY@pyc 一致（occupiedActions），DIY@pyc 的机械人改为与 DIY@洛瑞 一致（开局 1 解锁）。
+                // 以前复制的是改动前的那一份，这里照改动前的算，确保其余 60+ 份与编号算法完全不变
+                const raw = factionDef(id, r);
+                const { cityHomeWorkshop: _added, ...rest } = raw;
+                let def = rest;
+                if (id === "illusionists" && "diyBalance" in r && r.diyBalance === true && !("diyFactions" in r)) {
+                    const { occupiedActions: _occ, ...noOcc } = def;
+                    def = { ...noOcc, powerAction: { ...def.powerAction!, anyOccupied: true } };
+                } else if (id === "mechas" && "diyFactions" in r && r.diyFactions !== undefined) {
+                    def = { ...def, start: {} };
+                }
                 const copy = defToRecord(def, "复制品");
                 if (copy !== null) ids.push(recordId(copy));
             }

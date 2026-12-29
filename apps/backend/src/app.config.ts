@@ -13,6 +13,7 @@ import {
 import { GameRoom } from "./rooms/GameRoom.js";
 import { adminRoutes } from "./admin.js";
 import { gamesRoutes } from "./gamesApi.js";
+import { hotGamesRoutes } from "./hotGamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
@@ -21,6 +22,8 @@ import { proposalRoutes } from "./proposalApi.js";
 import { proposalHookRoutes } from "./proposalHookApi.js";
 import { feedbackRoutes } from "./feedbackApi.js";
 import { localAiRoutes } from "./localAiApi.js";
+import { globalChatRoutes } from "./globalChatApi.js";
+import { statsRoutes } from "./statsApi.js";
 import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
@@ -74,6 +77,11 @@ const server = defineServer({
     gamesRoutes(app);
 
     /**
+     * 热局重放（首页右侧「热局重放」Tab）：收录对局、展示最高分/先后手颜色派系/开关开启情况、重开挑战与管理员收录记录，见 hotGamesApi.ts
+     */
+    hotGamesRoutes(app);
+
+    /**
      * 自制派系（M7-2）：名单、记录、派系板图，保存、传图、收录、删除。登录了才能用，见 factionApi.ts 开头
      */
     factionRoutes(app);
@@ -92,6 +100,16 @@ const server = defineServer({
      * 玩家反馈悬浮球与管理员反馈表（#/admin/feedback）：玩家随时提交反馈与截图，管理员查看并标记状态与备注，见 feedbackApi.ts
      */
     feedbackRoutes(app);
+
+    /**
+     * 全服全局聊天：所有用户可见，聊天记录永久保留在 SQLite，见 globalChatApi.ts
+     */
+    globalChatRoutes(app);
+
+    /**
+     * 公开数据统计（顶部导航「数据统计」Tab）：仅聚合已完结对局的脱敏分数与板块数据，持久化缓存在 SQLite，见 statsApi.ts
+     */
+    statsRoutes(app);
 
     /**
      * 本地试玩「自动替我走」AI 算步接口：复用服务端已加载的 AI+ / NN-Base 权重为本地对局计算一步，见 localAiApi.ts

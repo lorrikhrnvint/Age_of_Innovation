@@ -2,7 +2,7 @@
 // #21 SA、#30 点豆、#32 创新、#34 TP、#37 航铲、#38 钱铲、#39 盖FAV、#40 奖励板、#41 贴板
 import {
     DISCIPLINES, FINAL_ROUND_SCORES, LAST_ROUND, ROUND_SCORE_TILES, addBundles, advanceScience, advanceTrackFree,
-    bonusTileDef, competencyOptions, factionOf, gainResources, isInReach, isStacked, negateBundle, occupiedError,
+    bonusTileDef, competencyOptions, factionOf, gainResources, isHexLocked, isInReach, isStacked, negateBundle, occupiedError,
     payResources, spadeCost, structuresOn, swapTowerOptions, terrainDistance,
     type Applied, type BonusTileId, type CompetencyId, type Decision, type Discipline, type FactionChoice, type GameEvent,
     type GameState, type HexId, type PalaceModule, type PlayerState, type ResourceBundle, type Seat, type StructureType,
@@ -174,7 +174,7 @@ export const PALACE_30_DIANDOU: PalaceModule = {
             .sort()
             .filter((hex) => {
                 const s = state.hexes[hex].structure;
-                return s !== null && s.owner === seat && !s.annex;
+                return s !== null && s.owner === seat && !s.annex && !isHexLocked(state, hex);
             })
             .map((hex) => ({
                 args: { hex },

@@ -2,11 +2,13 @@ import "./aoi.css";
 import { useEffect, useRef, useState } from "react";
 import { validateUndo, type Seat } from "@aoi/engine/aoi";
 import { navigate } from "../app/router.ts";
-import { toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
-import { clearError, isSpectating, leaveRoom, sendAutoMove, sendMove, sendMoves, setSpectate, undoMove, useOnline, type BotKind } from "../net.ts";
+import { playTurnSound, toggleTurnSound, useTurnAlertSound, useTurnSound } from "../app/turnSound.ts";
+import { cancelAiTakeover, clearError, closeGameRoom, isSpectating, leaveRoom, sendMove, sendMoves, setAutoPlay, setSpectate, takeoverTimedOutPlayer, undoMove, useOnline, type BotKind } from "../net.ts";
 import { actingSeat } from "./options.ts";
 import { AutoLeechMenu } from "./AutoLeechMenu.tsx";
 import { RoomChatPanel, RoomNotePanel } from "./RoomChatAndNotes.tsx";
+import { GlobalChatPanel, useGlobalChat } from "../app/GlobalChatDock.tsx";
+import type { PlayerCardTimeout } from "./PlayerList.tsx";
 import { Table, type ExtraSideTab } from "./Table.tsx";
 
 /**
@@ -26,18 +28,31 @@ export function OnlinePlay() {
     const state = useOnline((s) => s.state);
     const steps = useOnline((s) => s.steps);
     const chatCount = useOnline((s) => s.chat.length);
+    const globalChatUnread = useGlobalChat((s) => s.unread);
     const hasNote = useOnline((s) => s.note.trim().length > 0);
     const error = useOnline((s) => s.error);
     const reconnecting = useOnline((s) => s.reconnecting);
+    const clockOffset = useOnline((s) => s.clockOffset);
     const turnSound = useTurnSound((s) => s.on);
-    const [autoKind, setAutoKind] = useState<BotKind | null>(null);
-    const autoPlay = autoKind !== null;
+    const [closingBusy, setClosingBusy] = useState(false);
+    const leaveDialog = useRef<HTMLDialogElement>(null);
 
     const seats = meta ? Object.values(meta.players) : [];
-    const me = meta?.players[room.sessionId]?.seat ?? null;
+    const meMeta = meta?.players[room.sessionId];
+    const me = meMeta?.seat ?? null;
+    const rawAutoKind = meMeta?.autoPlay || "";
+    const autoKind: BotKind | null = rawAutoKind ? (rawAutoKind as BotKind) : null;
+    const autoPlay = autoKind !== null;
     const isHost = meta?.hostSessionId === room.sessionId;
+    const humanCount = seats.filter((p) => !p.bot).length;
+    const canCloseRoom = state !== null && state.phase !== "ended" && (isHost || humanCount <= 1);
     const actAs = me;
     const myTurn = state !== null && actAs !== null && state.phase !== "ended" && actingSeat(state) === actAs;
+    const timedOutSeat: Seat | null = meta !== null && state !== null && state.phase !== "ended" && meta.timeoutReminder && meta.turnTimedOut && meta.timedOutSeat >= 0
+        ? meta.timedOutSeat
+        : null;
+    const myTimedOut = me !== null && timedOutSeat === me;
+    const hostOtherTimedOut = isHost && timedOutSeat !== null && timedOutSeat !== me;
     // 旁观（M8-4）：几个人在看、都是谁；我自己是不是在旁观
     const watching = isSpectating(room, meta);
     // 旁观的人的昵称：自己排第一个、标"（你）"
@@ -46,18 +61,36 @@ export function OnlinePlay() {
         .map(([id, s]) => (id === room.sessionId ? `${s.nickname}（你）` : s.nickname));
     const watchers = spectators.length > 0 && <Watchers names={spectators} />;
 
-    useTurnTitle(myTurn);
+    useTurnTitle(myTurn, myTimedOut, hostOtherTimedOut);
     useTurnAlertSound(myTurn && !autoPlay, turnSound);
-    useAutoPlay(myTurn ? autoKind : null, actAs, () => setAutoKind(null));
+    useTimeoutAlertSound(myTimedOut);
 
     // 开局前的等人房间在 pages/RoomPage.tsx；这里只管开局以后
     if (meta === null || state === null || (me === null && !watching)) return <Loading text={meta === null ? "正在进入房间…" : "正在同步局面…"} />;
 
     const name = (seat: Seat) => seats.find((p) => p.seat === seat)?.nickname ?? `座位 ${seat + 1}`;
     const offline = seats.filter((p) => !p.connected).map((p) => p.seat);
+    const takeovers: PlayerCardTimeout["takeovers"] = {};
+    for (const p of seats) {
+        if (!p.bot && p.aiTakeover) {
+            takeovers[p.seat] = {
+                kind: p.aiTakeover as BotKind,
+                mode: p.aiTakeoverMode === "continuous" ? "continuous" : "turn",
+            };
+        }
+    }
+    const baseTimeout: PlayerCardTimeout = {
+        enabled: meta.timeoutReminder !== false,
+        minutes: meta.timeoutMinutes || 3,
+        turnStartedAt: meta.turnStartedAt > 0 ? meta.turnStartedAt - clockOffset : 0,
+        timedOutSeat,
+        takeovers,
+        isHost: false,
+    };
     const sideBottomTabs: ExtraSideTab[] = [
-        { key: "chat", label: "聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
-        { key: "note", label: "笔记", mobileLabel: "笔记（仅自己可见）", dot: hasNote, fill: true, content: <RoomNotePanel /> },
+        { key: "chat", label: "房间", mobileLabel: "房间聊天", count: chatCount, fill: true, content: <RoomChatPanel state={state} /> },
+        { key: "global", label: "全局", mobileLabel: "全局聊天", unread: globalChatUnread, fill: true, content: <GlobalChatPanel /> },
+        { key: "note", label: "笔记", mobileLabel: "私密笔记", dot: hasNote, fill: true, content: <RoomNotePanel /> },
     ];
 
     // 旁观：只读的桌面（不传 send）。一开始看房主的玩家板，点玩家卡片换着看
@@ -74,10 +107,12 @@ export function OnlinePlay() {
                 notice={error}
                 onCloseNotice={clearError}
                 offline={offline}
+                timeout={baseTimeout}
                 lobbyLink={false}
                 tools={
                     <>
                         {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
+                        {timedOutSeat !== null && <span className="online-status online-timeout" role="status">{name(timedOutSeat)} 已超时</span>}
                         <span className="online-status online-auto" role="status" title="只能看，不能操作">旁观中</span>
                         {watchers}
                         <span className="online-code" title="房间码">房间 {room.roomId}</span>
@@ -90,75 +125,159 @@ export function OnlinePlay() {
 
     // 能不能撤销：只能撤自己这一回合里走的（引擎的 validateUndo）。自动走的时候不撤，免得和电脑抢
     const canUndo = !autoPlay && !reconnecting && validateUndo(state, me, steps.at(-1)) === null;
+    const myTakeover = takeovers[me];
+    const playerTimeout: PlayerCardTimeout = {
+        ...baseTimeout,
+        isHost,
+        onTakeover: isHost ? (seat, kind, mode) => void takeoverTimedOutPlayer(seat, kind, mode) : undefined,
+        onCancelTakeover: (seat) => void cancelAiTakeover(seat),
+    };
+
+    const onLeaveClick = () => {
+        if (state.phase === "ended") {
+            leaveRoom();
+            navigate({ name: "home" });
+            return;
+        }
+        leaveDialog.current?.showModal();
+    };
+    const confirmComeBackLater = () => {
+        leaveDialog.current?.close();
+        leaveRoom();
+        navigate({ name: "home" });
+    };
+    const confirmCloseGame = async () => {
+        setClosingBusy(true);
+        const ok = await closeGameRoom();
+        setClosingBusy(false);
+        leaveDialog.current?.close();
+        if (ok) navigate({ name: "home" });
+    };
 
     return (
-        <Table
-            state={state}
-            name={name}
-            me={me}
-            actAs={actAs ?? me}
-            meLabel="你"
-            send={sendMove}
-            sendSeq={(moves) => void sendMoves(moves)}
-            log={steps}
-            sideBottomTabs={sideBottomTabs}
-            notice={error}
-            onCloseNotice={clearError}
-            offline={offline}
-            lobbyLink={false}
-            tools={
-                <>
-                    {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
-                    {watchers}
-                    <span className="online-code" title="房间码">房间 {room.roomId}</span>
-                    {state.phase !== "ended" && (
-                        <button
-                            type="button" className="btn btn-icon" disabled={!canUndo} onClick={() => void undoMove()}
-                            title={canUndo ? "撤销你这一回合里走的最后一步（pass 了还没结束回合也能撤）" : "只能撤销自己这一回合里走的；结束回合以后就不能撤了"}
-                        >
-                            ↶ 撤销
-                        </button>
-                    )}
-                    {autoKind !== null && (
-                        <span className="online-status online-auto" role="status">
-                            {AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "电脑"} 替你走中
-                        </span>
-                    )}
-                </>
-            }
-            more={
-                <>
-                    {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
-                    {state.phase !== "ended" && <AutoLeechMenu />}
-                    {state.phase !== "ended" && (
-                        <button
-                            type="button" className={turnSound ? "btn btn-quiet autoleech-on" : "btn btn-quiet"} aria-pressed={turnSound}
-                            title={turnSound ? "轮到你操作或做决定时会响提示音。点一下关掉" : "开启后，轮到你操作或做决定时浏览器会发出提示音"}
-                            onClick={toggleTurnSound}
-                        >
-                            {turnSound ? "提示音：开" : "提示音：关"}
-                        </button>
-                    )}
-                    {state.phase !== "ended" && (
-                        <OnlineAutoPlayMenu
-                            active={autoKind}
-                            onSelect={setAutoKind}
-                        />
-                    )}
-                    {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
-                    {isHost && (
-                        <button
-                            type="button" className="btn btn-quiet" aria-pressed={meta.allowSpectate}
-                            title={meta.allowSpectate ? "现在登录了的人都能进来看。点一下关掉：正在看的人会被请出去，以后只有座位上的人和管理员能看" : "现在只有座位上的人和管理员能看。点一下打开：登录了的人都能进来看"}
-                            onClick={() => void setSpectate(!meta.allowSpectate)}
-                        >
-                            {meta.allowSpectate ? "旁观：开" : "旁观：关"}
-                        </button>
-                    )}
-                    <button type="button" className="btn btn-quiet" onClick={() => { leaveRoom(); navigate({ name: "home" }); }}>离开房间</button>
-                </>
-            }
-        />
+        <>
+            <Table
+                state={state}
+                name={name}
+                me={me}
+                actAs={actAs ?? me}
+                meLabel="你"
+                send={sendMove}
+                sendSeq={(moves) => void sendMoves(moves)}
+                log={steps}
+                sideBottomTabs={sideBottomTabs}
+                notice={error}
+                onCloseNotice={clearError}
+                offline={offline}
+                timeout={playerTimeout}
+                lobbyLink={false}
+                tools={
+                    <>
+                        {reconnecting && <span className="online-status" role="status">连接断了，正在重连…</span>}
+                        {timedOutSeat !== null && (
+                            <span
+                                className="online-status online-timeout"
+                                role="status"
+                                title={timedOutSeat === me
+                                    ? `已超过本局设定的 ${baseTimeout.minutes} 分钟超时提醒时间，请尽快行动`
+                                    : isHost
+                                        ? `${name(timedOutSeat)} 已超过 ${baseTimeout.minutes} 分钟未行动，可在左侧玩家卡片上让 AI 接替行动`
+                                        : `${name(timedOutSeat)} 已超过 ${baseTimeout.minutes} 分钟未行动`}
+                            >
+                                {timedOutSeat === me ? "你已超时，请尽快行动" : isHost ? `${name(timedOutSeat)} 已超时 · 可在卡片 AI 接替` : `${name(timedOutSeat)} 已超时`}
+                            </span>
+                        )}
+                        {myTakeover !== undefined && state.phase !== "ended" && (
+                            <span className="online-status online-auto" role="status">
+                                AI 正在接替你行动
+                                <button type="button" className="online-resume-btn" onClick={() => void cancelAiTakeover(me)}>恢复手动</button>
+                            </span>
+                        )}
+                        {watchers}
+                        <span className="online-code" title="房间码">房间 {room.roomId}</span>
+                        {state.phase !== "ended" && (
+                            <button
+                                type="button" className="btn btn-icon" disabled={!canUndo} onClick={() => void undoMove()}
+                                title={canUndo ? "撤销你这一回合里走的最后一步（pass 了还没结束回合也能撤）" : "只能撤销自己这一回合里走的；结束回合以后就不能撤了"}
+                            >
+                                ↶ 撤销
+                            </button>
+                        )}
+                        {autoKind !== null && (
+                            <span
+                                className="online-status online-auto"
+                                role="status"
+                                title="托管已由服务器保存：网页掉线或刷新后仍会自动替你走，直到手动关闭"
+                            >
+                                托管中（{AUTO_AI_OPTIONS.find((o) => o.id === autoKind)?.short ?? "AI"}）
+                            </span>
+                        )}
+                    </>
+                }
+                more={
+                    <>
+                        {/* 自动吸能：设在账户上，服务器替你回应（AutoLeechMenu.tsx） */}
+                        {state.phase !== "ended" && <AutoLeechMenu />}
+                        {state.phase !== "ended" && (
+                            <button
+                                type="button" className={turnSound ? "btn btn-quiet autoleech-on" : "btn btn-quiet"} aria-pressed={turnSound}
+                                title={turnSound ? "轮到你操作或做决定时会响提示音。点一下关掉" : "开启后，轮到你操作或做决定时浏览器会发出提示音"}
+                                onClick={toggleTurnSound}
+                            >
+                                {turnSound ? "提示音：开" : "提示音：关"}
+                            </button>
+                        )}
+                        {state.phase !== "ended" && (
+                            <OnlineAutoPlayMenu
+                                active={autoKind}
+                                onSelect={(kind) => void setAutoPlay(kind)}
+                            />
+                        )}
+                        {/* 房主开局以后还能开、关旁观（开局设置里选的那个）。关掉时正在看的人会被请出去 */}
+                        {isHost && (
+                            <button
+                                type="button" className="btn btn-quiet" aria-pressed={meta.allowSpectate}
+                                title={meta.allowSpectate ? "现在登录了的人都能进来看。点一下关掉：正在看的人会被请出去，以后只有座位上的人和管理员能看" : "现在只有座位上的人和管理员能看。点一下打开：登录了的人都能进来看"}
+                                onClick={() => void setSpectate(!meta.allowSpectate)}
+                            >
+                                {meta.allowSpectate ? "旁观：开" : "旁观：关"}
+                            </button>
+                        )}
+                        <button type="button" className="btn btn-quiet" onClick={onLeaveClick}>离开房间</button>
+                    </>
+                }
+            />
+            <dialog
+                ref={leaveDialog}
+                className="site-dialog leave-dialog"
+                aria-labelledby="game-leave-dialog-title"
+                onClick={(e) => { if (e.target === e.currentTarget && !closingBusy) e.currentTarget.close(); }}
+            >
+                <h2 id="game-leave-dialog-title">离开房间</h2>
+                <p className="muted leave-dialog-desc">
+                    {canCloseRoom
+                        ? "选择「稍后回来」会保留当前对局进度与座位，随时可在「我的对局」继续；选择「关闭房间」将把本局标为主动弃局并关闭房间（仍可查看回放）。"
+                        : "选择「稍后回来」会保留当前对局进度与座位，随时可在「我的对局」继续。多人对局仅房主可以关闭房间。"}
+                </p>
+                <div className="leave-dialog-actions">
+                    <button type="button" className="ui-btn ui-btn-primary" disabled={closingBusy} onClick={confirmComeBackLater}>
+                        稍后回来
+                    </button>
+                    <button
+                        type="button"
+                        className="ui-btn leave-dialog-danger"
+                        disabled={closingBusy || !canCloseRoom}
+                        title={canCloseRoom ? "将本局标为主动弃局并关闭房间" : "多人对局仅房主可以关闭房间"}
+                        onClick={() => void confirmCloseGame()}
+                    >
+                        关闭房间
+                    </button>
+                    <button type="button" className="ui-btn ui-btn-quiet" disabled={closingBusy} onClick={() => leaveDialog.current?.close()}>
+                        取消
+                    </button>
+                </div>
+            </dialog>
+        </>
     );
 }
 
@@ -190,11 +309,27 @@ function Watchers({ names }: { names: string[] }) {
     );
 }
 
-/** 轮到我的时候，浏览器标签页的标题变成"【轮到你】"，切到别的窗口也能看到 */
-function useTurnTitle(myTurn: boolean) {
+/** 轮到我或超时的时候，更新浏览器标签页标题，切到别的窗口也能看到 */
+function useTurnTitle(myTurn: boolean, myTimedOut: boolean, hostOtherTimedOut: boolean) {
     useEffect(() => {
-        document.title = myTurn ? "【轮到你】大创造时代" : "大创造时代";
-    }, [myTurn]);
+        document.title = myTimedOut
+            ? "【已超时】大创造时代"
+            : myTurn
+                ? "【轮到你】大创造时代"
+                : hostOtherTimedOut
+                    ? "【玩家超时】大创造时代"
+                    : "大创造时代";
+        return () => { document.title = "大创造时代"; };
+    }, [myTurn, myTimedOut, hostOtherTimedOut]);
+}
+
+/** 自己刚触发超时提醒时响一声提示音 */
+function useTimeoutAlertSound(myTimedOut: boolean) {
+    const prev = useRef(false);
+    useEffect(() => {
+        if (myTimedOut && !prev.current) playTurnSound();
+        prev.current = myTimedOut;
+    }, [myTimedOut]);
 }
 
 /** 联机顶栏"自动替我走"菜单：可选择由哪一位 AI 玩家（AI+ / NN-Base）替自己走，运行中支持一键停下或随时切换 AI */
@@ -222,7 +357,7 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
                 <>
                     <button
                         type="button" className="btn btn-quiet autoplay-running"
-                        title={`正在由 ${currentShort} 替你自动操作，点一下立即停止`}
+                        title={`托管中（${currentShort}）：本局已保存托管状态，掉线后服务器仍会自动替你走；点一下关闭托管`}
                         onClick={() => { setOpen(false); onSelect(null); }}
                     >
                         停止自动走（{currentShort}）
@@ -238,7 +373,7 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
             ) : (
                 <button
                     type="button" className="btn btn-quiet" aria-expanded={open}
-                    title="轮到你时，选择由哪个 AI 玩家自动替你走"
+                    title="开启后由服务器保存本局托管状态：即使掉线或关闭网页也会自动替你走，直到手动关闭"
                     onClick={() => setOpen(!open)}
                 >
                     自动替我走 ▾
@@ -273,40 +408,6 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
             )}
         </span>
     );
-}
-
-/**
- * "自动替我走"：轮到我（或需要我替电脑摆初始建筑）时，请求服务器按所选 AI（随机 / AI / AI+ / NN / NN-Base）走一步。
- */
-function useAutoPlay(kind: BotKind | null, me: Seat | null, onStop: () => void) {
-    const state = useOnline((s) => s.state);
-    const reconnecting = useOnline((s) => s.reconnecting);
-    const stopRef = useRef(onStop);
-    stopRef.current = onStop;
-    // 每个 (局面版本 + AI 类型 + 座位) 只发一次；停止或断线重连时清空，确保撤销后再开也能继续走
-    const sentKey = useRef("");
-    useEffect(() => {
-        if (kind === null || reconnecting) {
-            sentKey.current = "";
-            return;
-        }
-        if (state === null || me === null) return;
-        const key = `${state.version}:${kind}:${me}`;
-        if (sentKey.current === key) return;
-        const version = state.version;
-        const timer = setTimeout(() => {
-            if (sentKey.current === key) return;
-            sentKey.current = key;
-            void sendAutoMove(kind, version).then((ok) => {
-                if (!ok) {
-                    const now = useOnline.getState();
-                    // 若局面未变且并非断线重连（说明服务器明确拒绝），自动停下免得循环重试
-                    if (!now.reconnecting && now.state?.version === version) stopRef.current();
-                }
-            });
-        }, 300);
-        return () => clearTimeout(timer);
-    }, [kind, reconnecting, state, me]);
 }
 
 /** 进房间、同步局面的时候：桌面的位置先放一句话 */
