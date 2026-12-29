@@ -357,7 +357,7 @@ def run_selfplay_rl_loop(
     base_anchor_weight = (
         float(base_anchor_weight_override)
         if base_anchor_weight_override >= 0.0
-        else (0.50 if res_gate_base <= 0.05 else 0.05)
+        else (0.50 if res_gate_base <= 0.05 else 0.20)
     )
 
     params, base_meta = load_checkpoint_aoiw(init_ckpt_path)

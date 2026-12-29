@@ -110,18 +110,18 @@ class TestGumbelMctsAndTraining(unittest.TestCase):
         np.testing.assert_array_equal(params["td50.fc0.weight"], before_td50_w0)
         np.testing.assert_array_equal(params["td52.fc2.weight"], before_td52_w2)
 
-        # 验证解锁 res_gate_base=0.30 + base_anchor_weight=0.05 时，纯基础局样本能为残差塔产生有效梯度并降低 loss
+        # 验证温和放开 res_gate_base=0.15 + base_anchor_weight=0.20 时，纯基础局样本能为残差塔产生有效梯度并降低 loss
         vm_base = vm.copy()
         vm_base[:, 2] = 0.0  # 全部设为纯基础局 (is_exp == 0)
         m_b0, g_b0 = np_value_loss_and_grads(
-            params, vf, vm_base, vbd, vms, res_gate_base=0.30, res_scale_exp=0.35, base_anchor_weight=0.05
+            params, vf, vm_base, vbd, vms, res_gate_base=0.15, res_scale_exp=0.35, base_anchor_weight=0.20
         )
         self.assertGreater(float(np.linalg.norm(g_b0["res.fc0.weight"])), 0.0)
         params_b = {k: v.copy() for k, v in params.items()}
         opt_b = NumpyAdamW(get_trainable_keys(params_b), lr=3e-3)
         opt_b.step(params_b, g_b0)
         m_b1, _ = np_value_loss_and_grads(
-            params_b, vf, vm_base, vbd, vms, res_gate_base=0.30, res_scale_exp=0.35, base_anchor_weight=0.05
+            params_b, vf, vm_base, vbd, vms, res_gate_base=0.15, res_scale_exp=0.35, base_anchor_weight=0.20
         )
         self.assertLess(m_b1["val_total"], m_b0["val_total"])
         np.testing.assert_array_equal(params_b["td50.fc0.weight"], before_td50_w0)

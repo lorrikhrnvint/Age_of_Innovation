@@ -1548,23 +1548,13 @@ int run_selfplay_games(
                         RootGumbelResult gr = run_gumbel_root_search(st, seat, cands, model, cfg, n_sims, prng);
                         if (gr.max_round_span > max_span[seat]) max_span[seat] = gr.max_round_span;
 
-                        // 记录根节点 4 人 Gumbel Q_root 搜索价值，供后续 TD(λ) + Q_root 联合蒸馏训练
-                        if (gr.has_root_q) {
-                            if (!snaps.empty() && snaps.back().state.phase == PHASE_ACTIONS
-                                && snaps.back().state.round == st.round
-                                && snaps.back().state.turn.active && snaps.back().state.turn.seat == seat
-                                && !snaps.back().has_q_root) {
-                                snaps.back().has_q_root = true;
-                                std::memcpy(snaps.back().q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
-                            } else {
-                                SnapEntry qse{};
-                                qse.round = st.round;
-                                qse.is_round_start = false;
-                                qse.state = st;
-                                qse.has_q_root = true;
-                                std::memcpy(qse.q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
-                                snaps.push_back(qse);
-                            }
+                        // 仅将根节点 4 人 Gumbel Q_root 附着到当前干净的回合间快照上（不新增重复快照，避免 mid-turn 分布漂移和 TD(λ) 过快衰减）
+                        if (gr.has_root_q && !st.turn.active && !snaps.empty()
+                            && snaps.back().state.phase == PHASE_ACTIONS
+                            && snaps.back().state.round == st.round
+                            && !snaps.back().has_q_root) {
+                            snaps.back().has_q_root = true;
+                            std::memcpy(snaps.back().q_root_4, gr.root_q_4, sizeof(float) * MAX_PLAYERS);
                         }
 
                         PriSample ps{};
@@ -1660,17 +1650,15 @@ int run_selfplay_games(
 
                 for (int t = static_cast<int>(s_list.size()) - 1; t >= 0; --t) {
                     const auto& cur_it = s_list[t];
-                    float v_boot = (t + 1 < static_cast<int>(s_list.size()))
-                        ? safe_q_root(s_list[t + 1].sn, s_list[t + 1].vp, s_list[t + 1].v_net)
-                        : final_tot;
+                    float v_boot = (t + 1 < static_cast<int>(s_list.size())) ? s_list[t + 1].v_net : final_tot;
                     float g_now = (t + 1 == static_cast<int>(s_list.size()))
                         ? final_tot
                         : ((1.0f - LAMBDA) * v_boot + LAMBDA * g_next);
                     g_next = g_now;
 
-                    // Gumbel Q_root 价值蒸馏：有根节点搜索价值时按 50% Q_root + 50% TD(λ) 混合，大幅降低方差
+                    // KataGo 轻度 Q_root 价值蒸馏：80% 真实终局锚定 TD(λ=0.85) + 20% 根节点搜索 Q_root（消除双重自举漂移）
                     float val_target = cur_it.sn->has_q_root
-                        ? (0.50f * safe_q_root(cur_it.sn, cur_it.vp, g_now) + 0.50f * g_now)
+                        ? (0.80f * g_now + 0.20f * safe_q_root(cur_it.sn, cur_it.vp, g_now))
                         : g_now;
 
                     LocalValRow row{};
