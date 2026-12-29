@@ -147,6 +147,10 @@ def save_hex_gnn_aoiw_v2(
         merged[k] = np.array(v, dtype=np.float32, copy=True)
 
     meta = dict(base_meta)
+    if "resGateBase" in base_meta and "v1ResGateBase" not in base_meta:
+        meta["v1ResGateBase"] = float(base_meta["resGateBase"])
+    if "resScaleExp" in base_meta and "v1ResScaleExp" not in base_meta:
+        meta["v1ResScaleExp"] = float(base_meta["resScaleExp"])
     meta["format"] = "AOIW-v2"
     meta["generation"] = int(generation)
     meta["resGateBase"] = float(res_gate_base)
@@ -285,7 +289,8 @@ def hex_gnn_forward_jax(
     vh = _jax_lin(p_tok, params["hval.fc0.weight"], params["hval.fc0.bias"], dt)
     vh = jax.nn.silu(_jax_ln(vh, params["hval.ln0.weight"], params["hval.ln0.bias"]))
     vraw = _jax_lin(vh, params["hval.head.weight"], params["hval.head.bias"], jnp.float32).squeeze(-1)  # [B, 4]
-    delta_vp = 65.0 * jnp.tanh((20.0 * vraw) / 65.0)
+    r6_passed = (global_feat[:, 5:6] > 0.5) & (player_feat[:, :, 28] > 0.5)  # [B, 4]
+    delta_vp = jnp.where(r6_passed, 0.0, 65.0 * jnp.tanh((20.0 * vraw) / 65.0))
     gate = jnp.where(is_exp[:, None] > 0.5, float(res_scale_exp), float(res_gate_base))
     pred_scores = td_base_v.astype(jnp.float32) + gate * delta_vp
 

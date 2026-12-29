@@ -412,9 +412,16 @@ void HexGnnModel::forward_board(
     linear_batch_f32(val_head, MAX_PLAYERS, vh, vraw);
 
     float gate = enc.is_expansion ? res_scale_exp : res_gate_base;
+    const bool is_r6 = (enc.global_feat[5] > 0.5f);
     for (int s = 0; s < MAX_PLAYERS; ++s) {
-        float delta_vp = 65.0f * std::tanh((20.0f * vraw[s]) / 65.0f);
-        out_scores_4[s] = enc.td_base_v[s] + gate * delta_vp;
+        // 第 6 轮已 Pass 座位的 td_base_v 已是精确终局总分 compute_final_scores，严禁再叠加残差诱导 R6 提前空过！
+        const bool r6_passed = is_r6 && (enc.player_feat[s * HEX_PLAYER_DIM + 28] > 0.5f);
+        if (r6_passed) {
+            out_scores_4[s] = enc.td_base_v[s];
+        } else {
+            float delta_vp = 65.0f * std::tanh((20.0f * vraw[s]) / 65.0f);
+            out_scores_4[s] = enc.td_base_v[s] + gate * delta_vp;
+        }
     }
 
     // 6. 可选写入父节点缓存（供 MCTS 候选动作 O(1) 空间先验查表！）

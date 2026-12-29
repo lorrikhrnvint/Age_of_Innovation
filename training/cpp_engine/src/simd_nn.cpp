@@ -345,6 +345,8 @@ bool NeuralModel::load_from_file(const char* path, std::string* out_err) {
     generation = static_cast<int>(find_meta_number(header_json, "generation", 0.0));
     res_gate_base = static_cast<float>(find_meta_number(header_json, "resGateBase", 0.0));
     res_scale_exp = static_cast<float>(find_meta_number(header_json, "resScaleExp", 1.0));
+    v1_res_gate_base = static_cast<float>(find_meta_number(header_json, "v1ResGateBase", 0.05));
+    v1_res_scale_exp = static_cast<float>(find_meta_number(header_json, "v1ResScaleExp", 0.35));
 
     auto load_td = [&](const std::string& pfx, TdSubNet& dst) -> bool {
         auto ioff = mp.find(pfx + ".offset");
@@ -431,7 +433,8 @@ float NeuralModel::predict_seat_total_vp(
     int round,
     float current_vp,
     bool is_expansion,
-    bool force_base_only
+    bool force_base_only,
+    bool use_v1_gates
 ) const noexcept {
     int r_idx = std::max(0, std::min(5, round - 1));
     alignas(32) float h50[128];
@@ -443,7 +446,9 @@ float NeuralModel::predict_seat_total_vp(
     float base_pred = current_vp + 0.5f * (r0 + r1);
 
     if (force_base_only || !has_res) return base_pred;
-    float gate = is_expansion ? res_scale_exp : res_gate_base;
+    float gate = use_v1_gates
+        ? (is_expansion ? v1_res_scale_exp : v1_res_gate_base)
+        : (is_expansion ? res_scale_exp : res_gate_base);
     if (std::abs(gate) < 1e-8f) return base_pred;
 
     alignas(32) float res_in[768];

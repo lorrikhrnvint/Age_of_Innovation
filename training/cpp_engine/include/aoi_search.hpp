@@ -56,6 +56,8 @@ struct NeuralModel {
     int generation = 0;
     float res_gate_base = 0.0f;
     float res_scale_exp = 1.0f;
+    float v1_res_gate_base = 0.05f;
+    float v1_res_scale_exp = 0.35f;
 
     TdSubNet td50;
     TdSubNet td52;
@@ -87,7 +89,14 @@ struct NeuralModel {
     bool load_from_file(const char* path, std::string* out_err = nullptr);
 
     // 预测单座位终局总分：V_base(392d) + gate * 20 * ResTower([x512, h50, h52])
-    float predict_seat_total_vp(const float* x512, int round, float current_vp, bool is_expansion, bool force_base_only = false) const noexcept;
+    float predict_seat_total_vp(
+        const float* x512,
+        int round,
+        float current_vp,
+        bool is_expansion,
+        bool force_base_only = false,
+        bool use_v1_gates = false
+    ) const noexcept;
     float predict_action_prior_logit(const float* x96) const noexcept;
 };
 
@@ -105,6 +114,7 @@ enum SearchMode : uint8_t {
 struct AgentConfig {
     SearchMode mode = SEARCH_ONE_TURN;
     bool is_legacy_nn_base = false; // true = 严格复刻冻结 NN-Base (opp_weight=0, 不花 unlock, 原始 392d)
+    bool fast_512_only = false;     // true = AOIW-v2 回合内子决策收尾与根粗筛复用 0.018ms 512d V1 ResTower
     float opp_weight = 0.28f;
     float gumbel_scale = 0.0f;      // 自对弈设为 1.0，评测台设为 0.0
     float prior_scale = 1.0f;

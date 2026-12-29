@@ -94,7 +94,7 @@ bool evaluate_state_all_4(
     bool force_base = cfg.is_legacy_nn_base;
 
     // AOIW-v2：一盘一算、4 座联出，同时可选填充父节点 HexBoardCache 供空间先验 O(1) 复用！
-    if (!force_base && model.has_hex_gnn()) {
+    if (!force_base && !cfg.fast_512_only && model.has_hex_gnn()) {
         HexGraphEncoded enc{};
         if (encode_hex_graph_state(cur, model, enc)) {
             model.hex_gnn->forward_board(enc, out_scores, out_cache);
@@ -102,6 +102,7 @@ bool evaluate_state_all_4(
         }
     }
 
+    const bool use_v1_gates = cfg.fast_512_only && model.has_hex_gnn();
     auto predict_on = [&](const FastState& st, uint8_t s_idx) -> float {
         alignas(32) float feat512[512];
         int r = 1;
@@ -110,10 +111,10 @@ bool evaluate_state_all_4(
             FastState unpatched = st;
             unpatched.flags &= static_cast<uint8_t>(~FLAG_EXPANSION);
             if (!encode_value_512(unpatched, s_idx, feat512, r, vp)) return static_cast<float>(st.players[s_idx].vp);
-            return model.predict_seat_total_vp(feat512, r, vp, false, true);
+            return model.predict_seat_total_vp(feat512, r, vp, false, true, false);
         }
         if (!encode_value_512(st, s_idx, feat512, r, vp)) return static_cast<float>(st.players[s_idx].vp);
-        return model.predict_seat_total_vp(feat512, r, vp, is_exp, force_base);
+        return model.predict_seat_total_vp(feat512, r, vp, is_exp, force_base, use_v1_gates);
     };
 
     // opp_weight == 0 (纯 NN-Base) 时只需算 perspective_seat 单人，节省 75% 算力
@@ -409,10 +410,16 @@ FastState finish_turn_rollout(
         FastState best_s{};
         FastMove best_m{};
         bool found = false;
+        // AOIW-v2 下回合内子决策收尾（挖铲/选书/选学科等）使用 0.018ms 512d V1 ResTower 极速完成，
+        // 把 2.3ms 全图 Hex-GNN 算力 100% 留给完整宏回合终点与跨轮次 Gumbel 搜索树，消除每步数百次子决策 GNN 爆炸！
+        AgentConfig sub_cfg = cfg;
+        if (!cfg.is_legacy_nn_base && model.has_hex_gnn()) {
+            sub_cfg.fast_512_only = true;
+        }
         for (int ei = 0; ei < n_eval; ++ei) {
             const FastMove& m = non_free[eval_indices[ei]];
             FastState nxt = apply_move(s, seat, m);
-            float v = evaluate_state_relative(nxt, seat, model, cfg);
+            float v = evaluate_state_relative(nxt, seat, model, sub_cfg);
             if (!cfg.is_legacy_nn_base && m.kind == MV_DECIDE && m.dec_kind == DEC_CHRONO && !(m.flags & MVF_SKIP) && model.has_place) {
                 alignas(32) float f80[80];
                 encode_place_exp_80(s, seat, m, f80);
@@ -970,13 +977,13 @@ RootGumbelResult run_gumbel_root_search(
             : model.predict_action_prior_logit(cands[i].feat_96);
     }
 
-    // 当使用 AOIW-v2 Hex-GNN 且根候选 M > 24 时，先用 O(1) 空间先验 + 极速 td50/td52 基线粗筛 Top-24（保送最佳 Pass），锁死大回合长尾延迟
+    // 当使用 AOIW-v2 Hex-GNN 且根候选 M > 24 时，先用 O(1) 空间先验 + 0.018ms 扩展感知 512d V1 ResTower 粗筛 Top-24（保送最佳 Pass）
     constexpr int MAX_HEX_ROOT_EVAL = 24;
     std::vector<uint8_t> do_full_eval(M, 1);
     if (use_hex && M > MAX_HEX_ROOT_EVAL) {
         std::fill(do_full_eval.begin(), do_full_eval.end(), 0);
         AgentConfig fast_base_cfg = cfg;
-        fast_base_cfg.is_legacy_nn_base = true;
+        fast_base_cfg.fast_512_only = true;
         fast_base_cfg.mode = SEARCH_ONE_TURN;
         std::vector<float> pre_sc(M, -1e30f);
         int best_pass_pre = -1;
