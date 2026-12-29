@@ -352,7 +352,7 @@ function finishTurnExp(
         if (nonFree.length > 10) {
             const ranked: { m: Move; sc: number }[] = [];
             const p0 = s.players[seat];
-            const pendSpades = s.pending[0]?.kind === "spades" ? s.pending[0].count : 0;
+            const pendSpades = s.pending[0]?.kind === "spades" ? s.pending[0].spades : 0;
             for (const m of nonFree) {
                 if (m.t === "decide" && m.choice.kind === "spades" && !("skip" in m.choice)) {
                     const ch = m.choice;
