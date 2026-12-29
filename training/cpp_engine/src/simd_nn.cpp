@@ -1,5 +1,6 @@
 // C++20 L2 缓存常驻 SIMD (AVX2+FMA / 跨平台 4 路展开) 轻量神经网络加载与推理层
 #include "../include/aoi_search.hpp"
+#include "../include/aoi_hex_gnn.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -325,7 +326,7 @@ bool NeuralModel::load_from_file(const char* path, std::string* out_err) {
     uint32_t ver = 0, hlen = 0;
     std::memcpy(&ver, raw.data() + 4, 4);
     std::memcpy(&hlen, raw.data() + 8, 4);
-    if (ver != 1 || 12 + hlen > fsize) {
+    if ((ver != 1 && ver != 2) || 12 + hlen > fsize) {
         if (out_err) *out_err = "Unsupported AOIW version or corrupt header length";
         return false;
     }
@@ -371,7 +372,58 @@ bool NeuralModel::load_from_file(const char* path, std::string* out_err) {
 
     has_draft = load_std_mlp(mp, "draft", draft_net);
     has_place = load_std_mlp(mp, "place", place_net);
+
+    // 可选加载 AOIW-v2 Hex-GNN + 4 人 Cross-Attention 权重
+    hex_gnn.reset();
+    if (mp.find("hex.stem.fc.weight") != mp.end()) {
+        auto hg = std::make_shared<HexGnnModel>();
+        hg->res_gate_base = res_gate_base;
+        hg->res_scale_exp = res_scale_exp;
+        bool ok = load_linear(mp, "hex.stem.fc", hg->hex_stem_fc)
+            && load_ln(mp, "hex.stem.ln", hg->hex_stem_ln);
+        for (int l = 0; l < HEX_GNN_LAYERS && ok; ++l) {
+            std::string p = "hex.b" + std::to_string(l);
+            ok = ok
+                && load_linear(mp, p + ".msg_fc", hg->gnn_blocks[l].msg_fc)
+                && load_ln(mp, p + ".msg_ln", hg->gnn_blocks[l].msg_ln)
+                && load_linear(mp, p + ".ffn_fc1", hg->gnn_blocks[l].ffn_fc1)
+                && load_linear(mp, p + ".ffn_fc2", hg->gnn_blocks[l].ffn_fc2)
+                && load_ln(mp, p + ".ffn_ln", hg->gnn_blocks[l].ffn_ln);
+        }
+        ok = ok
+            && load_linear(mp, "tok.stem.fc", hg->tok_stem_fc)
+            && load_ln(mp, "tok.stem.ln", hg->tok_stem_ln);
+        for (int l = 0; l < HEX_ATTN_LAYERS && ok; ++l) {
+            std::string p = "tok.b" + std::to_string(l);
+            ok = ok
+                && load_ln(mp, p + ".ln1", hg->attn_blocks[l].ln1)
+                && load_linear(mp, p + ".qkv_fc", hg->attn_blocks[l].qkv_fc)
+                && load_linear(mp, p + ".out_fc", hg->attn_blocks[l].out_fc)
+                && load_ln(mp, p + ".ln2", hg->attn_blocks[l].ln2)
+                && load_linear(mp, p + ".ffn_fc1", hg->attn_blocks[l].ffn_fc1)
+                && load_linear(mp, p + ".ffn_fc2", hg->attn_blocks[l].ffn_fc2);
+        }
+        ok = ok
+            && load_ln(mp, "tok.final_ln", hg->tok_final_ln)
+            && load_linear(mp, "hval.fc0", hg->val_fc0)
+            && load_ln(mp, "hval.ln0", hg->val_ln0)
+            && load_linear(mp, "hval.head", hg->val_head);
+        if (!ok) {
+            if (out_err) *out_err = "Incomplete AOIW-v2 Hex-GNN tensors";
+            return false;
+        }
+        hg->has_spatial_prior = load_linear(mp, "spri.pproj", hg->sp_pproj_fc)
+            && load_linear(mp, "spri.fc0", hg->sp_fc0)
+            && load_ln(mp, "spri.ln0", hg->sp_ln0)
+            && load_linear(mp, "spri.head", hg->sp_head);
+        hg->loaded = true;
+        hex_gnn = std::move(hg);
+    }
     return true;
+}
+
+bool NeuralModel::has_hex_gnn() const noexcept {
+    return hex_gnn != nullptr && hex_gnn->loaded;
 }
 
 float NeuralModel::predict_seat_total_vp(

@@ -140,6 +140,32 @@ class CSelfPlayOutput(ctypes.Structure):
     ]
 
 
+class CHexDatasetOutput(ctypes.Structure):
+    """严格对齐 aoi_hex_gnn.hpp 中的 aoi::HexDatasetOutput。"""
+
+    _fields_ = [
+        ("max_boards", ctypes.c_int),
+        ("num_boards", ctypes.c_int),
+        ("hex_feat", ctypes.POINTER(ctypes.c_float)),
+        ("dyn_bits", ctypes.POINTER(ctypes.c_uint64)),
+        ("player_feat", ctypes.POINTER(ctypes.c_float)),
+        ("global_feat", ctypes.POINTER(ctypes.c_float)),
+        ("td_base_v", ctypes.POINTER(ctypes.c_float)),
+        ("td_base_h", ctypes.POINTER(ctypes.c_float)),
+        ("seat_meta", ctypes.POINTER(ctypes.c_float)),
+        ("seat_bd", ctypes.POINTER(ctypes.c_float)),
+        ("seat_ms", ctypes.POINTER(ctypes.c_float)),
+        ("max_pri", ctypes.c_int),
+        ("num_pri", ctypes.c_int),
+        ("pri_board_idx", ctypes.POINTER(ctypes.c_int32)),
+        ("pri_seat", ctypes.POINTER(ctypes.c_uint8)),
+        ("pri_feat96", ctypes.POINTER(ctypes.c_float)),
+        ("pri_target_hex", ctypes.POINTER(ctypes.c_int8)),
+        ("pri_probs", ctypes.POINTER(ctypes.c_float)),
+        ("pri_valid", ctypes.POINTER(ctypes.c_int32)),
+    ]
+
+
 _LIB_SINGLETON: Optional[ctypes.CDLL] = None
 
 
@@ -271,6 +297,43 @@ def get_aoi_lib(force_rebuild: bool = False) -> ctypes.CDLL:
     ]
     lib.aoi_run_selfplay.restype = ctypes.c_int
 
+    lib.aoi_hex_dataset_output_size.restype = ctypes.c_int
+    lib.aoi_model_has_hex_gnn.argtypes = [ctypes.c_void_p]
+    lib.aoi_model_has_hex_gnn.restype = ctypes.c_int
+    lib.aoi_get_static_hex_topo.argtypes = [
+        ctypes.POINTER(ctypes.c_uint64),
+        ctypes.POINTER(ctypes.c_uint64),
+    ]
+    lib.aoi_get_static_hex_topo.restype = None
+    lib.aoi_hex_gnn_eval_encoded.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_uint64),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_float),
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_float),
+    ]
+    lib.aoi_hex_gnn_eval_encoded.restype = ctypes.c_int
+    lib.aoi_run_hex_dataset_games.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_float,
+        ctypes.c_float,
+        ctypes.c_int,
+        ctypes.POINTER(CHexDatasetOutput),
+    ]
+    lib.aoi_run_hex_dataset_games.restype = ctypes.c_int
+
     lib.aoi_init()
     c_rec_size = lib.aoi_seat_record_size()
     if c_rec_size != ctypes.sizeof(CSeatRecord) or c_rec_size != SEAT_RECORD_DTYPE.itemsize:
@@ -282,6 +345,11 @@ def get_aoi_lib(force_rebuild: bool = False) -> ctypes.CDLL:
     if c_sp_size != ctypes.sizeof(CSelfPlayOutput):
         raise RuntimeError(
             f"SelfPlayOutput ABI size mismatch: cpp={c_sp_size}, ctypes={ctypes.sizeof(CSelfPlayOutput)}"
+        )
+    c_hx_size = lib.aoi_hex_dataset_output_size()
+    if c_hx_size != ctypes.sizeof(CHexDatasetOutput):
+        raise RuntimeError(
+            f"HexDatasetOutput ABI size mismatch: cpp={c_hx_size}, ctypes={ctypes.sizeof(CHexDatasetOutput)}"
         )
 
     _LIB_SINGLETON = lib
@@ -504,3 +572,152 @@ def run_selfplay_cpp(
         "place_target": place_target[:npl].copy(),
     }
     return batch, records
+
+
+def get_static_hex_topo_cpp() -> Tuple[np.ndarray, np.ndarray]:
+    """返回 C++ 预计算的 81 格静态邻接 Bit81: (land_bits[81, 2], bridge_pot_bits[81, 2]) uint64。"""
+    lib = get_aoi_lib()
+    land = np.zeros((81, 2), dtype=np.uint64)
+    bpot = np.zeros((81, 2), dtype=np.uint64)
+    lib.aoi_get_static_hex_topo(
+        land.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+        bpot.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+    )
+    return land, bpot
+
+
+def eval_hex_gnn_encoded_cpp(
+    model: CppNeuralModel,
+    hex_feat: np.ndarray,
+    dyn_bits: np.ndarray,
+    player_feat: np.ndarray,
+    global_feat: np.ndarray,
+    td_base_v: np.ndarray,
+    td_base_h: np.ndarray,
+    is_expansion: bool,
+    prior_seat: int = 0,
+    feat96: Optional[np.ndarray] = None,
+    target_hex: int = -1,
+) -> Tuple[np.ndarray, float]:
+    """在 C++20 SIMD 引擎上直接前向评测单个已编码盘面的 AOIW-v2 Hex-GNN（用于 Python-C++ 数值等价单测）。"""
+    lib = model._lib
+    hf = np.ascontiguousarray(hex_feat, dtype=np.float32)
+    db = np.ascontiguousarray(dyn_bits, dtype=np.uint64)
+    pf = np.ascontiguousarray(player_feat, dtype=np.float32)
+    gf = np.ascontiguousarray(global_feat, dtype=np.float32)
+    tv = np.ascontiguousarray(td_base_v, dtype=np.float32)
+    th = np.ascontiguousarray(td_base_h, dtype=np.float32)
+    out_sc = np.zeros((4,), dtype=np.float32)
+    out_pri = ctypes.c_float(0.0)
+    f96_arr = np.ascontiguousarray(feat96, dtype=np.float32) if feat96 is not None else None
+    f96_ptr = f96_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_float)) if f96_arr is not None else None
+    ok = lib.aoi_hex_gnn_eval_encoded(
+        model.ptr,
+        hf.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        db.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64)),
+        pf.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        gf.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        tv.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        th.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        1 if is_expansion else 0,
+        out_sc.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),
+        int(prior_seat),
+        f96_ptr,
+        int(target_hex),
+        ctypes.byref(out_pri),
+    )
+    if not ok:
+        raise RuntimeError("Model does not have AOIW-v2 Hex-GNN loaded")
+    return out_sc, float(out_pri.value)
+
+
+def run_hex_dataset_cpp(
+    teacher_model_path: str,
+    base_model_path: str,
+    num_games: int,
+    teacher_mode: str = "gumbel128",
+    seed_offset: int = 0,
+    expansion_ratio: float = 0.55,
+    mixed_table_ratio: float = 0.30,
+    num_threads: int = 0,
+) -> Dict[str, np.ndarray]:
+    """多线程 C++20 导出全图 81 格动态图 + 4 人状态 + TD/Q_root + 空间先验离线训练批次。"""
+    lib = get_aoi_lib()
+    if num_threads <= 0:
+        num_threads = max(1, os.cpu_count() or 4)
+
+    max_boards = max(256, int(num_games) * 70)
+    max_pri = max(256, int(num_games) * 65)
+
+    hex_feat = np.zeros((max_boards, 81, 40), dtype=np.float32)
+    dyn_bits = np.zeros((max_boards, 2, 81, 2), dtype=np.uint64)
+    player_feat = np.zeros((max_boards, 4, 144), dtype=np.float32)
+    global_feat = np.zeros((max_boards, 64), dtype=np.float32)
+    td_base_v = np.zeros((max_boards, 4), dtype=np.float32)
+    td_base_h = np.zeros((max_boards, 4, 224), dtype=np.float32)
+    seat_meta = np.zeros((max_boards, 4, 6), dtype=np.float32)
+    seat_bd = np.zeros((max_boards, 4, 5), dtype=np.float32)
+    seat_ms = np.zeros((max_boards, 4, 10), dtype=np.float32)
+
+    pri_board_idx = np.zeros((max_pri,), dtype=np.int32)
+    pri_seat = np.zeros((max_pri,), dtype=np.uint8)
+    pri_feat96 = np.zeros((max_pri, 8, 96), dtype=np.float32)
+    pri_target_hex = np.zeros((max_pri, 8), dtype=np.int8)
+    pri_probs = np.zeros((max_pri, 8), dtype=np.float32)
+    pri_valid = np.zeros((max_pri,), dtype=np.int32)
+
+    out_buf = CHexDatasetOutput()
+    out_buf.max_boards = max_boards
+    out_buf.num_boards = 0
+    out_buf.hex_feat = hex_feat.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.dyn_bits = dyn_bits.ctypes.data_as(ctypes.POINTER(ctypes.c_uint64))
+    out_buf.player_feat = player_feat.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.global_feat = global_feat.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.td_base_v = td_base_v.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.td_base_h = td_base_h.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.seat_meta = seat_meta.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.seat_bd = seat_bd.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.seat_ms = seat_ms.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+
+    out_buf.max_pri = max_pri
+    out_buf.num_pri = 0
+    out_buf.pri_board_idx = pri_board_idx.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))
+    out_buf.pri_seat = pri_seat.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
+    out_buf.pri_feat96 = pri_feat96.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.pri_target_hex = pri_target_hex.ctypes.data_as(ctypes.POINTER(ctypes.c_int8))
+    out_buf.pri_probs = pri_probs.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
+    out_buf.pri_valid = pri_valid.ctypes.data_as(ctypes.POINTER(ctypes.c_int32))
+
+    mode_int = parse_search_mode(teacher_mode)
+    with CppNeuralModel(teacher_model_path, lib) as tm, CppNeuralModel(base_model_path, lib) as bm:
+        lib.aoi_run_hex_dataset_games(
+            tm.ptr,
+            bm.ptr,
+            mode_int,
+            int(num_games),
+            int(seed_offset),
+            float(expansion_ratio),
+            float(mixed_table_ratio),
+            int(num_threads),
+            ctypes.byref(out_buf),
+        )
+
+    nb = int(out_buf.num_boards)
+    np_cnt = int(out_buf.num_pri)
+    return {
+        "hex_feat": hex_feat[:nb].copy(),
+        "dyn_bits": dyn_bits[:nb].copy(),
+        "player_feat": player_feat[:nb].copy(),
+        "global_feat": global_feat[:nb].copy(),
+        "td_base_v": td_base_v[:nb].copy(),
+        "td_base_h": td_base_h[:nb].copy(),
+        "seat_meta": seat_meta[:nb].copy(),
+        "seat_bd": seat_bd[:nb].copy(),
+        "seat_ms": seat_ms[:nb].copy(),
+        "pri_board_idx": pri_board_idx[:np_cnt].copy(),
+        "pri_seat": pri_seat[:np_cnt].copy(),
+        "pri_feat96": pri_feat96[:np_cnt].copy(),
+        "pri_target_hex": pri_target_hex[:np_cnt].copy(),
+        "pri_probs": pri_probs[:np_cnt].copy(),
+        "pri_valid": pri_valid[:np_cnt].copy(),
+    }

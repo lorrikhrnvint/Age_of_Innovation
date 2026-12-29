@@ -55,7 +55,9 @@ SRCS=(
     "$SCRIPT_DIR/src/engine_setup.cpp"
     "$SCRIPT_DIR/src/engine_play.cpp"
     "$SCRIPT_DIR/src/encode_features.cpp"
+    "$SCRIPT_DIR/src/encode_hex_graph.cpp"
     "$SCRIPT_DIR/src/simd_nn.cpp"
+    "$SCRIPT_DIR/src/hex_gnn_nn.cpp"
     "$SCRIPT_DIR/src/gumbel_mcts.cpp"
     "$SCRIPT_DIR/src/worker_main.cpp"
 )

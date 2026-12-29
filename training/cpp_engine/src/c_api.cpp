@@ -1,6 +1,7 @@
 // C-ABI 导出接口（供 Python ctypes 零拷贝调用，包含差分校验、神经网络加载、跨轮次 Gumbel 搜索、评测台与多线程自对弈）
 #include "../include/aoi_engine.hpp"
 #include "../include/aoi_search.hpp"
+#include "../include/aoi_hex_gnn.hpp"
 #include <cstring>
 #include <memory>
 #include <string>
@@ -305,6 +306,121 @@ int aoi_run_selfplay(
         num_threads,
         *out_buf,
         opt_records
+    );
+}
+
+// ---------------- AOIW-v2 Hex-GNN C-ABI 导出接口 ----------------
+
+int aoi_hex_dataset_output_size() {
+    return static_cast<int>(sizeof(aoi::HexDatasetOutput));
+}
+
+int aoi_model_has_hex_gnn(const aoi::NeuralModel* m) {
+    return (m && m->has_hex_gnn()) ? 1 : 0;
+}
+
+void aoi_get_static_hex_topo(uint64_t* out_land_81x2, uint64_t* out_bridge_pot_81x2) {
+    aoi::init_tables();
+    for (int h = 0; h < aoi::NUM_LAND; ++h) {
+        out_land_81x2[h * 2 + 0] = aoi::G_TOPO.adj_land[h].lo;
+        out_land_81x2[h * 2 + 1] = aoi::G_TOPO.adj_land[h].hi;
+        out_bridge_pot_81x2[h * 2 + 0] = aoi::G_TOPO.bridge_river_adj[h].lo;
+        out_bridge_pot_81x2[h * 2 + 1] = aoi::G_TOPO.bridge_river_adj[h].hi;
+    }
+}
+
+int aoi_encode_hex_graph(
+    const aoi::FastState* state,
+    const aoi::NeuralModel* base_model,
+    float* out_hex_81x40,
+    uint64_t* out_dyn_2x81x2,
+    float* out_player_4x144,
+    float* out_global_64,
+    float* out_td_v_4,
+    float* out_td_h_4x224,
+    int* out_round,
+    int* out_is_exp
+) {
+    aoi::HexGraphEncoded enc{};
+    if (!aoi::encode_hex_graph_state(*state, *base_model, enc)) return 0;
+    std::memcpy(out_hex_81x40, enc.hex_feat, sizeof(enc.hex_feat));
+    for (int ch = 0; ch < 2; ++ch) {
+        for (int h = 0; h < aoi::NUM_LAND; ++h) {
+            out_dyn_2x81x2[(ch * aoi::NUM_LAND + h) * 2 + 0] = enc.dyn_adj[ch][h].lo;
+            out_dyn_2x81x2[(ch * aoi::NUM_LAND + h) * 2 + 1] = enc.dyn_adj[ch][h].hi;
+        }
+    }
+    std::memcpy(out_player_4x144, enc.player_feat, sizeof(enc.player_feat));
+    std::memcpy(out_global_64, enc.global_feat, sizeof(enc.global_feat));
+    std::memcpy(out_td_v_4, enc.td_base_v, sizeof(enc.td_base_v));
+    std::memcpy(out_td_h_4x224, enc.td_base_h, sizeof(enc.td_base_h));
+    if (out_round) *out_round = enc.round;
+    if (out_is_exp) *out_is_exp = enc.is_expansion ? 1 : 0;
+    return 1;
+}
+
+int aoi_hex_gnn_eval_encoded(
+    const aoi::NeuralModel* model,
+    const float* hex_81x40,
+    const uint64_t* dyn_2x81x2,
+    const float* player_4x144,
+    const float* global_64,
+    const float* td_v_4,
+    const float* td_h_4x224,
+    int is_exp,
+    float* out_scores_4,
+    int prior_seat,
+    const float* opt_feat96,
+    int opt_target_hex,
+    float* opt_out_prior_logit
+) {
+    if (!model || !model->has_hex_gnn()) return 0;
+    aoi::HexGraphEncoded enc{};
+    std::memcpy(enc.hex_feat, hex_81x40, sizeof(enc.hex_feat));
+    for (int ch = 0; ch < 2; ++ch) {
+        for (int h = 0; h < aoi::NUM_LAND; ++h) {
+            enc.dyn_adj[ch][h].lo = dyn_2x81x2[(ch * aoi::NUM_LAND + h) * 2 + 0];
+            enc.dyn_adj[ch][h].hi = dyn_2x81x2[(ch * aoi::NUM_LAND + h) * 2 + 1];
+        }
+    }
+    std::memcpy(enc.player_feat, player_4x144, sizeof(enc.player_feat));
+    std::memcpy(enc.global_feat, global_64, sizeof(enc.global_feat));
+    std::memcpy(enc.td_base_v, td_v_4, sizeof(enc.td_base_v));
+    std::memcpy(enc.td_base_h, td_h_4x224, sizeof(enc.td_base_h));
+    enc.is_expansion = (is_exp != 0);
+    enc.valid = true;
+
+    aoi::HexBoardCache cache{};
+    model->hex_gnn->forward_board(enc, out_scores_4, opt_feat96 ? &cache : nullptr);
+    if (opt_feat96 && opt_out_prior_logit) {
+        *opt_out_prior_logit = model->hex_gnn->predict_spatial_prior(
+            cache, static_cast<uint8_t>(prior_seat), opt_feat96, opt_target_hex
+        );
+    }
+    return 1;
+}
+
+int aoi_run_hex_dataset_games(
+    const aoi::NeuralModel* teacher_m,
+    const aoi::NeuralModel* base_m,
+    int teacher_mode,
+    int num_games,
+    int seed_offset,
+    float expansion_ratio,
+    float mixed_table_ratio,
+    int num_threads,
+    aoi::HexDatasetOutput* out_buf
+) {
+    return aoi::run_hex_dataset_games(
+        *teacher_m,
+        *base_m,
+        static_cast<aoi::SearchMode>(teacher_mode),
+        num_games,
+        seed_offset,
+        expansion_ratio,
+        mixed_table_ratio,
+        num_threads,
+        *out_buf
     );
 }
 

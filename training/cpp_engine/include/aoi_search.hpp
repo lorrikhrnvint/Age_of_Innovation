@@ -50,6 +50,8 @@ struct TdSubNet {
     float forward(const float* x392, float* out_h112) const noexcept;
 };
 
+struct HexGnnModel;
+
 struct NeuralModel {
     int generation = 0;
     float res_gate_base = 0.0f;
@@ -77,6 +79,10 @@ struct NeuralModel {
     StandardizedMlp draft_net;
     bool has_place = false;
     StandardizedMlp place_net;
+
+    // AOIW-v2: 81 格全图感受野多关系 Hex-GNN + 4 人 Cross-Attention（向后兼容 AOIW-v1）
+    std::shared_ptr<HexGnnModel> hex_gnn;
+    bool has_hex_gnn() const noexcept;
 
     bool load_from_file(const char* path, std::string* out_err = nullptr);
 
