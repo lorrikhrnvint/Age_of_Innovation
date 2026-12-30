@@ -50,7 +50,9 @@ export function invariantErrors(state: GameState): string[] {
         const onScholarAnnex = Object.values(state.hexes)
             .flatMap((h) => structuresOn(h))
             .filter((s) => s.owner === p.seat && s.scholarAnnex === true).length;
-        check(p.scholars + p.scholarsInSupply + (p.lockedScholars ?? 0) + onBoard + onChrono + onSeer + onScholarAnnex === SCHOLARS_TOTAL, `${who} 的学者数不对`);
+        const scholarSum = p.scholars + p.scholarsInSupply + (p.lockedScholars ?? 0) + onBoard + onChrono + onSeer + onScholarAnnex;
+        check(scholarSum === SCHOLARS_TOTAL,
+            `${who} 的学者数不对（手上 ${p.scholars} + 供应区 ${p.scholarsInSupply} + 锁住 ${p.lockedScholars ?? 0} + 学科格 ${onBoard} + 时间旅行 ${onChrono} + 占卜 ${onSeer} + 附楼 ${onScholarAnnex} = ${scholarSum}，应该是 ${SCHOLARS_TOTAL}）`);
         // 桥：手上 + 地图上的木桥 = 3（白桥不占名额）
         const bridges = state.bridges.filter((b) => b.owner === p.seat && b.neutral !== true).length;
         check(p.bridges + bridges === BRIDGES_TOTAL, `${who} 的桥数不对`);

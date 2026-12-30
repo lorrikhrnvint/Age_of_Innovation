@@ -3,7 +3,7 @@ import { ALL_CITY_TILE_IDS, CITY_TILES } from "./content/cityTiles.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { modified } from "./extension.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
 import { bridgesFor } from "./beans.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
@@ -117,16 +117,23 @@ export function findCityCandidate(
     return groups.find((group) => isCityGroup(hexes, group, minPower, bridges, bridgePower, minBuildings, ext)) ?? null;
 }
 
-/** 组成城市要多少能量值：平常 7，宫殿板块 8 只要 6（M3-2） */
+/** 组成城市要多少能量值：平常 7，宫殿板块 8 只要 6（M3-2）。女帝两块宫殿板块时取要求最低的那一块 */
 function cityMinPower(state: GameState, p: PlayerState): number {
-    const palace = activePalace(p);
-    return (palace === null ? undefined : palaceTileDef(palace, state.options).cityPower) ?? CITY_MIN_POWER;
+    let min = CITY_MIN_POWER;
+    for (const tile of palaceTilesOf(p)) {
+        const power = palaceTileDef(tile, state.options).cityPower;
+        if (power !== undefined && power < min) min = power;
+    }
+    return min;
 }
 
-/** 组成城市要多少座建筑：平常 4，宫殿板块 8 的 DIY 版只要 3；登记的派系（M7-1）可以改 */
+/** 组成城市要多少座建筑：平常 4，宫殿板块 8 的 DIY 版只要 3；登记的派系（M7-1）可以改。女帝两块宫殿板块时取要求最低的那一块 */
 function cityMinBuildings(state: GameState, p: PlayerState): number {
-    const palace = activePalace(p);
-    const base = (palace === null ? undefined : palaceTileDef(palace, state.options).cityBuildings) ?? CITY_MIN_BUILDINGS;
+    let base = CITY_MIN_BUILDINGS;
+    for (const tile of palaceTilesOf(p)) {
+        const buildings = palaceTileDef(tile, state.options).cityBuildings;
+        if (buildings !== undefined && buildings < base) base = buildings;
+    }
     return modified("cityMinBuildings", p, base, { state, player: p });
 }
 
@@ -151,8 +158,9 @@ export function riverGroup(
  */
 export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
     const p = state.players[seat];
-    const palace = activePalace(p);
-    if (palace === null || palaceTileDef(palace, state.options).riverCity !== true || state.phase !== "actions") return [];
+    // 宫殿板块 14：两块宫殿板块（女帝）有一块能隔河组城就行
+    const river = palaceTilesOf(p).some((tile) => palaceTileDef(tile, state.options).riverCity === true);
+    if (!river || state.phase !== "actions") return [];
     const geo = geometryOf(state);
     const bridges = bridgesFor(state, seat, geo);
     const used = state.cities.map((c) => c.river);

@@ -6,7 +6,7 @@
 import { BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, POWER_ACTION_COST, UPGRADE_FROM } from "./constants.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
 import { CONVERSIONS } from "./convert.js";
 import { buildSpadeDiscount } from "./build.js";
 import { bridgeOptions } from "./bridge.js";
@@ -384,23 +384,25 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     for (const i of p.innovations) {
         if (innovationDef(i, state.options).special !== undefined) moves.push({ t: "specialAction", source: `innovation:${i}` });
     }
-    // 宫殿板块的特殊行动；3、4 对自己的每座建筑各列一条（4 还可以不填 hex，放弃升级）
-    const palace = activePalace(p);
-    const special = palace === null ? undefined : palaceTileDef(palace, state.options).special;
-    if (palace !== null && palaceModule(palace)?.special !== undefined) {
-        moves.push({ t: "specialAction", source: `palace:${palace}` });
-    } else if (special !== undefined) {
-        const source = `palace:${palace}`;
-        if (special.orSailing !== undefined) {
-            // 二选一（宫殿板块 2 的 DIY 版）：两种选法各一条
-            moves.push({ t: "specialAction", source, pick: "spades" }, { t: "specialAction", source, pick: "sailing" });
-        } else if (special.building !== "downgradeSchool") moves.push({ t: "specialAction", source });
-        if (special.building !== undefined) {
-            for (const hex of landHexes(state)) {
-                if (state.hexes[hex].structure?.owner !== seat) continue;
-                // 宫殿板块 3、4 要升 / 降这一格的建筑，拆过的格子做不了，不列
-                if (isStacked(state.hexes[hex])) continue;
-                moves.push({ t: "specialAction", source, hex });
+    // 宫殿板块的特殊行动；3、4 对自己的每座建筑各列一条（4 还可以不填 hex，放弃升级）。
+    // 女帝两块宫殿板块各自列自己的特殊行动
+    for (const palace of palaceTilesOf(p)) {
+        const special = palaceTileDef(palace, state.options).special;
+        if (palaceModule(palace)?.special !== undefined) {
+            moves.push({ t: "specialAction", source: `palace:${palace}` });
+        } else if (special !== undefined) {
+            const source = `palace:${palace}`;
+            if (special.orSailing !== undefined) {
+                // 二选一（宫殿板块 2 的 DIY 版）：两种选法各一条
+                moves.push({ t: "specialAction", source, pick: "spades" }, { t: "specialAction", source, pick: "sailing" });
+            } else if (special.building !== "downgradeSchool") moves.push({ t: "specialAction", source });
+            if (special.building !== undefined) {
+                for (const hex of landHexes(state)) {
+                    if (state.hexes[hex].structure?.owner !== seat) continue;
+                    // 宫殿板块 3、4 要升 / 降这一格的建筑，拆过的格子做不了，不列
+                    if (isStacked(state.hexes[hex])) continue;
+                    moves.push({ t: "specialAction", source, hex });
+                }
             }
         }
     }

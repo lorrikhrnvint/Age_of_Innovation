@@ -4,7 +4,7 @@
 // 自己在那格建工坊→学者回手上；别人在那格建工坊→学者回自己的供应区。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionActions, factionDef, factionModule, isInReach, terrainDistance, validateMove,
+    applyMove, clearFactions, factionActions, factionDef, factionModule, invariantErrors, isInReach, terrainDistance, validateMove,
     type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
@@ -187,6 +187,24 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const after = handStep(filled, id, seat, other, [{ type: "built", seat: other, hex, structure: "tower" }]);
         expect(after.hexes[hex].seer).toBeUndefined();
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
+    });
+
+    it("真的走一遍塔楼（决策 neutralBuilding 放中立建筑）：学者回供应区，格子上的记号不会被抹掉", () => {
+        const { state, seat } = game();
+        const mine = turnOf(withPlayer(state, seat, { power: [5, 7, 6] }), seat);
+        const { hex } = target(mine, seat);
+        const placed = applyMove(mine, seat, PLACE(hex)).state;
+        // 能力板块"塔楼"：自己排一个"放中立建筑"的决策，就在学者那一格放
+        const withDecision: GameState = {
+            ...withPlayer(placed, seat, { tools: 20, coins: 20 }),
+            pending: [{ id: "tower-test", seat, kind: "neutralBuilding", structure: "tower" }],
+        };
+        const before = withDecision.players[seat];
+        const after = applyMove(withDecision, seat, { t: "decide", id: "tower-test", choice: { kind: "neutralBuilding", hex } }).state;
+        expect(after.hexes[hex].structure).toMatchObject({ type: "tower", neutral: true });
+        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
+        expect(invariantErrors(after)).toEqual([]);
     });
 
     it("这格被放了时间旅行板块：学者回我的供应区", () => {

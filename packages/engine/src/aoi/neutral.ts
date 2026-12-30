@@ -88,7 +88,10 @@ export function applyNeutralBuilding(state: GameState, seat: Seat, hex: HexId, f
             ...state,
             hexes: {
                 ...state.hexes,
+                // 只换地形和建筑，格子上原来别的记号（占卜师的学者 seer、时间旅行、贸易标记、改造家 second……）留着：
+                // 占卜师要靠格子上的 seer 把学者收回供应区，整格重写会把它悄悄抹掉
                 [hex]: {
+                    ...h,
                     terrain: p.homeTerrain,
                     structure: { owner: seat, type: d.structure, neutral: true, annex: false, city: null },
                 },

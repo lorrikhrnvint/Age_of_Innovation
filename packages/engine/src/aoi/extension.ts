@@ -109,6 +109,11 @@ export interface FactionModule {
     /** 开局摆放结束时（已经进了第 1 轮的收入阶段，收入还没发）：排自己的开局决策、写自己的初始数据、改公共区 */
     setupDone?(state: GameState, seat: Seat): GameState;
     /**
+     * 轮抽开局时，宫殿板块这一类多摆 1 块（女帝：轮抽池里额外放 1 个宫殿，
+     * 所有人抽完以后从剩下的宫殿板块里再拿 1 块）。固定组合开局不摆，不生效
+     */
+    palaceDraftExtra?: boolean;
+    /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */

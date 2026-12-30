@@ -83,6 +83,14 @@ const FACTION_NOTCHED = (() => {
     const left = x + w * CUSTOM_BOARD.nameWidth, top = y + h * CUSTOM_BOARD.topStrip;
     return `${x},${y} ${left},${y} ${left},${top} ${x + w},${top} ${x + w},${y + h} ${x},${y + h}`;
 })();
+/**
+ * 女帝（DIY）的第二块宫殿板块：压在派系板（角色板）左下角，盖住角色板那一块。
+ * 图是 400 × 195，按派系板宽度的 45% 摆，底边贴着派系板的下边
+ */
+const SECOND_PALACE = (() => {
+    const w = FACTION_AREA.w * 0.45, h = w / (400 / 195);
+    return { x: FACTION_AREA.x, y: FACTION_AREA.y + FACTION_AREA.h - h, w, h };
+})();
 
 interface Props {
     p: PlayerState;
@@ -165,6 +173,18 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         && <UsedXSvg kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />}
                     <SpecialHotSvg p={p} kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />
                 </g>
+
+                {/* 女帝（DIY）：第二块宫殿板块压在角色板左下角；宫殿建好以后它的八边形也能点（和宫殿板块上的一样，各盖各的叉） */}
+                {p.secondPalaceTile != null && (
+                    <g>
+                        <title>{`女帝的第二块宫殿板块：${palaceTitle(p.secondPalaceTile, options)}`}</title>
+                        <image href={assetUrl(palaceArt(options, p.secondPalaceTile), p.secondPalaceTile)} {...xywh(SECOND_PALACE)} preserveAspectRatio="xMidYMid meet" />
+                        {specialUsed(p, palaceArt(options, p.secondPalaceTile), p.secondPalaceTile)
+                            && <UsedXSvg kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />}
+                        <SpecialHotSvg p={p} kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />
+                        <PalaceActionHotSvg p={p} kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />
+                    </g>
+                )}
 
                 {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上；超过上限的（如航铲宫殿满级）放在宫殿板块上 */}
                 {(() => {

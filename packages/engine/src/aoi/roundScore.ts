@@ -5,7 +5,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES, hasExtraRoundScore, hasNearbyScore } from "./content/competencies.js";
 import { nearbyPlayerCount } from "./rebuildExtra.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
 import { activePalaceModule } from "./palaceExtension.js";
 import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./content/roundScores.js";
 import { LAST_ROUND } from "./constants.js";
@@ -156,9 +156,12 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             players = addVp(players, e.seat, fromBonus);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromBonus }, reason: "bonusTileAction" });
         }
-        const palace = activePalace(players[e.seat]);
-        const palaceAction = palace === null ? undefined : palaceTileDef(palace, state.options).action;
-        const fromPalace = palaceAction === undefined ? 0 : (done[palaceAction.action] ?? 0) * palaceAction.vp;
+        // 宫殿板块"某种行动得几分"：女帝两块宫殿板块的加起来
+        let fromPalace = 0;
+        for (const tile of palaceTilesOf(players[e.seat])) {
+            const palaceAction = palaceTileDef(tile, state.options).action;
+            fromPalace += palaceAction === undefined ? 0 : (done[palaceAction.action] ?? 0) * palaceAction.vp;
+        }
         if (fromPalace > 0) {
             players = addVp(players, e.seat, fromPalace);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalace }, reason: "palaceAction" });

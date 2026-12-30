@@ -7,17 +7,18 @@
 //  - 终局区域计分时，飞得到的建筑也算连在一起（final.ts）
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { flightFrom, isAdjacent } from "./map.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
 import { geometryOf, reachOrigins } from "./reach.js";
 import { payResources } from "./resources.js";
 import type { Decision, GameEvent, GameState, HexId, PlayerState, RuleError, Seat, SetupOptions } from "./types.js";
 
-/** 飞一次得什么：vp 分，再任选一门学科前进 levels 级；没有飞行能力（宫殿还没建好，或者不是 9 号宫殿板块）返回 null */
+/** 飞一次得什么：vp 分，再任选一门学科前进 levels 级；没有飞行能力（宫殿还没建好，或者两块宫殿板块都不是 9 号）返回 null */
 export function flightReward(p: PlayerState, options: Pick<SetupOptions, "diyTiles"> = {}): { vp: number; levels: number } | null {
-    const palace = activePalace(p);
-    if (palace === null) return null;
-    const flight = palaceTileDef(palace, options).flight;
-    return flight === undefined ? null : { vp: flight.vp, levels: flight.levels ?? 0 };
+    for (const tile of palaceTilesOf(p)) {
+        const flight = palaceTileDef(tile, options).flight;
+        if (flight !== undefined) return { vp: flight.vp, levels: flight.levels ?? 0 };
+    }
+    return null;
 }
 
 /** 有没有飞行能力（终局区域计分时，飞得到的建筑也算连着） */

@@ -24,6 +24,8 @@ export interface ModulePart {
     afterMove?: FactionModule["afterMove"];
     /** 开局摆放结束时（M7-4）：几块积木的按清单的顺序一块一块做 */
     setupDone?: FactionModule["setupDone"];
+    /** 轮抽开局时宫殿板块这一类多摆 1 块（女帝） */
+    palaceDraftExtra?: boolean;
     roundStart?: FactionModule["roundStart"];
     /** 专属决策：决策的 key → 怎么列选项、怎么回应 */
     decisions?: Record<string, PartDecision>;
@@ -45,7 +47,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra"> & {
     lines: string[];
     decisions: Record<string, string>;
 };
@@ -144,6 +146,7 @@ export function assemble(parts: ModulePart[]): Assembled {
                 return handler.apply(state, seat, args);
             },
         } : {}),
+        ...(parts.some((p) => p.palaceDraftExtra === true) ? { palaceDraftExtra: true } : {}),
         ...(statuses.length > 0 ? { status: (player: PlayerState) => mergeRows(statuses.flatMap((f) => f(player))) } : {}),
     };
 }

@@ -5,7 +5,8 @@ import { COMPETENCIES } from "./content/competencies.js";
 import { factionDef } from "./content/factions.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef, palaceTileIncome } from "./content/palaceTiles.js";
-import { activePalaceModule, palaceAfterIncomeHooks } from "./palaceExtension.js";
+import { palaceModule, palaceAfterIncomeHooks } from "./palaceExtension.js";
+import { palaceTilesOf } from "./palace.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
@@ -42,10 +43,11 @@ export function incomeOf(
         const built = BUILDINGS_TOTAL[type] - p.buildingsLeft[type];
         for (let i = 0; i < built; i++) total = addBundles(total, display.income[type][i]);
     }
-    // 轮抽开局时宫殿板块一开始就在手上，但宫殿建好了才有收入
-    if (p.palaceTile !== null && p.buildingsLeft.palace === 0) {
-        total = addBundles(total, palaceTileIncome(p.palaceTile, options));
-        const extra = activePalaceModule(p)?.extraIncome?.(p, options, bridges, hexes);
+    // 轮抽开局时宫殿板块一开始就在手上，但宫殿建好了才有收入。
+    // 女帝有两块宫殿板块（压在角色板上的那块一样算）
+    for (const tile of palaceTilesOf(p)) {
+        total = addBundles(total, palaceTileIncome(tile, options));
+        const extra = palaceModule(tile)?.extraIncome?.(p, options, bridges, hexes);
         if (extra !== undefined) total = addBundles(total, extra);
     }
     if (p.bonusTile !== null) total = addBundles(total, bonusTileDef(p.bonusTile, options).income);
@@ -87,10 +89,11 @@ export function bridgeEndTypes(hexes: GameState["hexes"], bridges: readonly Brid
     return STRUCTURE_ORDER.filter((t) => found.has(t));
 }
 
-/** 宫殿板块收入时一门学科前进几级（宫殿板块 11 的 DIY 版，宫殿建好以后才有）；没有是 0 */
+/** 宫殿板块收入时一门学科前进几级（宫殿板块 11 的 DIY 版，宫殿建好以后才有）；没有是 0。女帝两块宫殿板块的加起来 */
 export function palaceIncomeLevels(p: PlayerState, options: Pick<SetupOptions, "diyTiles"> = {}): number {
-    if (p.palaceTile === null || p.buildingsLeft.palace !== 0) return 0;
-    return palaceTileDef(p.palaceTile, options).incomeLevels ?? 0;
+    let total = 0;
+    for (const tile of palaceTilesOf(p)) total += palaceTileDef(tile, options).incomeLevels ?? 0;
+    return total;
 }
 
 /** 收入阶段：按本轮行动顺序结算收入。要选颜色的书、能力板块的"任选学科前进 1 级"也按行动顺序排进待决策队列 */

@@ -7,6 +7,7 @@
 import { DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX, SCIENCE_POWER } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
+import { palaceTilesOf } from "./palace.js";
 import { gainPower } from "./power.js";
 import { gainResources } from "./resources.js";
 import type { Applied } from "./turn.js";
@@ -56,9 +57,9 @@ export function advanceScience(
 
     let gained = 0; // 经过的能量格加起来
     for (let level = from + 1; level <= to; level++) gained += SCIENCE_POWER[level] ?? 0;
-    // 宫殿板块 18（过去与未来扩展）：宫殿建好以后，每前进 1 级得分
-    const palace = p.palaceTile !== null && p.buildingsLeft.palace === 0 ? palaceTileDef(p.palaceTile, state.options) : undefined;
-    const vp = (palace?.levelVp ?? 0) * (to - from);
+    // 宫殿板块 18（过去与未来扩展）：宫殿建好以后，每前进 1 级得分（女帝两块宫殿板块的加成加起来）
+    const levelVp = palaceTilesOf(p).reduce((sum, tile) => sum + (palaceTileDef(tile, state.options).levelVp ?? 0), 0);
+    const vp = levelVp * (to - from);
     let player: PlayerState = to > from
         ? {
             ...p,

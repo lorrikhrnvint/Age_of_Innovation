@@ -151,11 +151,13 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         // 全摆轮抽：所有能选的都摆出来，按编号排好，不用洗
         const all = options.setupMode.all === true;
         const lay = <T>(ids: readonly T[], count: number): T[] => (all ? [...ids] : take(ids).slice(0, count));
+        // 女帝（DIY）：这一局有"轮抽时宫殿板块多摆 1 块"的派系时，宫殿多摆 1 块（抽完剩下 2 块，让她再挑 1 块）
+        const extraPalace = factionPool.some((id) => factionModule(id)?.palaceDraftExtra === true) ? 1 : 0;
         draft = {
             planning: lay(PLANNING_IDS, DRAFT_PLANNING),
             faction: lay(factionPool, n + DRAFT_EXTRA.faction),
             bonusTile: lay(bonusPool, n + DRAFT_EXTRA.bonusTile),
-            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile),
+            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile + extraPalace),
             // 船扩：这局翻开的船厂技能板块（2~4 人 5 块、5 人 6 块；全摆轮抽时 10 块全摆）也摆出来一起抽
             shipSkill: [...shipSkillPool],
             picks: Array.from({ length: n }, (): DraftPicks => ({
