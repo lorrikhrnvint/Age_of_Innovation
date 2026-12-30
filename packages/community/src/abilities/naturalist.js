@@ -2,6 +2,7 @@
 // 能力文件：博物学家（DIY）。
 //  - 开局：1 门任意学科 +1 级、另 1 门任意学科 +1 级（记录里把"开局学科选择"设成 2 次，开局资源留空）
 //  - 开局设置时，从"本局没出现"的回合奖励板块里抽 1 块，放在角色板旁边，一起归博物学家。
+//    全摆轮抽（整副都摆出来过）没有"没出现"的板块，改由引擎随机挑 1 块。
 //    记在玩家身上的 ext.naturalist.tile 里
 //  - 每轮 pass 时：手上 2 片板块交换掉、再拿 2 片新的（连同上面积攒的金币）。
 //    引擎的 pass 自己换掉 1 片（把旧片放回场上、从场上拿 1 片），这里补另一片：
@@ -103,6 +104,20 @@ export default function ability(kit) {
     const setExtra = (state, seat, tile) => setRaw(state, seat, { tile });
 
     /**
+     * 这一局会用到哪些回合奖励板块（开了哪个扩展就从哪几个扩展的池子里算）
+     * @param {GameState} state
+     * @returns {BonusTileId[]}
+     */
+    const tilePool = (state) => {
+        /** @type {BonusTileId[]} */
+        const pool = [...kit.engine.BONUS_TILE_IDS];
+        if (kit.engine.expansionOf(state)) pool.push(...kit.engine.EXPANSION_BONUS_TILE_IDS);
+        if (kit.engine.shipsOf(state)) pool.push(...kit.engine.SHIP_BONUS_TILE_IDS);
+        if (kit.engine.rebuildEnabled(state.options)) pool.push(...kit.engine.REBUILD_BONUS_TILE_IDS);
+        return pool;
+    };
+
+    /**
      * 这一局还没出现过的回合奖励板块：版图上摆着的、轮抽池里摆出来过的（哪怕没人拿走）、
      * 别人已经拿到手上的都不算。固定组合里没被选上的那些本来就不在本局里，可以拿来用。
      * 开了哪个扩展就只从那几个扩展的池子里算
@@ -110,11 +125,7 @@ export default function ability(kit) {
      * @returns {BonusTileId[]}
      */
     const unusedTiles = (state) => {
-        /** @type {BonusTileId[]} */
-        const pool = [...kit.engine.BONUS_TILE_IDS];
-        if (kit.engine.expansionOf(state)) pool.push(...kit.engine.EXPANSION_BONUS_TILE_IDS);
-        if (kit.engine.shipsOf(state)) pool.push(...kit.engine.SHIP_BONUS_TILE_IDS);
-        if (kit.engine.rebuildEnabled(state.options)) pool.push(...kit.engine.REBUILD_BONUS_TILE_IDS);
+        const pool = tilePool(state);
         /** @type {Set<string>} */
         const used = new Set();
         for (const t of state.board.bonusTiles) used.add(t.id);
@@ -145,17 +156,21 @@ export default function ability(kit) {
                 lines: [
                     "开局：1 门任意学科前进 1 级、另 1 门任意学科前进 1 级（在角色记录里把“开局学科选择”设成 2 次，开局资源不用填）。",
                     "开局设置时，从本局没出现的回合奖励板块里抽 1 块放在角色板旁边，和角色一起归你（玩家卡片上会看到是哪一块）。",
+                    "全摆轮抽（整副板块都摆出来过）没有“本局没出现”的板块可抽：由引擎随机挑 1 块放在角色板旁边（可能和场上某一块重复）。",
                     "每轮 pass 时：交换掉手上 2 块回合奖励板块，再拿 2 块新的（连同上面积攒的金币）。两块的 pass 奖励都结算。",
                     "两块旧板是一起放回场上的：刚放回场上的那两块不会再出现在这次挑选里（对应你说的“先挑 2 片新的，再放回原来的 2 片”）。",
                     "第 1 轮 pass 也一样：开局那块 + 这一轮正常换来的那块，pass 以后手上就是 2 块。第 6 轮 pass 不换，只结算。",
                     "每轮结算科学奖励时，回合计分板块指定的那门学科视为少 2 级（等级不会算成负的）。",
                 ],
-                // 开局：从本局没出现的板块里抽 1 块放角色板旁边
+                // 开局：从本局没出现的板块里抽 1 块放角色板旁边；
+                // 全摆轮抽时整副都摆出来过了，没有"没出现"的板块可抽，改由引擎随机挑 1 块
                 setupDone(state, seat) {
                     const free = unusedTiles(state);
-                    const pick = free[0];
-                    if (pick === undefined) return state;
-                    return setExtra(state, seat, pick);
+                    if (free.length > 0) return setExtra(state, seat, free[0]);
+                    const pool = tilePool(state);
+                    if (pool.length === 0) return state;
+                    const [index, rng] = kit.engine.randomInt(state.rng, pool.length);
+                    return setExtra({ ...state, rng }, seat, pool[index]);
                 },
                 // pass 以后补上另一半：结算角色板旁边那块板块的 pass 奖励、放回场上，再挑 1 块新的
                 afterMove(state, seat, step) {

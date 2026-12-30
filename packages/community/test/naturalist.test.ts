@@ -55,15 +55,35 @@ describe("博物学家：开局", () => {
         expect(invariantErrors(state)).toEqual([]);
     });
 
-    it("全摆轮抽：整副板块都摆出来过，没有“本局未出现”的可抽，就不发那片额外的", () => {
+    it("全摆轮抽：整副板块都摆出来过，由引擎随机挑 1 块放在角色板旁边", () => {
         const id = register();
         const made = draftGame([{ faction: id }, { faction: "goblins" }]);
         const seat = seatOf(made, id);
         const state = answerAll(placeAll(made).state).state;
         // 摆出来过的就是整副
         expect((state.board.bonusTilesShown ?? []).length).toBe(BONUS_TILE_IDS.length);
-        expect(extraOf(state, seat)).toBeNull();
+        const extra = extraOf(state, seat);
+        // 随机挑的也是本局这副板块里的一块（可能和场上某一块重复）
+        expect(BONUS_TILE_IDS).toContain(extra);
+        expect(state.rng).not.toBe(0);
         expect(invariantErrors(state)).toEqual([]);
+    });
+
+    it("全摆轮抽：同一个种子挑到的还是同一块（随机数走存档里的种子，重放对得上）", () => {
+        const id = register();
+        const pick = (): string | null => {
+            const made = draftGame([{ faction: id }, { faction: "goblins" }]);
+            const seat = seatOf(made, id);
+            return extraOf(answerAll(placeAll(made).state).state, seat);
+        };
+        // 重新登记一次不影响种子；两次跑同样的开局，挑到的应该一样
+        register();
+        const first = pick();
+        clearFactions();
+        register();
+        const second = pick();
+        expect(first).not.toBeNull();
+        expect(second).toBe(first);
     });
 
     it("普通轮抽：摆出来过又收回盒子的那几块不能当那片额外的", () => {
