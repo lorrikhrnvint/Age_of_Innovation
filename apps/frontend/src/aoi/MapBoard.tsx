@@ -276,6 +276,21 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 })}
             </g>
 
+            {/* 第 6.2d 层：机械师（DIY）放在河流格上的塔。算城市里的 1 座建筑（2 点能量值），不挡航行和船只 */}
+            <g aria-hidden className="river-towers">
+                {(state.towers ?? []).map((t) => {
+                    const info = geo.byId[t.hex];
+                    if (info === undefined) return null;
+                    const c = hexCenter(info.row, info.col);
+                    return (
+                        <g key={`river-tower-${t.seat}`} className={justChanged.has(t.hex) ? "piece-drop" : undefined}>
+                            <title>{`${name(t.seat)}的河流塔：算城市里的 1 座建筑（2 点能量值）；不挡航行、也不挡船只停留`}</title>
+                            <Piece type="tower" color={color(t.seat)} x={c.x} y={c.y + 2} scale={1.2} />
+                        </g>
+                    );
+                })}
+            </g>
+
             {/* 第 6.25 层：被派系领域能力（如无量空处）封锁的格子 */}
             {(() => {
                 const locked = allLockedHexes(state);

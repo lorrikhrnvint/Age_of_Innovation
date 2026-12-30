@@ -487,7 +487,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         for (const source of p.specialsUsed) moves.push({ t: "unlock", space: { kind: "special", source } });
     }
     // 登记的派系（M7-1）和登记的宫殿的专属行动：模块列出来的每一种选法
+    // 占主行动的专属行动（main: true）主行动做完以后就不再列出来，否则电脑会一直刷这个不要钱的动作
     for (const a of factionActions(state, seat)) {
+        if (a.main === true && state.turn?.mainActionDone === true) continue;
         if (a.options === undefined) moves.push({ t: "factionAction", action: a.action });
         else for (const o of a.options) moves.push({ t: "factionAction", action: a.action, args: o.args });
     }

@@ -6,11 +6,12 @@ import { modified } from "./extension.js";
 import { palaceTilesOf } from "./palace.js";
 import { bridgesFor } from "./beans.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
-import { geometryOf, structuresOf } from "./reach.js";
+import { geometryOf } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions, shipyardCity } from "./shipSkills.js";
 import { structuresOn } from "./stack.js";
+import { towerView } from "./towers.js";
 import { advanceTrackFree } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
@@ -211,12 +212,17 @@ export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Appl
 
 // ---------- 组成城市、选城市板块 ----------
 
-/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标） */
+/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标）。
+ * 河流格（机械师的塔）不在 hexes 里：跳过它，城市的成员靠 cities[].hexes 记 */
 function joinCity(hexes: Record<HexId, HexState>, ids: HexId[], cityId: number): Record<HexId, HexState> {
     const result = { ...hexes };
     for (const id of ids) {
         const h = hexes[id];
-        const structure = { ...h.structure!, city: cityId };
+        if (h === undefined || h.structure === null) {
+            if (h !== undefined) result[id] = h;
+            continue;
+        }
+        const structure = { ...h.structure, city: cityId };
         result[id] = h.second === undefined ? { ...h, structure } : { ...h, structure, second: { ...h.second, city: cityId } };
     }
     return result;
@@ -251,14 +257,20 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const linked = (a: HexId, b: HexId) => isAdjacent(geo, bridges, a, b);
     let hexes = state.hexes;
     let cities = state.cities;
+    // 算城市用的那份 hexes：机械师的河流塔在这里临时算成河流格上的一座建筑（2 点能量值、算 1 格），不写回局面
+    let view = towerView({ ...state, hexes, cities }, seat);
+    /** view 里自己的建筑（含河流塔）所在的格子 */
+    const own = (hexesNow: Record<HexId, HexState>) =>
+        Object.keys(hexesNow).filter((id) => hexesNow[id].structure?.owner === seat).sort();
 
     // 1. 归入已有的城市
-    for (const group of groupHexes(structuresOf(state, seat), linked)) {
-        const cityId = group.map((id) => cityOf(hexes[id])).find((c) => c !== null);
-        const joining = group.filter((id) => cityOf(hexes[id]) === null);
+    for (const group of groupHexes(own(view), linked)) {
+        const cityId = group.map((id) => cityOf(view[id])).find((c) => c !== null);
+        const joining = group.filter((id) => cityOf(view[id]) === null);
         if (cityId === undefined || cityId === null || joining.length === 0) continue;
         hexes = joinCity(hexes, joining, cityId);
-        cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...c.hexes, ...joining].sort() } : c));
+        cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...new Set([...c.hexes, ...joining])].sort() } : c));
+        view = towerView({ ...state, hexes, cities }, seat);
     }
 
     // 2. 组成新的城市
@@ -269,18 +281,19 @@ export function updateCities(state: GameState, seat: Seat): Applied {
         state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(state.players[seat]),
         capital: state.players[seat].innovations.includes("relocation"),
     };
-    let group = findCityCandidate(geo, hexes, bridges, seat, minPower, bridgePower, minBuildings, ext);
+    let group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     while (group !== null) {
         const id = cities.length;
         hexes = joinCity(hexes, group, id);
-        cities = [...cities, { id, owner: seat, hexes: group, tile: null }];
+        cities = [...cities, { id, owner: seat, hexes: [...group].sort(), tile: null }];
         events.push({ type: "cityFounded", seat, cityId: id, hexes: group });
         const tile = cityTileDecision(state, seat, id);
         if (tile !== null) decisions.push(tile);
-        group = findCityCandidate(geo, hexes, bridges, seat, minPower, bridgePower, minBuildings, ext);
+        view = towerView({ ...state, hexes, cities }, seat);
+        group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     }
 
-    if (hexes === state.hexes) return { state, events: [] };
+    if (hexes === state.hexes && cities === state.cities) return { state, events: [] };
     return { state: { ...state, hexes, cities, pending: [...decisions, ...state.pending] }, events };
 }
 
