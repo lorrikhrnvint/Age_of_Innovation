@@ -2,6 +2,7 @@
 import { FREE_TRACKS_SAILING } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { MAPS } from "./content/maps.js";
+import { bridgesFor } from "./beans.js";
 import { modified } from "./extension.js";
 import { hexesInReach, parseMap } from "./map.js";
 import type { GameState, HexId, MapGeometry, PlayerState, Seat } from "./types.js";
@@ -90,8 +91,10 @@ export function reachSet(state: GameState, seat: Seat, extra = 0): ReadonlySet<H
     }
     const hit = byKey.get(key);
     if (hit !== undefined && hit.bridges === state.bridges) return hit.reach;
-    const ownBridges = state.bridges.filter((b) => b.owner === seat);
-    const reach = new Set(hexesInReach(geometryOf(state), reachOrigins(state, seat), range, ownBridges));
+    const geo = geometryOf(state);
+    // 武僧的豆连出来的虚拟桥也算：有豆的河流格四周的地形格视为直接相邻
+    const ownBridges = bridgesFor(state, seat, geo);
+    const reach = new Set(hexesInReach(geo, reachOrigins(state, seat), range, ownBridges));
     byKey.set(key, { bridges: state.bridges, reach });
     return reach;
 }

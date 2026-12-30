@@ -4,6 +4,7 @@ import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { modified } from "./extension.js";
 import { activePalace } from "./palace.js";
+import { bridgesFor } from "./beans.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { gainResources } from "./resources.js";
@@ -41,7 +42,8 @@ function freeStructures(hexes: Record<HexId, HexState>, seat: Seat): HexId[] {
 
 /** 连着这组格子的桥：至少一头在这组里（另一头是空地也算） */
 export function bridgesWithin(bridges: Bridge[], group: HexId[]): Bridge[] {
-    return bridges.filter((b) => group.includes(b.a) || group.includes(b.b));
+    // 武僧的豆连出来的虚拟桥不算：它只用来算"视为直接相邻"，不是真的桥（不算能量值、不算座数）
+    return bridges.filter((b) => b.bean !== true && (group.includes(b.a) || group.includes(b.b)));
 }
 
 /** 组城时自己的每座桥算几点能量值：有创新板块"老桥"（过去与未来扩展）1，没有 0 */
@@ -152,7 +154,7 @@ export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
     const palace = activePalace(p);
     if (palace === null || palaceTileDef(palace, state.options).riverCity !== true || state.phase !== "actions") return [];
     const geo = geometryOf(state);
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
     const used = state.cities.map((c) => c.river);
     return geo.hexes
         .filter((h) => h.river && !used.includes(h.id))
@@ -183,8 +185,9 @@ export function validateRiverCity(state: GameState, seat: Seat, river: HexId): R
  * 剩下的建筑还能隔河组城的话，玩家自己再点一次。调用前先用 validateRiverCity 检查
  */
 export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Applied {
-    const bridges = state.bridges.filter((b) => b.owner === seat);
-    const group = riverGroup(geometryOf(state), state.hexes, bridges, seat, river)!;
+    const geo = geometryOf(state);
+    const bridges = bridgesFor(state, seat, geo);
+    const group = riverGroup(geo, state.hexes, bridges, seat, river)!;
     const id = state.cities.length;
     const after: GameState = {
         ...state,
@@ -236,7 +239,7 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const geo = geometryOf(state);
     const minPower = cityMinPower(state, state.players[seat]);
     const minBuildings = cityMinBuildings(state, state.players[seat]);
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
     const linked = (a: HexId, b: HexId) => isAdjacent(geo, bridges, a, b);
     let hexes = state.hexes;
     let cities = state.cities;

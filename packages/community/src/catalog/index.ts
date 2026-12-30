@@ -780,9 +780,9 @@ export function removeCatalogItem(key: string): boolean {
 
 /**
  * 开局变体：只能选一个。null 是没有。前三个引擎自己会处理（写进数值表的 setup）；
- * "palace" 是这个包写的代码（src/bricks/palaceStart.ts，M7-3）；"lateWorkshop"、"guildSwap" 是开局摆放单（src/bricks/setupPieces.ts，M7-4）
+ * "palace" 是这个包写的代码（src/bricks/palaceStart.ts，M7-3）；"lateWorkshop"、"lateUniversity"、"guildSwap" 是开局摆放单（src/bricks/setupPieces.ts，M7-4）
  */
-export const SETUP_VARIANTS = ["tower", "university", "competency", "palace", "lateWorkshop", "guildSwap"] as const;
+export const SETUP_VARIANTS = ["tower", "university", "competency", "palace", "lateWorkshop", "lateUniversity", "guildSwap"] as const;
 export type SetupVariant = typeof SETUP_VARIANTS[number];
 /** 引擎自己会处理的开局变体 */
 export type EngineSetupVariant = NonNullable<FactionDef["setup"]>;
@@ -793,6 +793,7 @@ export const SETUP_VARIANT_LABEL: Record<SetupVariant, string> = {
     competency: "开局选一块能力板块（发明家）",
     palace: "不放工坊，所有人放完以后放一座宫殿（熔岩族）",
     lateWorkshop: "少放 1 座工坊，所有人放完以后再放（混沌法师）",
+    lateUniversity: "不放工坊，所有人放完以后再放 1 座大学（武僧）",
     guildSwap: "开局的两座工坊里，一座换成行会（哪一圈放行会自己挑；圣禽族）",
 };
 
