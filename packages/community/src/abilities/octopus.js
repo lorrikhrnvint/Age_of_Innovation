@@ -84,7 +84,8 @@ export default function ability(kit) {
                                         hex: down,
                                     });
                                 }
-                                if (schoolLeft < 1) continue;
+                                // 降级这一步本身就要从规划板拿 1 座工坊出来：规划板上一座都没有时这条也列不出来
+                                if (schoolLeft < 1 || workshopLeft < 1) continue;
                                 for (const up of guilds) {
                                     if (up === down) continue;
                                     options.push({

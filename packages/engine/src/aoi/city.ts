@@ -217,8 +217,11 @@ function cityOf(h: HexState): number | null {
     return h.second === undefined ? null : h.second.city;
 }
 
-/** 新城市选城市板块的决策。城市板块被拿光的那种不能选；全部拿光了返回 null（21 张，实际上拿不完） */
+/** 新城市选城市板块的决策。城市板块被拿光的那种不能选；全部拿光了返回 null（21 张，实际上拿不完）。
+ * 登记的派系也可以让它不给（人鱼族：不按城拿，按建筑能量之和拿） */
 function cityTileDecision(state: GameState, seat: Seat, cityId: number): Decision | null {
+    const p = state.players[seat];
+    if (!modified("cityTileOnCity", p, true, { state, player: p, cityId })) return null;
     const options = ALL_CITY_TILE_IDS.filter((t) => (state.board.cityTilesLeft[t] ?? 0) > 0);
     return options.length === 0 ? null : { id: `city-${cityId}`, seat, kind: "cityTile", cityId, options };
 }

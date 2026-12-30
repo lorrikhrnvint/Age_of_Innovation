@@ -73,6 +73,11 @@ describe("章鱼人：起始与能不能做", () => {
         expect(options.length).toBeGreaterThan(0);
         expect(options.every((o) => (o.args as { up?: string | null }).up !== null)).toBe(true);
     });
+    it("规划板上一座工坊都没有时两样都做不了：这一项整个不列（不然选下去是空转）", () => {
+        const { state, seat } = base();
+        const noWorkshop = turnOf(withPlayer(state, seat, { buildingsLeft: { ...state.players[seat].buildingsLeft, workshop: 0, school: 2 } }), seat);
+        expect(factionActions(noWorkshop, seat).map((x) => x.action)).not.toContain("octopusDowngrade");
+    });
 });
 
 describe("章鱼人：第一样——行会降成工坊，然后 1 铲 + 免费建工坊", () => {

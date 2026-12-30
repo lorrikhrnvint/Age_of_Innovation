@@ -81,6 +81,8 @@ export interface Modifiers {
      * 算的时候等级不低于 0，每 per 级给一份奖励
      */
     scienceBonusLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; round: number }): number;
+    /** 组成城市时给不给城市奖励片（人鱼族：不给，改成按自己在版图上的建筑能量之和算） */
+    cityTileOnCity(base: boolean, ctx: { state: GameState; player: PlayerState; cityId: number }): boolean;
     /** 能量行动花多少能量、得几分 */
     powerActionCost(base: { power: number; vp: number }, ctx: { state: GameState; player: PlayerState; id: PowerActionId }): { power: number; vp: number };
     /** 研发创新板块的费用 */
