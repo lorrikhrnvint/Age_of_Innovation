@@ -2,7 +2,7 @@
 //  - 零侵入宿主引擎，实现统一的 Player 接口（同步 pick + placesOwnSetup: true）
 //  - 仅在合约 47 完整支持的对局（官方基础 + 官方扩展「过去与未来」，2~5 人，aoi-base / aoi-small）调用 WASM 推理
 //  - 遇到船扩 / DIY 平衡 / 民间或自制派系 / 民间宫殿 / scienceKey，或模型尚在后台预热时，自动平滑回退到内置 AI
-import { shipsOf, validateMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
+import { rebuildOf, shipsOf, validateMove, type GameState, type Move, type Seat } from "@aoi/engine/aoi";
 import type { Player } from "../player.js";
 import {
     getLoadedExternalAoiAi,
@@ -41,8 +41,8 @@ export function isSupportedByExternalAoiAi(state: GameState): boolean {
     if (!opts) return false;
     if (opts.playerCount < 2 || opts.playerCount > 5) return false;
     if (!SUPPORTED_MAPS.has(opts.mapId)) return false;
-    // 船扩（含未显式传 ships: false 的旧版默认开船扩局）、DIY 平衡、民间派系/宫殿、自制工坊派系均平滑回退
-    if (shipsOf(state)) return false;
+    // 船扩（含未显式传 ships: false 的旧版默认开船扩局）、拆城与重建扩展、DIY 平衡、民间派系/宫殿、自制工坊派系均平滑回退
+    if (shipsOf(state) || rebuildOf(state)) return false;
     if (opts.secondFinalScore === true) return false;
     if (opts.diyBalance === true || opts.diyTiles === true) return false;
     if (opts.diyFactions && Object.keys(opts.diyFactions).length > 0) return false;
@@ -59,6 +59,8 @@ export function isSupportedByExternalAoiAi(state: GameState): boolean {
     if (
         state.pending.some((d) =>
             d.kind === "customSetup"
+            || d.kind === "customBonusTiles"
+            || d.kind === "cityTileCopy"
             || d.kind === "scienceKey"
             || d.kind === "dock"
             || d.kind === "shipPlace"

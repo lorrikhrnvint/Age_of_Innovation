@@ -1,10 +1,10 @@
 // 自主开局设置（88 版起）：轮抽 / 选组合前由房主设置回合计分板、创新板块、能力板块、书本行动
 import { describe, expect, it } from "vitest";
 import {
-    applyMove, availableBookActions, availableCompetencies, availableFinalRoundScores,
+    applyMove, availableBonusTiles, availableBookActions, availableCompetencies, availableFinalRoundScores,
     availableInnovations, availableRoundScores, availableSecondFinalScores, createGame,
-    defaultCustomSetupChoice, getLegalMoves, invariantErrors, validateMove,
-    type CustomSetupChoice,
+    defaultCustomBonusTilesChoice, defaultCustomSetupChoice, getLegalMoves, invariantErrors, validateMove,
+    type BonusTileId, type CustomSetupChoice,
 } from "../../src/aoi/index.ts";
 
 describe("自主开局设置（customSetup）", () => {
@@ -122,5 +122,73 @@ describe("自主开局设置（customSetup）", () => {
             medicine: 4,
         });
         expect(after.pending[0]?.kind).toBe("pickSet");
+    });
+
+    it("轮抽模式下开启自主设置，所有玩家轮抽完成后房主可自主设置剩余回合奖励板", () => {
+        let state = createGame({
+            playerCount: 2,
+            mapId: "aoi-base",
+            setupMode: { kind: "draft", order: "snake" },
+            expansion: true,
+            ships: false,
+            customSetup: true,
+            customSetupSeat: 1,
+        }, "custom-bonus-seed-1");
+
+        // 1. 先完成自主开局设置
+        state = applyMove(state, 1, { t: "decide", id: "customSetup", choice: defaultCustomSetupChoice(state) }).state;
+        expect(state.pending[0]?.kind).toBe("draftPick");
+
+        // 2. 所有玩家走完整个轮抽
+        while (state.pending[0]?.kind === "draftPick") {
+            const d = state.pending[0];
+            const moves = getLegalMoves(state, d.seat);
+            state = applyMove(state, d.seat, moves[0]).state;
+        }
+
+        // 3. 轮抽完成后，房主（座位 1）收到自主设置剩余回合奖励板决策
+        const d = state.pending[0];
+        expect(d?.kind).toBe("customBonusTiles");
+        if (d?.kind !== "customBonusTiles") throw new Error("expected customBonusTiles");
+        expect(d.seat).toBe(1);
+        expect(d.count).toBe(3);
+
+        const picked = new Set(state.players.map((p) => p.bonusTile));
+        const allPool = availableBonusTiles(state.options);
+        expect(d.options).toEqual(allPool.filter((id) => !picked.has(id)));
+
+        // 非房主不能回应；重复或已被玩家拿走的板块会被拦截
+        const def = defaultCustomBonusTilesChoice(state);
+        expect(validateMove(state, 0, { t: "decide", id: d.id, choice: def })).toBe("not-your-decision");
+        expect(validateMove(state, 1, { t: "decide", id: d.id, choice: { kind: "customBonusTiles", bonusTiles: [d.options[0], d.options[0], d.options[1]] } })).toBe("invalid-choice");
+        const takenTile = state.players[0].bonusTile as BonusTileId;
+        expect(validateMove(state, 1, { t: "decide", id: d.id, choice: { kind: "customBonusTiles", bonusTiles: [takenTile, d.options[0], d.options[1]] } })).toBe("invalid-choice");
+
+        // 房主自主挑选 3 块不同的剩余回合奖励板
+        const chosen: BonusTileId[] = [d.options[d.options.length - 1], d.options[d.options.length - 2], d.options[d.options.length - 3]];
+        expect(validateMove(state, 1, { t: "decide", id: d.id, choice: { kind: "customBonusTiles", bonusTiles: chosen } })).toBeNull();
+
+        const applied = applyMove(state, 1, { t: "decide", id: d.id, choice: { kind: "customBonusTiles", bonusTiles: chosen } });
+        expect(applied.events).toContainEqual({ type: "customBonusTilesApplied", seat: 1, bonusTiles: chosen });
+        expect(applied.state.board.bonusTiles).toEqual(chosen.map((id) => ({ id, coins: 1 })));
+        expect(applied.state.pending[0]?.kind).not.toBe("customBonusTiles");
+        expect(invariantErrors(applied.state)).toEqual([]);
+    });
+
+    it("88 版老存档开启自主设置时，轮抽完成后保持旧行为不插入 customBonusTiles", () => {
+        let state = createGame({
+            playerCount: 2,
+            mapId: "aoi-base",
+            setupMode: { kind: "draft", order: "snake" },
+            customSetup: true,
+            customSetupSeat: 0,
+        }, "custom-bonus-legacy-88", 88);
+
+        state = applyMove(state, 0, { t: "decide", id: "customSetup", choice: defaultCustomSetupChoice(state) }).state;
+        while (state.pending[0]?.kind === "draftPick") {
+            const d = state.pending[0];
+            state = applyMove(state, d.seat, getLegalMoves(state, d.seat)[0]).state;
+        }
+        expect(state.pending[0]?.kind).not.toBe("customBonusTiles");
     });
 });

@@ -4,15 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
     BOOK_ACTION_CONFLICTS, CONTRACT_VERSION, DISCIPLINES, FINAL_ROUND_SCORE_CONFLICTS, ROUND_SCORE_TILES,
     availableBookActions, availableCompetencies, availableFinalRoundScores, availableInnovations,
-    availableRoundScores, availableSecondFinalScores, defaultCustomSetupChoice, fitsRound,
+    availableRoundScores, availableSecondFinalScores, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, fitsRound,
     innovationCosts, pickFinalRoundScore, pickRoundScores, shipsEnabled, validateMove,
-    type BookActionId, type BookColor, type CompetencyId, type CustomSetupChoice, type FinalRoundScoreId,
+    type BonusTileId, type BookActionId, type BookColor, type CompetencyId, type CustomSetupChoice, type FinalRoundScoreId,
     type GameState, type InnovationId, type Move, type RoundScoreId, type SecondFinalScoreId,
 } from "@aoi/engine/aoi";
-import { bookActionArt, competencyArt, innovationArt, roundScoreAssetId } from "./assets.ts";
+import { bonusArt, bookActionArt, competencyArt, innovationArt, roundScoreAssetId } from "./assets.ts";
 import {
     BOOK_NAME, DISCIPLINE_NAME, FINAL_ROUND_LABEL, SECOND_FINAL_LABEL,
-    bookActionLabel, competencyLabel, innovationLabel, roundScoreLabel,
+    bonusTileLabel, bookActionLabel, competencyLabel, innovationLabel, roundScoreLabel,
 } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
@@ -464,7 +464,7 @@ export function CustomSetupPanel({ state, decisionId, send, onMinimize }: Props)
 
                             {secondPool.length > 0 && (
                                 <>
-                                    <div className="cs-sub-title">第 2 终局计分板（船扩可选：第二大链）</div>
+                                    <div className="cs-sub-title">第 2 终局计分板（可选：第二大链）</div>
                                     <div className="cs-pool cs-pool-second">
                                         {secondPool.map((id) => {
                                             const info = SECOND_FINAL_LABEL[id];
@@ -781,6 +781,182 @@ export function CustomSetupPanel({ state, decisionId, send, onMinimize }: Props)
                             onClick={() => { if (move !== null && validError === null) send(move); }}
                         >
                             确认设置，{nextStageLabel}
+                        </button>
+                    </div>
+                </footer>
+            </div>
+        </dialog>
+    );
+}
+
+interface BonusSetupProps {
+    state: GameState;
+    decisionId: string;
+    count: number;
+    options: BonusTileId[];
+    send: (move: Move) => void;
+    onMinimize: () => void;
+}
+
+/**
+ * 轮抽完成后的「自主设置剩余回合奖励板」弹窗：
+ * 房主可从所有未被玩家拿走的回合奖励板块中挑选 3 块摆放到场上（各带 1 金币）。
+ */
+export function CustomBonusTilesPanel({ state, decisionId, count, options, send, onMinimize }: BonusSetupProps) {
+    const opts = state.options;
+    const initial = useMemo(() => {
+        const def = defaultCustomBonusTilesChoice(state).bonusTiles.filter((id) => options.includes(id));
+        const padded: (BonusTileId | null)[] = [...def.slice(0, count)];
+        while (padded.length < count) padded.push(null);
+        return padded;
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const [slots, setSlots] = useState<(BonusTileId | null)[]>(initial);
+    const [activeSlot, setActiveSlot] = useState<number>(0);
+
+    const dialogRef = useRef<HTMLDialogElement>(null);
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (dialog && !dialog.open) dialog.showModal();
+    }, []);
+
+    const pickTile = (id: BonusTileId) => {
+        const idx = Math.max(0, Math.min(count - 1, activeSlot));
+        const next = [...slots];
+        const existingIdx = next.indexOf(id);
+        if (existingIdx >= 0 && existingIdx !== idx) {
+            const prev = next[idx];
+            next[idx] = id;
+            next[existingIdx] = prev;
+        } else {
+            next[idx] = id;
+        }
+        setSlots(next);
+        const empty = next.findIndex((x, i) => i > idx && x === null);
+        const anyEmpty = next.findIndex((x) => x === null);
+        setActiveSlot(empty >= 0 ? empty : anyEmpty >= 0 ? anyEmpty : Math.min(count - 1, idx + 1));
+    };
+
+    const randomize = (onlyEmpty: boolean) => {
+        if (!onlyEmpty) {
+            setSlots(shuffleLocal(options).slice(0, count));
+            return;
+        }
+        const next = [...slots];
+        const rest = shuffleLocal(options.filter((id) => !next.includes(id)));
+        let k = 0;
+        for (let i = 0; i < next.length; i++) {
+            if (next[i] === null) next[i] = rest[k++] ?? null;
+        }
+        setSlots(next);
+    };
+
+    const done = slots.filter(Boolean).length;
+    const complete = done === count;
+    const seat = state.pending[0]?.seat ?? 0;
+    const move: Move | null = complete
+        ? { t: "decide", id: decisionId, choice: { kind: "customBonusTiles", bonusTiles: slots as BonusTileId[] } }
+        : null;
+    const validError = move ? validateMove(state, seat, move) : "incomplete";
+
+    return (
+        <dialog
+            ref={dialogRef}
+            className="cs-dialog"
+            aria-labelledby="cs-bonus-title"
+            onClose={onMinimize}
+            onClick={(e) => { if (e.target === e.currentTarget) onMinimize(); }}
+        >
+            <div className="cs-modal">
+                <header className="cs-head">
+                    <div>
+                        <h2 id="cs-bonus-title">自主设置剩余回合奖励板（{done}/{count}）</h2>
+                        <p className="muted">所有玩家已完成轮抽。请从剩余未选的回合奖励板块中挑选 {count} 块摆放到场上（各带 1 金币），确认后开始放初始工坊。</p>
+                    </div>
+                    <button type="button" className="btn btn-quiet" onClick={onMinimize}>
+                        收起查看地图
+                    </button>
+                </header>
+
+                <div className="cs-body">
+                    <div className="cs-sec">
+                        <div className="cs-sec-head">
+                            <span>先点下方格子选中位置，再点候选回合奖励板块填入（点已选板块可对调）</span>
+                            <span className="cs-sec-btns">
+                                <button type="button" className="btn btn-quiet" onClick={() => randomize(false)}>随机重选</button>
+                                <button type="button" className="btn btn-quiet" onClick={() => { setSlots(Array(count).fill(null)); setActiveSlot(0); }}>清空</button>
+                            </span>
+                        </div>
+
+                        <div className="cs-bonus-slots">
+                            {slots.map((id, i) => {
+                                const info = id ? bonusTileLabel(id, opts) : null;
+                                return (
+                                    <div key={i} className={`cs-slot cs-slot-bonus${activeSlot === i ? " is-active" : ""}`} onClick={() => setActiveSlot(i)}>
+                                        <div className="cs-slot-head">
+                                            <strong>场上奖励板 {i + 1}</strong>
+                                            {id && (
+                                                <button type="button" className="cs-clear" aria-label={`清空奖励板 ${i + 1}`} onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    const next = [...slots];
+                                                    next[i] = null;
+                                                    setSlots(next);
+                                                    setActiveSlot(i);
+                                                }}>×</button>
+                                            )}
+                                        </div>
+                                        {id && info ? (
+                                            <div className="cs-slot-art">
+                                                <Art kind={bonusArt(opts, id)} id={id} alt={info.text} />
+                                                <small>{info.short}</small>
+                                            </div>
+                                        ) : (
+                                            <div className="cs-slot-empty">点击下方选择</div>
+                                        )}
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="cs-sub-title">候选回合奖励板块（共 {options.length} 块未选，当前编辑：场上奖励板 {activeSlot + 1}）</div>
+                        <div className="cs-pool cs-pool-bonus">
+                            {options.map((id) => {
+                                const placedAt = slots.indexOf(id);
+                                const info = bonusTileLabel(id, opts);
+                                return (
+                                    <button
+                                        key={id}
+                                        type="button"
+                                        className={`cs-tile cs-tile-bonus${placedAt >= 0 ? " is-used" : ""}${placedAt === activeSlot ? " is-here" : ""}`}
+                                        title={`${info.short}：${info.text}`}
+                                        onClick={() => pickTile(id)}
+                                    >
+                                        <Art kind={bonusArt(opts, id)} id={id} alt={info.text} />
+                                        <span>{info.short}</span>
+                                        {placedAt >= 0 && <b className="cs-badge">#{placedAt + 1}</b>}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+
+                <footer className="cs-foot">
+                    <div className="cs-foot-left">
+                        <button type="button" className="btn btn-quiet" onClick={() => { setSlots(Array(count).fill(null)); setActiveSlot(0); }}>清空</button>
+                        <button type="button" className="btn btn-quiet" onClick={() => randomize(true)}>随机补齐未选格</button>
+                        <button type="button" className="btn btn-quiet" onClick={() => randomize(false)}>全部重随机</button>
+                    </div>
+                    <div className="cs-foot-right">
+                        {!complete && <span className="cs-warn">还差 {count - done} 块回合奖励板块</span>}
+                        {complete && validError !== null && <span className="cs-warn">当前配置不合法，请检查</span>}
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            disabled={move === null || validError !== null}
+                            onClick={() => { if (move !== null && validError === null) send(move); }}
+                        >
+                            确认设置，开始放初始工坊
                         </button>
                     </div>
                 </footer>

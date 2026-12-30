@@ -31,9 +31,14 @@ if ! remote "[ -d $AOI_ROOT/shared/game-assets ]"; then
 fi
 echo "有"
 
-# 若本机已有外置 fast-v14 WASM 权重缓存且服务器上尚未放置，顺手同步一份到 $AOI_ROOT/shared/external-ai（跨版本共用，避免国内服务器去拉 GitHub Release）
-if [ -f .cache/age-of-innovation-ai/aoi_core.wasm ] && [ -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
-    if ! remote "[ -f $AOI_ROOT/shared/external-ai/aoi_core.wasm ] && [ -f $AOI_ROOT/shared/external-ai/fast-v14-iter0150-champion.json ]"; then
+# 首次部署时若服务器上还没有外置 fast-v14 WASM 权重，则从本机缓存（或 GitHub Actions runner 现拉校验）同步一份到 $AOI_ROOT/shared/external-ai
+# 跨版本共用，避免国内服务器每次冷启去连 GitHub Release
+if ! remote "[ -f $AOI_ROOT/shared/external-ai/aoi_core.wasm ] && [ -f $AOI_ROOT/shared/external-ai/fast-v14-iter0150-champion.json ]"; then
+    if [ ! -f .cache/age-of-innovation-ai/aoi_core.wasm ] || [ ! -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
+        step "拉取外置 fast-v14 WASM 与权重到本地缓存（用于同步给服务器）"
+        npx tsx -e 'import { warmupExternalAoiAi } from "./packages/bot/src/externalAoiAi/runtime.ts"; warmupExternalAoiAi(["fastV14"]).then(() => process.exit(0)).catch((e) => { console.warn("[deploy] 预拉 fast-v14 失败（将跳过预同步）：", e); process.exit(0); });' || true
+    fi
+    if [ -f .cache/age-of-innovation-ai/aoi_core.wasm ] && [ -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
         step "首次同步外置 fast-v14 WASM 权重 → $AOI_ROOT/shared/external-ai"
         COPYFILE_DISABLE=1 tar -cz -C .cache/age-of-innovation-ai aoi_core.wasm fast-v14-iter0150-champion.json \
             | remote "set -e

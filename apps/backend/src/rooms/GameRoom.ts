@@ -15,6 +15,8 @@ import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
 import z from "zod";
 import { customFactionName, registerCustomFactions } from "../community.js"; // 登记民间派系
 import { outcomeFromState, recordGameOutcome } from "../admin.js";
+import { updateHotGameScoreFromEnded } from "../hotGamesApi.js";
+import { extractPrefixMoves } from "../rematch.js";
 import { recordEndedGameStats } from "../statsApi.js";
 import { MoveSchema } from "./moveSchema.js";
 import { replay } from "./replay.js";
@@ -101,7 +103,7 @@ export function isLive(code: string): boolean {
 }
 
 /** 首页"正在进行的对局"里携带的开局设置摘要 */
-export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
 
 /** 首页"正在进行的对局"里的一局（M8-4） */
 export interface LobbyGame {
@@ -137,6 +139,7 @@ export interface WaitingRoomSetup {
     reverse: boolean;
     ships: boolean;
     secondFinalScore: boolean;
+    rebuild?: boolean;
     customSetup: boolean;
     expansion: boolean;
     diyBalance: boolean;
@@ -155,6 +158,7 @@ const DEFAULT_WAITING_SETUP: WaitingRoomSetup = {
     reverse: false,
     ships: false,
     secondFinalScore: false,
+    rebuild: false,
     customSetup: false,
     expansion: false,
     diyBalance: false,
@@ -342,6 +346,7 @@ export function myWaitingRooms(accountId: string): MyWaitingRoom[] {
  */
 const CreateOptions = z.object({
     resume: z.string().regex(/^[A-Z2-9]{5}$/).optional(),
+    hotCode: z.string().regex(/^[A-Z2-9]{5}$/).optional(),
     bot: z.boolean().optional(),
     // 重建房间时看是谁要建：这一局座位上的人才能把房间建回来（M8-4，见 resume）。和加入时带的是同一份参数
     seatToken: z.string().max(64).optional(),
@@ -383,6 +388,8 @@ const StartMessage = z.object({
     ships: z.boolean().optional(),
     /** 船扩可选子开关：开启第 2 终局计分（第二大链，6 选 1）；仅在 ships 开启时生效 */
     secondFinalScore: z.boolean().optional(),
+    /** 自制扩展《拆城与重建》（与船扩互斥，开启时自动带上过去与未来扩展） */
+    rebuild: z.boolean().optional(),
     /** 地图：基础地图 aoi-base（版图 3~5 人那一面）/ 小地图 aoi-small（1~3 人那一面），不写是基础地图 */
     mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
     /** 电脑走得多快，不写是中速 */
@@ -417,6 +424,7 @@ const SetWaitingSetupMessage = z.object({
     reverse: z.boolean().optional(),
     ships: z.boolean().optional(),
     secondFinalScore: z.boolean().optional(),
+    rebuild: z.boolean().optional(),
     customSetup: z.boolean().optional(),
     expansion: z.boolean().optional(),
     diyBalance: z.boolean().optional(),
@@ -560,7 +568,7 @@ export interface SyncReply {
 
 // 生成 5 位房间码（去掉了容易看错的 I、O、0、1）。不能和开着的房间、存档里或等待中的房间重复
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-function makeRoomCode(): string {
+export function makeRoomCode(): string {
     let code: string;
     do {
         code = "";
@@ -612,6 +620,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private botTimer: Delayed | null = null;
     /** 等着触发当前行动玩家超时提醒的计时器；没有在等是 null */
     private timeoutTimer: Delayed | null = null;
+    /** 当前回合的序号：每次进入新回合或新阶段自增；同回合内多步操作、撤销或他人吸能中断后返回均不变 */
+    private turnSeq = 0;
+    /** 当前行动回合或同座位连续决策的累计计时（用于撤销/切换并列决策不重置计时、以及他人吸能期间暂停而不计入行动玩家时长） */
+    private activeTurnClock: { seq: number; seat: Seat; phase: GameState["phase"]; round: number; elapsedMs: number; runningSince: number | null } | null = null;
     /** 被房主指派由 AI 接替的真人座位：seat → AI 类型、接替模式与生效范围 */
     private takeovers = new Map<Seat, { kind: BotKind; mode: "turn" | "continuous"; scope: "decision" | "turn"; round: number }>();
     /** 玩家自己开启的本局持久化自动托管：seat → AI 类型（同步保存到 SQLite，掉线/重启恢复后继续生效） */
@@ -642,6 +654,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     private autoStartArmed = false;
     /** 开局时的契约版本（用于首页「正在进行中的对局」展示规则标签） */
     private gameContractVersion = CONTRACT_VERSION;
+    /** 若本房间是由热局重放创建的联机房，记下对应的热局原房间码 */
+    private hotSourceCode: string | null = null;
 
     messages = {
         // 房主开始游戏
@@ -717,9 +731,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 ? Math.min(MAX_PLAYERS, Math.max(2, this.state.players.size, msg.maxPlayers))
                 : this.seatLimit();
             this.state.maxPlayers = nextMax;
-            const ships = msg.ships ?? this.waitingSetup.ships;
-            const expansion = ships || (msg.expansion ?? this.waitingSetup.expansion);
-            const secondFinalScore = ships && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
+            const rebuild = msg.rebuild ?? (this.waitingSetup.rebuild === true);
+            const ships = !rebuild && (msg.ships ?? this.waitingSetup.ships);
+            const expansion = ships || rebuild || (msg.expansion ?? this.waitingSetup.expansion);
+            const secondFinalScore = (ships || rebuild) && (msg.secondFinalScore ?? this.waitingSetup.secondFinalScore);
             const customSetup = msg.customSetup ?? this.waitingSetup.customSetup;
             const excludedCount = msg.excludedFactions !== undefined ? msg.excludedFactions.length : (msg.excludedCount ?? this.waitingSetup.excludedCount);
             const communityCount = msg.communityFactions !== undefined ? msg.communityFactions.length : (msg.communityCount ?? this.waitingSetup.communityCount);
@@ -733,6 +748,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 reverse: msg.reverse ?? this.waitingSetup.reverse,
                 ships,
                 secondFinalScore,
+                rebuild,
                 customSetup,
                 expansion,
                 diyBalance: msg.diyBalance ?? this.waitingSetup.diyBalance,
@@ -749,6 +765,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 reverse: this.waitingSetup.reverse,
                 mapId: this.waitingSetup.mapId,
                 ships,
+                rebuild,
                 expansion,
                 secondFinalScore,
                 customSetup,
@@ -897,6 +914,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const scope: "decision" | "turn" = this.game.turn?.seat === msg.seat ? "turn" : "decision";
             this.takeovers.set(msg.seat, { kind, mode, scope, round: this.game.round });
             this.syncTakeoverMeta(msg.seat);
+            this.pauseTurnClock();
             this.clearTimeoutState();
             this.scheduleBot(true);
             return { ok: true };
@@ -1003,7 +1021,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         // 已经排着下一步（电脑、自动吸能）的时候不动它：谁都能发这条消息，不能让人一直发、把电脑的计时器一直往后推
         recheckAuto: () => {
             if (this.game && this.botTimer === null) {
-                if (this.autoMove() !== null) this.clearTimeoutState();
+                if (this.autoMove() !== null) {
+                    this.pauseTurnClock();
+                    this.clearTimeoutState();
+                }
                 this.scheduleBot();
             }
             return { ok: true };
@@ -1063,7 +1084,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     onCreate(options: unknown) {
         sweepExpiredWaitingRooms();
-        const { resume, bot, seatToken, session } = CreateOptions.parse(options ?? {});
+        const { resume, hotCode, bot, seatToken, session } = CreateOptions.parse(options ?? {});
         if (resume !== undefined) {
             if (store.has(resume)) {
                 this.resume(resume, { seatToken, session });
@@ -1075,6 +1096,35 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             if (creator !== null && store.countHostActiveWaiting(creator.id) >= MAX_HOST_WAITING_ROOMS) {
                 throw new Error("host-room-limit");
             }
+            if (hotCode !== undefined) {
+                if (store.getHotGame(hotCode) === null) throw new Error("not-found");
+                const hotSaved = store.load(hotCode);
+                if (hotSaved === null) throw new Error("not-found");
+                this.hotSourceCode = hotCode;
+                this.state.hotSourceCode = hotCode;
+                const opts = hotSaved.options;
+                const m = opts.setupMode;
+                const setupMode: WaitingRoomSetup["setupMode"] = m.kind === "sets" ? "sets" : ("all" in m && m.all ? "draftAll" : "draft");
+                const reverse = m.kind === "draft" && m.order === "reverseSnake";
+                this.state.maxPlayers = opts.playerCount;
+                this.waitingSetup = {
+                    ...DEFAULT_WAITING_SETUP,
+                    maxPlayers: opts.playerCount,
+                    mapId: opts.mapId === "aoi-small" ? "aoi-small" : "aoi-base",
+                    setupMode,
+                    reverse,
+                    ships: opts.rebuild !== true && opts.ships === true,
+                    secondFinalScore: (opts.ships === true || opts.rebuild === true) && opts.secondFinalScore === true,
+                    rebuild: opts.rebuild === true,
+                    customSetup: opts.customSetup === true,
+                    expansion: opts.expansion === true || opts.ships === true || opts.rebuild === true,
+                    diyBalance: opts.diyBalance === true,
+                    diyPyc: opts.diyFactions !== undefined && Object.values(opts.diyFactions).includes("pyc"),
+                    excludedCount: opts.excludedFactions?.length ?? 0,
+                    communityCount: opts.communityFactions?.length ?? 0,
+                    diyPalacesCount: opts.communityPalaces?.length ?? 0,
+                };
+            }
             this.roomId = makeRoomCode();
             const now = Date.now();
             this.waitingCreatedAt = new Date(now).toISOString();
@@ -1083,7 +1133,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             this.state.expiresAt = this.waitingExpiresAt;
             this.state.setupSummary = JSON.stringify(this.waitingSetup);
             // 和电脑打：电脑先坐在 1 号座位，创建的人进来坐 0 号
-            if (bot === true) this.addBot(1);
+            if (bot === true && hotCode === undefined) this.addBot(1);
         }
         liveRooms.set(this.roomId, this);
     }
@@ -1093,6 +1143,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.botTimer = null;
         this.timeoutTimer?.clear();
         this.timeoutTimer = null;
+        this.resetTurnClock();
         if (liveRooms.get(this.roomId) === this) liveRooms.delete(this.roomId);
         if (this.state.phase === "waiting") {
             if (this.keptOpen) {
@@ -1116,6 +1167,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
     /** 开局核心逻辑（房主手动点击开始 或 玩家人数达到目标人数时自动开局都走这里） */
     private startGameInternal(msg: z.infer<typeof StartMessage>): string | null {
         if (this.state.phase !== "waiting") return "already-started";
+        if (this.hotSourceCode !== null) return this.startHotGameInternal(msg);
         if (this.state.players.size < 2) return "need-2-players";
         // 民间派系：只认服务器上登记过的。有一个不认识就不开局（一般是服务器和网页的版本不一样）
         const community = [...new Set(msg.communityFactions ?? [])] as FactionId[];
@@ -1139,9 +1191,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const base = SETUP_MODES[msg.setupMode];
         const setupMode: SetupMode = base.kind === "draft" && msg.reverse === true ? { ...base, order: "reverseSnake" } : base;
         // 不要的官方派系：只记这局池子里本来有的（没开扩展时，扩展的派系不用记），按官方的顺序排、不重复
-        // 船扩绑在过去与未来扩展上：开了船扩，扩展一律跟着开（rules.ts 也这么算）
-        const ships = msg.ships === true;
-        const expansion = msg.expansion === true || ships;
+        // 船扩与拆城与重建互斥，且两者都绑在过去与未来扩展上：开了其一，扩展一律跟着开
+        const rebuild = msg.rebuild === true;
+        const ships = !rebuild && msg.ships === true;
+        const expansion = msg.expansion === true || ships || rebuild;
         const off = new Set<string>(msg.excludedFactions ?? []);
         const excluded = factionPoolOf({ expansion, ships }).filter((id): id is OfficialFactionId => off.has(id));
         // 去掉太多、剩下的不够这种开局方式摆：不开局
@@ -1176,7 +1229,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         const options: SetupOptions = {
             playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
             enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
-            ...(ships && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
+            ...(rebuild ? { rebuild: true } : {}),
+            ...((ships || rebuild) && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
             ...(customSetup ? { customSetup: true, customSetupSeat: hostSeat } : {}),
             ...(diyFactions !== undefined ? { diyFactions } : {}),
             ...(bots.length > 0 ? { bots } : {}),
@@ -1208,8 +1262,74 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.waitingNotes.clear();
         this.takeovers.clear();
         this.autoPlays.clear();
+        this.resetTurnClock();
         this.game = game;
         this.gameContractVersion = CONTRACT_VERSION;
+        this.state.phase = "playing";
+        this.lastActivity = Date.now();
+        this.syncMeta();
+        this.persistOutcome();
+        this.broadcastSnapshot(null);
+        this.scheduleBot();
+        this.scheduleTimeout();
+        return null;
+    }
+
+    /** 热局重放多人联机房开局：锁定原热局的开局设置、先后手与相同 BP 搭配（直接进入放初始工坊） */
+    private startHotGameInternal(msg: z.infer<typeof StartMessage>): string | null {
+        const hotCode = this.hotSourceCode!;
+        const hotSaved = store.load(hotCode);
+        if (hotSaved === null) return "not-found";
+        if (this.state.players.size !== hotSaved.options.playerCount) return "hot-player-count";
+        if (this.bots().some((b) => b.ai && (b.freeResources || b.freeTracks))) return "ai-no-switches";
+
+        const extracted = extractPrefixMoves(hotSaved, "sameBp");
+        if (!extracted.ok) return "hot-replay-failed";
+
+        this.state.botSpeed = msg.botSpeed ?? "normal";
+        if (msg.allowSpectate !== undefined) this.setAllowSpectate(msg.allowSpectate);
+        const timeoutReminder = msg.timeoutReminder ?? this.waitingSetup.timeoutReminder ?? true;
+        const timeoutMinutes = msg.timeoutMinutes ?? this.waitingSetup.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES;
+        this.state.timeoutReminder = timeoutReminder;
+        this.state.timeoutMinutes = timeoutMinutes;
+
+        [...this.state.players.values()]
+            .sort((a, b) => a.seat - b.seat)
+            .forEach((player, i) => (player.seat = i));
+
+        const { bots: _oldBots, ...baseOptions } = hotSaved.options;
+        const bots = this.botOptions();
+        const options: SetupOptions = { ...baseOptions, ...(bots.length > 0 ? { bots } : {}) };
+
+        try {
+            store.createGame(
+                this.roomId, options, hotSaved.seed, this.savedSeats(),
+                this.state.allowSpectate, timeoutReminder, timeoutMinutes,
+                hotSaved.contractVersion, hotCode,
+            );
+            extracted.prefixMoves.forEach((step, idx) => {
+                store.appendMove(this.roomId, idx + 1, step.seat, step.move);
+            });
+            store.incrementHotPlayCount(hotCode);
+            store.markWaitingStarted(this.roomId);
+            if (this.chat.length > 0) store.saveChats(this.roomId, this.chat);
+            for (const [acc, content] of this.waitingNotes) {
+                if (content !== "") store.setRoomNote(this.roomId, acc, content);
+            }
+        } catch (e) {
+            console.error(e);
+            return "save-failed";
+        }
+        const replayed = replay(store.load(this.roomId)!);
+        this.keptOpen = false;
+        this.detachedWaiting.clear();
+        this.waitingNotes.clear();
+        this.takeovers.clear();
+        this.autoPlays.clear();
+        this.resetTurnClock();
+        this.game = replayed.state;
+        this.steps = replayed.steps;
+        this.gameContractVersion = hotSaved.contractVersion;
         this.state.phase = "playing";
         this.lastActivity = Date.now();
         this.syncMeta();
@@ -1256,6 +1376,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 createdAt: this.waitingCreatedAt,
                 expiresAt: this.waitingExpiresAt,
                 updatedAt: new Date(this.lastActivity).toISOString(),
+                hotSourceCode: this.hotSourceCode,
             });
         } catch (e) {
             console.error(`持久化等待房间 ${this.roomId} 失败`, e);
@@ -1278,6 +1399,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
         this.roomId = code;
         this.hostAccountId = saved.hostAccountId;
+        this.hotSourceCode = saved.hotSourceCode ?? null;
+        this.state.hotSourceCode = this.hotSourceCode ?? "";
         this.keptOpen = saved.keptOpen;
         this.autoStartArmed = saved.openRoom || saved.keptOpen;
         this.waitingCreatedAt = saved.createdAt;
@@ -1353,6 +1476,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.game = state;
         this.gameContractVersion = saved.contractVersion;
         this.steps = steps;
+        this.resetTurnClock();
         this.chat = store.loadChat(code);
         this.chatSeq = this.chat.at(-1)?.seq ?? 0;
         this.autoPlays.clear();
@@ -1628,10 +1752,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
                 vp: game.players[p.seat]?.vp ?? null,
             }));
-        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
+        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
         return {
             code: this.roomId, round: game.round, steps: game.version,
-            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, customSetup, excludedFactions, communityFactions, communityPalaces },
+            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces },
             contractVersion: this.gameContractVersion,
             players,
             active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,
@@ -1800,6 +1924,14 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         this.game = state;
         this.lastActivity = Date.now();
         this.steps.push(step);
+        const prevActiveSeat = game.phase === "ended" ? null : (game.pending[0]?.seat ?? game.turn?.seat ?? null);
+        const nextActiveSeat = state.phase === "ended" ? null : (state.pending[0]?.seat ?? state.turn?.seat ?? null);
+        const turnOrPhaseChanged = events.some((e) => e.type === "turn" || e.type === "phase");
+        const nonActionActorChanged = (state.phase !== "actions" || state.turn === null)
+            && (nextActiveSeat !== prevActiveSeat || state.phase !== game.phase || state.round !== game.round);
+        if (turnOrPhaseChanged || nonActionActorChanged) {
+            this.resetTurnClock();
+        }
         this.cleanupCompletedTakeovers(seat, move);
         this.syncMeta();
         this.persistOutcome();
@@ -1811,6 +1943,11 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 recordEndedGameStats(store, this.roomId);
             } catch (e) {
                 console.error(`写入终局统计缓存失败 (${this.roomId})`, e);
+            }
+            try {
+                updateHotGameScoreFromEnded(this.roomId, state);
+            } catch (e) {
+                console.error(`更新热局最高分失败 (${this.roomId})`, e);
             }
         }
         return null;
@@ -2012,6 +2149,20 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
         }
     }
 
+    /** 重置当前行动回合计时器（进入新回合、新阶段或开局/重建时调用） */
+    private resetTurnClock() {
+        this.turnSeq++;
+        this.activeTurnClock = null;
+    }
+
+    /** 暂停当前行动回合计时器，将截至 now 的时长累加进 elapsedMs */
+    private pauseTurnClock(now = Date.now()) {
+        if (this.activeTurnClock !== null && this.activeTurnClock.runningSince !== null) {
+            this.activeTurnClock.elapsedMs += Math.max(0, now - this.activeTurnClock.runningSince);
+            this.activeTurnClock.runningSince = null;
+        }
+    }
+
     /** 清空当前超时状态与计时器 */
     private clearTimeoutState() {
         this.timeoutTimer?.clear();
@@ -2023,21 +2174,50 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
 
     /** 局面或接替状态变化后重新计算是否需要对当前人类行动玩家启动超时计时 */
     private scheduleTimeout() {
+        const now = Date.now();
+        this.pauseTurnClock(now);
         this.clearTimeoutState();
         if (!this.game || this.game.phase === "ended" || !this.state.timeoutReminder) return;
-        // 正等着自动吸能自动回应的 0.5 秒间隙不算人类超时等待
+        // 正等着自动吸能自动回应的 0.5 秒间隙不算人类超时等待（也不计入当前回合玩家的计时）
         if (this.autoMove() !== null) return;
         const seat = this.state.activeSeat;
         if (seat < 0 || this.isBotSeat(seat) || this.takeovers.has(seat) || this.autoPlays.has(seat)) return;
-        this.state.turnStartedAt = Date.now();
-        const delayMs = GameRoom.timeoutDelayMs ?? this.state.timeoutMinutes * 60_000;
+
+        // 行动阶段轮到当前回合玩家自己操作，或非行动阶段同一玩家连续结算多个待决策时，沿用累计耗时
+        // （撤回不重置，并列决策间切换/连续结算不重置，他人吸能期间暂停不累加且不覆盖回合玩家时钟）
+        const isOwnActionTurn = this.game.phase === "actions" && this.game.turn !== null && this.game.turn.seat === seat;
+        const isNonActionDecision = this.game.phase !== "actions" || this.game.turn === null;
+        let elapsedMs = 0;
+        if (isOwnActionTurn || isNonActionDecision) {
+            if (
+                this.activeTurnClock === null
+                || this.activeTurnClock.seq !== this.turnSeq
+                || this.activeTurnClock.seat !== seat
+                || this.activeTurnClock.phase !== this.game.phase
+                || this.activeTurnClock.round !== this.game.round
+            ) {
+                this.activeTurnClock = { seq: this.turnSeq, seat, phase: this.game.phase, round: this.game.round, elapsedMs: 0, runningSince: now };
+            } else {
+                this.activeTurnClock.runningSince = now;
+                elapsedMs = this.activeTurnClock.elapsedMs;
+            }
+        }
+
+        const totalDelayMs = GameRoom.timeoutDelayMs ?? this.state.timeoutMinutes * 60_000;
+        this.state.turnStartedAt = now - elapsedMs;
+        const remainingMs = totalDelayMs - elapsedMs;
+        if (remainingMs <= 0) {
+            this.state.turnTimedOut = true;
+            this.state.timedOutSeat = seat;
+            return;
+        }
         this.timeoutTimer = this.clock.setTimeout(() => {
             this.timeoutTimer = null;
             if (!this.game || this.game.phase === "ended" || !this.state.timeoutReminder) return;
             if (this.state.activeSeat !== seat || this.isBotSeat(seat) || this.takeovers.has(seat) || this.autoPlays.has(seat)) return;
             this.state.turnTimedOut = true;
             this.state.timedOutSeat = seat;
-        }, delayMs);
+        }, remainingMs);
     }
 
     /** 持久化自动托管：替开启了“自动替我走”的真人座位走一步（即使该玩家掉线） */

@@ -153,9 +153,11 @@ describe("官方专属 ID 条件掩码与已 pass 手牌解耦", () => {
         expect(isOfficialUnmodifiedFaction("navigators", diyOpt)).toBe(false);
         expect(isOfficialUnmodifiedFaction("inventors", diyOpt)).toBe(true);
         // 创新板：INNOVATIONS_BASE 中数值被 DIY 改动的 guild / colleges 变 false，未改动的 libraries 仍为 true
-        expect(isOfficialUnmodifiedInnovation("libraries", diyOpt)).toBe(true);
         expect(isOfficialUnmodifiedInnovation("colleges", diyOpt)).toBe(false);
         expect(isOfficialUnmodifiedInnovation("guild", diyOpt)).toBe(false);
+        expect(isOfficialUnmodifiedInnovation("libraries", diyOpt)).toBe(true);
+        // 只开 DIY@pyc（diyBalance 没开）：学院也算改过
+        expect(isOfficialUnmodifiedInnovation("colleges", { ...cleanOpt, diyFactions: { omar: "pyc" } })).toBe(false);
 
         // 扩展板块 ID 始终为 false
         expect(isOfficialUnmodifiedPalace(18 as never, cleanOpt)).toBe(false);

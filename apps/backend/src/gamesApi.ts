@@ -15,6 +15,7 @@ import { evictGameOutcome, gameDetail, gameSummary, listGamesByCodes, type Admin
 import { accounts as defaultAccounts, type Account, type AccountStore } from "./accounts/accountStore.js";
 import { requireAccount, siteGuard } from "./accounts/accountApi.js";
 import { abandonWaitingRoom, isLive, lobbyGames, lobbyWaitingRooms, myWaitingRooms, type LobbyGame, type LobbyWaitingRoom, type MyWaitingRoom, type WaitingRoomSetup } from "./rooms/GameRoom.js";
+import { createRematchGame, type RematchMode } from "./rematch.js";
 import { store } from "./rooms/store.js";
 
 /** "我的对局"里的一局 */
@@ -91,8 +92,20 @@ export function gamesRoutes(app: Application, accounts: AccountStore = defaultAc
         if (game === null) return fail(res, 404, `没有 ${code} 这局`);
         const who = me(res);
         const seated = game.seats.some((s) => s.accountId === who.id);
-        if (!seated && !who.admin && !store.allowSpectate(code)) return fail(res, 403, "这一局不让别人看");
+        const isHot = store.getHotGame(code) !== null || store.hotSourceOf(code) !== null || store.isHotBestGame(code);
+        if (!seated && !who.admin && !store.allowSpectate(code) && !isHot) return fail(res, 403, "这一局不让别人看");
         res.json(game);
+    });
+
+    api.post("/api/games/:code/rematch", ...auth, json, (req, res) => {
+        const code = String(req.params.code).toUpperCase();
+        const mode = req.body?.mode as RematchMode | undefined;
+        if (mode !== "samePool" && mode !== "sameBp") {
+            return fail(res, 400, "请选择重开方式：同轮抽池（samePool）或同 BP 搭配（sameBp）");
+        }
+        const result = createRematchGame(code, mode, me(res), accounts);
+        if (!result.ok) return fail(res, result.status, result.error);
+        res.json({ code: result.code, mode: result.mode });
     });
 
     api.post("/api/games/:code/hide", ...auth, json, (req, res) => {

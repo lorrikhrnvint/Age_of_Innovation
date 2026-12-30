@@ -14,7 +14,7 @@ import {
     EXPANSION_BOOK_ACTION_IDS, EXPANSION_BONUS_TILE_IDS, EXPANSION_COMPETENCY_IDS,
     EXPANSION_FACTION_IDS, EXPANSION_INNOVATION_IDS, EXPANSION_PALACE_TILE_IDS,
     FACTION_IDS, INNOVATION_IDS, MAPS, PALACE_TILE_IDS,
-    expansionOf, shipsOf, validateMove,
+    expansionOf, rebuildOf, shipsOf, validateMove,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type Decision,
     type Discipline, type FinalRoundScoreId, type GameState, type HexId, type InnovationId,
     type LibellasTileId, type Move, type OfficialFactionId, type PalaceTileId, type PowerActionId,
@@ -127,7 +127,7 @@ export function isCppExpWorkerSupported(state: GameState): boolean {
     if (opts.playerCount !== 4) return false;
     if (state.players.length !== 0 && state.players.length !== 4) return false;
     if (opts.mapId !== "aoi-base") return false;
-    if (shipsOf(state)) return false;
+    if (shipsOf(state) || rebuildOf(state)) return false;
     if (opts.diyBalance === true || opts.diyTiles === true || (opts.diyFactions !== undefined && Object.keys(opts.diyFactions).length > 0)) return false;
     if (opts.secondFinalScore === true) return false;
     if (opts.customFactions && opts.customFactions.length > 0) return false;
@@ -150,7 +150,8 @@ export function isCppExpWorkerSupported(state: GameState): boolean {
     }
     if (!FINAL_SCORE_MAP.has(state.board.finalRoundScore)) return false;
     for (const d of state.pending) {
-        if (d.kind === "customSetup" || d.kind === "dock" || d.kind === "swapBuilding" || d.kind === "shipPlace"
+        if (d.kind === "customSetup" || d.kind === "customBonusTiles" || d.kind === "cityTileCopy"
+            || d.kind === "dock" || d.kind === "swapBuilding" || d.kind === "shipPlace"
             || d.kind === "clearShipMoveX" || d.kind === "tradeBox" || d.kind === "shipPayBox"
             || d.kind === "bookPay" || d.kind === "scienceDrop" || d.kind === "scienceSwap" || d.kind === "shipSkill") {
             return false;

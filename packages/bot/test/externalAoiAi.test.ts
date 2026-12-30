@@ -76,6 +76,12 @@ describe("externalAoiAi middleware (fast-v14 & vnext-v3)", () => {
         );
         expect(isSupportedByExternalAoiAi(defaultShipsOmitted)).toBe(false);
 
+        const rebuild4p = createGame(
+            { playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true, rebuild: true },
+            "ext-gate-rebuild",
+        );
+        expect(isSupportedByExternalAoiAi(rebuild4p)).toBe(false);
+
         const diy4p = createGame(
             { playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, enhanced: true, diyBalance: true, diyTiles: true, ships: false },
             "ext-gate-diy",

@@ -60,7 +60,8 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
             <p className="hexpanel-line">
                 {h.structure ? `${name(h.structure.owner)}的${STRUCTURE_NAME[h.structure.type]}`
                     : h.chrono !== undefined ? `${name(h.chrono)}的时间旅行板块（上面有 1 个学者；别人不能在这里改造、建造，${name(h.chrono)}在这里建了建筑就拿回学者）`
-                        : "空地"}
+                        : h.travel !== undefined ? `${name(h.travel)}的时间旅行标记（${name(h.travel)}在这格建工坊得 1 金币、1 本任选颜色的书）`
+                            : "空地"}
                 <span className="muted">　相邻 {near.join(" ")}</span>
             </p>
             {isHexLocked(state, hex) && (

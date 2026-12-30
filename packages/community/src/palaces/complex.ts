@@ -20,6 +20,9 @@ const COMP_ZH: Record<CompetencyId, string> = {
     sailingTool: "航运", actionGuildVpCoins: "行会得分",
     shipColonise: "殖民得分", shipPassBig: "大建得分", shipSpecial: "帆船", shipGoodsPort: "箱子码头船",
     shipPublicCoins: "公共行动金币", shipTradeScore: "贸易得分", shipPassTrade: "贸易跳过分",
+    // 拆城与重建扩展第二批
+    rebuildButtonSpade: "按钮铲", rebuildFaith4: "+4信仰", rebuildBonusSwap: "换板块", rebuildExtraRoundScore: "额外得分",
+    rebuildNearbyScore: "附近得分", rebuildSpadeSkip: "铲跳过分", rebuildSailingSkip: "航跳过分",
 };
 const BONUS_ZH: Record<BonusTileId, string> = {
     riverWorkshop: "河边工坊", scholarSend: "派学者", guildBuild: "建行会", bigBuildingsPass: "大建筑",
@@ -27,6 +30,9 @@ const BONUS_ZH: Record<BonusTileId, string> = {
     power4coins2: "能量和金币", coins6: "6金币", timeTravelAction: "时间旅行", bridgePass: "桥", workshopPass: "工坊",
     tradeMarkScholar: "跳过信仰+船", competencyBook: "能力板块得书", guildTools: "行会得工人",
     tradeMarkScore: "贸易标记得分", coloniseScore: "殖民得分", cityShip: "城市得船", shipMoveBonus: "船只+移动",
+    // 拆城与重建扩展第二批
+    rebuildGuildScore: "行会得分", rebuildBigBooks: "大建得书", rebuildSailingPass: "航行等级分", rebuildCityScore: "建城得分",
+    rebuildSettlementPass: "聚落得分", rebuildPublicBean: "公共行动得豆", rebuildInnovationDiscount: "创新少书",
 };
 
 // ---------- 辅助：读写 PlayerState.ext（供前端展示与模块共用） ----------

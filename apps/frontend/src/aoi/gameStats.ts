@@ -130,7 +130,7 @@ const MAIN_MOVE_TYPES = new Set([
     "placeAnnex", "toolBridge", "pass", "shipMoveStart",
 ]);
 
-const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string; ships?: true }[] = [
+const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string; ships?: true; rebuild?: true }[] = [
     { id: "bridge", label: "建桥" },
     { id: "scholar", label: "1 学者" },
     { id: "tools2", label: "2 工具" },
@@ -140,6 +140,9 @@ const POWER_ACTIONS_ORDER: readonly { id: PowerActionId; label: string; ships?: 
     { id: "bridge4", label: "4 能建桥", ships: true },
     { id: "ship4", label: "4 能拿船", ships: true },
     { id: "shipMove4", label: "4 能移船", ships: true },
+    { id: "rebuildBridge4", label: "4 能陆桥", rebuild: true },
+    { id: "rebuildSailing6", label: "6 能航行 +1", rebuild: true },
+    { id: "rebuildCompetency6", label: "6 能退学者拿能力板", rebuild: true },
 ];
 
 const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
@@ -155,6 +158,15 @@ const BOOK_ACTION_SHORT: Record<BookActionId, string> = {
     shipMove2: "船各走 2 步",
     tradeMarkVp: "贸易标记得分",
     shipPlusAnnex: "1 船 1 附楼",
+    rebuildScholarVp: "学者得分",
+    rebuildFreeWorkshop: "免费建工坊（可补铲）",
+    rebuildTrackVp: "航海改造得分",
+    rebuildBridgeSpade: "桥 + 铲",
+    rebuildTravelPower: "时间旅行 + 4 能量",
+    rebuildCoinAnnex: "1 金币 1 侧楼",
+    rebuildCityCopy: "城市片分数 -2",
+    rebuildToolThree: "1 工具 + 3 学科",
+    rebuildSailingSpade: "航行 +1 + 铲",
 };
 
 function bookActionShort(id: BookActionId, options: GameState["options"]): string {
@@ -874,8 +886,9 @@ export function computeGameStats(
         powerRows.push(numRow("pow-act", "能量行动次数", (s) => accBySeat.get(s)!.powerActions, { highlight: "max", keepZero: true })!);
         for (const pa of POWER_ACTIONS_ORDER) {
             if (pa.ships === true && state.options.ships !== true) continue;
+            if (pa.rebuild === true && state.options.rebuild !== true) continue;
             const row = numRow(`pow-act-${pa.id}`, `· ${pa.label}`, (s) => accBySeat.get(s)!.powerActionsById[pa.id] ?? 0, {
-                indent: true, highlight: "max", keepZero: pa.ships !== true,
+                indent: true, highlight: "max", keepZero: pa.ships !== true && pa.rebuild !== true,
             });
             if (row !== null) powerRows.push(row);
         }

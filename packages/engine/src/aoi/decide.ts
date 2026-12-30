@@ -3,6 +3,11 @@
 import { applyBridge, validateBridge } from "./bridge.js";
 import { applyShipPayWorkshop, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
+import { applyCityTileCopy, applyTravelMark, validateCityTileCopy, validateTravelMark } from "./rebuild.js";
+import {
+    applyBonusSwap, applyOrder, applyScienceThree, applyTrackStep,
+    validateBonusSwap, validateOrder, validateScienceThree, validateTrackStep,
+} from "./rebuildExtra.js";
 import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
@@ -25,8 +30,8 @@ import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
-    applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
-    validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
+    applyCustomBonusTiles, applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    validateCustomBonusTiles, validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import type { Applied } from "./turn.js";
@@ -138,6 +143,7 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
     if (d.kind !== choice.kind) return "bad-move";
     switch (choice.kind) {
         case "customSetup": return validateCustomSetup(state, seat, choice);
+        case "customBonusTiles": return validateCustomBonusTiles(state, seat, choice.bonusTiles);
         case "pickSet": return validatePickSet(state, seat, choice.set);
         case "draftPick": return validateDraftPick(state, seat, choice.item);
         case "shipSkill": return validateShipSkillPick(state, seat, choice.tile);
@@ -181,6 +187,12 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
             return validateSwapTower(state, seat, choice.tower, choice.guild);
         case "split": return validateSplit(state, seat, choice.first);
         case "chrono": return validateChrono(state, seat, "skip" in choice ? null : choice.hex);
+        case "travelMark": return validateTravelMark(state, seat, "skip" in choice ? null : choice.hex);
+        case "cityTileCopy": return validateCityTileCopy(state, seat, choice.tile);
+        case "bonusSwap": return validateBonusSwap(state, seat, choice.tile);
+        case "order": return validateOrder(state, seat, choice.first);
+        case "trackStep": return validateTrackStep(state, seat);
+        case "scienceThree": return validateScienceThree(state, seat, choice.disciplines);
         case "upgradeWorkshop":
             if ("skip" in choice) return d.seat === seat ? null : "not-your-decision";
             return validateUpgradeWorkshop(state, seat, choice.hex);
@@ -202,6 +214,10 @@ export function validateDecide(original: GameState, seat: Seat, id: string, choi
 export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice): Applied {
     switch (choice.kind) {
         case "customSetup": return { state: applyCustomSetup(state, choice), events: [{ type: "customSetupApplied", seat }] };
+        case "customBonusTiles": return {
+            state: applyCustomBonusTiles(state, choice.bonusTiles),
+            events: [{ type: "customBonusTilesApplied", seat, bonusTiles: [...choice.bonusTiles] }],
+        };
         case "pickSet": return { state: applyPickSet(state, seat, choice.set), events: [] };
         case "draftPick": return { state: applyDraftPick(state, seat, choice.item), events: [] };
         case "shipSkill": {
@@ -245,6 +261,12 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
         case "swapTower": return "skip" in choice ? applySkip(state) : applySwapTower(state, seat, choice.tower, choice.guild);
         case "split": return applySplit(state, seat, choice.first);
         case "chrono": return applyChrono(state, seat, "skip" in choice ? null : choice.hex);
+        case "travelMark": return applyTravelMark(state, seat, "skip" in choice ? null : choice.hex);
+        case "cityTileCopy": return applyCityTileCopy(state, seat, choice.tile);
+        case "bonusSwap": return applyBonusSwap(state, seat, choice.tile);
+        case "order": return applyOrder(state, seat, choice.first);
+        case "trackStep": return applyTrackStep(state, seat);
+        case "scienceThree": return applyScienceThree(state, seat, choice.disciplines);
         case "upgradeWorkshop": return "skip" in choice ? applySkip(state) : applyUpgradeWorkshop(state, seat, choice.hex);
         case "libellasTile": return applyLibellasTile(state, seat, choice.tile);
         case "futuristSetup":
@@ -364,8 +386,10 @@ export function validateSpades(
     // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，把工坊放到任意一个空的家园地形格上，不用在可达范围内
     const anywhere = directWorkshop && d.anyHome === true && !flight && !tunnel;
     if (distance === 0 && !lastBuild && !directWorkshop) return "invalid-choice";
-    // 蜥蜴的铲子已经用在别的格子上了，剩下的免费工坊只能建在家园地形上（除非减铲后需求为 0）
-    if (d.spades === 0 && needed > 0) return "invalid-choice";
+    // 蜥蜴的铲子已经用在别的格子上了，剩下的免费工坊只能建在家园地形上（除非减铲后需求为 0）。
+    // 拆城扩 14（书行动）：0 把免费铲、工坊免费时，缺的铲子按改造等级付工具补，所以这里放行
+    const freeWorkshopTopUp = d.topUp === true;
+    if (d.spades === 0 && needed > 0 && !freeWorkshopTopUp) return "invalid-choice";
     if (flight && tunnel) return "bad-move";
     if (!lastBuild) {
         // 第一格改成家园地形还有多的铲子：先把多的用完（或放弃），再决定建不建（边D减铲建工坊可直接建，余铲继续用）

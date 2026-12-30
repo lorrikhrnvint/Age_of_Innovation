@@ -3,6 +3,8 @@
 import { api, ApiError } from "../../app/account.ts";
 import type { AdminGame, AdminGameList } from "@aoi/backend/admin";
 import type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup } from "@aoi/backend/gamesApi";
+import type { HotGameItem, HotGameLineupSeat, HotGameListResponse, HotGameLogsResponse } from "@aoi/backend/hotGamesApi";
+import type { RematchBotKind, RematchMode } from "@aoi/backend/rematch";
 import type {
     PublicEndedGame, PublicEndedSeat, PublicFactionChainItem, PublicGamePool, PublicGameSwitches, PublicStatsResponse,
     SeatActorKind, SetupModeKind,
@@ -10,6 +12,7 @@ import type {
 
 export type { AdminGame, AdminGameList, AdminGameSummary, AdminSeat, GameOutcome } from "@aoi/backend/admin";
 export type { LobbyGame, LobbyList, LobbyWaitingRoom, MyGame, MyGameList, MyWaitingRoom, WaitingRoomSetup };
+export type { HotGameItem, HotGameLineupSeat, HotGameListResponse, HotGameLogsResponse, RematchBotKind, RematchMode };
 export type {
     PublicEndedGame, PublicEndedSeat, PublicFactionChainItem, PublicGamePool, PublicGameSwitches, PublicStatsResponse,
     SeatActorKind, SetupModeKind,
@@ -49,3 +52,18 @@ export const abandonSoloAiGames = () => request<{ ok: true; count: number; codes
 export const abandonWaitingRoom = (code: string) => request<{ ok: true }>("POST", `/api/waiting/${encodeURIComponent(code)}/abandon`);
 /** 真删 */
 export const deleteGame = (code: string) => request<{ ok: true }>("DELETE", `/api/games/${code}`);
+/** 一键重开（同轮抽池 / 同 BP 搭配） */
+export const rematchGame = (code: string, mode: RematchMode) =>
+    request<{ code: string; mode: RematchMode }>("POST", `/api/games/${encodeURIComponent(code)}/rematch`, { mode });
+
+/** 热局重放公开列表 */
+export const fetchHotGames = () => request<HotGameListResponse>("GET", "/api/hot-games");
+/** 收录对局到热局重放 */
+export const curateHotGame = (code: string) => request<{ ok: true; code: string }>("POST", `/api/hot-games/${encodeURIComponent(code)}/curate`);
+/** 管理员取消收录热局 */
+export const uncurateHotGame = (code: string) => request<{ ok: true }>("DELETE", `/api/hot-games/${encodeURIComponent(code)}`);
+/** 玩家从热局重放立刻开一局（单人选顺位挑战 AI） */
+export const startHotGame = (code: string, turnPosition: number, botKind: RematchBotKind) =>
+    request<{ code: string; seat: number }>("POST", `/api/hot-games/${encodeURIComponent(code)}/start`, { turnPosition, botKind });
+/** 管理员查看热局收录 / 取消收录日志 */
+export const fetchHotGameLogs = () => request<HotGameLogsResponse>("GET", "/api/admin/hot-games/logs");

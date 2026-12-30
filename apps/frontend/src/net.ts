@@ -169,6 +169,13 @@ export async function createRoom(nickname: string, bot = false) {
     await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, ...(bot ? { bot: true } : {}) })));
 }
 
+/** 从热局重放开一间多人等待房间：开局设置、轮抽池与先后手锁定为该热局 */
+export async function createHotRoom(hotCode: string, nickname: string) {
+    if (get().room !== null) leaveRoom();
+    const seat = { code: "", nickname, seatToken: newSeatToken() };
+    await connect(seat, () => withSession((session) => sdk.create("game", { nickname, seatToken: seat.seatToken, ...session, hotCode: hotCode.toUpperCase() })));
+}
+
 /**
  * 用房间码加入（M8-3 起要登录）。这个账户在这一局有座位，服务器让他回到那个座位（换了设备也行）；
  * 房间没开着（大家都离开了），就凭存档把房间建回来。都不是：开局前坐下一个新座位
@@ -220,6 +227,7 @@ export async function setWaitingSetup(patch: {
     reverse?: boolean;
     ships?: boolean;
     secondFinalScore?: boolean;
+    rebuild?: boolean;
     customSetup?: boolean;
     expansion?: boolean;
     diyBalance?: boolean;
@@ -625,21 +633,24 @@ export type BotSpeed = "slow" | "normal" | "fast";
  * 允许旁观（M8-4，开局设置里的开关）
  */
 export async function startGame(
-    setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean; ships: boolean; secondFinalScore?: boolean },
+    setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean; ships: boolean; secondFinalScore?: boolean; rebuild?: boolean },
     reverse = false, botSpeed: BotSpeed = "normal",
     mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
     timeoutReminder = true, timeoutMinutes = 3, customSetup = false,
 ) {
-    const { diyBalance, diyPyc, expansion, ships } = rules;
+    const { diyBalance, diyPyc } = rules;
+    const rebuild = rules.rebuild === true;
+    const ships = !rebuild && rules.ships;
+    const expansion = rules.expansion || ships || rebuild;
     const enhanced = true;
-    const secondFinalScore = ships && rules.secondFinalScore === true;
+    const secondFinalScore = (ships || rebuild) && rules.secondFinalScore === true;
     // 只在两个 DIY 开关都开时才有得选；记在浏览器里的选择可能有别的派系、旧的编号，只发两套都改了的那几个
     const diyPicks = diyBalance && diyPyc
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, rebuild, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
     }));
 }
 
@@ -865,6 +876,8 @@ const ROOM_ERROR_TEXT: Record<string, string> = {
     "not-timed-out": "该玩家当前未超时",
     "already-bot": "该座位已经是电脑玩家",
     "not-taken-over": "该玩家当前未被 AI 接替",
+    "hot-player-count": "热局重放需要凑齐与原对局相同的人数才能开始（可添加 AI 补位）",
+    "hot-replay-failed": "原热局规则无法重放，暂不能开局",
 };
 
 const RECONNECTING_TEXT = "连接断了，正在重连。连上以后再点";

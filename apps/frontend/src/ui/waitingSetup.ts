@@ -26,10 +26,11 @@ export function waitingModeLine(s: WaitingRoomSetup): string {
 /** 已开启的扩展与 DIY 开关标签；全关时返回「官方基础」 */
 export function waitingSwitchTags(s: WaitingRoomSetup): WaitingSwitchTag[] {
     const tags: WaitingSwitchTag[] = [];
-    if (s.ships) tags.push({ key: "ships", label: "船扩", group: "ext", title: "扩展：船扩（帆船与贸易）" });
-    if (s.ships && s.secondFinalScore) tags.push({ key: "secondFinalScore", label: "第 2 终局", group: "ext", title: "扩展：第 2 终局计分（第二大链）" });
+    if (s.rebuild) tags.push({ key: "rebuild", label: "拆城与重建", group: "ext", title: "扩展：自制扩展《拆城与重建》" });
+    if (!s.rebuild && s.ships) tags.push({ key: "ships", label: "船扩", group: "ext", title: "扩展：船扩（帆船与贸易）" });
+    if ((s.ships || s.rebuild) && s.secondFinalScore) tags.push({ key: "secondFinalScore", label: "第 2 终局", group: "ext", title: "扩展：第 2 终局计分（第二大链）" });
     if (s.customSetup) tags.push({ key: "customSetup", label: "自主设置", group: "diy", title: "自主设置：轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动" });
-    if (s.expansion || s.ships) tags.push({ key: "expansion", label: "过去与未来", group: "ext", title: "扩展：过去与未来扩展" });
+    if (s.expansion || s.ships || s.rebuild) tags.push({ key: "expansion", label: "过去与未来", group: "ext", title: "扩展：过去与未来扩展" });
     if (s.diyBalance) tags.push({ key: "diyBalance", label: DIY_SET_NAME.luorui, group: "diy", title: `DIY：${DIY_SET_NAME.luorui}` });
     if (s.diyPyc) tags.push({ key: "diyPyc", label: DIY_SET_NAME.pyc, group: "diy", title: `DIY：${DIY_SET_NAME.pyc}` });
     if (s.excludedCount > 0) tags.push({ key: "excluded", label: `自选官方 -${s.excludedCount}`, group: "diy", title: `自选官方派系：禁用 ${s.excludedCount} 个` });
@@ -50,10 +51,11 @@ export function parseWaitingSetup(raw: string | undefined): WaitingRoomSetup | n
             mapId: parsed.mapId === "aoi-small" ? "aoi-small" : "aoi-base",
             setupMode: parsed.setupMode === "draft" || parsed.setupMode === "draftAll" ? parsed.setupMode : "sets",
             reverse: parsed.reverse === true,
-            ships: parsed.ships === true,
-            secondFinalScore: parsed.ships === true && parsed.secondFinalScore === true,
+            ships: parsed.rebuild !== true && parsed.ships === true,
+            secondFinalScore: (parsed.ships === true || parsed.rebuild === true) && parsed.secondFinalScore === true,
+            rebuild: parsed.rebuild === true,
             customSetup: parsed.customSetup === true,
-            expansion: parsed.expansion === true || parsed.ships === true,
+            expansion: parsed.expansion === true || parsed.ships === true || parsed.rebuild === true,
             diyBalance: parsed.diyBalance === true,
             diyPyc: parsed.diyPyc === true,
             excludedCount: typeof parsed.excludedCount === "number" ? parsed.excludedCount : 0,

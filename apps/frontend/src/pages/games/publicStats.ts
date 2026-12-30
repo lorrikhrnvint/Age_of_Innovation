@@ -184,6 +184,7 @@ export function planningDetailLines(id: PlanningId): string[] {
 
 export function isSwitchOn(sw: PublicGameSwitches, key: RuleSwitchKey): boolean {
     switch (key) {
+        case "rebuild": return sw.rebuild === true;
         case "ships": return sw.ships;
         case "secondFinalScore": return sw.secondFinalScore;
         case "expansion": return sw.expansion;
@@ -198,7 +199,7 @@ export function isSwitchOn(sw: PublicGameSwitches, key: RuleSwitchKey): boolean 
 
 export function isPureVanilla(sw: PublicGameSwitches): boolean {
     // 官方默认带强化包（enhanced），只要未开任何扩展/DIY变体/民间/自选禁用即视为官方基础环境
-    return !sw.ships && !sw.secondFinalScore && !sw.expansion && !sw.luorui && !sw.pyc && !sw.community && !sw.diyPalaces;
+    return !sw.rebuild && !sw.ships && !sw.secondFinalScore && !sw.expansion && !sw.luorui && !sw.pyc && !sw.community && !sw.diyPalaces;
 }
 
 export function seatEligible(game: PublicEndedGame, seat: PublicEndedSeat, scope: SeatScope): boolean {
@@ -1127,7 +1128,8 @@ function summarizeEnvGroup(
 
 function comboLabelOf(sw: PublicGameSwitches): string {
     const parts: string[] = [];
-    if (sw.ships) parts.push(sw.secondFinalScore ? "船扩+第2终局" : "船扩");
+    if (sw.rebuild) parts.push(sw.secondFinalScore ? "拆城与重建+第2终局" : "拆城与重建");
+    else if (sw.ships) parts.push(sw.secondFinalScore ? "船扩+第2终局" : "船扩");
     else if (sw.expansion) parts.push("过去与未来");
     else parts.push("基础版图池");
 
@@ -1148,7 +1150,8 @@ export function computeSwitchEnvironments(sample: FilteredSampleSet, scope: Seat
     const games = sample.games;
     const defs: { key: string; label: string; group: "base" | "ext" | "diy"; pred: (g: PublicEndedGame) => boolean }[] = [
         { key: "vanilla", label: "纯官方基础（未开扩展与 DIY）", group: "base", pred: (g) => isPureVanilla(g.switches) },
-        { key: "expansion", label: "过去与未来扩展（含随船扩开启）", group: "ext", pred: (g) => g.switches.expansion },
+        { key: "expansion", label: "过去与未来扩展（含随船扩/拆城开启）", group: "ext", pred: (g) => g.switches.expansion },
+        { key: "rebuild", label: "拆城与重建（自制扩展）", group: "ext", pred: (g) => g.switches.rebuild === true },
         { key: "ships", label: "船扩（帆船与贸易）", group: "ext", pred: (g) => g.switches.ships },
         { key: "secondFinalScore", label: "第 2 终局计分（第二大链）", group: "ext", pred: (g) => g.switches.secondFinalScore },
         { key: "luorui", label: DIY_SET_NAME.luorui, group: "diy", pred: (g) => g.switches.luorui },
@@ -1327,9 +1330,9 @@ export function computeOtherComponentStats(
             if (item.seat.draftStep.shipSkill !== undefined) acc.draftSteps.push(item.seat.draftStep.shipSkill);
         }
     } else if (kind === "innovation") {
-        const keyOf = (id: InnovationId, diyBalance: boolean) => {
+        const keyOf = (id: InnovationId, sw: PublicGameSwitches) => {
             const hasDiyDiff = id in INNOVATION_LABEL_BASE;
-            const useDiy = diyBalance && hasDiyDiff;
+            const useDiy = sw.diyBalance && hasDiyDiff;
             const info = innovationLabel(id, { diyBalance: useDiy });
             const versionTag = hasDiyDiff ? (useDiy ? "DIY 版" : "基础版") : null;
             return {
@@ -1338,28 +1341,28 @@ export function computeOtherComponentStats(
                 note: info.text,
                 detailLines: info.text.split("；"),
                 versionTag,
-                img: assetUrl(innovationArt({ diyBalance: useDiy }, id), id),
+                img: assetUrl(innovationArt({ diyBalance: useDiy, rebuild: sw.rebuild, ships: sw.ships }, id), id),
                 thumbShape: "tile" as const,
             };
         };
         for (const g of sample.games) {
             const seen = new Set<string>();
             for (const tid of g.pool.innovations) {
-                const m = keyOf(tid, g.switches.diyBalance);
+                const m = keyOf(tid, g.switches);
                 if (seen.has(m.key)) continue;
                 seen.add(m.key);
                 ensure(m.key, m).offered += 1;
             }
             for (const s of g.seats) {
                 for (const tid of new Set(s.innovations)) {
-                    const m = keyOf(tid, g.switches.diyBalance);
+                    const m = keyOf(tid, g.switches);
                     ensure(m.key, m).tablePicks += 1;
                 }
             }
         }
         for (const item of sample.seats) {
             for (const tid of new Set(item.seat.innovations)) {
-                const m = keyOf(tid, item.game.switches.diyBalance);
+                const m = keyOf(tid, item.game.switches);
                 const acc = ensure(m.key, m);
                 acc.items.push(item);
                 acc.directVps.push(item.seat.directVp.innov[tid] ?? 0);

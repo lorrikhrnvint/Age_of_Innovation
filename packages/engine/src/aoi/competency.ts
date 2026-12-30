@@ -8,6 +8,7 @@ import { COMPETENCY_ROW_REWARD, DISCIPLINES, EXTRA_COMPETENCY_REWARD } from "./c
 import { COMPETENCIES } from "./content/competencies.js";
 import { dockHexes, dockOptions } from "./docks.js";
 import { palaceModified } from "./palaceExtension.js";
+import { bonusSwapDecision } from "./rebuildExtra.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions } from "./shipSkills.js";
@@ -105,7 +106,19 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
     const bonus = competencyBonus(result.state, seat, tile);
     const extraBook = bonusTileBook(bonus.state, seat, `${tile}-${state.version}-bonusBook`);
     const city = cityRewardForPendingCities(extraBook.state, seat, tile);
-    return { state: city.state, events: [...events, ...result.events, ...bonus.events, ...city.events] };
+    // 拆城扩 27「回合奖励板块」：拿到这块板块的那一瞬间，把自己的回合奖励板块与公共区的一块交换
+    const swapped = competencyBonusSwap(city.state, seat, tile, `${tile}-${state.version}-swap`);
+    return { state: swapped.state, events: [...events, ...result.events, ...bonus.events, ...city.events, ...swapped.events] };
+}
+
+/**
+ * 能力板块里的"拿到时与公共区交换回合奖励板块"（拆城扩 27）：排一个挑公共区哪一块的决策，
+ * 具体结算见 rebuildExtra.ts 的 applyBonusSwap
+ */
+function competencyBonusSwap(state: GameState, seat: Seat, tile: CompetencyId, id: string): Applied {
+    if (COMPETENCIES[tile].bonusSwap !== true) return { state, events: [] };
+    const decision = bonusSwapDecision(state, seat, id);
+    return decision === null ? { state, events: [] } : { state: { ...state, pending: [decision, ...state.pending] }, events: [] };
 }
 
 /**

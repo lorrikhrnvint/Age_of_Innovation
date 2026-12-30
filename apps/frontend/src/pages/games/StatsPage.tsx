@@ -28,7 +28,7 @@ type SortDir = "desc" | "asc";
 const SCOPE_OPTIONS: [SeatScope, string, string][] = [
     ["human", "仅真人", "统计全部完结局里的真人玩家座位（排除电脑低分干扰，同时保留单人打 AI 的测试样本）"],
     ["pvp", "仅多人局", "仅统计至少有 2 名真人的联机对抗局中的真人座位"],
-    ["humanAi", "真人+AI", "统计真人与正规 AI（AI / AI+ / NN-Base）座位，排除早期随机电脑及无视资源/轨道电脑"],
+    ["humanAi", "真人+AI", "统计真人与正规 AI（AI / AI+ / fast-v14 / NN-Base / NN-Exp）座位，排除早期随机电脑及无视资源/轨道电脑"],
     ["all", "全部座位", "包含所有真人与全部电脑座位"],
 ];
 
@@ -1095,6 +1095,15 @@ const SWITCH_VISUAL_META: Record<string, { img: string; shape: "tile" | "portrai
             "新增解锁标记、时间旅行板块，以及扩展宫殿 18~20、创新板块（老桥、大都会、宪法）、能力板块、回合奖励与书本行动。",
         ],
     },
+    rebuild: {
+        img: assetUrl("innovationDiy", "cityBuild"),
+        shape: "tile",
+        fallback: "拆",
+        desc: [
+            "自制扩展《拆城与重建》：包含创新板块 27~35、回合奖励板块 21~27、能力板块 25~31、书本行动 13~21 及主版图下方 3 个公共行动。",
+            "与船扩互斥，开启时自动联动启用《过去与未来》扩展。",
+        ],
+    },
     ships: {
         img: assetUrl("innovation", "tradeFleet"),
         shape: "tile",
@@ -1109,7 +1118,7 @@ const SWITCH_VISUAL_META: Record<string, { img: string; shape: "tile" | "portrai
         shape: "tile",
         fallback: "2链",
         desc: [
-            "船扩可选子开关：开局从 6 张第 2 终局计分板（边地建筑数、建筑聚落数、最大聚落建筑数、最大距离、大建最大距离、最多贸易标记数）随机抽 1 张。",
+            "船扩 / 拆城与重建可选子开关：开局从第 2 终局计分板（边地建筑数、建筑聚落数、最大聚落建筑数、最大距离、大建最大距离；船扩额外含最多贸易标记数）随机抽 1 张。",
             "终局除最大区域外，按第二大链再按 18 / 12 / 6 分计分一次。",
         ],
     },

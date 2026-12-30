@@ -24,7 +24,7 @@ import { Shell } from "../../app/Shell.tsx";
 import { requireLogin, useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
 import {
-    artToUpload, artUrl, canEditFaction, composeBoard, deleteFaction, keepLocalArt, loadCustomFactions, registerCustom, saveFaction, setAdopted, setOwner, uploadArt,
+    artToUpload, artUrl, canEditFaction, composeBoard, keepLocalArt, loadCustomFactions, registerCustom, saveFaction, setAdopted, setOwner, uploadArt,
     useCustomFactions,
     type FactionEntry,
 } from "../../aoi/customFactions.ts";
@@ -333,7 +333,6 @@ export function WorkshopPage() {
     const notice = useWorkshopNotice((s) => (s.notice?.page === "home" ? null : s.notice));
     const setNotice = setWorkshopNotice;
     const [busy, setBusy] = useState(false);
-    const [confirmDelete, setConfirmDelete] = useState(false);
     const [copyFrom, setCopyFrom] = useState<OfficialFactionId>(COPYABLE[0]);
     const [copyVersion, setCopyVersion] = useState("diy");
     /** 正在裁的原图（浏览器里的临时地址）；没在裁是 null */
@@ -404,12 +403,10 @@ export function WorkshopPage() {
 
     const edit = (patch: Partial<FactionRecord>) => {
         setDraft((d) => ({ ...d, record: { ...d.record, ...patch } }));
-        setConfirmDelete(false);
     };
     /** 表单换成别的派系。key 不写：算一份新的草稿（原来那一份草稿留着，首页还看得到） */
     const open = (next: Omit<Draft, "key"> & { key?: string | null }, text?: string) => {
         setDraft({ key: null, ...next });
-        setConfirmDelete(false);
         setNotice(text === undefined ? null : { text });
     };
 
@@ -561,18 +558,6 @@ export function WorkshopPage() {
         void reload();
     };
 
-    const remove = async () => {
-        if (saved === undefined) return;
-        setBusy(true);
-        const reply = await deleteFaction(saved.id);
-        setBusy(false);
-        if (!reply.ok) return setNotice({ text: `没删掉：${reply.message}`, bad: true });
-        open({ record: emptyRecord(), base: null, key: draft.key });
-        setNotice({ text: `删掉了“${factionName(saved.id as FactionId)}”（连以前的各版一共 ${reply.data.records} 份）`, page: "home" });
-        void reload();
-        navigate({ name: "workshop" });
-    };
-
     /** 别人的派系：复制一份（新的派系，名字后面加"改"），改好了存成自己的 */
     const copyIt = () => {
         if (saved === undefined) return;
@@ -646,14 +631,6 @@ export function WorkshopPage() {
                                 {saved.adopted ? "取消收录" : "收录"}
                             </button>
                         )}
-                        {saved !== undefined && (confirmDelete ? (
-                            <>
-                                <button type="button" className="ui-btn ws-danger" disabled={busy} onClick={() => void remove()}>确定删除</button>
-                                <button type="button" className="ui-btn ui-btn-quiet" onClick={() => setConfirmDelete(false)}>不删了</button>
-                            </>
-                        ) : (
-                            <button type="button" className="ui-btn ui-btn-quiet" disabled={busy || !writable || locked} title={tryOnly ? TRY_ONLY_TITLE : locked ? LOCKED_TITLE : undefined} onClick={() => setConfirmDelete(true)}>删除</button>
-                        ))}
                     </div>
                     {locked && <p className="ws-warn">这是{saved?.ownerName !== null ? ` ${saved?.ownerName} ` : "没有主人"}的派系：只有作者和管理员能改、能删。想改的话点“复制一份”，存成你自己的；也能试玩、自检、导出。</p>}
                     {trialUsed.length > 0 && (
@@ -670,7 +647,6 @@ export function WorkshopPage() {
                             <button type="submit" className="ui-btn ui-btn-sm" disabled={busy}>转</button>
                         </form>
                     )}
-                    {confirmDelete && <p className="ws-warn">删除会把“{saved?.record.name}”和它以前的各版都从服务器上拿掉，没有别的派系在用的图也一起拿掉。带它的老对局不受影响。删了就找不回来了。</p>}
                 </section>
 
                 {notice !== null && (

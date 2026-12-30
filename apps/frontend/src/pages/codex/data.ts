@@ -5,7 +5,7 @@
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, REBUILD_POWER_ACTIONS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
     SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
     type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
 } from "@aoi/engine/aoi";
@@ -302,6 +302,43 @@ const shipInnovations: CodexItem[] = SHIP_INNOVATION_IDS.map((id) => {
     };
 });
 
+/** 拆城与重建的 9 块创新板块（编号 27~35）：只有 DIY 版一张图，放 innovationDiy */
+const rebuildInnovations: CodexItem[] = REBUILD_INNOVATION_IDS.map((id) => {
+    const label = innovationLabel(id, { diyBalance: false });
+    return {
+        id: `innovation-${id}`, name: label.name, note: label.text, lines: label.text.split("；"),
+        img: assetUrl("innovationDiy", id), ratio: 663 / 404,
+    };
+});
+
+/** 拆城与重建第二批：7 块回合奖励板块、7 块能力板块、9 个书本行动、3 个公共行动（各用原图，比例照原图量） */
+const rebuildBonusItems: CodexItem[] = REBUILD_BONUS_TILE_IDS.map((id) => ({
+    id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
+    lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
+}));
+
+const rebuildCompetencies: CodexItem[] = REBUILD_COMPETENCY_IDS.map((id) => ({
+    id: `competency-${id}`, name: COMPETENCY_LABEL[id].short, note: COMPETENCY_LABEL[id].text,
+    lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 354 / 354,
+}));
+
+const rebuildBookActions: CodexItem[] = REBUILD_BOOK_ACTION_IDS.map((id) => ({
+    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
+    lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
+    img: assetUrl("bookAction", id), ratio: 619 / 307,
+}));
+
+/** 拆城与重建那一条板件（一张图里 3 个公共行动，原图是一整条，不切开），只放一张卡 */
+const rebuildPowerStrip: CodexItem[] = [{
+    id: "action-strip", name: "公共行动板件（3 个）", note: "4 能量建桥（可以是陆桥）/ 6 能量航海科技 +1 / 6 能量退 1 个学者拿能力板",
+    lines: [
+        "从左到右：花 4 点能量建一座桥（可以架在陆地上）",
+        "花 6 点能量航行轨前进 1 级（照常拿这一格的奖励）",
+        "花 6 点能量并退还 1 个学者到供应堆，免费拿 1 块能力板块（不领左边的学科和书）",
+    ],
+    img: assetUrl("powerAction", "extraPublicRebuild"), ratio: 1957 / 384,
+}];
+
 const shipCompetencies: CodexItem[] = SHIP_COMPETENCY_IDS.map((id) => ({
     id: `competency-${id}`, name: COMPETENCY_LABEL[id].short, note: COMPETENCY_LABEL[id].text,
     lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 260 / 251,
@@ -435,7 +472,7 @@ export const CATEGORIES: CodexCategory[] = [
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
-            { title: "能量行动", items: minusShip(powerActions, SHIP_POWER_ACTIONS) },
+            { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...REBUILD_POWER_ACTIONS]) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
         ],
@@ -465,6 +502,18 @@ export const CATEGORIES: CodexCategory[] = [
             { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块", cols: 10, items: shipBonusItems },
             { id: "city", tabLabel: "城市板块", title: "城市板块", cols: 7, items: shipCities },
             { id: "power", tabLabel: "公共行动", title: "公共行动（各 4 能量）", cols: 4, items: shipPowerActions },
+        ],
+    },
+    {
+        // 拆城与重建（自制纸质扩展）单独一类：夹在官方扩展、船扩和民间之间
+        id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 4,
+        shape: { kind: "contain", ratio: 663 / 404 }, editions: ["rebuild"],
+        groups: [
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 27~35（9 块）", cols: 4, items: rebuildInnovations, editions: ["rebuild"] },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块 21~27（7 块）", cols: 7, items: rebuildBonusItems, editions: ["rebuild"] },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块 25~31（7 块）", cols: 7, items: rebuildCompetencies, editions: ["rebuild"] },
+            { id: "book", tabLabel: "书本行动", title: "书本行动 13~21（9 个）", cols: 5, items: rebuildBookActions, editions: ["rebuild"] },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（3 个，画在同一块板件上）", cols: 2, items: rebuildPowerStrip, editions: ["rebuild"] },
         ],
     },
 ];
@@ -519,6 +568,8 @@ const OWN_ONLY: CodexEdition[] = ["community"];
 export function categoriesOf(edition: CodexEdition, all: readonly CodexCategory[] = CATEGORIES): CodexCategory[] {
     // 船扩不是官方扩展：它在"版本"那一排里自己占一条（官方扩展和民间之间），点进去只看船扩的全部配件
     if (edition === "ships") return all.filter((c) => c.id === "ships");
+    // 拆城与重建也是单独一套：点进去只看本扩展的配件，不把基础/官方扩展那些分类一起列出来
+    if (edition === "rebuild") return all.filter((c) => c.id === "rebuild");
     return all.filter((c) => (!c.editions || c.editions.includes(edition)) && groupsOf(c, edition).length > 0);
 }
 

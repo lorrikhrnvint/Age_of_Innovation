@@ -1745,14 +1745,15 @@ describe("GameRoom", () => {
         }
 
         it("Bob 一开始没设：吸能要自己点；第一次轮到他吸能时打开（≤2 点吸、超过的不吸）并发 recheckAuto，马上替他回应；之后每次都自动，打到终局，存档能重放", async () => {
-            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：小地图（挨得近），最多打几局，凑够了再停
+            // 房间开局的种子是随机的，一局里 Bob 不一定碰得上要付分的吸能：3 人小地图（挨得更紧），最多多打几局，凑够了再停
             accounts.updatePrefs(accountOf("Alice"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             accounts.updatePrefs(accountOf("Bob"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
+            accounts.updatePrefs(accountOf("Carol"), { autoLeech: { upTo: 0, over: "ask", lastRound: false } });
             const random = randomFrom(97);
             let turnedOn = false;
             let checked = 0;
-            for (let game = 0; game < 12 && checked < 2; game++) {
-                const { room, clients } = await roomWith("Alice", "Bob");
+            for (let game = 0; game < 24 && checked < 2; game++) {
+                const { room, clients } = await roomWith("Alice", "Bob", "Carol");
                 await clients[0].request("start", { setupMode: "sets", mapId: "aoi-small" });
                 const bySeat = new Map(clients.map((c) => [room.state.players.get(c.sessionId)!.seat, c]));
                 const bobSeat = room.state.players.get(clients[1].sessionId)!.seat;
@@ -2247,6 +2248,42 @@ describe("GameRoom", () => {
             if (after.state!.turn?.seat === timedOutTarget) {
                 expect(after.state!.turn.mainActionDone).toBe(false);
             }
+        });
+
+        it("行动阶段撤回行动不重置当前回合计时，且他人吸能期间不把吸能等待时间算给当前回合玩家", async () => {
+            GameRoom.timeoutDelayMs = 60_000;
+            const { room, clients: [alice, bob] } = await roomWith("Alice", "Bob");
+            await alice.request("start", { setupMode: "sets", timeoutReminder: true, timeoutMinutes: 3 });
+            const clients = [alice, bob];
+            const random = randomFrom(777);
+
+            // 走到第 1 轮行动阶段
+            let st = (await alice.request("sync")).state!;
+            while (st.phase === "setup" || st.phase === "income") {
+                const seat = actingSeat(st);
+                const moves = getLegalMoves(st, seat);
+                await clients[seat].request("move", { move: pick(st, moves, random), version: st.version });
+                st = (await alice.request("sync")).state!;
+            }
+            expect(st.phase).toBe("actions");
+
+            const turnSeat = actingSeat(st);
+            const startAt = room.state.turnStartedAt;
+            expect(startAt).toBeGreaterThan(0);
+
+            // 等待一小段时间后走一步非结束回合的行动，再撤回：turnStartedAt 应保持基本不变（不重置为当前时间）
+            await new Promise((r) => setTimeout(r, 45));
+            const legal = getLegalMoves(st, turnSeat);
+            const undoable = legal.find((m) => m.t === "convert" || m.t === "sacrificePower" || m.t === "advanceTrack" || m.t === "sendScholar" || m.t === "powerAction")
+                ?? legal.find((m) => m.t !== "endTurn" && m.t !== "pass")!;
+            await clients[turnSeat].request("move", { move: undoable, version: st.version });
+            st = (await alice.request("sync")).state!;
+            await new Promise((r) => setTimeout(r, 35));
+            await clients[turnSeat].request("undo", { version: st.version });
+
+            // 撤回后 turnStartedAt 仍接近最初开始时间（绝不重置为 now）
+            expect(Math.abs(room.state.turnStartedAt - startAt)).toBeLessThan(35);
+            expect(Date.now() - room.state.turnStartedAt).toBeGreaterThanOrEqual(70);
         });
     });
 });

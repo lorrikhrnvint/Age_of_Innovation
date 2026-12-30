@@ -178,6 +178,7 @@ function draftItemName(item: DraftItem): string {
 export function describeDecision(d: Decision, name: (seat: Seat) => string, state?: GameState): string {
     switch (d.kind) {
         case "customSetup": return "自主设置本局的回合计分板、创新板块、能力板块和书本行动";
+        case "customBonusTiles": return `轮抽已完成：请自主设置摆放到场上的 ${d.count} 块剩余回合奖励板块`;
         case "pickSet": return "选择开局组合（派系、规划板、回合奖励板块）";
         case "initialWorkshop": {
             // 民间派系开局放的可能不是工坊（看它的摆放单）；能挑的（圣禽族，M7-4）写成"工坊或行会"
@@ -236,6 +237,14 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         case "futuristSetup": return "未来人开局：3 块收入板块分给第 2、4、6 轮，两块利润板块各选一面朝上";
         case "libellasTile": return `蜻蜓人：选一块专属能力板块；同时${DISCIPLINE_NAME[d.discipline]}前进 1 级、拿 1 本${BOOK_NAME[d.discipline]}书`;
         case "chrono": return "放一个时间旅行板块：从供应区拿 1 个学者放上去，放在可达范围内一个空格子上";
+        case "travelMark": return "拆城与重建 35 时间旅行：把时间旅行标记放到版图上一个空地格；以后自己在这格建工坊得 1 金币、1 本任选颜色的书";
+        case "cityTileCopy": return d.minus !== undefined
+            ? `拆城与重建 书行动：挑一张自己的城市板块，领上面印的分数减 ${d.minus} 和它的资源（不拿钥匙，也不触发任何组城计分）`
+            : "拆城与重建 34 城市建设：挑一张自己已经拿到过的城市板块，再领一次它的分数和资源（不拿钥匙，也不触发任何组城计分）";
+        case "bonusSwap": return `拆城扩 27「换板块」：把手上这块回合奖励板块与公共区的 1 块交换（旧板块的跳过奖励照结算，新板块的收入、持有期间的能力和本大轮的跳过奖励都生效）`;
+        case "order": return `这 ${d.steps.length} 件事先做哪一件由你定（选后做的那件会排到后面）`;
+        case "trackStep": return "航行轨前进 1 级，照常拿这一格的奖励（点一下就继续）";
+        case "scienceThree": return "挑 3 门各不相同的学科，每门前进 1 级";
         case "dock": return "船扩：把自己的码头标记放到一座临河建筑下面（开局按顺位放；只有一个临河建筑时不用挑）";
         case "shipPlace": return "船扩：新拿到一艘帆船，把它放到码头旁边的一格河里";
         case "clearShipMoveX": return "船扩：4 箱不再给帆船，改拿掉一处「船只移动」上的叉（船厂面板下方 / 回合奖励「船只+移动」/ 25 号创新板块，挑一处；额外公共行动那格拿不掉）";
@@ -320,6 +329,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
             const c = m.choice;
             switch (c.kind) {
                 case "customSetup": return "完成自主开局设置（回合计分板、创新板块、能力板块、书本行动）";
+                case "customBonusTiles": return `自主设置场上剩余回合奖励板块：${c.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
                 case "pickSet": return `选了第 ${c.set + 1} 组`;
                 case "draftPick": return `轮抽拿了${DRAFT_CATEGORY_NAME[c.item.category]}：${draftItemName(c.item)}`;
 
@@ -360,6 +370,12 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 // DIY 版的城市规划师也可以选学校（日志里下一行的事件会写"学校变回行会"）
                 case "upgradeWorkshop": return "skip" in c ? "不升行会" : n.tiles === true ? `把 ${n.hex(c.hex)} 的建筑变成行会` : `把 ${n.hex(c.hex)} 的工坊免费升成行会`;
                 case "chrono": return "skip" in c ? "没有能放的格子，不放时间旅行板块" : `在 ${n.hex(c.hex)} 放时间旅行板块`;
+                case "travelMark": return "skip" in c ? "没有能放的格子，不放时间旅行标记" : `在 ${n.hex(c.hex)} 放时间旅行标记`;
+                case "cityTileCopy": return `领城市板块「${CITY_TILE_LABEL[c.tile]}」的分数和资源`;
+                case "bonusSwap": return `换成「${bonusTileLabel(c.tile, { diyTiles: n.tiles }).short}」`;
+                case "order": return c.first === 0 ? "先做第 1 件" : "先做第 2 件";
+                case "trackStep": return "航行轨前进 1 级";
+                case "scienceThree": return `选 3 门学科：${c.disciplines.map((x) => DISCIPLINE_NAME[x]).join("、")}`;
                 case "dock": return `把码头标记放到 ${n.hex(c.hex)} 的临河建筑下面`;
                 case "shipPlace": return `把新拿到的帆船放到 ${n.hex(c.hex)} 下水`;
                 case "clearShipMoveX": return `拿掉${shipMoveXLabel(c.source, { diyBalance: n.diy, diyTiles: n.tiles })}上的叉`;
@@ -425,6 +441,7 @@ function factionRewardText(r: FactionReward, orInstead?: string): string {
 export function describeEvent(e: GameEvent, n: Namer): string {
     switch (e.type) {
         case "customSetupApplied": return `${n.name(e.seat)}完成了自主开局设置`;
+        case "customBonusTilesApplied": return `${n.name(e.seat)}设置了场上剩余回合奖励板块：${e.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
         case "phase": return `第 ${e.round} 轮：${PHASE_NAME[e.phase]}`;
         case "areaTileRevealed": return `翻开区域计分板块：中立派系的最大区域算 ${e.area} 座`;
         case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
@@ -433,6 +450,8 @@ export function describeEvent(e: GameEvent, n: Namer): string {
         case "milestone": return `${n.name(e.seat)}的建筑能量值合计到了 ${e.value}，拿派系奖励`;
         case "chronoPlaced": return `${n.name(e.seat)}在 ${n.hex(e.hex)} 放了时间旅行板块（供应区的 1 个学者放在上面）`;
         case "chronoResolved": return `${n.name(e.seat)}在自己的时间旅行板块 ${n.hex(e.hex)} 上建了建筑：板块拿走，学者回到手上`;
+        case "travelMarkPlaced": return `${n.name(e.seat)}在 ${n.hex(e.hex)} 放了时间旅行标记`;
+        case "travelMarkResolved": return `${n.name(e.seat)}在自己时间旅行标记所在的那格 ${n.hex(e.hex)} 建了工坊：标记拿走，得 1 金币、1 本任选颜色的书`;
         case "faction": return `${n.name(e.seat)}：${e.text}`; // 登记的派系（M7-1）自己写的一句话
         case "palace": return `${n.name(e.seat)}：${e.text}`; // 登记的宫殿自己写的一句话
         case "turn": return `轮到${n.name(e.seat)}`;

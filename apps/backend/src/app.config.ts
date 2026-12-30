@@ -13,6 +13,7 @@ import {
 import { GameRoom } from "./rooms/GameRoom.js";
 import { adminRoutes } from "./admin.js";
 import { gamesRoutes } from "./gamesApi.js";
+import { hotGamesRoutes } from "./hotGamesApi.js";
 import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
@@ -75,6 +76,11 @@ const server = defineServer({
      * 自己的对局（M8-3）：我的对局、回放、隐藏、弃局、删除、凭座位令牌认领老对局，见 gamesApi.ts 开头
      */
     gamesRoutes(app);
+
+    /**
+     * 热局重放（首页右侧「热局重放」Tab）：收录对局、展示最高分/先后手颜色派系/开关开启情况、重开挑战与管理员收录记录，见 hotGamesApi.ts
+     */
+    hotGamesRoutes(app);
 
     /**
      * 自制派系（M7-2）：名单、记录、派系板图，保存、传图、收录、删除。登录了才能用，见 factionApi.ts 开头

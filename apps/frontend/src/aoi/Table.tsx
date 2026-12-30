@@ -1,6 +1,6 @@
 import "./aoi.css";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { decisionRun, getLegalMoves, shipReach, shipsOf, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
+import { decisionRun, getLegalMoves, rebuildOf, shipReach, shipsOf, validateMove, type GameState, type HexId, type Move, type Seat } from "@aoi/engine/aoi";
 import { HEX_KINDS, NO_MENU, innovationTiles, menuTargets, type MenuState } from "./actionMenu.ts";
 import { ActionPanel, StatusLine } from "./ActionPanel.tsx";
 import { ActionRow } from "./ActionRow.tsx";
@@ -25,7 +25,7 @@ import { PlayerList, bonusTileNote, nextIncome, nextIncomeShips, roundBonus, typ
 import { RoundTrack } from "./RoundTrack.tsx";
 import { ScienceBoard } from "./ScienceBoard.tsx";
 import { SetupPanel, TerrainWheel } from "./SetupPanel.tsx";
-import { CustomSetupPanel } from "./CustomSetupPanel.tsx";
+import { CustomBonusTilesPanel, CustomSetupPanel } from "./CustomSetupPanel.tsx";
 import { ShipPanel } from "./ShipPanel.tsx";
 import { BonusTiles, CityAndPalaceTiles } from "./SupplyTiles.tsx";
 import { PHASE_NAME } from "./labels.ts";
@@ -261,12 +261,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         return ships.length > 0 ? { seat: actor, ships } : undefined;
     }, [myTurn, actor, legal, state]);
     const viewedPlayer = state.players[viewed];
-    // 船扩的“挑船厂技能板块”与“自主开局设置”也在开局阶段，同样把底栏换成开局面板
-    const choosingSetup = d !== undefined && (d.kind === "customSetup" || d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
+    // 船扩的“挑船厂技能板块”与“自主开局设置 / 自主设置剩余回合奖励板”也在开局阶段，同样把底栏换成开局面板
+    const choosingSetup = d !== undefined && (d.kind === "customSetup" || d.kind === "customBonusTiles" || d.kind === "pickSet" || d.kind === "draftPick" || d.kind === "shipSkill");
     const myCustomSetup = myDecision?.kind === "customSetup" ? myDecision : null;
+    const myCustomBonusTiles = myDecision?.kind === "customBonusTiles" ? myDecision : null;
+    const customModalId = myCustomSetup?.id ?? myCustomBonusTiles?.id ?? null;
     useEffect(() => {
-        if (myCustomSetup !== null) setShowCustomSetup(true);
-    }, [myCustomSetup?.id]);
+        if (customModalId !== null) setShowCustomSetup(true);
+    }, [customModalId]);
     // 现在等操作的人做事（抽屉收起时，把手上提醒一下）
     const isMyMove = actor !== null && (d !== undefined ? d.seat === actor : state.turn?.seat === actor);
 
@@ -361,7 +363,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             legal={legal} menu={menu} onMenu={setMenu} sendSeq={seq}
             passing={passing && canAct} onPassing={(on) => { setPassing(on); setMenu(NO_MENU); }}
             onShowFinal={ended ? () => setShowFinal(true) : undefined}
-            onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined}
+            onOpenCustomSetup={customModalId !== null ? () => setShowCustomSetup(true) : undefined}
             onFocus={(d) => { setFocus({ id: d.id, key: decisionKey(d) }); setSelected(null); }}
             queue={queue}
         />
@@ -445,6 +447,16 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             {myCustomSetup !== null && send !== undefined && showCustomSetup && (
                 <CustomSetupPanel state={state} decisionId={myCustomSetup.id} send={send} onMinimize={() => setShowCustomSetup(false)} />
             )}
+            {myCustomBonusTiles !== null && send !== undefined && showCustomSetup && (
+                <CustomBonusTilesPanel
+                    state={state}
+                    decisionId={myCustomBonusTiles.id}
+                    count={myCustomBonusTiles.count}
+                    options={myCustomBonusTiles.options}
+                    send={send}
+                    onMinimize={() => setShowCustomSetup(false)}
+                />
+            )}
 
             {(notice || missing.length > 0) && (
                 <div className="toasts">
@@ -467,7 +479,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     const players = (
         <PlayerList
-            state={state}
+            state={real}
             name={name}
             me={me}
             meLabel={meLabel ?? (send ? "操作中" : "你")}
@@ -482,6 +494,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
     const logList = log ? <GameLog entries={log} state={state} namer={namer} /> : <p className="muted">预览页没有日志。</p>;
 
     const shipsOn = shipsOf(state);
+    /** 拆城与重建：也有一排 3 个公共行动（和船扩互斥，两排不会同时出现） */
+    const extraOn = rebuildOf(state);
     const stage = (
         <main className={shipsOn ? "stage stage-ships" : "stage"}>
             {/* 船扩：航运面板摆在地图左侧（与地图＋下方 3 个新增能量行动整体等高） */}
@@ -521,8 +535,8 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         />
                     )}
                 </div>
-                {/* 船扩：3 个新增 4 能量行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
-                {shipsOn && (
+                {/* 船扩 / 拆城与重建：版图外面的 3 个公共行动放在地图下方靠右对齐，高度与地图底部基础能量行动一致 */}
+                {(shipsOn || extraOn) && (
                     <ExtraActions state={state} actor={canAct && !passing ? actor : null} send={send} sendSeq={seq} />
                 )}
             </div>
@@ -580,7 +594,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
 
     // 抽屉左边那块：开局时是选组合 / 轮抽，之后是正在看的那位玩家的规划板
     const boardOrSetup = choosingSetup || viewedPlayer === undefined
-        ? <SetupPanel state={state} actor={actor} name={name} send={send} onOpenCustomSetup={myCustomSetup !== null ? () => setShowCustomSetup(true) : undefined} />
+        ? <SetupPanel state={state} actor={actor} name={name} send={send} onOpenCustomSetup={customModalId !== null ? () => setShowCustomSetup(true) : undefined} />
         : <PlayerBoard p={viewedPlayer} name={name(viewed)} isMe={viewed === me} options={state.options}
             income={nextIncome(state, viewedPlayer)} incomeNote={bonusTileNote(state, viewedPlayer)} bonus={roundBonus(state, viewed)} round={state.round}
             ships={nextIncomeShips(state, viewedPlayer)} />;

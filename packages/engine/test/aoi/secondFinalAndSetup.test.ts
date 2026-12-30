@@ -160,6 +160,16 @@ describe("船扩第 2 终局计分板（第二大链）", () => {
             seen.add(g.board.secondFinalScore!);
         }
         expect(seen.size).toBe(SECOND_FINAL_SCORE_IDS.length);
+
+        const rebuildSeen = new Set<SecondFinalScoreId>();
+        for (let i = 0; i < 60; i++) {
+            const g = createGame({ playerCount: 4, mapId: "aoi-base", setupMode: { kind: "sets" }, ships: false, rebuild: true, secondFinalScore: true }, `sf-rebuild-${i}`);
+            expect(g.board.secondFinalScore).toBeDefined();
+            expect(g.board.secondFinalScore).not.toBe("tradeMarks");
+            expect(invariantErrors(g)).toEqual([]);
+            rebuildSeen.add(g.board.secondFinalScore!);
+        }
+        expect(rebuildSeen.size).toBe(SECOND_FINAL_SCORE_IDS.length - 1);
     });
 
     it("6 张板块计分规则与终局排名精确核算", () => {

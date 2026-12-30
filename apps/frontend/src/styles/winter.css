@@ -687,6 +687,11 @@ html[data-theme="winter"] .codex-editions .on:hover {
     color: #FFFFFF;
     background: #1B6EC2;
 }
+html[data-theme="winter"] .codex-head-credit {
+    color: #8A5008;
+    background: rgba(245, 188, 66, .18);
+    border-color: rgba(201, 126, 16, .42);
+}
 html[data-theme="winter"] .codex-tab,
 html[data-theme="winter"] .rules-tab {
     background: rgba(255, 255, 255, .82);

@@ -4,13 +4,16 @@
 // 船扩另外在主版图下面加了 3 个公共行动，花 4 能量：建一座桥（可以架在陆地上）、获得 1 艘帆船、做一次船只移动。
 // 它们和上面 6 个一格一轮一次，盖 X 的规则完全一样。
 // 魔术师：少花 1 能量，另外得分（M3-5）；DIY 版还有特殊行动，可以做一格已经有人做过的（机械人 DIY 也有，见 hasOccupiedSpecial）。
-import { POWER_ACTION_COST, SHIP_POWER_ACTIONS } from "./constants.js";
+import { POWER_ACTION_COST, REBUILD_POWER_ACTIONS, SHIP_POWER_ACTIONS } from "./constants.js";
 import { publicActionCoins } from "./content/competencies.js";
+import { publicActionBonusOf } from "./content/bonusTiles.js";
+import { competencyOptions } from "./competency.js";
 import { modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { addBundles, gainResources, payResources } from "./resources.js";
-import { shipsOf } from "./rules.js";
+import { rebuildOf, shipsOf } from "./rules.js";
 import { shipDecisions, shipGainError } from "./shipSkills.js";
+import { advanceTrackFree } from "./tracks.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type TurnInfo } from "./types.js";
 
@@ -63,6 +66,8 @@ export function validatePowerAction(state: GameState, seat: Seat, id: PowerActio
     if (!Object.hasOwn(POWER_ACTION_COST, id)) return "bad-move"; // 不用 in：in 会把 "toString" 这种也算进去
     // 4 能量建桥 / 获得 1 艘帆船 / 做一次船只移动是船扩加的三格：没开船扩的局这一条上只有基础的 7 格
     if (SHIP_POWER_ACTIONS.includes(id) && !shipsOf(state)) return "bad-move";
+    // 拆城扩另外加的 3 格（4 能量陆桥 / 6 能量航行 +1 / 6 能量退学者拿能力板）：没开这一项的局不存在
+    if (REBUILD_POWER_ACTIONS.includes(id) && !rebuildOf(state)) return "bad-move";
     const taken = state.board.powerActionsUsed.includes(id);
     if (occupied) {
         const error = occupiedSpecialError(state, seat, "power", taken);
@@ -75,6 +80,11 @@ export function validatePowerAction(state: GameState, seat: Seat, id: PowerActio
         if (gainError !== null) return gainError;
     }
     const p = state.players[seat];
+    // 拆城扩「6 能量 + 退还 1 名学者」：手上没有学者做不了；展示区一块能拿的都没有也做不了
+    if (id === "rebuildCompetency6") {
+        if (p.scholars < 1) return "insufficient-resources";
+        if (competencyOptions(state, seat).length === 0) return "limit-reached";
+    }
     if (pay !== undefined) {
         if (pay !== "coins" || factionOf(state, seat).powerActionCoins !== true) return "bad-move";
         return payResources(p, { coins: powerActionCost(state, seat, id).power }) === null ? "insufficient-resources" : null;
@@ -95,6 +105,14 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
     // 船扩能力板块「公共行动金币」：每做一次公共行动（能量行动，含 3 个 4 能量行动）立刻得 2 金币
     const actionCoins = publicActionCoins(p);
     if (actionCoins > 0) player = { ...player, coins: player.coins + actionCoins };
+    // 拆城扩 26 公共行动得豆：拿着这块回合奖励板块时，每做一次公共行动 1 金币 + 1 颗能量豆（直接进碗 III）
+    const bonusTile = publicActionBonusOf(p, state.options);
+    if (bonusTile.coins > 0) player = { ...player, coins: player.coins + bonusTile.coins };
+    if (bonusTile.beans > 0) player = { ...player, power: [player.power[0], player.power[1], player.power[2] + bonusTile.beans] };
+    // 拆城扩「6 能量 + 退还 1 名学者」：学者退回个人供应区
+    if (id === "rebuildCompetency6") {
+        player = { ...player, scholars: player.scholars - 1, scholarsInSupply: player.scholarsInSupply + 1 };
+    }
 
     const pending: Decision[] = [...state.pending];
     if (id === "spade1" || id === "spade2") {
@@ -104,6 +122,14 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
     if (id === "bridge") pending.push({ id: `bridge-${state.version}`, seat, kind: "bridge" });
     // 4 能量建桥：和上面的桥一样，只是这种桥可以跨过陆地格
     if (id === "bridge4") pending.push({ id: `bridge-${state.version}`, seat, kind: "bridge", overLand: true });
+    // 拆城扩「4 能量建桥」：同 4 能量建桥，也是能跨过陆地格的"陆桥"
+    if (id === "rebuildBridge4") pending.push({ id: `bridge-${state.version}`, seat, kind: "bridge", overLand: true });
+    // 拆城扩「6 能量：拿 1 块能力板块」：不拿那一格的学科和书（plain），学科、书都不给
+    if (id === "rebuildCompetency6") {
+        pending.push({
+            id: `competency-${state.version}`, seat, kind: "competency", options: competencyOptions(state, seat), plain: true,
+        });
+    }
     // 4 能量获得 1 艘帆船：和"4 箱换 1 船"一样，在"选哪个河格下水"的决策里真正落到地图上。
     // 船只能摆到自己码头标记相邻的河流格（shipDecisions 统一管：供应堆没船、没码头、没空船位都排不出来）。
     // 排不出来也允许做：4 能量照花、这一格照盖 X，船一艘也拿不到（用户的口径）
@@ -124,17 +150,24 @@ export function applyPowerAction(state: GameState, seat: Seat, id: PowerActionId
         : [{ type: "resources", seat, delta: addBundles({ power: -cost }, gain), reason: "powerAction" }];
     if (pay === "coins" && Object.keys(gain).length > 0) events.push({ type: "resources", seat, delta: gain, reason: "powerAction" });
     if (actionCoins > 0) events.push({ type: "resources", seat, delta: { coins: actionCoins }, reason: "competency" });
+    if (bonusTile.coins > 0) events.push({ type: "resources", seat, delta: { coins: bonusTile.coins }, reason: "bonusTile" });
+    if (bonusTile.beans > 0) events.push({ type: "resources", seat, delta: { power: bonusTile.beans }, reason: "bonusTile" });
     if (vp > 0) events.push({ type: "resources", seat, delta: { vp }, reason: "faction" });
-    return {
-        state: {
-            ...state,
-            players: state.players.map((q) => (q.seat === seat
-                ? { ...player, vp: player.vp + vp, specialsUsed: occupied ? [...player.specialsUsed, "faction"] : player.specialsUsed }
-                : q)),
-            board: { ...state.board, powerActionsUsed: occupied ? state.board.powerActionsUsed : [...state.board.powerActionsUsed, id] },
-            pending,
-            turn,
-        },
-        events,
+
+    // 拆城扩「6 能量：航行轨前进 1 级」：照常拿这一格的奖励（奖励里有书时先排选颜色的决策）
+    let after: GameState = {
+        ...state,
+        players: state.players.map((q) => (q.seat === seat
+            ? { ...player, vp: player.vp + vp, specialsUsed: occupied ? [...player.specialsUsed, "faction"] : player.specialsUsed }
+            : q)),
+        board: { ...state.board, powerActionsUsed: occupied ? state.board.powerActionsUsed : [...state.board.powerActionsUsed, id] },
+        pending,
+        turn,
     };
+    if (id === "rebuildSailing6") {
+        const sailed = advanceTrackFree(after, seat, "sailing", 1, `sailing-${state.version}`);
+        after = sailed.state;
+        events.push(...sailed.events);
+    }
+    return { state: after, events };
 }

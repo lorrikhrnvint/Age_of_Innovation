@@ -222,19 +222,25 @@ describe("28 科学交流：两门不到 12 级的学科对调 + pass 按常驻�
     });
 });
 
-describe("29 灯塔：免费放白色灯塔、2 个附楼、收入 2 能量 2 金币", () => {
-    it("拿到时排一个放建筑的决策（中立塔，放自家家园地形上），附楼 +2", () => {
+describe("30 灯塔（拆城与重建版）：放白色灯塔 + 3 把免费铲子（改造并建造），收入 2 能量 2 金币", () => {
+    it("拿到时排一个放中立塔的决策，再排一次改造并建造（3 把铲子），不再附楼", () => {
         const s = blank();
         const bonus = innovationBonus(s, plains, "lighthouse");
-        expect(bonus.state.pending[0]).toMatchObject({ seat: plains, kind: "placeBuilding", structure: "tower", neutral: true });
-        expect(bonus.state.players[plains].annexes - s.players[plains].annexes).toBe(2);
+        expect(bonus.state.pending.find((d) => d.kind === "placeBuilding")).toMatchObject({
+            seat: plains, kind: "placeBuilding", structure: "tower", neutral: true,
+        });
+        expect(bonus.state.pending.find((d) => d.kind === "spades")).toMatchObject({
+            seat: plains, kind: "spades", spades: 3, canBuild: true,
+        });
+        expect(bonus.state.players[plains].annexes - s.players[plains].annexes).toBe(0);
         expect(innovationDef("lighthouse", { diyBalance: true }).income).toEqual({ power: 2, coins: 2 });
     });
     it("放在家园地形上就立起来了", () => {
         const s = blank();
         const bonus = innovationBonus(s, plains, "lighthouse");
         const home = Object.keys(bonus.state.hexes).find((h) => bonus.state.hexes[h].terrain === bonus.state.players[plains].homeTerrain)!;
-        const placed = applyPlaceBuilding(bonus.state, plains, home);
+        const tower = bonus.state.pending.find((d) => d.kind === "placeBuilding")!;
+        const placed = applyPlaceBuilding({ ...bonus.state, pending: [tower] }, plains, home);
         expect(placed.state.hexes[home].structure).toMatchObject({ owner: plains, type: "tower", neutral: true });
     });
 });

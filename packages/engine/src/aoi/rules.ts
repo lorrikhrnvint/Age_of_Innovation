@@ -16,14 +16,24 @@ export const SHIPS_FIRST_CONTRACT = 52;
 export const SHIPS_CONTRACT = 80;
 
 /** 这一局开不开船扩：51 及更早的老存档一律关；52~79 版恒开；80 版起看 options.ships（写了 false 才是关） */
-export function shipsEnabled(options: Pick<SetupOptions, "ships">, contractVersion = CONTRACT_VERSION): boolean {
+export function shipsEnabled(
+    options: Pick<SetupOptions, "ships" | "rebuild">,
+    contractVersion = CONTRACT_VERSION,
+): boolean {
+    // 拆城与重建和船扩互斥（85 版起，玩家定的）：开了拆城扩的局一律没有船扩内容
+    if (options.rebuild === true) return false;
     if (contractVersion < SHIPS_FIRST_CONTRACT) return false;
     return contractVersion >= SHIPS_CONTRACT ? options.ships !== false : true;
 }
 
-/** 这一局开不开过去与未来扩展：写了 expansion 就开了；另外开了船扩的局一定要开扩展 */
-export function expansionEnabled(options: Pick<SetupOptions, "expansion" | "ships">, contractVersion = CONTRACT_VERSION): boolean {
+/** 这一局开不开过去与未来扩展：写了 expansion 就开了；另外开了船扩、拆城扩的局一定要开扩展 */
+export function expansionEnabled(
+    options: Pick<SetupOptions, "expansion" | "ships" | "rebuild">,
+    contractVersion = CONTRACT_VERSION,
+): boolean {
     if (options.expansion === true) return true;
+    // 拆城与重建必须和过去与未来一起开（单向：只开过去与未来是允许的）
+    if (options.rebuild === true) return true;
     // 老版本没有 ships 这一项，不能拿它把扩展带上
     return contractVersion >= SHIPS_CONTRACT && options.ships === true;
 }
@@ -36,4 +46,18 @@ export function shipsOf(state: Pick<GameState, "options" | "contractVersion">): 
 /** 局面上的过去与未来扩展开没开 */
 export function expansionOf(state: Pick<GameState, "options" | "contractVersion">): boolean {
     return expansionEnabled(state.options, state.contractVersion ?? CONTRACT_VERSION);
+}
+
+/**
+ * 拆城与重建扩展（自制，82 版起）：只看 options.rebuild，写了 true 才开。
+ * 85 版起和船扩互斥、并且强制带上过去与未来扩展（见上面的 shipsEnabled / expansionEnabled）；
+ * 老存档里没有这一项，一律算关着，所以重放出来和当时一样
+ */
+export function rebuildEnabled(options: Pick<SetupOptions, "rebuild">): boolean {
+    return options.rebuild === true;
+}
+
+/** 局面上的拆城与重建扩展开没开 */
+export function rebuildOf(state: Pick<GameState, "options">): boolean {
+    return rebuildEnabled(state.options);
 }

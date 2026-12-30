@@ -3,12 +3,13 @@
 //  - 每局翻开 5 块，选完轮抽 / 开局组合以后按行动顺序每人挑 1 块，挂在自己的船厂面板上
 //  - 只有造了船厂才允许做牌上的特殊行动（占主行动，每个大轮一次）；船厂建好的那一瞬间拿一次牌上"1x"的奖励
 //  - 另外几块有一直生效的效果：02 用船抵工坊花费多 2 箱、03 每次贸易多 1 箱、04 船厂能和 2 座建筑组城且算 4 点、
-//    05 收入多 2 船、09 收入多 1 本书、10 每用 1 艘船多 1 本书（付 4 本同色的书）
+//    05 收入多 2 船、09 收入多 1 本书、10 收入多 1 本书 + 每用 1 艘船多 1 本书
 import { describe, it, expect } from "vitest";
 import {
     SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, collectIncome, drawShipSkills, scienceCap, shipPayBoxes, shipSkillDef, shipSkillIncome, shipUseScience, tradeBoxes,
     applyMove, createGame, getLegalMoves, validateMove, applyShipSkillPick, validateShipSkillPick,
-    type GameState, type Move, type ShipSkillId,
+    geometryOf, neighbors,
+    type GameState, type Move, type PlayerState, type ShipSkillId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
 
@@ -83,13 +84,13 @@ describe("牌上的特殊行动", () => {
     const game = readyGame();
     const seat = game.turn?.seat ?? 0;
 
-    it("没选板块：不能做", () => {
+    it("没选板块：不能做（报 no-ship-skill，不落到 bad-move）", () => {
         const s = turnOf(game, seat);
-        expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("bad-move");
+        expect(validateMove(s, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("no-ship-skill");
     });
     it("没造船厂：不能做；造好了：能做，付费用换帆船", () => {
         const withTile = skill(turnOf(game, seat), seat, "01");
-        expect(validateMove(withTile, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("bad-move");
+        expect(validateMove(withTile, seat, { t: "specialAction", source: SHIP_SKILL_SOURCE })).toBe("no-shipyard");
         let s = shipyardBuilt(withTile, seat);
         s = withPlayer(s, seat, { tools: 3, coins: 5, ships: 3 });
         const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
@@ -194,6 +195,36 @@ describe("牌上的特殊行动", () => {
         // 免费的纯拿船特殊行动（如能力板 shipSpecial）仍允许空点盖叉
         expect(validateMove(full, seat, { t: "specialAction", source: "competency:shipSpecial" })).toBeNull();
     });
+    // 逐块过一遍：10 块牌在"船厂已建、资源/书/学科/学者/码头与河格都够"的局面下都得能做，
+    // 做完要按牌上的数下水。防的是"某块牌的特殊行动其实没接进引擎"这类漏洞
+    it("01~10 每一块的特殊行动都做得成", () => {
+        const base = readyGame();
+        const who = seatOf(base, "plains");
+        const geo = geometryOf(base);
+        const coastal = Object.keys(base.hexes).find((h) => neighbors(geo, h).some((n) => geo.byId[n]?.river === true))!;
+        const enough = {
+            tools: 9, coins: 20, scholars: 3,
+            books: { banking: 2, law: 3, engineering: 3, medicine: 3 } as PlayerState["books"],
+            science: { banking: 9, law: 9, engineering: 9, medicine: 9 } as PlayerState["science"],
+            ships: 5,
+        };
+        for (const id of SHIP_SKILL_IDS) {
+            let s = skill(turnOf(base, who), who, id);
+            s = shipyardBuilt(s, who);
+            s = withStructure(s, coastal, who, "guild");
+            s = withPlayer(s, who, { ...enough, docks: [coastal], shipPos: {}, specialsUsed: [] });
+            const move: Move = { t: "specialAction", source: SHIP_SKILL_SOURCE };
+            expect(validateMove(s, who, move), `板块 ${id} 做不了特殊行动`).toBeNull();
+            const { state } = applyMove(s, who, move);
+            const p = state.players[who];
+            expect(p.specialsUsed).toContain(SHIP_SKILL_SOURCE);
+            const picks = state.pending.filter((d) => d.kind === "bookPay" || d.kind === "scienceDrop").length;
+            expect(state.pending.filter((d) => d.kind === "shipPlace")).toHaveLength(SHIP_SKILLS[id].ships);
+            expect(picks).toBe((SHIP_SKILLS[id].bookCost === undefined ? 0 : 1) + (SHIP_SKILLS[id].dropLevels === undefined ? 0 : 1));
+            expect(p.tools).toBe(enough.tools - (SHIP_SKILLS[id].cost.tools ?? 0));
+            expect(p.coins).toBe(enough.coins - (SHIP_SKILLS[id].cost.coins ?? 0));
+        }
+    });
 });
 
 describe("船厂建好那一下：1x 的一次性奖励", () => {
@@ -285,6 +316,8 @@ describe("一直生效的效果", () => {
         expect(shipSkillIncome(unbuilt09.players[seat])).toEqual({ ships: 0, books: 0 });
         const built09 = shipyardBuilt(unbuilt09, seat);
         expect(shipSkillIncome(built09.players[seat])).toEqual({ ships: 0, books: 1 });
+        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.income).toBeUndefined();
+        expect(shipSkillDef({ ...game.players[seat], shipSkill: "10" })?.oneTime).toEqual({ levels: 1 });
         expect(shipSkillDef({ ...game.players[seat], shipSkill: "01" })?.income).toBeUndefined();
     });
     it("02 / 03 / 10：未建船厂时不触发持续效果，建出船厂后才生效", () => {

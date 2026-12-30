@@ -276,6 +276,26 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 );
             })()}
 
+            {/* 第 6.2b 层：时间旅行标记（拆城与重建扩展 35）。和上面那个板块用同一张圆片，只是没有学者，边上写谁放的 */}
+            <g aria-hidden className="travel-tokens">
+                {land.map((h) => {
+                    const hexState = state.hexes[h.id];
+                    const seat = hexState?.travel;
+                    if (seat === undefined || hexState?.structure !== null) return null;
+                    const c = hexCenter(h.row, h.col);
+                    const r = HEX_R * 0.5;
+                    const url = assetUrl("token", "timeTravel");
+                    return (
+                        <g key={`${h.id}-travel`} className={justChanged.has(h.id) ? "piece-drop" : undefined}>
+                            <title>{`${name(seat)}的时间旅行标记：在这格建工坊得 1 金币、1 本任选颜色的书`}</title>
+                            <circle cx={c.x + 1.5} cy={c.y + 2.5} r={r} fill="rgba(0,0,0,.45)" />
+                            <image href={url} x={c.x - r} y={c.y - r} width={2 * r} height={2 * r} onError={() => reportMissing(url)} />
+                            <circle cx={c.x} cy={c.y} r={r} fill="none" stroke={color(seat)} strokeWidth={2.5} strokeDasharray="5 3" />
+                        </g>
+                    );
+                })}
+            </g>
+
             {/* 第 6.3 层：船扩。帆船停在河流格上；贸易标记是地形色的小剪影，各家一个并排摆在别人的建筑头顶；码头标记（锚）压在自己那座临河建筑下面 */}
             <g aria-hidden className="ship-tokens">
                 {geo.hexes.map((h) => {
