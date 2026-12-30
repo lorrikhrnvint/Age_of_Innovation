@@ -220,6 +220,61 @@ describe("船只移动：挪完以后", () => {
         const crowded = start({ shipPos: { 0: "D9", 1: "E9" } });
         expect(shipTargets(crowded, seat, 0).some((t) => t.hex === "E9")).toBe(false);
     });
+    it("一格两座建筑：按最高的那座结算贸易（学校 + 宫殿 → 宫殿：3 箱 2 分）", () => {
+        const base = start();
+        const h = base.hexes.E9;
+        const stacked: GameState = {
+            ...base,
+            hexes: {
+                ...base.hexes,
+                E9: { ...h, second: { owner: 1, type: "palace", neutral: false, annex: false, city: h.structure!.city } },
+            },
+        };
+        let state = move(stacked, { t: "shipMove", ship: 0, to: "E9" });
+        const before = state.players[seat];
+        state = move(state, { t: "shipMoveEnd" });
+        // 最高级的是宫殿（大建筑）：3 箱 2 分，不是学校那档的 2 箱 1 分
+        expect(state.players[seat].boxes).toBe((before.boxes ?? 0) + 3);
+        expect(state.players[seat].vp).toBe(before.vp + 2);
+        // 一格只放一个贸易标记：这一格上还是只有自己那一个
+        expect(state.hexes.E9.marks).toEqual([seat]);
+    });
+    it("一格两座建筑：高的那座写在哪一座都按它算（宫殿 + 工坊 → 还是宫殿）", () => {
+        const base = start();
+        const h = base.hexes.E9;
+        const stacked: GameState = {
+            ...base,
+            hexes: {
+                ...base.hexes,
+                E9: {
+                    ...h,
+                    structure: { owner: 1, type: "palace", neutral: false, annex: false, city: h.structure!.city },
+                    second: { owner: 1, type: "workshop", neutral: false, annex: false, city: h.structure!.city },
+                },
+            },
+        };
+        let state = move(stacked, { t: "shipMove", ship: 0, to: "E9" });
+        const before = state.players[seat];
+        state = move(state, { t: "shipMoveEnd" });
+        expect(state.players[seat].boxes).toBe((before.boxes ?? 0) + 3);
+        expect(state.players[seat].vp).toBe(before.vp + 2);
+    });
+    it("一格两座同档建筑（两个行会）：按行会那档 2 箱 1 分，不额外多给", () => {
+        const base = start();
+        const h = base.hexes.E9;
+        const stacked: GameState = {
+            ...base,
+            hexes: {
+                ...base.hexes,
+                E9: { ...h, second: { owner: 1, type: "guild", neutral: false, annex: false, city: h.structure!.city } },
+            },
+        };
+        let state = move(stacked, { t: "shipMove", ship: 0, to: "E9" });
+        const before = state.players[seat];
+        state = move(state, { t: "shipMoveEnd" });
+        expect(state.players[seat].boxes).toBe((before.boxes ?? 0) + 2);
+        expect(state.players[seat].vp).toBe(before.vp + 1);
+    });
 });
 
 // 船扩的另一半：帆船自己也当"起点"用——紧挨着船的地形格能改造，建工坊时可以退一艘船抵掉工坊的花费。
