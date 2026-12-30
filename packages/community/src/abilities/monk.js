@@ -53,35 +53,51 @@ export default function ability(kit) {
     const tierStops = (player) => (thresholdOf(player) === PALACE_THRESHOLD ? PALACE_TIERS : TIERS);
 
     /**
-     * 记在玩家身上的那一份（没有就是 undefined）
+     * 记在玩家身上的那一份（没有就是 undefined）。cityId 是第一次发片时锁定的那片"主城"
      * @param {PlayerState} player
-     * @returns {{ sum: number; threshold: number; tiers: number } | undefined}
+     * @returns {{ sum: number; threshold: number; tiers: number; cityId?: number } | undefined}
      */
     const recordOf = (player) => {
         const raw = kit.ext.get(player, KEY);
         if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
         const rec = /** @type {Record<string, unknown>} */ (raw);
         if (typeof rec.sum !== "number" || typeof rec.threshold !== "number" || typeof rec.tiers !== "number") return undefined;
-        return { sum: rec.sum, threshold: rec.threshold, tiers: rec.tiers };
+        return { sum: rec.sum, threshold: rec.threshold, tiers: rec.tiers, ...(typeof rec.cityId === "number" ? { cityId: rec.cityId } : {}) };
     };
 
     /**
-     * 自己的城市里，建筑能量之和最大的那一座（一样大时取编号小的）：只有它允许拿城市奖励片、算五档奖励。
-     * 返回它的能量和与编号
+     * 自己的"主城"：只有它允许拿城市奖励片、算五档奖励。
+     * lockId 是第一次发片时锁定的那片城市：它还在就只用它（后来别的城长得更大也不算）；
+     * 还没锁（第一回算）、或者锁定那座已经不在了（被并进别的城）时，取建筑能量之和最大的一座（一样大取编号小的）
      * @param {GameState} state
      * @param {Seat} seat
+     * @param {number | undefined} lockId
      * @returns {{ cityId: number; sum: number } | null}
      */
-    const mainCityOf = (state, seat) => {
-        /** @type {{ cityId: number; sum: number } | null} */
-        let best = null;
-        for (const city of state.cities.filter((c) => c.owner === seat).sort((a, b) => a.id - b.id)) {
+    const mainCityOf = (state, seat, lockId) => {
+        /**
+         * 一座城里自己建筑的能量和（只算落在这一片里的那些建筑）
+         * @param {import("@aoi/engine/aoi").City} city
+         * @returns {number}
+         */
+        const sumOf = (city) => {
             let sum = 0;
             for (const hex of city.hexes) {
                 for (const s of engine.structuresOn(state.hexes[hex])) {
                     if (s.city === city.id) sum += engine.structurePower(s, state);
                 }
             }
+            return sum;
+        };
+        const own = state.cities.filter((c) => c.owner === seat).sort((a, b) => a.id - b.id);
+        if (lockId !== undefined) {
+            const locked = own.find((c) => c.id === lockId);
+            if (locked !== undefined) return { cityId: locked.id, sum: sumOf(locked) };
+        }
+        /** @type {{ cityId: number; sum: number } | null} */
+        let best = null;
+        for (const city of own) {
+            const sum = sumOf(city);
             if (best === null || sum > best.sum) best = { cityId: city.id, sum };
         }
         return best;
@@ -138,24 +154,29 @@ export default function ability(kit) {
         .filter((b) => b.count > 0);
 
     /**
-     * 付 n 本书：按学科顺序一本一本地拿（书付哪个颜色对效果没影响）
+     * 付 n 本书：按学科顺序一本一本地拿（书付哪个颜色对效果没影响）。
+     * 返回付完以后的局面，和实际付掉的每一本书的颜色（放豆时把它记在豆上，前端画成对应颜色的书）
      * @param {GameState} state
      * @param {Seat} seat
      * @param {number} n
-     * @returns {import("@aoi/engine/aoi").Applied | null}
+     * @returns {{ applied: import("@aoi/engine/aoi").Applied; colors: Discipline[] } | null}
      */
     const payBooks = (state, seat, n) => {
         /** @type {Partial<Record<Discipline, number>>} */
         const books = {};
+        /** @type {Discipline[]} */
+        const colors = [];
         let left = n;
         for (const b of booksOf(state.players[seat])) {
             if (left <= 0) break;
             const take = Math.min(left, b.count);
             books[b.color] = take;
+            for (let i = 0; i < take; i += 1) colors.push(b.color);
             left -= take;
         }
         if (left > 0) return null;
-        return kit.pay(state, seat, { books });
+        const applied = kit.pay(state, seat, { books });
+        return applied === null ? null : { applied, colors };
     };
 
     /**
@@ -219,14 +240,16 @@ export default function ability(kit) {
     };
 
     /**
-     * 在一格河上放一颗豆，然后整理城市（豆把两岸连起来，可能并成一座城市）
+     * 在一格河上放一颗豆，然后整理城市（豆把两岸连起来，可能并成一座城市）。
+     * book 是这颗豆花掉的那本书的颜色（前端画成河上的一本对应颜色的书）
      * @param {GameState} state
      * @param {Seat} seat
      * @param {HexId} hex
+     * @param {Discipline | undefined} book
      * @returns {import("@aoi/engine/aoi").Applied}
      */
-    const putBean = (state, seat, hex) => {
-        const withBean = { ...state, beans: [...(state.beans ?? []), { seat, hex }] };
+    const putBean = (state, seat, hex, book) => {
+        const withBean = { ...state, beans: [...(state.beans ?? []), { seat, hex, ...(book === undefined ? {} : { book }) }] };
         /** @type {GameEvent[]} */
         const events = [{ type: "faction", seat, text: `武僧：在河流格 ${hex} 上放 1 颗能量豆` }];
         const merged = engine.updateCities(withBean, seat);
@@ -245,16 +268,20 @@ export default function ability(kit) {
     const spotsAfterFirst = (state, seat, hex) => beanSpots({ ...state, beans: [...(state.beans ?? []), { seat, hex }] }, seat);
 
     /**
-     * 排一个"放第 2 颗豆"的决策（花 2 本书时用）
+     * 排一个"放第 2 颗豆"的决策（花 2 本书时用）：第 2 本书的颜色写在决策的 data 里
      * @param {GameState} state
      * @param {Seat} seat
+     * @param {Discipline | undefined} book
      * @returns {GameState}
      */
-    const queueSecondBean = (state, seat) => {
+    const queueSecondBean = (state, seat, book) => {
         const spots = beanSpots(state, seat);
         if (spots.length === 0) return state;
         /** @type {import("@aoi/engine/aoi").FactionDecision} */
-        const ask = { id: `brick-${state.version}-${BEAN_NEXT}`, seat, kind: "faction", key: BEAN_NEXT };
+        const ask = {
+            id: `brick-${state.version}-${BEAN_NEXT}`, seat, kind: "faction", key: BEAN_NEXT,
+            ...(book === undefined ? {} : { data: { book } }),
+        };
         return { ...state, pending: [ask, ...state.pending] };
     };
 
@@ -292,12 +319,14 @@ export default function ability(kit) {
 
                     const p = next.players[seat];
                     const threshold = thresholdOf(p);
-                    const city = mainCityOf(next, seat);
-                    const sum = city === null ? 0 : city.sum;
                     const rec = recordOf(p);
+                    // 主城：第一次发片时锁定，之后只用它（那片城被并进别的城了才重选）
+                    const city = mainCityOf(next, seat, rec === undefined ? undefined : rec.cityId);
+                    const sum = city === null ? 0 : city.sum;
+                    const cityId = city === null ? (rec === undefined ? undefined : rec.cityId) : city.cityId;
                     const granted = rec === undefined ? 0 : rec.tiers;
-                    // 先把门槛和能量和记下来（门槛换成 6 的那一瞬间，档位从 0 重新按新门槛算，已经发过的档不重复发）
-                    next = kit.ext.set(next, seat, KEY, { sum, threshold, tiers: granted });
+                    // 先把门槛、能量和、锁定的城市记下来（门槛换成 6 的那一瞬间，档位从 0 重新按新门槛算，已经发过的档不重复发）
+                    next = kit.ext.set(next, seat, KEY, { sum, threshold, tiers: granted, ...(cityId === undefined ? {} : { cityId }) });
 
                     // 1. 城市奖励片：能量和 ÷ 门槛，往下取整；手上（和队列里）已经几片，差的补成决策
                     const waiting = next.pending.filter((d) => d.kind === "cityTile" && d.seat === seat && d.cityId === -1).length;
@@ -327,7 +356,7 @@ export default function ability(kit) {
                     while (tiers < stops.length && sum >= stops[tiers]) {
                         const index = tiers;
                         tiers += 1;
-                        next = kit.ext.set(next, seat, KEY, { sum, threshold, tiers });
+                        next = kit.ext.set(next, seat, KEY, { sum, threshold, tiers, ...(cityId === undefined ? {} : { cityId }) });
                         events.push({
                             type: "faction", seat,
                             text: `武僧：这片城市能量 ${sum}，第 ${index + 1} 档（${stops[index]}）奖励 ${TIER_LABEL[index]}`,
@@ -386,12 +415,12 @@ export default function ability(kit) {
                             const paid = payBooks(state, seat, count);
                             if (paid === null) return { state, events: [] };
                             /** @type {GameEvent[]} */
-                            const events = [...paid.events];
-                            let next = kit.special.mark(paid.state, seat, true);
-                            const first = putBean(next, seat, hex);
+                            const events = [...paid.applied.events];
+                            let next = kit.special.mark(paid.applied.state, seat, true);
+                            const first = putBean(next, seat, hex, paid.colors[0]);
                             next = first.state;
                             events.push(...first.events);
-                            if (count === 2) next = queueSecondBean(next, seat);
+                            if (count === 2) next = queueSecondBean(next, seat, paid.colors[1]);
                             return { state: next, events };
                         },
                     },
@@ -407,7 +436,8 @@ export default function ability(kit) {
                             if (typeof value !== "string") return { state, events: [] };
                             const rest = { ...state, pending: state.pending.filter((d) => d.id !== decision.id) };
                             if (!canPlaceBean(rest, seat, value)) return { state: rest, events: [] };
-                            return putBean(rest, seat, value);
+                            const data = /** @type {{ book?: Discipline } | undefined} */ (decision.data);
+                            return putBean(rest, seat, value, data === undefined ? undefined : data.book);
                         },
                     },
                 },
@@ -424,7 +454,7 @@ export default function ability(kit) {
                     const have = player.cityTiles.length;
                     const nextStop = rec.tiers < stops.length ? stops[rec.tiers] : null;
                     return [
-                        { label: "这片城市的建筑能量之和", value: `${rec.sum}（每 ${rec.threshold} 点 1 片城市奖励片）` },
+                        { label: "这片城市的建筑能量之和", value: `${rec.sum}（每 ${rec.threshold} 点 1 片城市奖励片）${rec.cityId === undefined ? "" : `；只算第 ${rec.cityId} 号城市`}` },
                         {
                             label: "城市奖励片（按城市能量算）",
                             value: `应得 ${target} 片，已拿 ${have} 片${target > have ? `，还差 ${target - have} 片` : ""}`,

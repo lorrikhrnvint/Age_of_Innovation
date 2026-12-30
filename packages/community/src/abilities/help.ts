@@ -71,7 +71,7 @@ export const PROBLEM_HELP: readonly ProblemHelp[] = [
     },
     { match: /brick\(params\) 要返回一个/, looks: "brick(params) 要返回一个 { lines, … }", help: "brick 里要 return { lines: [\"能力说明\"], … }。常见的原因：忘了写 return。" },
     { match: /不能改开局摆放（setup）/, looks: "能力文件不能改开局摆放（setup）", help: "开局放什么建筑是“开局变体”的事，在派系工坊表单里选，能力文件管不了。把 setup 这一项删掉。" },
-    { match: /brick 返回的东西里不认识/, looks: "brick 返回的东西里不认识“……”", help: "brick 返回的东西里只能写：lines、modify、afterMove、roundStart、setupDone、actions、decisions、status。多半是拼错了（大小写也要一样）。" },
+    { match: /brick 返回的东西里不认识/, looks: "brick 返回的东西里不认识“……”", help: "brick 返回的东西里只能写：lines、modify、afterMove、roundStart、setupBefore、setupDone、actions、decisions、status。多半是拼错了（大小写也要一样）。" },
     { match: /brick 要返回能力说明 lines/, looks: "brick 要返回能力说明 lines", help: "lines 是派系板上的能力说明，写成 lines: [\"一句话\"]：至少一句，不能是空的，每句最多 300 个字。" },
     { match: /^modify 要写成/, looks: "modify 要写成 { 改哪个数: 函数 }", help: "写成 modify: { upgradeCost: (base, ctx) => 新的数 } 这个样子。看模板“改一个数”。" },
     { match: /^modify 里不认识/, looks: "modify 里不认识“……”", help: "能改的数只有报错里列的那 11 个，名字要一字不差（大小写也要一样）。每个是什么：看“查表”。别的数引擎没留口子，能力文件改不了。" },

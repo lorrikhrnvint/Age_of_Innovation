@@ -21,7 +21,7 @@ import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, REBUILD_INNOVATION_IDS, SHIP_
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { setupDockDecisions } from "./docks.js";
-import { factionModule, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
+import { factionModule, setupBeforeHooks, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
 import { palaceModule } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
@@ -886,12 +886,24 @@ function nextFuturistSetup(state: GameState): Decision | null {
 }
 
 /**
- * 两种开局方式选完后都从这里接着走：未来人先摆好板块，再选船厂技能板块（船扩），然后开始放初始工坊。
+ * 两种开局方式选完后都从这里接着走：先问派系要不要在摆放之前排自己的决策（女帝挑第二块宫殿板块），
+ * 再让未来人摆好板块，再选船厂技能板块（船扩），然后开始放初始工坊。
  * 没有人要放初始工坊时（登记的派系可以不放工坊，比如 2 人局一边僧侣、一边熔岩族），直接去放后面的建筑
  */
 function startInitialWorkshops(state: GameState): GameState {
+    // 派系的开局决策自己排进队列，所以先把刚答完的那个（还有老存档里剩下的）清掉，不带给它们
+    const asked = setupBeforeHooks({ ...state, pending: [] });
+    if (asked !== null) return asked;
     const decision = nextFuturistSetup(state) ?? nextShipSkillSetup(state) ?? nextInitialWorkshop(state);
     return decision === null ? continueSetup(state) : { ...state, pending: [decision] };
+}
+
+/**
+ * 摆放开始前排的那个决策答完以后接着走：再叫一次 startInitialWorkshops。
+ * 派系模块自己保证同一个决策不会排第二次（女帝看 secondPalaceTile 拿没拿到），所以这里可以重复进来
+ */
+export function resumeSetupPlacement(state: GameState): GameState {
+    return startInitialWorkshops({ ...state, pending: [] });
 }
 
 // ---------- 船扩：选船厂技能板块 ----------

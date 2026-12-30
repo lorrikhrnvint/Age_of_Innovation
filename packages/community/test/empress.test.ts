@@ -87,21 +87,25 @@ describe("女帝：开局", () => {
         expect(drafted.board.draft?.palaceTile.length).toBe(2);
     });
 
-    it("抽完以后女帝从剩下的 2 块里挑 1 块，记成第二块宫殿板块，池里剩 1 块", () => {
+    it("抽完以后、放第一座初始建筑之前，女帝从剩下的 2 块里挑 1 块，记成第二块宫殿板块，池里剩 1 块", () => {
         const id = register();
         const drafted = finishDraft(draftWithEmpress(id), id);
         const seat = seatOf(drafted, id);
         const leftover = [...(drafted.board.draft?.palaceTile ?? [])];
-        const state = placeAll(drafted).state;
-        const decision = pickDecision(state, seat);
+        // 还没放任何人一座初始建筑，先问女帝挑哪一块（排序在放初始建筑之前）
+        const decision = pickDecision(drafted, seat);
         expect(decision).toBeDefined();
-        const moves = getLegalMoves(state, seat).filter((m) => m.t === "decide" && m.id === decision!.id);
+        expect(drafted.pending[0]).toBe(decision);
+        const moves = getLegalMoves(drafted, seat).filter((m) => m.t === "decide" && m.id === decision!.id);
         expect(moves.length).toBe(2);
         const chosen = leftover[0];
-        const step = applyMove(state, seat, { t: "decide", id: decision!.id, choice: { kind: "faction", value: chosen } });
+        const step = applyMove(drafted, seat, { t: "decide", id: decision!.id, choice: { kind: "faction", value: chosen } });
         expect(step.state.players[seat].secondPalaceTile).toBe(chosen);
         expect(step.state.board.draft?.palaceTile).not.toContain(chosen);
-        expect(invariantErrors(step.state)).toEqual([]);
+        // 挑完接着放初始建筑
+        expect(step.state.pending[0]?.kind).toBe("initialWorkshop");
+        const placed = answerAll(placeAll(step.state).state).state;
+        expect(invariantErrors(placed)).toEqual([]);
     });
 
     it("对局里没有女帝：还是摆 3 块，抽完剩 1 块，也没有挑宫殿板块的决策", () => {
@@ -125,11 +129,16 @@ describe("女帝：开局", () => {
         throw new Error("每一局都把女帝摆进了派系池，没法测没她的局");
     });
 
-    it("全摆轮抽：抽完以后剩下的宫殿板块也能挑一块", () => {
+    it("全摆轮抽：抽完以后、摆放之前剩下的宫殿板块也能挑一块", () => {
         const id = register();
         const made = draftGame([{ faction: id }, { faction: "goblins" }]);
-        const seat = seatOf(finishDraft(made, id), id);
-        const picked = answerAll(placeAll(finishDraft(made, id)).state).state;
+        const drafted = finishDraft(made, id);
+        const seat = seatOf(drafted, id);
+        const decision = pickDecision(drafted, seat);
+        expect(decision).toBeDefined();
+        const moves = getLegalMoves(drafted, seat).filter((m) => m.t === "decide" && m.id === decision!.id);
+        expect(moves.length).toBeGreaterThan(0);
+        const picked = answerAll(placeAll(applyMove(drafted, seat, moves[0]).state).state).state;
         expect(picked.players[seat].secondPalaceTile).not.toBeNull();
         expect(invariantErrors(picked)).toEqual([]);
     });

@@ -22,6 +22,8 @@ export interface ModulePart {
     /** 开局摆放（只有开局变体会写；一个派系只能有一个开局变体） */
     setup?: FactionModule["setup"];
     afterMove?: FactionModule["afterMove"];
+    /** 开局摆放开始前（女帝：挑第二块宫殿板块） */
+    setupBefore?: FactionModule["setupBefore"];
     /** 开局摆放结束时（M7-4）：几块积木的按清单的顺序一块一块做 */
     setupDone?: FactionModule["setupDone"];
     /** 轮抽开局时宫殿板块这一类多摆 1 块（女帝） */
@@ -51,7 +53,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
     lines: string[];
     decisions: Record<string, string>;
 };
@@ -103,6 +105,7 @@ export function assemble(parts: ModulePart[]): Assembled {
 
     const after = parts.map((p) => p.afterMove).filter((f) => f !== undefined);
     const round = parts.map((p) => p.roundStart).filter((f) => f !== undefined);
+    const before = parts.map((p) => p.setupBefore).filter((f) => f !== undefined);
     const done = parts.map((p) => p.setupDone).filter((f) => f !== undefined);
 
     const handlers: Record<string, PartDecision> = {};
@@ -130,6 +133,7 @@ export function assemble(parts: ModulePart[]): Assembled {
         ...(setups.length === 1 ? { setup: setups[0] } : {}),
         ...(after.length > 0 ? { afterMove: after.length === 1 ? after[0] : chain(after) } : {}),
         ...(round.length > 0 ? { roundStart: round.length === 1 ? round[0] : chain(round) } : {}),
+        ...(before.length > 0 ? { setupBefore: (state: GameState, seat: Seat) => before.reduce((next, f) => f(next, seat), state) } : {}),
         ...(done.length > 0 ? { setupDone: (state: GameState, seat: Seat) => done.reduce((next, f) => f(next, seat), state) } : {}),
         ...(hasDecisions ? {
             choices: (state: GameState, seat: Seat, d: FactionDecision) => handlers[d.key]?.choices(state, seat, d) ?? [],

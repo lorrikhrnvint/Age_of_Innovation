@@ -29,6 +29,8 @@ const ASPECT: Partial<Record<AssetKind, number>> = {
     faction: 520 / 352,
     factionDiy: 750 / 508,
     factionPyc: 750 / 505,
+    // 自制派系（民间）的派系板：composeBoard 现画的 900 × 610 那张
+    factionCommunity: 900 / 610,
     // "DIY 平衡"的板块图生成时统一成了基础板块的尺寸（make_game_assets.py 的 to_base_size）
     palaceDiy: 400 / 195,
     competencyDiy: 260 / 251,
@@ -111,12 +113,30 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
     factionPyc: FACTION_PYC_SPOT,
-    // 民间派系（factionCommunity）的派系板就是玩家自己传的那张角色卡：只有量过位置的才画叉。
-    // 机械师（DIY）的橙色八边形在角色卡左下角（750 × 508 的卡上中心在 96, 394、直径约 160）
-    factionCommunity: {
-        mechanic: { x: 0.128, y: 0.776, d: 0.213 },
-    },
+    // 民间派系的派系板是玩家自己传的角色卡，位置按角色名字放在下面 COMMUNTY_CARD_SPOT 里（编号是内容哈希，没法静态写）
+    factionCommunity: {},
 };
+
+/**
+ * 民间派系（自制角色卡）上橙色八边形的中心与直径：按角色名字对，一张一张在 750 × 508 的角色卡上量的。
+ * 只有画着橙色八边形（派系专属特殊行动）的角色才有；没有八边形的角色卡不画叉
+ */
+const COMMUNITY_CARD_SPOT: Record<string, Spot> = {
+    机械师: { x: 0.128, y: 0.776, d: 0.194 },   // 左下角，中心约 (96, 394)，直径约 145
+    武僧: { x: 0.126, y: 0.829, d: 0.195 },     // 左下角，中心约 (95, 421)，直径约 146
+    水行族: { x: 0.127, y: 0.814, d: 0.187 },   // 左下角，中心约 (95, 414)，直径约 140
+};
+
+/** 已经量过位置的民间派系：角色卡的编号（u-…）→ 八边形在哪。登记自制派系时按名字写进来 */
+const COMMUNITY_SPOT = new Map<string, Spot>();
+
+/** 登记一张自制派系卡时叫一下：名字在表里，就把这张卡的八边形位置记到它的编号上（之后画叉、能点的亮框都按它） */
+export function setCommunitySpot(id: string, name: string): void {
+    // 名字后面可能带着"（DIY）""v2"这类后缀，去掉括号里的再对
+    const key = name.trim().replace(/[（(].*$/, "").trim();
+    const spot = COMMUNITY_CARD_SPOT[key] ?? COMMUNITY_CARD_SPOT[name.trim()];
+    if (spot !== undefined) COMMUNITY_SPOT.set(id, spot);
+}
 
 /** 引擎里的来源名（specialsUsed 里记的） */
 const SOURCE_PREFIX: Partial<Record<AssetKind, string>> = {
@@ -172,8 +192,12 @@ export interface PlayCtx {
 export type BookMove = Extract<Move, { t: "bookAction" }>;
 export const PlayContext = createContext<PlayCtx>({ seat: null, legal: [], pickSpecialHex: () => {}, occupiedPower: [], bookPick: null, setBookPick: () => {} });
 
-/** 查这张图上的八边形位置：先查静态表，宫殿再查登记的 DIY 宫殿模块 */
+/** 查这张图上的八边形位置：民间派系先查登记时写进来的运行时表，再查静态表；宫殿最后查登记的 DIY 宫殿模块 */
 function spotOf(kind: AssetKind, id: string | number): Spot | undefined {
+    if (kind === "factionCommunity") {
+        const measured = COMMUNITY_SPOT.get(String(id));
+        if (measured !== undefined) return measured;
+    }
     return SPOTS[kind]?.[String(id)] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
 }
 

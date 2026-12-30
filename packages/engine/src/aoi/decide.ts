@@ -31,6 +31,7 @@ import { addBundles, gainResources, negateBundle, payResources, scaleBundle } fr
 import { applyScienceKey, applyScienceLevels, validateScienceKey, validateScienceLevels } from "./science.js";
 import {
     applyCustomBonusTiles, applyCustomSetup, applyDraftPick, applyFuturistSetup, applyInitialWorkshop, applySetupTower, applyPickSet, applyShipSkillPick, continueSetup, nextSetupPiece,
+    resumeSetupPlacement,
     validateCustomBonusTiles, validateCustomSetup, validateDraftPick, validateFuturistSetup, validateInitialWorkshop, validatePickSet, validateShipSkillPick,
 } from "./setup.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
@@ -274,7 +275,14 @@ export function applyDecide(state: GameState, seat: Seat, choice: DecisionChoice
                 state: applyFuturistSetup(state, seat, choice.income, choice.profit30, choice.profit40),
                 events: [{ type: "futuristSetup", seat, income: choice.income, profit30: choice.profit30, profit40: choice.profit40 }],
             };
-        case "faction": return applyFactionChoice(state, seat, choice.value);
+        case "faction": {
+            const applied = applyFactionChoice(state, seat, choice.value);
+            // 开局摆放开始前排的派系决策（女帝挑第二块宫殿板块）：答完接着放初始建筑
+            if (applied.state.phase === "setup" && applied.state.pending.length === 0) {
+                return { ...applied, state: resumeSetupPlacement(applied.state) };
+            }
+            return applied;
+        }
         case "dock": return applyDock(state, seat, choice.hex);
         case "shipPlace": return applyShipPlace(state, seat, choice.hex);
         case "clearShipMoveX": return applyClearShipMoveX(state, seat, choice.source);

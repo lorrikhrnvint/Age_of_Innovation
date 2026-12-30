@@ -176,6 +176,29 @@ describe("武僧：这片城市的能量给城市奖励片和五档奖励", () =
         expect(bookDecisions(twice, seat)).toHaveLength(1);
     });
 
+    it("先发的城锁定：后来另一座城长得更大，还是只按锁定的那片算", () => {
+        const { state, seat, id } = game();
+        // 先做出第一片城（8 点，主城锁定成它）
+        const looked = cityOf8(state, seat, id);
+        const first = looked.cities.filter((c) => c.owner === seat).map((c) => c.id).sort()[0];
+        expect(first).toBeDefined();
+        // 隔开几格再摆 7 座带附楼的工坊（14 点）：它单独成为第二座城，能量比第一片大
+        const row = line(looked, 14).slice(7);
+        let built = looked;
+        const home = built.players[seat].homeTerrain;
+        built = { ...built, hexes: { ...built.hexes, ...Object.fromEntries(row.map((h) => [h, { ...built.hexes[h], terrain: home }])) } };
+        for (const h of row) built = withStructure(built, h, seat, "workshop", { annex: true });
+        const merged = updateCities(built, seat).state;
+        expect(merged.cities.filter((c) => c.owner === seat).length).toBe(2);
+        const again = look(merged, seat, id);
+        // 主城还是第一片：城市奖励片还是 1 片、档位还是第 1 档
+        expect(cityTileDecisions(again, seat)).toHaveLength(1);
+        expect(bookDecisions(again, seat)).toHaveLength(1);
+        const rows = factionModule(id)?.status?.(again.players[seat]) ?? [];
+        expect(rows[0].value).toContain(`第 ${first} 号城市`);
+        expect(rows[2].value).toContain("已发 1 档");
+    });
+
     it("卡片上写清这片城市的能量、应得片数和五档进度", () => {
         const { state, seat, id } = game();
         const looked = cityOf8(state, seat, id);
@@ -267,6 +290,22 @@ describe("武僧：特殊行动放能量豆", () => {
         expect(choices.length).toBeGreaterThan(0);
         const second = applyMove(after.state, seat, { t: "decide", id: ask!.id, choice: { kind: "faction", value: choices[0].value } }).state;
         expect(beanHexes(second, seat)).toHaveLength(2);
+    });
+
+    it("豆上记着付掉的那本书的颜色：花 2 本不同颜色的书，两颗豆各记各的", () => {
+        const { state, seat, river } = beanScene();
+        // 一手 1 法律 + 1 医学：按学科顺序先付法律，再付医学
+        const before = withPlayer(state, seat, { books: { law: 1, medicine: 1, banking: 0, engineering: 0 } });
+        const listed = factionActions(before, seat).find((a) => a.action === "monkBean");
+        const two = (listed?.options ?? []).find((o) => (o.args as { hex: HexId; count: number }).count === 2);
+        if (two === undefined) throw new Error("这格河旁边放不下第 2 颗豆，测试的局面挑得不好");
+        const after = applyMove(before, seat, { t: "factionAction", action: "monkBean", args: { hex: river, count: 2 } });
+        expect((after.state.beans ?? [])[0]?.book).toBe("law");
+        const ask = after.state.pending.find((d) => d.kind === "faction" && (d as { key?: string }).key === "monkBeanNext");
+        expect(ask).toBeDefined();
+        const choices = factionModule(before.players[seat].faction)?.choices?.(after.state, seat, ask as never) ?? [];
+        const second = applyMove(after.state, seat, { t: "decide", id: ask!.id, choice: { kind: "faction", value: choices[0].value } }).state;
+        expect((second.beans ?? []).map((b) => b.book)).toEqual(["law", "medicine"]);
     });
 
     it("书不够 1 本时列不出来", () => {

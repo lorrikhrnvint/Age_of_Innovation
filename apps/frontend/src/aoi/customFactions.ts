@@ -12,6 +12,7 @@ import type { FactionId, Json, SetupOptions } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "@aoi/community";
 import type { FactionApiError, FactionEntry, FactionList, FactionLog, FactionLogItem } from "@aoi/backend/factionApi";
 import { refreshAssets, reportMissing, setAssetUrl } from "./assets.ts";
+import { setCommunitySpot } from "./specials.tsx";
 
 export type { FactionEntry, FactionLogItem };
 import { sessionToken, useAccount } from "../app/account.ts";
@@ -167,6 +168,8 @@ const GONE = new Set<string>();
 export function registerCustom(record: unknown): FactionId {
     const id = registerRecord(record);
     const { art, name } = record as FactionRecord;
+    // 角色卡上橙色八边形的位置是按名字记的：登记时给这张卡（编号是内容哈希）配上位置，之后才画得出叉
+    setCommunitySpot(id, name);
     const placeholder = placeholderBoard(name);
     if (art === null) {
         setAssetUrl("factionCommunity", id, placeholder);

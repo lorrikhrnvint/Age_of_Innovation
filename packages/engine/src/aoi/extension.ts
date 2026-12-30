@@ -106,6 +106,8 @@ export interface FactionModule {
      * 都放在空的家园地形格上，不花钱、不吸能、不算回合计分
      */
     setup?: { main?: BuildingType[]; late?: BuildingType[] };
+    /** 开局摆放开始前（还没放任何人第一座建筑）：排自己的开局决策（女帝：从轮抽剩下的宫殿板块里再挑 1 块） */
+    setupBefore?(state: GameState, seat: Seat): GameState;
     /** 开局摆放结束时（已经进了第 1 轮的收入阶段，收入还没发）：排自己的开局决策、写自己的初始数据、改公共区 */
     setupDone?(state: GameState, seat: Seat): GameState;
     /**
@@ -228,6 +230,21 @@ export function setupMainPieces(def: FactionDef): readonly BuildingType[] {
 /** 这个派系在所有人放完以后再放什么（官方派系没有；僧侣的大学、奥马尔的塔是 setup.ts 里原来的写法） */
 export function setupLatePieces(def: FactionDef): readonly BuildingType[] {
     return factionModule(def.id)?.setup?.late ?? [];
+}
+
+/** 开局摆放开始前：按行动顺序问每个模块要不要先排自己的决策；有一个排了（局面变了）就返回它，否则返回 null */
+export function setupBeforeHooks(state: GameState): GameState | null {
+    if (registry.size === 0) return null;
+    let next = state;
+    let asked = false;
+    for (const seat of state.turnOrder) {
+        const out = moduleOf(next, seat)?.setupBefore?.(next, seat);
+        if (out !== undefined && out !== next) {
+            next = out;
+            asked = true;
+        }
+    }
+    return asked ? next : null;
 }
 
 /** 开局摆放结束：按行动顺序叫每个模块的 setupDone */
