@@ -38,8 +38,9 @@ export function innovationSpace(state: GameState, tile: InnovationId): Innovatio
 export function innovationCost(
     p: PlayerState, space: InnovationSpace, hexes?: GameState["hexes"],
 ): { books: Partial<Record<BookColor, number>>; coins: number } {
+    // 熊猫人多摆出来的那一块：费用就是这一格上写的（5 本任选颜色的书），不再加规划板那一格的书
     const extra = PLANNING_DISPLAYS[p.planning].innovationBooks[p.innovations.length] ?? 0;
-    const books = { ...space.books, gray: (space.books.gray ?? 0) + extra };
+    const books = { ...space.books, gray: (space.books.gray ?? 0) + (space.extra === true ? 0 : extra) };
     const hasPalace = p.buildingsLeft.palace === 0
         || (hexes !== undefined && Object.values(hexes).some((h) => h.structure?.owner === p.seat && h.structure.type === "palace"));
     const coins = hasPalace ? 0 : INNOVATION_COINS_WITHOUT_PALACE;

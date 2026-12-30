@@ -39,7 +39,14 @@ export default function ability(kit) {
             { key: "free", label: "不算主行动（自由行动）", kind: "bool" },
             { key: "perRound", label: "每轮最多几次（0 是不限）", kind: "int", min: 0, max: 3, default: 0 },
         ],
-        check: (p) => (kit.effect.isEmptyParams(p, "get") && p.guild !== true && Number(p.sailing) === 0 && Number(p.terraforming) === 0 ? "至少要换一样东西" : null),
+        check: (p) => {
+            if (kit.effect.isEmptyParams(p, "get") && p.guild !== true && Number(p.sailing) === 0 && Number(p.terraforming) === 0) return "至少要换一样东西";
+            // 换回来的学科级数必须少于降下去的级数：不然这一次能自己把级数补回来，不管是不是自由行动都能一直做下去（准入测试会走到 6000 步还没结束）
+            const back = kit.effect.of(p, "get");
+            const cost = p.how === "each" ? 4 * Number(p.levels) : Number(p.levels);
+            if (back.levels + back.oneLevels >= cost) return `换回来的学科级数（${back.levels + back.oneLevels}）要少于降下去的级数（${cost}），不然能一直做`;
+            return null;
+        },
         repeat: {
             max: 3,
             label: "同一种降法（怎么降、降几级都一样）",
