@@ -5,6 +5,7 @@
 //  4. 子进程内置 192 MB WASM 线性内存自动重建 + 340 MB 进程 RSS 硬上限轮换；异常/超时/不支持变体无缝回退 NN-Base
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -13,6 +14,7 @@ import { isSupportedByExternalAoiAi, toContract47State } from "./player.js";
 import {
     EXTERNAL_AI_ASSETS,
     getLoadedExternalAoiAi,
+    resolveExistingAssetPath,
     warmupExternalAoiAi,
     type ExternalAoiAiVariant,
 } from "./runtime.js";
@@ -36,7 +38,6 @@ interface WorkerReply {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKER_SCRIPT = path.join(HERE, "wasmWorkerProc.mjs");
-const DEFAULT_CACHE_DIR = path.resolve(HERE, "../../../../.cache/age-of-innovation-ai");
 
 function resolveIdleMs(): number {
     const raw = Number(process.env.AOI_EXTERNAL_AI_IDLE_MS);
@@ -51,20 +52,7 @@ function resolveFastV14Sims(): number {
 }
 
 function assetExistsOnDisk(key: "wasm" | ExternalAoiAiVariant): boolean {
-    const spec = EXTERNAL_AI_ASSETS[key];
-    const explicit =
-        key === "wasm" ? process.env.AOI_CORE_WASM_PATH :
-        key === "fastV14" ? process.env.AOI_FAST_V14_PATH :
-        process.env.AOI_VNEXT_V3_PATH;
-    const dir = process.env.AOI_EXTERNAL_AI_DIR
-        ? path.resolve(process.env.AOI_EXTERNAL_AI_DIR)
-        : DEFAULT_CACHE_DIR;
-    const candidates = [
-        ...(explicit ? [path.resolve(explicit)] : []),
-        path.join(dir, spec.fileName),
-        path.join(dir, spec.repoSubPath),
-    ];
-    return candidates.some((p) => fs.existsSync(p));
+    return resolveExistingAssetPath(EXTERNAL_AI_ASSETS[key]) !== null;
 }
 
 const MAX_CHILD_RSS_MB = 340;
@@ -119,6 +107,9 @@ class ExternalWasmWorkerClient {
                 stdio: ["pipe", "pipe", "pipe"],
                 env: { ...process.env },
             });
+            if (proc.pid) {
+                try { os.setPriority(proc.pid, 10); } catch { /* ignore */ }
+            }
             this.proc = proc;
             this.recycleAfterTurn = false;
 

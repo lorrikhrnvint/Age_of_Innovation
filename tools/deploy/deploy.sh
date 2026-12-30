@@ -31,6 +31,19 @@ if ! remote "[ -d $AOI_ROOT/shared/game-assets ]"; then
 fi
 echo "有"
 
+# 若本机已有外置 fast-v14 WASM 权重缓存且服务器上尚未放置，顺手同步一份到 $AOI_ROOT/shared/external-ai（跨版本共用，避免国内服务器去拉 GitHub Release）
+if [ -f .cache/age-of-innovation-ai/aoi_core.wasm ] && [ -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
+    if ! remote "[ -f $AOI_ROOT/shared/external-ai/aoi_core.wasm ] && [ -f $AOI_ROOT/shared/external-ai/fast-v14-iter0150-champion.json ]"; then
+        step "首次同步外置 fast-v14 WASM 权重 → $AOI_ROOT/shared/external-ai"
+        COPYFILE_DISABLE=1 tar -cz -C .cache/age-of-innovation-ai aoi_core.wasm fast-v14-iter0150-champion.json \
+            | remote "set -e
+                mkdir -p $AOI_ROOT/shared/external-ai
+                tar -xz --no-same-owner --warning=no-unknown-keyword -C $AOI_ROOT/shared/external-ai
+                chmod 755 $AOI_ROOT/shared/external-ai
+                chmod 644 $AOI_ROOT/shared/external-ai/*"
+    fi
+fi
+
 # 从 GitHub 上合进来的投稿（PR）里只有能力文件，不带登记表（packages/community/src/abilities/index.ts）：
 # 好几条 PR 同时开着时都改它会互相冲突。所以打包网页之前照现在的文件重新生成一次（只看文件名，不运行能力文件）。
 # 服务器上的那一份在下面“装依赖”那一步里再生成一次

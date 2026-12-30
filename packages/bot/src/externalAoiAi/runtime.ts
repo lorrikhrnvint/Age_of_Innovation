@@ -6,6 +6,9 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream as WebReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import {
     instantiateExternalAoiAiSync,
@@ -51,20 +54,36 @@ export interface LoadedExternalAoiAi {
     readonly handles: Partial<Record<ExternalAoiAiVariant, WasmResidentModel>>;
 }
 
-const DEFAULT_CACHE_DIR = path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    "../../../../.cache/age-of-innovation-ai",
-);
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const DEFAULT_CACHE_DIR = path.join(REPO_ROOT, ".cache/age-of-innovation-ai");
+const DATA_CACHE_DIR = path.join(REPO_ROOT, "apps/backend/data/external-ai");
+const SHARED_SERVER_CACHE_DIR = "/srv/aoi/shared/external-ai";
 
 let loadedRuntime: LoadedExternalAoiAi | null = null;
 let testOverride: LoadedExternalAoiAi | null = null;
 let warmupPromise: Promise<void> | null = null;
 const syncCheckedVariants = new Set<ExternalAoiAiVariant>();
 
-function cacheDir(): string {
-    return process.env.AOI_EXTERNAL_AI_DIR
-        ? path.resolve(process.env.AOI_EXTERNAL_AI_DIR)
-        : DEFAULT_CACHE_DIR;
+export function getExternalAiSearchDirs(): string[] {
+    const dirs: string[] = [];
+    if (process.env.AOI_EXTERNAL_AI_DIR) {
+        dirs.push(path.resolve(process.env.AOI_EXTERNAL_AI_DIR));
+    }
+    dirs.push(DEFAULT_CACHE_DIR, SHARED_SERVER_CACHE_DIR, DATA_CACHE_DIR);
+    return [...new Set(dirs)];
+}
+
+function writableCacheDir(): string {
+    if (process.env.AOI_EXTERNAL_AI_DIR) {
+        return path.resolve(process.env.AOI_EXTERNAL_AI_DIR);
+    }
+    // 生产服务器 /srv/aoi/releases/<ver> 归 root 只读，普通用户 aoi 自动落到持久化可写的 apps/backend/data/external-ai
+    try {
+        fs.accessSync(REPO_ROOT, fs.constants.W_OK);
+        return DEFAULT_CACHE_DIR;
+    } catch {
+        return DATA_CACHE_DIR;
+    }
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -77,14 +96,12 @@ function envPathOverride(key: ExternalAssetSpec["key"]): string | undefined {
     return process.env.AOI_VNEXT_V3_PATH;
 }
 
-function resolveExistingAssetPath(spec: ExternalAssetSpec): string | null {
+export function resolveExistingAssetPath(spec: ExternalAssetSpec): string | null {
     const explicit = envPathOverride(spec.key);
-    const dir = cacheDir();
-    const candidates = [
-        ...(explicit ? [path.resolve(explicit)] : []),
-        path.join(dir, spec.fileName),
-        path.join(dir, spec.repoSubPath),
-    ];
+    const candidates: string[] = [...(explicit ? [path.resolve(explicit)] : [])];
+    for (const dir of getExternalAiSearchDirs()) {
+        candidates.push(path.join(dir, spec.fileName), path.join(dir, spec.repoSubPath));
+    }
     for (const p of candidates) {
         if (fs.existsSync(p)) return p;
     }
@@ -110,7 +127,7 @@ async function ensureAssetDownloaded(spec: ExternalAssetSpec): Promise<string | 
 
     if (process.env.AOI_EXTERNAL_AI_DISABLE_DOWNLOAD === "1") return null;
 
-    const dir = cacheDir();
+    const dir = writableCacheDir();
     fs.mkdirSync(dir, { recursive: true });
     const target = path.join(dir, spec.fileName);
     const baseUrl = (process.env.AOI_EXTERNAL_AI_BASE_URL || EXTERNAL_AI_RELEASE_BASE).replace(/\/+$/, "");
@@ -118,19 +135,26 @@ async function ensureAssetDownloaded(spec: ExternalAssetSpec): Promise<string | 
     const tmp = `${target}.${process.pid}.tmp`;
 
     try {
-        console.log(`[external-aoi-ai] 正在下载 ${spec.fileName} ...`);
+        console.log(`[external-aoi-ai] 正在下载 ${spec.fileName} -> ${dir} ...`);
         const res = await fetch(url, { redirect: "follow" });
-        if (!res.ok) {
+        if (!res.ok || !res.body) {
             throw new Error(`HTTP ${res.status} ${res.statusText}`);
         }
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        const actual = sha256Hex(bytes);
+        // 流式写盘 + 增量计算 SHA-256，主进程下载期内存占用 < 1 MB（避免 38MB arrayBuffer 冲击 500M 上限）
+        const hash = createHash("sha256");
+        let totalBytes = 0;
+        const nodeStream = Readable.fromWeb(res.body as unknown as WebReadableStream);
+        nodeStream.on("data", (chunk: Buffer) => {
+            hash.update(chunk);
+            totalBytes += chunk.byteLength;
+        });
+        await pipeline(nodeStream, fs.createWriteStream(tmp));
+        const actual = hash.digest("hex");
         if (actual !== spec.sha256) {
             throw new Error(`SHA-256 mismatch: expected ${spec.sha256}, got ${actual}`);
         }
-        fs.writeFileSync(tmp, bytes);
         fs.renameSync(tmp, target);
-        console.log(`[external-aoi-ai] 已缓存并校验 ${spec.fileName} (${bytes.byteLength} B)`);
+        console.log(`[external-aoi-ai] 已缓存并校验 ${spec.fileName} (${totalBytes} B)`);
         return target;
     } catch (err) {
         try {
@@ -207,7 +231,7 @@ export function getLoadedExternalAoiAi(variant: ExternalAoiAiVariant): {
 
 /** 启动预热：后台确保 WASM 与双权重文件均已下载并校验到本地磁盘缓存；仅在首次对局实际选用对应模型时按需挂载入 WASM 内存，零闲置内存占用 */
 export function warmupExternalAoiAi(
-    variants: readonly ExternalAoiAiVariant[] = ["fastV14", "vnextV3"],
+    variants: readonly ExternalAoiAiVariant[] = ["fastV14"],
     mountImmediately = false,
 ): Promise<void> {
     if (testOverride !== null) return Promise.resolve();

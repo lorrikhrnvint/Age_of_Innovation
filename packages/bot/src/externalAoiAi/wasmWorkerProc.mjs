@@ -71,7 +71,10 @@ const ASSETS = {
 };
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const DEFAULT_CACHE_DIR = path.resolve(HERE, "../../../../.cache/age-of-innovation-ai");
+const REPO_ROOT = path.resolve(HERE, "../../../..");
+const DEFAULT_CACHE_DIR = path.join(REPO_ROOT, ".cache/age-of-innovation-ai");
+const DATA_CACHE_DIR = path.join(REPO_ROOT, "apps/backend/data/external-ai");
+const SHARED_SERVER_CACHE_DIR = "/srv/aoi/shared/external-ai";
 
 function pack(value) {
     const out = [47, 1];
@@ -207,14 +210,16 @@ function resolveAssetPath(key) {
         key === "wasm" ? process.env.AOI_CORE_WASM_PATH :
         key === "fastV14" ? process.env.AOI_FAST_V14_PATH :
         process.env.AOI_VNEXT_V3_PATH;
-    const dir = process.env.AOI_EXTERNAL_AI_DIR
-        ? path.resolve(process.env.AOI_EXTERNAL_AI_DIR)
-        : DEFAULT_CACHE_DIR;
-    const candidates = [
-        ...(explicit ? [path.resolve(explicit)] : []),
-        path.join(dir, spec.fileName),
-        path.join(dir, spec.repoSubPath),
+    const searchDirs = [
+        ...(process.env.AOI_EXTERNAL_AI_DIR ? [path.resolve(process.env.AOI_EXTERNAL_AI_DIR)] : []),
+        DEFAULT_CACHE_DIR,
+        SHARED_SERVER_CACHE_DIR,
+        DATA_CACHE_DIR,
     ];
+    const candidates = [...(explicit ? [path.resolve(explicit)] : [])];
+    for (const dir of searchDirs) {
+        candidates.push(path.join(dir, spec.fileName), path.join(dir, spec.repoSubPath));
+    }
     for (const p of candidates) {
         if (fs.existsSync(p)) return p;
     }

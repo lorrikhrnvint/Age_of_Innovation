@@ -63,6 +63,16 @@ SRCS=(
 )
 
 echo "[build_worker] Compiling $OUT_BIN with $CXX (${ARCH})..."
-"$CXX" "${FLAGS[@]}" "${SRCS[@]}" -o "$OUT_BIN"
+OBJ_DIR="$(mktemp -d)"
+trap 'rm -rf "$OBJ_DIR"' EXIT
+OBJS=()
+idx=0
+for src in "${SRCS[@]}"; do
+    obj="$OBJ_DIR/${idx}_$(basename "${src%.cpp}").o"
+    "$CXX" "${FLAGS[@]}" -c "$src" -o "$obj"
+    OBJS+=("$obj")
+    idx=$((idx + 1))
+done
+"$CXX" "${FLAGS[@]}" "${OBJS[@]}" -o "$OUT_BIN"
 chmod 755 "$OUT_BIN"
 echo "[build_worker] Built: $OUT_BIN ($(du -h "$OUT_BIN" | cut -f1))"

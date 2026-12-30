@@ -5,6 +5,7 @@
 //  4. 非 4 人 / 非基础主地图 / 船扩 / DIY / 民间派系 / 二进制缺失 / 超时或异常时，自动无缝回退到纯 TS NN-Exp（零报错、永不卡房）
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -751,6 +752,9 @@ class CppExpWorkerClient {
         this.readyPromise = new Promise<void>((resolve, reject) => {
             let settled = false;
             const proc = spawn(bin, [mdl], { stdio: ["pipe", "pipe", "pipe"] });
+            if (proc.pid) {
+                try { os.setPriority(proc.pid, 10); } catch { /* ignore */ }
+            }
             this.proc = proc;
 
             const startTimer = setTimeout(() => {

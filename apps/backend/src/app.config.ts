@@ -112,9 +112,9 @@ const server = defineServer({
     localAiRoutes(app);
 
     /**
-     * 后台预热外置双权重（fast-v14 & vnext-v3）与零导入 WASM 内核，保证启动即用（测试环境默认跳过下载）
+     * 后台预热已启用的外置权重（fast-v14）与零导入 WASM 内核磁盘缓存（不预挂载内存，测试环境默认跳过下载）
      */
-    void warmupExternalAoiAi();
+    void warmupExternalAoiAi(["fastV14"]);
 
     /**
      * 投稿和 GitHub 上的 PR 同步（M7-6）：GitHub Actions 每周来取一趟投稿、开成 PR，见 proposalHookApi.ts 开头。
