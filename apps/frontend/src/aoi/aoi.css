@@ -971,6 +971,11 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
     stroke: #2A1540; stroke-width: 6px; paint-order: stroke;
 }
 .pboard-faction { filter: drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+/* 护宝人（DIY）藏宝库里那样东西的数量：小图标右边的小数字 */
+.pboard-vault-count {
+    font: 700 13px var(--sans); fill: #FFFFFF; text-anchor: start; dominant-baseline: central;
+    stroke: #241A0E; stroke-width: 3px; paint-order: stroke;
+}
 .pboard-innov { filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
 /* 当前拥有、供应区：两个一样的小格子，标题在左上角 */
 .pboard-zone {

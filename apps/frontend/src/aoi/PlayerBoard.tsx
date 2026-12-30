@@ -1,6 +1,6 @@
 import {
-    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
-    type BuildingType, type CompetencyId, type Move, type PlayerState, type ResourceBundle, type SetupOptions,
+    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
+    type BuildingType, type BonusTileId, type CompetencyId, type Discipline, type Move, type PlayerState, type ResourceBundle, type SetupOptions, type Terrain,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatedNumber, usePrevious } from "./anim.tsx";
@@ -11,7 +11,7 @@ import { CUSTOM_BOARD } from "./customFactions.ts";
 import { describeBundle, factionTitle, factionVersionTag, innovationTitle, palaceTitle } from "./describe.ts";
 import { AnyBookIcon, BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon } from "./icons.tsx";
 import { BOOK_NAME, CITY_TILE_LABEL, LIBELLAS_TILE_LABEL, competencyLabel, STRUCTURE_NAME, TERRAIN_NAME, bonusTileLabel, factionName, reasonText } from "./labels.ts";
-import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, ScholarIcon, pieceSprite } from "./pieces.tsx";
+import { AnnexIcon, Art, BridgeIcon, Disc, FactionToken, Piece, Scholar, ScholarIcon, pieceSprite } from "./pieces.tsx";
 
 // 规划板的图是 1400 × 734 像素，7 块规划板的排法一样。下面的坐标都是在图上量的，
 // 叠在图上的 SVG 用同样的坐标系（viewBox），所以图怎么缩放，棋子都摆在对的地方。
@@ -91,6 +91,115 @@ const SECOND_PALACE = (() => {
     const w = FACTION_AREA.w * 0.45, h = w / (400 / 195);
     return { x: FACTION_AREA.x, y: FACTION_AREA.y + FACTION_AREA.h - h, w, h };
 })();
+
+/**
+ * 治安官（DIY）的地形环：规划板左上那个转盘，7 个地形的位置。
+ * 家园地形在上方正中间（画得大一圈），其余按引擎的 TERRAIN_WHEEL 顺序从它开始顺时针排。
+ * 圆心和半径是在 1400 × 734 的规划板图上量的
+ */
+const WHEEL = { x: 331, y: 197, r: 120 };
+/** 某个地形在转盘上的位置：家园地形在上方，从它开始顺时针数 */
+function wheelPos(home: Terrain, where: Terrain): { x: number; y: number } {
+    const n = TERRAIN_WHEEL.length;
+    const k = (TERRAIN_WHEEL.indexOf(where) - TERRAIN_WHEEL.indexOf(home) + n) % n;
+    const a = (k * 2 * Math.PI) / n;
+    return { x: WHEEL.x + WHEEL.r * Math.sin(a), y: WHEEL.y - WHEEL.r * Math.cos(a) };
+}
+/** 治安官还剩几颗魔力豆、放在哪些地形上（记在玩家的 ext.sheriffBeans 里） */
+function sheriffBeansOf(p: PlayerState): { where: Terrain; n: number }[] {
+    const raw = p.ext?.sheriffBeans;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+    const out: { where: Terrain; n: number }[] = [];
+    for (const where of TERRAIN_WHEEL) {
+        const n = (raw as Record<string, number>)[where];
+        if (typeof n === "number" && n > 0) out.push({ where, n });
+    }
+    return out;
+}
+/** 一颗魔力豆（紫豆）：治安官放在地形环上的标记，只是标记、不是资源 */
+function Bean({ x, y, r, title }: { x: number; y: number; r: number; title: string }) {
+    return (
+        <g className="pboard-bean">
+            <title>{title}</title>
+            <ellipse cx={x + r * 0.08} cy={y + r * 0.22} rx={r} ry={r * 0.7} fill="rgba(0,0,0,.4)" />
+            <ellipse cx={x} cy={y + r * 0.12} rx={r} ry={r * 0.7} fill="#4B2A72" stroke="#21102F" strokeWidth={r * 0.14} />
+            <ellipse cx={x} cy={y - r * 0.1} rx={r} ry={r * 0.7} fill="#7B4DB0" stroke="#21102F" strokeWidth={r * 0.14} />
+            <ellipse cx={x - r * 0.3} cy={y - r * 0.26} rx={r * 0.42} ry={r * 0.18} fill="#C9A9EC" opacity=".55" />
+        </g>
+    );
+}
+/**
+ * 女巫（DIY）：升级时换下来的建筑摆在自己角色板左上那个空框里（最多 4 座，2 乘 2）。
+ * 框在角色卡上是 20~185 × 152~320（卡 750 × 508），按角色板的比例换算过来
+ */
+const STASH_SPOTS = (() => {
+    const fx = 0.027, fy = 0.30, fw = 0.22, fh = 0.33;
+    const out: { x: number; y: number }[] = [];
+    for (const j of [0.29, 0.72]) for (const i of [0.29, 0.72]) {
+        out.push({
+            x: FACTION_AREA.x + FACTION_AREA.w * (fx + fw * i),
+            y: FACTION_AREA.y + FACTION_AREA.h * (fy + fh * j),
+        });
+    }
+    return out;
+})();
+/** 女巫角色板上放着哪几座建筑（按工坊、行会、学校排，最多 4 座） */
+function stashedOf(p: PlayerState): BuildingType[] {
+    const raw = p.stashed;
+    if (raw === undefined) return [];
+    const out: BuildingType[] = [];
+    for (const one of ["workshop", "guild", "school"] as BuildingType[]) {
+        for (let i = 0; i < (raw[one] ?? 0); i += 1) out.push(one);
+    }
+    return out;
+}
+/**
+ * 护宝人（DIY）：锁进藏宝库里的东西摆在自己角色板上那个空框里。
+ * 框在角色卡上是 25~185 × 95~185（卡 750 × 508），按角色板的比例换算过来
+ */
+const VAULT_BOX = (() => {
+    const fx = 0.033, fy = 0.187, fw = 0.214, fh = 0.177;
+    return {
+        x: FACTION_AREA.x + FACTION_AREA.w * fx,
+        y: FACTION_AREA.y + FACTION_AREA.h * fy,
+        w: FACTION_AREA.w * fw,
+        h: FACTION_AREA.h * fh,
+    };
+})();
+/** 藏宝库里现在有什么（记在玩家的 ext.treasureVault 里） */
+function vaultOf(p: PlayerState): { coins: number; tools: number; scholars: number; books: Partial<Record<Discipline, number>> } | null {
+    const raw = p.ext?.treasureVault;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    const s = raw as Record<string, unknown>;
+    const num = (v: unknown) => Math.max(0, Math.floor(Number(v ?? 0) || 0));
+    const booksRaw = typeof s.books === "object" && s.books !== null && !Array.isArray(s.books) ? s.books as Record<string, unknown> : {};
+    const books: Partial<Record<Discipline, number>> = {};
+    for (const d of DISCIPLINES) {
+        const n = num(booksRaw[d]);
+        if (n > 0) books[d] = n;
+    }
+    const out = { coins: num(s.coins), tools: num(s.tools), scholars: num(s.scholars), books };
+    const total = out.coins + out.tools + out.scholars + DISCIPLINES.reduce((sum, d) => sum + (books[d] ?? 0), 0);
+    return total === 0 ? null : out;
+}
+/** 藏宝库里有什么，写成一句话 */
+function describeVault(vault: { coins: number; tools: number; scholars: number; books: Partial<Record<Discipline, number>> }): string {    const parts: string[] = [];
+    if (vault.coins > 0) parts.push(`${vault.coins} 金币`);
+    if (vault.tools > 0) parts.push(`${vault.tools} 工具`);
+    for (const d of DISCIPLINES) {
+        const n = vault.books[d] ?? 0;
+        if (n > 0) parts.push(`${n} 本${BOOK_NAME[d]}书`);
+    }
+    if (vault.scholars > 0) parts.push(`${vault.scholars} 学者`);
+    return parts.join("、");
+}
+/** 博物学家（DIY）：开局额外抽到、摆在角色板旁边的那一块回合奖励板块（记在 ext.naturalist.tile 里） */
+function naturalistTile(p: PlayerState): BonusTileId | null {
+    const raw = p.ext?.naturalist;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    const tile = (raw as Record<string, unknown>).tile;
+    return typeof tile === "string" ? tile as BonusTileId : null;
+}
 
 interface Props {
     p: PlayerState;
@@ -173,6 +282,84 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         && <UsedXSvg kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />}
                     <SpecialHotSvg p={p} kind={factionArt(options, p.faction)} id={p.faction} box={FACTION_AREA} />
                 </g>
+
+                {/* 治安官（DIY）：地形环上还没用掉的魔力豆（只是标记，不算资源）；用掉了就不画 */}
+                {sheriffBeansOf(p).map(({ where, n }) => {
+                    const pos = wheelPos(p.homeTerrain, where);
+                    return Array.from({ length: n }, (_, i) => (
+                        <Bean
+                            key={`sheriff-${where}-${i}`}
+                            x={pos.x + (n > 1 ? (i - (n - 1) / 2) * 15 : 0)}
+                            y={pos.y + 2}
+                            r={11}
+                            title={`治安官放在${TERRAIN_NAME[where]}上的魔力豆：建出宫殿 / 学校 / 大学（升级成的也算）时可以移除 1 颗，拿这种地形的东西`}
+                        />
+                    ));
+                })}
+
+                {/* 女巫（DIY）：升级时换下来、放在自己角色板上的建筑（最多 4 座，攒到 4 座可以换 1 个奖励） */}
+                {(() => {
+                    const stash = stashedOf(p);
+                    if (stash.length === 0) return null;
+                    const kinds = stashedOf(p).reduce<Record<string, number>>((acc, one) => ({ ...acc, [one]: (acc[one] ?? 0) + 1 }), {});
+                    const text = Object.entries(kinds).map(([one, n]) => `${STRUCTURE_NAME[one as BuildingType]}${n > 1 ? `×${n}` : ""}`).join("、");
+                    return (
+                        <g className="pboard-stash">
+                            <title>{`角色板上的建筑：${text}。这些建筑不能再建出去，攒到 4 座时可以换 1 个奖励`}</title>
+                            {stash.slice(0, 4).map((one, i) => (
+                                <Piece key={i} type={one} color={color} x={STASH_SPOTS[i].x} y={STASH_SPOTS[i].y} scale={0.9} look="board" />
+                            ))}
+                        </g>
+                    );
+                })()}
+
+                {/* 护宝人（DIY）：锁进藏宝库里的东西（金币、工具、书、学者都摆在角色板那个空框里） */}
+                {(() => {
+                    const vault = vaultOf(p);
+                    if (vault === null) return null;
+                    const y1 = VAULT_BOX.y + VAULT_BOX.h * 0.26, y2 = VAULT_BOX.y + VAULT_BOX.h * 0.66;
+                    const books = DISCIPLINES.filter((d) => (vault.books[d] ?? 0) > 0);
+                    /** 小图标后面的数量 */
+                    const count = (x: number, y: number, n: number) => (
+                        <text x={x + 12} y={y + 5} className="pboard-vault-count">{n}</text>
+                    );
+                    let x = VAULT_BOX.x + 14;
+                    return (
+                        <g className="pboard-vault">
+                            <title>{`藏宝库：${describeVault(vault)}。跳过行动之后取回，取回时翻倍`}</title>
+                            {vault.coins > 0 && (
+                                <g>
+                                    <circle cx={x} cy={y1} r={7} fill="#D7A538" stroke="#7A5512" strokeWidth={1.4} />
+                                    <circle cx={x} cy={y1} r={4.2} fill="#E9C25A" />
+                                    {count(x, y1, vault.coins)}
+                                </g>
+                            )}
+                            {vault.coins > 0 && (x += 26)}
+                            {vault.tools > 0 && (
+                                <g>
+                                    <path d={`M${x} ${y1 - 8}l7 3.6v7.2l-7 3.6-7-3.6v-7.2z`} fill="#E4E0D6" stroke="#6E6A60" strokeWidth={1.2} strokeLinejoin="round" />
+                                    {count(x, y1, vault.tools)}
+                                </g>
+                            )}
+                            {vault.tools > 0 && (x += 26)}
+                            {vault.scholars > 0 && (
+                                <g>
+                                    <Scholar color={color} x={x} y={y1 + 6} h={13} />
+                                    {count(x, y1, vault.scholars)}
+                                </g>
+                            )}
+                            {books.map((d, i) => {
+                                const bx = VAULT_BOX.x + 14 + i * 30;
+                                return (
+                                    <g key={d}>
+                                        <image href={assetUrl("book", d)} x={bx - 7} y={y2 - 8} width={14} height={14} preserveAspectRatio="xMidYMid meet" />
+                                        {count(bx, y2, vault.books[d] ?? 0)}
+                                    </g>
+                                );
+                            })}
+                        </g>
+                    );
+                })()}
 
                 {/* 女帝（DIY）：第二块宫殿板块压在角色板左下角；宫殿建好以后它的八边形也能点（和宫殿板块上的一样，各盖各的叉） */}
                 {p.secondPalaceTile != null && (
@@ -401,8 +588,19 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
                     ))}
                 </div>
             </div>
-            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
+            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0 || naturalistTile(p) !== null) && (
                 <ul className="owned-tiles" aria-label="能力板块、城市板块和附楼">
+                    {/* 博物学家（DIY）：开局多抽的、摆在角色板旁边的那一块（pass 时先结算它） */}
+                    {(() => {
+                        const tile = naturalistTile(p);
+                        if (tile === null) return null;
+                        const label = bonusTileLabel(tile, options);
+                        return (
+                            <li key={`naturalist-${tile}`} className="owned-comp" title={`博物学家角色板旁边的回合奖励板块：${label.text}。pass 时先结算这一块，再放回场上`}>
+                                <Art kind={bonusArt(options, tile)} id={tile} alt={`角色板旁边的回合奖励板块：${label.short}`} />
+                            </li>
+                        );
+                    })()}
                     {p.competencies.map((c) => (
                         <li key={c} className="special-host owned-comp">
                             <Art kind={competencyArt(options, c)} id={c} alt={`能力板块：${competencyLabel(c, options).text}`} />
