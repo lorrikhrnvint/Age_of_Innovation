@@ -139,7 +139,8 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .field-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(92, 200, 240, .2); }
 .ui-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); }
 .ui-seg button { min-width: 64px; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; cursor: pointer; font-weight: 600; color: var(--text-2); background: transparent; }
-.ui-seg button:hover { color: var(--text); }
+.ui-seg button:hover:not(:disabled) { color: var(--text); }
+.ui-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .ui-seg .on { color: #0B1018; background: var(--accent); }
 
 /* 对话框（起名字、离开房间、更新公告等，可能在 .site 外部挂载） */

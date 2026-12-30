@@ -9,16 +9,18 @@ export const PlayerMeta = schema({
     plus: t.boolean().default(false),    // AI 电脑是 AI+（M9-7，调出来的权重）；只在 ai 时为 true
     nn: t.boolean().default(false),      // AI 电脑是 NN（AoI-Value 价值网络 + AI+ 融合，自主摆初始工坊，仅限 4 人基础地图）；只在 ai 时为 true
     nnBase: t.boolean().default(false),  // AI 电脑是 NN-Base（baseLambda=1 纯原味 AoI-Value 直接搜回合，自主摆初始工坊，仅限 4 人基础地图）；只在 ai 时为 true
-    nnExp: t.boolean().default(false),   // AI 电脑是 NN-Exp（《过去与未来》扩展残差价值网络 ResTower + 原子 unlockPlans）；只在 ai 时为 true
+    nnExp: t.boolean().default(false),   // AI 电脑是 NN-Exp（全图 HexGNN-V2 + Gumbel-64 搜索）；只在 ai 时为 true
+    fastV14: t.boolean().default(false), // AI 电脑是 fast-v14（外置纯神经宏动作策略+价值网络与 MaxN-PUCT 搜索）；只在 ai 时为 true
+    vnextV3: t.boolean().default(false), // AI 电脑是 vnext-v3（外置实验性语义张量 Afterstate 价值架构）；只在 ai 时为 true
     // 电脑的开关和强度（房主开局前定，开局时写进开局设置的 bots）。真人的这三项没用
     freeResources: t.boolean().default(false),   // 无视资源
     freeTracks: t.boolean().default(false),      // 无视航行轨 / 改造轨
     strength: t.string().default("mid"),         // 强度："low" | "mid" | "high"，开了无视资源才有用
     // 真人超时后被房主指派 AI 接替的状态（空字符串 = 未被接替）
-    aiTakeover: t.string().default(""),          // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
+    aiTakeover: t.string().default(""),          // "" | "random" | "ai" | "plus" | "nn" | "nnBase" | "nnExp" | "fastV14" | "vnextV3"
     aiTakeoverMode: t.string().default(""),      // "" | "turn"（仅本次行动） | "continuous"（持续接替）
     // 真人自己开启的“自动替我走”托管状态（持久化到本局，掉线/刷新后依然自动代打，直到本人关闭或切换）
-    autoPlay: t.string().default(""),            // "" | "random" | "ai" | "plus" | "nn" | "nnBase"
+    autoPlay: t.string().default(""),            // "" | "random" | "ai" | "plus" | "nn" | "nnBase" | "nnExp" | "fastV14" | "vnextV3"
 });
 
 export type PlayerMeta = SchemaType<typeof PlayerMeta>;

@@ -17,10 +17,12 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  * 旁观的人（M8-4）看到的是同一张桌面，只读：不传 send，没有操作按钮；点左边的玩家卡片换着看各人的玩家板
  */
 /** "自动替我走"可选的 AI 玩家 */
-const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string }[] = [
+const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; disabled?: boolean; title?: string }[] = [
     { id: "plus", name: "AI+", short: "AI+" },
     { id: "nnBase", name: "NN-Base", short: "NN-Base" },
     { id: "nnExp", name: "NN-Exp", short: "NN-Exp" },
+    { id: "fastV14", name: "fast-v14", short: "fast-v14" },
+    { id: "vnextV3", name: "vnext-v3（正在优化中）", short: "vnext-v3", disabled: true, title: "vnext-v3 实验性架构正在优化中，暂未开放选择" },
 ];
 
 export function OnlinePlay() {
@@ -389,8 +391,10 @@ function OnlineAutoPlayMenu({ active, onSelect }: { active: BotKind | null; onSe
                             return (
                                 <button
                                     key={opt.id} type="button" role="menuitemradio" aria-checked={isCurrent}
+                                    disabled={opt.disabled}
+                                    title={opt.title}
                                     className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
-                                    onClick={() => { setOpen(false); onSelect(opt.id); }}
+                                    onClick={() => { if (!opt.disabled) { setOpen(false); onSelect(opt.id); } }}
                                 >
                                     <span className="online-autoplay-opt-head">
                                         <b>{opt.name}</b>

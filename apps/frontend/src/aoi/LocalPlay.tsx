@@ -166,8 +166,10 @@ function AutoPlay({ ended }: { ended: boolean }) {
                             return (
                                 <button
                                     key={opt.id} type="button" role="radio" aria-checked={isCurrent}
+                                    disabled={opt.disabled}
+                                    title={opt.title}
                                     className={isCurrent ? "online-autoplay-opt on" : "online-autoplay-opt"}
-                                    onClick={() => setAutoAi(opt.id)}
+                                    onClick={() => { if (!opt.disabled) setAutoAi(opt.id); }}
                                 >
                                     <span className="online-autoplay-opt-head">
                                         <b>{opt.name}</b>
