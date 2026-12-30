@@ -111,6 +111,11 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
     factionPyc: FACTION_PYC_SPOT,
+    // 民间派系（factionCommunity）的派系板就是玩家自己传的那张角色卡：只有量过位置的才画叉。
+    // 机械师（DIY）的橙色八边形在角色卡左下角（750 × 508 的卡上中心在 96, 394、直径约 160）
+    factionCommunity: {
+        mechanic: { x: 0.128, y: 0.776, d: 0.213 },
+    },
 };
 
 /** 引擎里的来源名（specialsUsed 里记的） */
@@ -121,7 +126,8 @@ const SOURCE_PREFIX: Partial<Record<AssetKind, string>> = {
 
 /** 引擎里这个特殊行动的来源（specialAction 指令的 source） */
 function sourceOf(kind: AssetKind, id: string | number): string {
-    // 民间派系（factionCommunity）的派系板上不画八边形：下面的 SPOTS 里没有它，这里只是别拼出奇怪的来源
+    // 民间派系（factionCommunity）的派系板就是玩家自己传的角色卡，SPOTS 里量过位置的那几个才画八边形；
+    // 来源一律记成 "faction"（几个 DIY 版本也一样）
     return kind === "faction" || kind === "factionDiy" || kind === "factionPyc" || kind === "factionEnhanced" || kind === "factionCommunity"
         ? "faction" : `${SOURCE_PREFIX[kind]}:${id}`;
 }
@@ -138,6 +144,8 @@ export interface PlayCtx {
     pickSpecialHex: () => void;
     /** 宫殿专属行动（如点豆宫殿学者当附楼）：打开行动列表的"宫殿行动"，地图上描亮框 */
     pickPalaceAction?: () => void;
+    /** 派系板上橙色八边形的专属行动（机械师的移塔）：打开行动列表的"派系" */
+    pickFaction?: () => void;
     /** 魔术师、机械人（DIY）的派系特殊行动现在能做的几种做法（包括先牺牲能量才够的） */
     occupiedPower: PowerPlan[];
     /** 机械人（DIY）的派系特殊行动现在能做的书本行动（这轮已经有人做过的） */
@@ -180,8 +188,14 @@ function useSpecialAction(p: PlayerState | undefined, kind: AssetKind, id: strin
     if (unlock !== undefined) return { run: () => send(unlock), title: "用 1 个解锁拿掉这个特殊行动上的叉（这回合就能再做）" };
     const moves = ctx.legal.filter((m) => m.t === "specialAction" && m.source === source);
     if (moves.length === 0 && source === "faction") {
+        // 机械师（DIY）这类"橙色八边形 = 派系专属行动"的：点一下打开行动列表的「派系」，选走哪一格
+        const faction = ctx.legal.filter((m) => m.t === "factionAction");
+        if (faction.length > 0 && ctx.pickFaction !== undefined) {
+            return { run: ctx.pickFaction, title: "派系特殊行动：点一下，选这次怎么做（橙色八边形，一大轮 1 次，占一次主行动）" };
+        }
         // 魔术师、机械人（DIY）的派系特殊行动在引擎里不是 specialAction，是"能量行动 / 书本行动 + occupied"：
         // 做一个这轮已经有人做过的。点了先列出现在能做的几个（碗 III 不够、先牺牲几次能量就够的也算），选一个做或者放弃
+        if ((kind !== "factionDiy" && kind !== "factionPyc") || (id !== "illusionists" && id !== "mechas")) return null;
         const count = ctx.occupiedPower.length + (ctx.occupiedBooks ?? []).length;
         if (count === 0 || ctx.pickOccupied === undefined) return null;
         return { run: ctx.pickOccupied, title: "派系特殊行动：点一下，选做哪个这轮已经有人做过的行动，或者放弃" };

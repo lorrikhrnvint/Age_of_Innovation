@@ -335,6 +335,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
         pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
+        pickFaction: () => { setMenu({ ...NO_MENU, kind: "faction" }); setSelected(null); },
         occupiedPower: myTurn && !passing && actor !== null ? powerPlans(state, actor).filter((p) => p.move.occupied === true) : [],
         // 机械人（DIY）：有人做过、现在付得起的书本行动（legal 里写了 occupied 的）
         occupiedBooks: myTurn && !passing ? [...new Set(legal.flatMap((m) => (m.t === "bookAction" && m.occupied === true ? [m.id] : [])))] : [],

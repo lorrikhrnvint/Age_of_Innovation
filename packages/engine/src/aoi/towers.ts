@@ -32,25 +32,17 @@ export function riverHexes(state: GameState): HexId[] {
 }
 
 /**
- * 河流格之间"能走过去"的相邻：地图上相邻的河流格，加上运河连起来的那一对
- * （船扩 82 版地图 E7、E8 之间的紫色运河：塔也可以跨运河移动）
+ * 河流格之间"能走过去"的相邻：只看地图上真的挨着的河流格。
+ * 船扩 82 版地图 E7、E8 之间那条紫色运河不算：塔不能越过运河（运河是给船走的），
+ * 要过到运河另一头的河，只能沿河流绕过去
  */
 export function riverNeighbors(state: GameState, hex: HexId): HexId[] {
     const geo = geometryOf(state);
-    const out = new Set<HexId>();
-    for (const id of neighbors(geo, hex)) {
-        const info = geo.byId[id];
-        if (info !== undefined && info.river) out.add(id);
-    }
-    for (const [a, b] of geo.canals ?? []) {
-        if (a === hex && geo.byId[b]?.river) out.add(b);
-        if (b === hex && geo.byId[a]?.river) out.add(a);
-    }
-    return [...out].sort();
+    return neighbors(geo, hex).filter((id) => geo.byId[id]?.river === true).sort();
 }
 
 /**
- * 塔能移动到哪几格：沿着河流格走（可以跨运河）至多 steps 步，停下来的那一格要是空置的河流格
+ * 塔能移动到哪几格：沿着河流格走至多 steps 步（运河过不去），停下来的那一格要是空置的河流格
  * （没有别人的塔；自己的塔本来就在原来的格上）
  */
 export function towerMoveSpots(state: GameState, seat: Seat, steps = 3): HexId[] {

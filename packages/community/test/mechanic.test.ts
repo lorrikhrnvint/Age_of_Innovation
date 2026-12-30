@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
     CITY_TILES, applyMove, clearFactions, factionChoices, factionModule, gainPower, geometryOf, getLegalMoves, isRiverHex, neighbors,
-    roundStartHooks, riverHexes, towerHexOf, towerMoveSpots, updateCities, validateMove,
+    roundStartHooks, riverHexes, riverNeighbors, towerHexOf, towerMoveSpots, updateCities, validateMove,
     type CityTileId, type HexId, type Move, type Seat, type Structure,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
@@ -136,19 +136,42 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         expect(done.state.turn?.builtHexes).toEqual([]);
     });
 
-    it("每轮只能移动一次（派系板上的八边形）；新一轮清空以后又能移", () => {
+    it("橙色八边形：一大轮只能移动一次，做完盖叉、同时占掉这次主行动", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
         const next = turnOf({ ...state, towers: [{ seat, hex: river }] }, seat);
         const to = towerMoveSpots(next, seat, 3)[0];
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } }).state;
+        // 盖叉：specialsUsed 记上派系特殊行动（前端照这个在橙色八边形上盖 x）
         expect(done.players[seat].specialsUsed).toContain("faction");
+        // 占主行动：这回合做过主行动了
+        expect(done.turn?.mainActionDone).toBe(true);
         const movesThisRound = getLegalMoves(done, seat).filter((m) => m.t === "factionAction");
         expect(movesThisRound).toEqual([]);
         expect(validateMove(done, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: river } })).not.toBeNull();
-        // 引擎每轮结束会清空 specialsUsed（这里手动清空，等于新的一大轮）
-        const again = { ...done, players: done.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [] } : p)) };
+        // 引擎每轮结束会清空 specialsUsed、主行动标记（这里手动清空，等于新的一大轮）
+        const again = {
+            ...done,
+            players: done.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [] } : p)),
+            turn: done.turn === null ? null : { ...done.turn, mainActionDone: false },
+        };
         expect(getLegalMoves(again, seat).some((m) => m.t === "factionAction" && m.action === "mechanicTowerMove")).toBe(true);
+    });
+
+    it("塔过不了船扩的运河：运河两头（D10、F10）互为运河，但不算河流上相邻", () => {
+        const { state, seat } = make(ME);
+        const geo = geometryOf(state);
+        expect(geo.canals).toEqual([["D10", "F10"]]);
+        // 两头都是河流格，而且地图上并不挨着（所以才要用运河）
+        expect(isRiverHex(state, "D10")).toBe(true);
+        expect(isRiverHex(state, "F10")).toBe(true);
+        expect(neighbors(geo, "D10")).not.toContain("F10");
+        // 塔沿河走：运河那一对不算相邻，只能顺河流绕过去
+        expect(riverNeighbors(state, "D10")).not.toContain("F10");
+        expect(riverNeighbors(state, "F10")).not.toContain("D10");
+        const next = turnOf({ ...state, towers: [{ seat, hex: "D10" }] }, seat);
+        expect(towerMoveSpots(next, seat, 1)).toEqual(riverNeighbors(state, "D10").filter((hex) => hex !== "D10"));
+        expect(towerMoveSpots(next, seat, 3)).not.toContain("F10");
     });
 
     it("不能移到陆地格，也不能移到 3 步以外的河流格", () => {
