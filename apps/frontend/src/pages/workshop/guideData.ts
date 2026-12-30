@@ -75,6 +75,7 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     buildSpadeDiscount: { what: "铲并建造工坊时要几把铲子，减免几把", shape: "base 是数字（已经减过宫殿板块那一层）；ctx.hex 哪一格、ctx.build 是不是要建工坊" },
     leechDisabled: { what: "是否禁用常规建筑/升级吸能", shape: "base 是 { give: false, receive: false }；give 为 true 不给别人吸能，receive 为 true 自己不吸能" },
     lockedHexes: { what: "当前被领域/能力封锁的格子列表（禁止改造、新建建筑与放附楼，不影响升级与建桥）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player" },
+    scienceBonusLevels: { what: "轮末科学奖励时，回合计分板块指定的那门学科的等级加几级（可以是负数，等级不会算成负的）", shape: "base 是数字（派系记录与能力板块加过的）；ctx.discipline 哪门学科、ctx.round 第几轮" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

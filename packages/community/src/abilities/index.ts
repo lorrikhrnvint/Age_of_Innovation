@@ -29,6 +29,7 @@ import myOperaShowTime from "./myOperaShowTime.js";
 import mySchoolToWorkshop from "./mySchoolToWorkshop.js";
 import myUniversityIncome from "./myUniversityIncome.js";
 import myWaterCity from "./myWaterCity.js";
+import naturalist from "./naturalist.js";
 import octopus from "./octopus.js";
 import scholarExtra from "./scholarExtra.js";
 import scienceDropPower from "./scienceDropPower.js";
@@ -50,7 +51,7 @@ import witchBoard from "./witchBoard.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, bountyHunter, cityTileWorkshop, divinerSeer, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, octopus, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, bountyHunter, cityTileWorkshop, divinerSeer, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, naturalist, octopus, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

@@ -76,6 +76,11 @@ export interface Modifiers {
     buildSpadeDiscount(base: number, ctx: { state: GameState; player: PlayerState; hex: HexId; build: boolean }): number;
     /** 派一个学者前进几级 */
     scholarLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; space: number | "return" }): number;
+    /**
+     * 轮末科学奖励时，这一轮那门学科的等级加几级（可以是负数：博物学家把对应学科视为降 2 级）。
+     * 算的时候等级不低于 0，每 per 级给一份奖励
+     */
+    scienceBonusLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; round: number }): number;
     /** 能量行动花多少能量、得几分 */
     powerActionCost(base: { power: number; vp: number }, ctx: { state: GameState; player: PlayerState; id: PowerActionId }): { power: number; vp: number };
     /** 研发创新板块的费用 */

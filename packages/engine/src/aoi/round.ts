@@ -4,7 +4,7 @@
 import { LAST_ROUND } from "./constants.js";
 import { ROUND_SCORE_TILES } from "./content/roundScores.js";
 import { competencyScienceBonusLevels } from "./content/competencies.js";
-import { roundStartHooks } from "./extension.js";
+import { roundStartHooks, modified } from "./extension.js";
 import { palaceAfterScienceBonusHooks, palaceRoundStartHooks } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
 import { endGame } from "./final.js";
@@ -69,11 +69,18 @@ export function beginActions(state: GameState): Applied {
  */
 export function scienceBonusOf(
     state: GameState, seat: Seat, round = state.round,
-    extraLevels = (factionOf(state, seat).scienceBonusLevels ?? 0) + competencyScienceBonusLevels(state.players[seat]),
+    givenLevels?: number,
 ): { gain: ResourceBundle; spades: number; ships?: number; sailing?: number } {
     const { discipline, per, reward, ships, sailing } = ROUND_SCORE_TILES[state.board.roundScores[round - 1]].science;
-    const level = state.players[seat].science[discipline] + extraLevels;
-    const times = Math.floor(level / per);
+    const p = state.players[seat];
+    // 登记的派系可以改这一轮这门学科的等级（博物学家：视为降 2 级）。等级不会低于 0。
+    // 只在走默认算法（轮末科学奖励）时改；调用方自己定了 extraLevels 的（圣者特殊行动）照它给的算
+    const bonus = givenLevels !== undefined
+        ? givenLevels
+        : modified("scienceBonusLevels", p, (factionOf(state, seat).scienceBonusLevels ?? 0) + competencyScienceBonusLevels(p),
+            { state, player: p, discipline, round });
+    const level = Math.max(0, p.science[discipline] + bonus);
+    const times = Math.max(0, Math.floor(level / per));
     const { spades, ...gain } = scaleBundle(reward, times);
     return {
         gain, spades: spades ?? 0,
