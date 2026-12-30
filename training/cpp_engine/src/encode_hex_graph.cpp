@@ -16,12 +16,12 @@ inline float clamp_f(float v, float lo = -10.0f, float hi = 10.0f) noexcept {
     return v < lo ? lo : (v > hi ? hi : v);
 }
 
-void calc_rank_prizes_4(const int vals[4], const int prizes[3], int out_pts[4]) noexcept {
-    for (int i = 0; i < 4; ++i) {
-        out_pts[i] = 0;
+void calc_rank_prizes_n(const int vals[4], const int prizes[3], int out_pts[4], int n) noexcept {
+    for (int i = 0; i < 4; ++i) out_pts[i] = 0;
+    for (int i = 0; i < n; ++i) {
         if (vals[i] < 1) continue;
         int higher = 0, tied = 0;
-        for (int j = 0; j < 4; ++j) {
+        for (int j = 0; j < n; ++j) {
             if (vals[j] > vals[i]) higher++;
             else if (vals[j] == vals[i]) tied++;
         }
@@ -140,20 +140,21 @@ bool encode_hex_graph_state(
 ) {
     init_tables();
     std::memset(&out_enc, 0, sizeof(HexGraphEncoded));
-    if (!raw_state.players_ready || raw_state.player_count != 4) return false;
+    if (!raw_state.players_ready || raw_state.player_count < 2 || raw_state.player_count > MAX_PLAYERS) return false;
 
     FastState s = (raw_state.phase == PHASE_SCIENCE_BONUS || raw_state.phase == PHASE_INCOME)
         ? fast_forward_to_actions(raw_state)
         : raw_state;
     if (s.phase != PHASE_ACTIONS || s.round < 1 || s.round > LAST_ROUND) return false;
 
+    const int n_players = static_cast<int>(s.player_count);
     out_enc.round = static_cast<int>(s.round);
     out_enc.is_expansion = (s.flags & FLAG_EXPANSION) != 0;
 
-    // 1. 预计算 4 座位可达空地与每格已建桥梁度
+    // 1. 预计算真实座位可达空地与每格已建桥梁度（2~3 人局的空壳占位席保持 reach_empty=0、cur_vp=0）
     Bit81 reach_empty[MAX_PLAYERS]{};
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
-        reach_empty[p_i] = compute_seat_reachable_empty(s, p_i);
+    for (int p_i = 0; p_i < n_players; ++p_i) {
+        reach_empty[p_i] = compute_seat_reachable_empty(s, static_cast<uint8_t>(p_i));
         out_enc.cur_vp[p_i] = static_cast<float>(s.players[p_i].vp);
     }
 
@@ -170,7 +171,7 @@ bool encode_hex_graph_state(
     }
 
     // 2. 动态跨河/挖洞/飞行可达边（通道 3：所有已占据格按其持有者实时航行等级 + 鼹鼠挖洞 + 蜻蜓/宫殿#9 飞行向外连出的对称边）
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+    for (int p_i = 0; p_i < n_players; ++p_i) {
         const FastPlayer& fp = s.players[p_i];
         int sail = reach_range(fp);
         if (sail > 4) sail = 4;
@@ -218,7 +219,7 @@ bool encode_hex_graph_state(
         f[29] = static_cast<float>(G_TOPO.river_nb_cnt[h]) / 6.0f;
 
         bool occupied = (st != STRUCT_NONE);
-        for (int p_i = 0; p_i < 4; ++p_i) {
+        for (int p_i = 0; p_i < n_players; ++p_i) {
             f[30 + p_i] = occupied
                 ? 0.0f
                 : static_cast<float>(terrain_distance(terr, s.players[p_i].home_terrain)) / 3.0f;
@@ -230,7 +231,7 @@ bool encode_hex_graph_state(
 
     // 3.5 预计算 R1~R5 已 Pass 座位的下一轮收入后状态 proj（与 td50/td52 基线严格一致，彻底消除 R1~R5 passed=1 先手幸存者偏置！）
     bool any_passed = false;
-    for (int p_i = 0; p_i < 4; ++p_i) if (s.players[p_i].passed) any_passed = true;
+    for (int p_i = 0; p_i < n_players; ++p_i) if (s.players[p_i].passed) any_passed = true;
 
     FastState proj{};
     bool has_proj = false;
@@ -249,27 +250,32 @@ bool encode_hex_graph_state(
     static constexpr int AREA_P[3] = {18, 12, 6};
     static constexpr int SCI_P[3] = {8, 4, 2};
     int tot_chr_board = 0;
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
-        areas_now[p_i] = largest_area(s, p_i);
+    for (int p_i = 0; p_i < n_players; ++p_i) {
+        areas_now[p_i] = largest_area(s, static_cast<uint8_t>(p_i));
         tot_chr_board += s.seat_chrono[p_i].count();
     }
-    calc_rank_prizes_4(areas_now, AREA_P, area_prizes);
+    calc_rank_prizes_n(areas_now, AREA_P, area_prizes, n_players);
 
     int sci_prizes[4] = {};
     for (int d = 0; d < 4; ++d) {
         int svals[4] = {};
         int dpts[4] = {};
-        for (int p_i = 0; p_i < 4; ++p_i) {
+        for (int p_i = 0; p_i < n_players; ++p_i) {
             const bool is_proj_seat = (s.players[p_i].passed && has_proj && proj.phase != PHASE_ENDED);
             svals[p_i] = is_proj_seat ? proj.players[p_i].science[d] : s.players[p_i].science[d];
         }
-        calc_rank_prizes_4(svals, SCI_P, dpts);
-        for (int p_i = 0; p_i < 4; ++p_i) sci_prizes[p_i] += dpts[p_i];
+        calc_rank_prizes_n(svals, SCI_P, dpts, n_players);
+        for (int p_i = 0; p_i < n_players; ++p_i) sci_prizes[p_i] += dpts[p_i];
     }
     const int chr_left_global = std::max(0, CHRONO_TOTAL - tot_chr_board);
 
-    // 4. 编码 4 人玩家特征 [4, 160]（无损编码资源/建筑/派系/宫殿/能力/创新/未来人 + 显式时间旅行消标记负债与跨轮投射状态）
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+    // 4. 编码 4 人玩家特征 [4, 160]（2~3 人局的空壳占位席置为全 0 且 [28]=1 静默已 pass 槽位）
+    for (int p_i_int = 0; p_i_int < 4; ++p_i_int) {
+        if (p_i_int >= n_players) {
+            out_enc.player_feat[p_i_int * HEX_PLAYER_DIM + 28] = 1.0f;
+            continue;
+        }
+        const uint8_t p_i = static_cast<uint8_t>(p_i_int);
         const bool is_proj_seat = (s.players[p_i].passed && has_proj && proj.phase != PHASE_ENDED);
         const bool is_r6_passed = (s.round >= LAST_ROUND && s.players[p_i].passed);
         const FastState& pst = is_proj_seat ? proj : s;
@@ -401,8 +407,8 @@ bool encode_hex_graph_state(
         gf[6] = out_enc.is_expansion ? 1.0f : 0.0f;                         // [6]
         gf[7] = static_cast<float>(LAST_ROUND - s.round) / 5.0f;            // [7]
         int active_cnt = 0;
-        for (int p_i = 0; p_i < 4; ++p_i) if (!s.players[p_i].passed) active_cnt++;
-        gf[8] = static_cast<float>(active_cnt) / 4.0f;                      // [8]
+        for (int p_i = 0; p_i < n_players; ++p_i) if (!s.players[p_i].passed) active_cnt++;
+        gf[8] = static_cast<float>(active_cnt) / static_cast<float>(n_players); // [8]
         // 魔力行动已用掩码 [9..14]
         for (int pa = 0; pa < 6; ++pa) gf[9 + pa] = ((s.board.power_used_mask >> pa) & 1u) ? 1.0f : 0.0f;
         // 书本行动可用 & 已用 [15..32]
@@ -461,9 +467,9 @@ bool encode_hex_graph_state(
         gf[119] = static_cast<float>(s.occ_mask.count()) / 81.0f;
         gf[120] = static_cast<float>(s.num_bridges) / 12.0f;
         gf[121] = static_cast<float>(s.num_cities) / 12.0f;
-        gf[122] = static_cast<float>(s.next_order_len) / 4.0f;
+        gf[122] = static_cast<float>(s.next_order_len) / static_cast<float>(n_players);
         int tot_chr = 0;
-        for (int p_i = 0; p_i < 4; ++p_i) tot_chr += s.seat_chrono[p_i].count();
+        for (int p_i = 0; p_i < n_players; ++p_i) tot_chr += s.seat_chrono[p_i].count();
         gf[123] = static_cast<float>(tot_chr) / 9.0f;
         for (int ct = 0; ct < 4; ++ct) {
             gf[124 + ct] = static_cast<float>(s.board.city_tiles_left[ct]) / 3.0f;
@@ -487,7 +493,8 @@ bool encode_hex_graph_state(
         return true;
     };
 
-    for (uint8_t p_i = 0; p_i < 4; ++p_i) {
+    for (int p_i_int = 0; p_i_int < n_players; ++p_i_int) {
+        const uint8_t p_i = static_cast<uint8_t>(p_i_int);
         float* h_dst = out_enc.td_base_h + p_i * HEX_TD_HID_DIM;
         if (!s.players[p_i].passed) {
             if (!eval_td_on(s, p_i, out_enc.td_base_v[p_i], h_dst)) {

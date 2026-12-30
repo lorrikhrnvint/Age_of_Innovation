@@ -7,7 +7,7 @@
 //  4. 非 4p / 非支持地图平滑退回 AI+，船扩局由 players.ts 自动委派给船扩补丁版，绝不崩溃
 import {
     DISCIPLINES, LAST_ROUND, expansionOf, getLegalMoves, largestArea, pickRandomMove,
-    terrainDistance, validateMove,
+    shipsOf, terrainDistance, validateMove,
     type Discipline, type GameState, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { evaluate, scoresNow } from "../evaluate/evaluate.js";
@@ -30,6 +30,7 @@ import {
     encodeActionPrior96, encodeDraftExp232, encodePlaceExp80, encodeValue512WithBoard,
 } from "./expFeatures.js";
 import { lastRoundCleanupAoiValue } from "./hybrid.js";
+import { isWastedShipMove } from "./shipsValue.js";
 import {
     getDefaultAoiValueModels, predictAoiValueWithHidden, type CompiledAoiValueModel,
 } from "./predict.js";
@@ -403,8 +404,18 @@ function matchesUnlockedSpace(unlockMove: Extract<Move, { t: "unlock" }>, act: M
     return act.t === "specialAction" && act.source === sp.source;
 }
 
-/** 对当前所有宏回合候选（直接行动 + convertPlans + power5ToBook + 原子 unlockPlans）走完回合并用 ResTower 估值 */
-export function scoreTurnExp(
+export interface RolledExpCandidate {
+    move: Move;
+    action: Move;
+    converts: boolean;
+    endState: GameState;
+}
+
+/**
+ * 使用权威 TS 规则引擎将当前所有合法宏回合候选（直接行动 + convertPlans + power5ToBook + 原子 unlockPlans）
+ * 推演至回合终点，供纯 TS NN-Exp 与 C++ HexGNN-V2 批量估值轨道复用。
+ */
+export function expandTurnCandidatesExp(
     state: GameState,
     seat: Seat,
     moves: readonly Move[],
@@ -412,17 +423,14 @@ export function scoreTurnExp(
     setupSubPicker: SetupPicker = createExpSetupPicker(),
     aoiModels: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
     expBundle: CompiledExpBundle = getDefaultExpBundle(),
-): TurnScored[] {
-    interface RolledExp {
-        move: Move;
-        action: Move;
-        converts: boolean;
-        endState: GameState;
-    }
-
-    const rolled: RolledExp[] = [];
+): RolledExpCandidate[] {
+    const rolled: RolledExpCandidate[] = [];
+    const filterShips = shipsOf(state);
     const directRaw = moves.filter((m) => !FREE.includes(m.t));
-    const directList = directRaw.length > 0 ? directRaw : moves;
+    const directFiltered = filterShips
+        ? directRaw.filter((m) => !isWastedShipMove(state, seat, m))
+        : directRaw;
+    const directList = directFiltered.length > 0 ? directFiltered : (directRaw.length > 0 ? directRaw : moves);
 
     // 同一书本行动 / 创新板块的不同付书颜色组合最多保留 2 种（与 C++ max_book_splits=2 对齐）
     const bookActCounts = new Map<string, number>();
@@ -451,6 +459,7 @@ export function scoreTurnExp(
             ...power5ToBookPlans(state, seat, moves),
         ];
         for (const { plan, ready } of cplans) {
+            if (filterShips && isWastedShipMove(ready, seat, plan.action)) continue;
             const next = tryApply(ready, seat, plan.action);
             if (next === null) continue;
             const endState = finishTurnExp(next, seat, plan.action, weights, setupSubPicker, aoiModels, expBundle);
@@ -468,6 +477,7 @@ export function scoreTurnExp(
                 let emitted = 0;
                 for (const act of uLegals) {
                     if (!matchesUnlockedSpace(mv, act)) continue;
+                    if (filterShips && isWastedShipMove(afterU, seat, act)) continue;
                     const next = tryApply(afterU, seat, act);
                     if (next === null) continue;
                     const endState = finishTurnExp(next, seat, act, weights, setupSubPicker, aoiModels, expBundle);
@@ -482,6 +492,7 @@ export function scoreTurnExp(
                     ];
                     for (const { plan, ready } of uCplans) {
                         if (!matchesUnlockedSpace(mv, plan.action)) continue;
+                        if (filterShips && isWastedShipMove(ready, seat, plan.action)) continue;
                         const next = tryApply(ready, seat, plan.action);
                         if (next === null) continue;
                         const endState = finishTurnExp(next, seat, plan.action, weights, setupSubPicker, aoiModels, expBundle);
@@ -494,6 +505,20 @@ export function scoreTurnExp(
         }
     }
 
+    return rolled;
+}
+
+/** 对当前所有宏回合候选（直接行动 + convertPlans + power5ToBook + 原子 unlockPlans）走完回合并用 ResTower 估值 */
+export function scoreTurnExp(
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    weights: Weights = OFFICIAL_ENHANCED_TUNED,
+    setupSubPicker: SetupPicker = createExpSetupPicker(),
+    aoiModels: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+    expBundle: CompiledExpBundle = getDefaultExpBundle(),
+): TurnScored[] {
+    const rolled = expandTurnCandidatesExp(state, seat, moves, weights, setupSubPicker, aoiModels, expBundle);
     if (rolled.length === 0) return [];
 
     return rolled.map((item) => {

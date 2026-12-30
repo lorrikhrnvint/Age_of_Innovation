@@ -349,6 +349,103 @@ int main(int argc, char** argv) {
             ).count();
 
             std::cout << "OK " << req_id << " " << us << " " << static_cast<int>(span) << " " << sig << "\n" << std::flush;
+        } else if (line.rfind("PICK_TOPK ", 0) == 0) {
+            IntReader rd(line.c_str() + 10);
+            long long req_id = rd.next_ll();
+            int mode_int = rd.next_i();
+            int seat = rd.next_i();
+            int opp_w_x1000 = rd.next_i();
+            uint32_t rng_seed = rd.next_u32();
+            int max_k = rd.next_i();
+            if (max_k < 1) max_k = 1;
+            if (max_k > 16) max_k = 16;
+
+            aoi::FastState st{};
+            if (!deserialize_fast_state(rd, st)) {
+                std::cout << "ERR " << req_id << " deserialize_failed\n" << std::flush;
+                continue;
+            }
+            if (seat < 0 || seat >= st.player_count) {
+                std::cout << "ERR " << req_id << " bad_seat\n" << std::flush;
+                continue;
+            }
+
+            aoi::AgentConfig cfg{};
+            cfg.mode = static_cast<aoi::SearchMode>(mode_int);
+            cfg.is_legacy_nn_base = false;
+            cfg.opp_weight = static_cast<float>(opp_w_x1000) / 1000.0f;
+            cfg.gumbel_scale = 0.0f;
+
+            uint32_t rng = (rng_seed == 0) ? 1u : rng_seed;
+            uint8_t span = 0;
+            aoi::RankedMove ranked[16];
+
+            auto t0 = std::chrono::steady_clock::now();
+            int n_out = aoi::pick_agent_moves_ranked(st, static_cast<uint8_t>(seat), model, cfg, rng, ranked, max_k, &span);
+            auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - t0
+            ).count();
+
+            std::cout << "OKK " << req_id << " " << us << " " << static_cast<int>(span) << " " << n_out;
+            for (int i = 0; i < n_out; ++i) {
+                std::string sig = aoi::canonical_move_signature(st, ranked[i].move);
+                long long q_x1000 = static_cast<long long>(ranked[i].q * 1000.0f);
+                std::cout << "\t" << sig << "|" << q_x1000;
+            }
+            std::cout << "\n" << std::flush;
+        } else if (line.rfind("EVAL_BATCH ", 0) == 0) {
+            size_t first_tab = line.find('\t');
+            std::string header = (first_tab == std::string::npos) ? line.substr(11) : line.substr(11, first_tab - 11);
+            IntReader hrd(header.c_str());
+            long long req_id = hrd.next_ll();
+            int seat = hrd.next_i();
+            int opp_w_x1000 = hrd.next_i();
+            int count = hrd.next_i();
+            if (!hrd.ok || count < 0 || count > 256) {
+                std::cout << "ERR " << req_id << " bad_batch_header\n" << std::flush;
+                continue;
+            }
+
+            aoi::AgentConfig cfg{};
+            cfg.mode = aoi::SEARCH_ONE_TURN;
+            cfg.is_legacy_nn_base = false;
+            cfg.opp_weight = static_cast<float>(opp_w_x1000) / 1000.0f;
+            cfg.gumbel_scale = 0.0f;
+
+            auto t0 = std::chrono::steady_clock::now();
+            std::vector<long long> vals;
+            vals.reserve(static_cast<size_t>(count));
+
+            size_t pos = (first_tab == std::string::npos) ? line.size() : (first_tab + 1);
+            for (int i = 0; i < count; ++i) {
+                size_t next_tab = line.find('\t', pos);
+                std::string seg = (pos >= line.size())
+                    ? std::string()
+                    : ((next_tab == std::string::npos) ? line.substr(pos) : line.substr(pos, next_tab - pos));
+                pos = (next_tab == std::string::npos) ? line.size() : (next_tab + 1);
+
+                IntReader srd(seg.c_str());
+                aoi::FastState st{};
+                if (seg.empty() || !deserialize_fast_state(srd, st) || seat < 0 || seat >= st.player_count) {
+                    vals.push_back(-999999000LL);
+                    continue;
+                }
+                float sc[aoi::MAX_PLAYERS] = {};
+                float rel_q = 0.0f;
+                if (!aoi::evaluate_state_vector(st, static_cast<uint8_t>(seat), model, cfg, sc, &rel_q)) {
+                    vals.push_back(-999999000LL);
+                    continue;
+                }
+                vals.push_back(static_cast<long long>(rel_q * 1000.0f));
+            }
+
+            auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now() - t0
+            ).count();
+
+            std::cout << "EOK " << req_id << " " << us;
+            for (long long v : vals) std::cout << " " << v;
+            std::cout << "\n" << std::flush;
         } else if (line.rfind("VERIFY ", 0) == 0) {
             IntReader rd(line.c_str() + 7);
             long long req_id = rd.next_ll();

@@ -190,6 +190,11 @@ struct SelfPlayOutput {
     float* place_target = nullptr;  // [max_place]
 };
 
+struct RankedMove {
+    FastMove move{};
+    float q = 0.0f;
+};
+
 // 顶层决策与批量并行对局 API
 FastMove pick_agent_move(
     const FastState& state,
@@ -198,6 +203,28 @@ FastMove pick_agent_move(
     const AgentConfig& cfg,
     uint32_t& rng,
     uint8_t* out_round_span = nullptr
+);
+
+// 返回按质量从高到低排序的 Top-K 合法候选动作及其相对估值（供近似 G64 过滤与 DIY 专属动作 PK）
+int pick_agent_moves_ranked(
+    const FastState& state,
+    uint8_t seat,
+    const NeuralModel& model,
+    const AgentConfig& cfg,
+    uint32_t& rng,
+    RankedMove* out_ranked,
+    int max_k,
+    uint8_t* out_round_span = nullptr
+);
+
+// 直接用当前权重（HexGNN-V2 / ResTower）评估给定局面对 perspective_seat 的 4 席预测分与相对价值
+bool evaluate_state_vector(
+    const FastState& state,
+    uint8_t perspective_seat,
+    const NeuralModel& model,
+    const AgentConfig& cfg,
+    float out_scores[MAX_PLAYERS],
+    float* out_relative_q = nullptr
 );
 
 // 运行 Arena 双盲换座评测（每个 seed 跑 8 局：4 局 1A+3B + 4 局 3A+1B），多线程无锁并行

@@ -36,7 +36,7 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-const AI_NN_EXP_TEXT = "NN-Exp（全图 Hex-GNN V2 · Gumbel-64 跨轮搜索）：在冻结 AoI-Value 底座上叠加 138 万参数 81 格全图图神经网络 + 4 人交叉注意力与跨轮次 Gumbel-64 MCTS；纯基础局与《过去与未来》扩展局均大幅强于 NN-Base，擅长全图卡位、6 扩展派系、3 扩展宫殿与时间旅行防罚分";
+const AI_NN_EXP_TEXT = "NN-Exp（全图 Hex-GNN V2 · Gumbel-64 跨轮搜索）：在冻结 AoI-Value 底座上叠加 138 万参数 81 格全图图神经网络 + 4 人交叉注意力与跨轮次 Gumbel-64 MCTS；基础地图 2～4 人局支持全开关双轨接入（官方/自选派系走原生 G64，DIY 走近似 G64 + 专属动作 PK，船扩/拆城/民间派系走 TS 真实展开 + HexGNN-V2 批量估值）";
 const AI_FAST_V14_TEXT = "fast-v14（外置双权重主力）：纯神经宏动作策略+价值网络 + MaxN-PUCT 树搜索（独立异步 WASM 子进程），支持 2～5 人与大/小地图；基础局强于 AI+、弱于 NN-Base 与 NN-Exp，官方扩展「过去与未来」大幅强于 AI+、略高于 NN-Base、弱于 NN-Exp；遇到船扩 / DIY / 民间派系自动回退 NN-Base";
 const AI_VNEXT_V3_TEXT = "vnext-v3（正在优化中，暂未开放选择）：外置变长语义集合编码 Afterstate TD(λ) 价值集成实验性架构，正在优化推理耗时与表现";
 /** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（全图 Hex-GNN）、fast-v14、vnext-v3（优化中） */
@@ -105,8 +105,11 @@ function AiDeclarationDialog() {
                                 通过上万局 <code>Gumbel-128</code> 跨轮次自对弈与混合局面强化学习（120 万+ 81 格全图局面）训练而成：
                                 在标准 4 人基础地图实测中，纯基础局领先 <code>NN-Base</code> 约 <strong>+17.4 VP</strong>（场均 180+ VP），
                                 《过去与未来》扩展局领先约 <strong>+26.2 VP</strong>（胜率约 3.5 倍），并针对 6 个扩展派系、3 张扩展宫殿、全图几何卡位、解锁标记与时间旅行防罚分（终局罚分率降至 ~2%）进行了专项强化。
-                                标准 4 人基础地图（含基础 / 强化包 / 过去与未来扩展，不含船扩/DIY/民间派系）自动启用原生 C++20 <code>HexGNN-V2 + Gumbel-64</code> 引擎；
-                                在 2/3/5 人局、小地图、船扩及 DIY / 民间派系等变体下会自动平滑回退至兼容版 TS <code>NN-Exp</code>（变体下的<strong>实际表现效果待观察</strong>）。
+                                基础地图（<code>aoi-base</code>）2～4 人局已全量接入 C++20 <code>HexGNN-V2</code> 双轨引擎：
+                                官方基础 / 强化包 / 《过去与未来》扩展 / 自选官方派系自动启用原生 <code>Gumbel-64</code>（2～3 人局自动空壳占位适配）；
+                                开启 <code>DIY@洛瑞 / DIY@pyc / DIY 宫殿</code> 自动启用近似 <code>Gumbel-64</code> + DIY 专属动作 PK；
+                                开启 <code>船扩 / 拆城与重建 / 民间派系 / 第二终局</code> 自动启用「TS 真实规则展开 + C++ <code>HexGNN-V2</code> 批量估值」（完整使用造船、拆城与民间能力）；
+                                5 人局或小地图会自动平滑回退至兼容版 TS <code>NN-Exp</code>（变体及非 4 人局下的<strong>实际表现效果待观察</strong>）。
                             </p>
                         </section>
                         <section>

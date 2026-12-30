@@ -61,6 +61,7 @@ export function isSupportedByExternalAoiAi(state: GameState): boolean {
             d.kind === "customSetup"
             || d.kind === "customBonusTiles"
             || d.kind === "cityTileCopy"
+            || d.kind === "travelMark"
             || d.kind === "scienceKey"
             || d.kind === "dock"
             || d.kind === "shipPlace"

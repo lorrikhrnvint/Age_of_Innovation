@@ -947,6 +947,9 @@ struct RootGumbelResult {
     int top_indices[8] = {};
     float improved_probs[8] = {};
     int num_top = 0;
+    int ranked_cand_indices[8] = {};
+    float ranked_q[8] = {};
+    int num_ranked = 0;
     uint8_t max_round_span = 0;
     bool has_root_q = false;
     float root_q_4[MAX_PLAYERS] = {};
@@ -1047,6 +1050,9 @@ RootGumbelResult run_gumbel_root_search(
     if (K == 1) {
         res.chosen_cand_idx = rank[0];
         res.improved_probs[0] = 1.0f;
+        res.ranked_cand_indices[0] = rank[0];
+        res.ranked_q[0] = cands[rank[0]].q_1turn;
+        res.num_ranked = 1;
         res.has_root_q = true;
         for (int p = 0; p < MAX_PLAYERS; ++p) res.root_q_4[p] = cands[rank[0]].scores_4[p];
         return res;
@@ -1259,6 +1265,23 @@ RootGumbelResult run_gumbel_root_search(
     }
     for (int k = 0; k < K; ++k) res.improved_probs[k] /= std::max(1e-8f, sum_p);
 
+    // 按最终胜者优先 + 改进策略 logit 降序导出 Top-K 排序候选及其均 Q，供近似 G64 过滤与专属动作 PK
+    int rk_ord[8];
+    for (int k = 0; k < K; ++k) rk_ord[k] = k;
+    std::sort(rk_ord, rk_ord + K, [&](int a, int b) {
+        if (a == winner_k) return true;
+        if (b == winner_k) return false;
+        return logits_imp[a] > logits_imp[b];
+    });
+    res.num_ranked = K;
+    for (int i = 0; i < K; ++i) {
+        int k = rk_ord[i];
+        float mean_sc[MAX_PLAYERS];
+        for (int p = 0; p < MAX_PLAYERS; ++p) mean_sc[p] = arms[k].value_sum[p] / arms[k].visits;
+        res.ranked_cand_indices[i] = arms[k].cand_idx;
+        res.ranked_q[i] = relative_q_from_scores(mean_sc, root_seat, cfg.opp_weight, root_state.player_count);
+    }
+
     // Gumbel MuZero 无偏根节点价值期望：Q_root(p) = \sum_k \pi_improved(k) * \bar{Q}_k(p)（消除 Gumbel 探索分支噪声）
     res.has_root_q = true;
     for (int p = 0; p < MAX_PLAYERS; ++p) res.root_q_4[p] = 0.0f;
@@ -1425,6 +1448,119 @@ FastMove pick_agent_move(
         if (try_last_round_cleanup(state, seat, legals, n_leg, cleanup)) return cleanup;
     }
     return picked.first_move;
+}
+
+bool evaluate_state_vector(
+    const FastState& state,
+    uint8_t perspective_seat,
+    const NeuralModel& model,
+    const AgentConfig& cfg,
+    float out_scores[MAX_PLAYERS],
+    float* out_relative_q
+) {
+    if (!evaluate_state_all_4(state, perspective_seat, model, cfg, out_scores)) return false;
+    if (out_relative_q) {
+        *out_relative_q = relative_q_from_scores(out_scores, perspective_seat, cfg.opp_weight, state.player_count);
+    }
+    return true;
+}
+
+int pick_agent_moves_ranked(
+    const FastState& state,
+    uint8_t seat,
+    const NeuralModel& model,
+    const AgentConfig& cfg,
+    uint32_t& rng,
+    RankedMove* out_ranked,
+    int max_k,
+    uint8_t* out_round_span
+) {
+    if (out_round_span) *out_round_span = 0;
+    if (!out_ranked || max_k <= 0) return 0;
+    FastMove legals[512];
+    int n_leg = get_legal_moves(state, seat, legals, 512);
+    if (n_leg <= 0) return 0;
+    if (n_leg == 1) {
+        out_ranked[0] = {legals[0], 0.0f};
+        return 1;
+    }
+
+    auto push_unique = [&](int& count, const FastMove& mv, float q) {
+        if (count >= max_k) return;
+        for (int i = 0; i < count; ++i) {
+            if (moves_equal(out_ranked[i].move, mv)) return;
+        }
+        out_ranked[count++] = {mv, q};
+    };
+
+    FastMove setup_mv{};
+    if (try_pick_setup_move(state, seat, legals, n_leg, model, cfg, rng, setup_mv)) {
+        int cnt = 0;
+        push_unique(cnt, setup_mv, 0.0f);
+        for (int i = 0; i < n_leg && cnt < max_k; ++i) push_unique(cnt, legals[i], -1.0f);
+        return cnt;
+    }
+    if (state.phase == PHASE_SETUP) {
+        int cnt = 0;
+        push_unique(cnt, legals[random_int(rng, n_leg)], 0.0f);
+        for (int i = 0; i < n_leg && cnt < max_k; ++i) push_unique(cnt, legals[i], -1.0f);
+        return cnt;
+    }
+
+    thread_local std::vector<MacroCandidate> cands;
+    generate_macro_candidates(state, seat, legals, n_leg, model, cfg, /*fast_tree_mode=*/false, cands);
+    if (cands.empty()) {
+        out_ranked[0] = {legals[random_int(rng, n_leg)], 0.0f};
+        return 1;
+    }
+
+    auto resolve_first_move = [&](const MacroCandidate& c) -> FastMove {
+        if (c.main_action.kind == MV_PASS) {
+            FastMove cleanup{};
+            if (try_last_round_cleanup(state, seat, legals, n_leg, cleanup)) return cleanup;
+        }
+        return c.first_move;
+    };
+
+    if (cands.size() == 1) {
+        float q = evaluate_state_relative(cands[0].end_state, seat, model, cfg);
+        out_ranked[0] = {resolve_first_move(cands[0]), q};
+        return 1;
+    }
+
+    int cnt = 0;
+    int n_sims = sims_for_mode(cfg.mode);
+    bool use_mcts = (n_sims > 0 && state.phase == PHASE_ACTIONS && state.num_pending == 0 && cands.size() > 1);
+    if (use_mcts) {
+        RootGumbelResult gr = run_gumbel_root_search(state, seat, cands, model, cfg, n_sims, rng);
+        if (out_round_span) *out_round_span = gr.max_round_span;
+        for (int i = 0; i < gr.num_ranked && cnt < max_k; ++i) {
+            const auto& c = cands[gr.ranked_cand_indices[i]];
+            push_unique(cnt, resolve_first_move(c), gr.ranked_q[i]);
+        }
+    } else {
+        for (int i = 0; i < static_cast<int>(cands.size()); ++i) {
+            float q = evaluate_state_relative(cands[i].end_state, seat, model, cfg);
+            if (!cfg.is_legacy_nn_base && cands[i].first_move.kind == MV_DECIDE
+                && cands[i].first_move.dec_kind == DEC_CHRONO && !(cands[i].first_move.flags & MVF_SKIP) && model.has_place) {
+                alignas(32) float f80[80];
+                encode_place_exp_80(state, seat, cands[i].first_move, f80);
+                q += 0.15f * model.place_net.forward_scalar(f80);
+            }
+            if (cfg.gumbel_scale > 0.0f) q += 0.15f * cfg.gumbel_scale * sample_gumbel(rng);
+            cands[i].q_1turn = q;
+        }
+        std::vector<int> ord(cands.size());
+        std::iota(ord.begin(), ord.end(), 0);
+        std::stable_sort(ord.begin(), ord.end(), [&](int a, int b) {
+            return cands[a].q_1turn > cands[b].q_1turn;
+        });
+        for (int idx : ord) {
+            if (cnt >= max_k) break;
+            push_unique(cnt, resolve_first_move(cands[idx]), cands[idx].q_1turn);
+        }
+    }
+    return cnt;
 }
 
 int run_arena_schedule(

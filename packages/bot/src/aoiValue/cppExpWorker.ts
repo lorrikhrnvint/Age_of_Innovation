@@ -1,8 +1,10 @@
-// C++20 常驻异步推理子进程客户端（Route A：NN-Exp HexGNN-V2 + Gumbel-64，0 事件循环阻塞）：
+// C++20 常驻异步推理子进程客户端（双轨架构：NN-Exp HexGNN-V2 + Gumbel-64，0 事件循环阻塞）：
 //  1. 启动时常驻拉起 packages/bot/native/aoi_exp_worker，一次性加载 aoiExpChampion.bin（AOIW-v2 ~7.2 MB）
-//  2. 将公开 GameState 序列化为紧凑整数快照（< 0.05ms），异步通过 stdin/stdout 行协议请求 Gumbel-64 搜索
-//  3. 收到规范化动作签名后精准匹配当前合法 moves 并二次校验 validateMove
-//  4. 非 4 人 / 非基础主地图 / 船扩 / DIY / 民间派系 / 二进制缺失 / 超时或异常时，自动无缝回退到纯 TS NN-Exp（零报错、永不卡房）
+//  2. 基础地图（aoi-base）2~4 人局全开关双轨路由（2~3 人自动启用 C++ 空壳占位编码）：
+//     - exact：官方基础 / 强化包 / 《过去与未来》扩展 / 自选官方派系 → 原生 C++ Gumbel-64
+//     - approx_g64（轨道一）：DIY@洛瑞 / DIY@pyc / DIY 宫殿 → 近似 C++ Gumbel-64（Top-K 合法匹配）+ DIY 专属动作 HexGNN-V2 PK
+//     - hex_eval（轨道二）：拆城与重建 / 船扩 / 民间派系 / 第二终局 / 未知自定义决策 → TS 权威规则展开 + C++ HexGNN-V2 批量估值 + 船扩/拆城估值补丁
+//  3. 5 人局 / 小地图（aoi-small）/ 二进制缺失 / 超时或异常时，自动无缝回退到纯 TS NN-Exp（零报错、永不卡房）
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,13 +15,24 @@ import {
     BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DISCIPLINES,
     EXPANSION_BOOK_ACTION_IDS, EXPANSION_BONUS_TILE_IDS, EXPANSION_COMPETENCY_IDS,
     EXPANSION_FACTION_IDS, EXPANSION_INNOVATION_IDS, EXPANSION_PALACE_TILE_IDS,
-    FACTION_IDS, INNOVATION_IDS, MAPS, PALACE_TILE_IDS,
+    FACTION_IDS, INNOVATION_IDS, LAST_ROUND, MAPS, PALACE_TILE_IDS,
     expansionOf, rebuildOf, shipsOf, validateMove,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type Decision,
     type Discipline, type FinalRoundScoreId, type GameState, type HexId, type InnovationId,
     type LibellasTileId, type Move, type OfficialFactionId, type PalaceTileId, type PowerActionId,
     type RoundScoreId, type Seat, type StructureType, type Terrain,
 } from "@aoi/engine/aoi";
+import { evaluate, scoresNow } from "../evaluate/evaluate.js";
+import { pickBestTurn, type TurnScored } from "../search/turnAhead.js";
+import { OFFICIAL_ENHANCED_TUNED } from "../weights/index.js";
+import { PLACE_EXP_DIM, encodePlaceExp80 } from "./expFeatures.js";
+import {
+    NN_EXP_OPP_WEIGHT, createExpSetupPicker, evaluateExpRelative, expandTurnCandidatesExp,
+    getDefaultExpBundle, type RolledExpCandidate,
+} from "./expPlayer.js";
+import { lastRoundCleanupAoiValue } from "./hybrid.js";
+import { getDefaultAoiValueModels } from "./predict.js";
+import { shipAssetValue } from "./shipsValue.js";
 
 // ---------------- 严格对齐 training/cpp_engine/include/aoi_types.hpp 的静态枚举表 ----------------
 
@@ -104,6 +117,7 @@ MAPS["aoi-base"].rows.forEach((line, r) => {
 });
 
 export type CppSearchModeName = "one_turn" | "gumbel16" | "gumbel32" | "gumbel64" | "gumbel128" | "gumbel256";
+export type CppExpRoute = "exact" | "approx_g64" | "hex_eval" | "ts_fallback";
 
 const SEARCH_MODE_INT: Record<CppSearchModeName, number> = {
     one_turn: 0,
@@ -120,44 +134,62 @@ export function resolveCppSearchMode(): CppSearchModeName {
     return "gumbel64";
 }
 
-/** 严格检查当前对局是否在 C++20 引擎 100% 规则对齐覆盖范围内（不满足时自动退回纯 TS NN-Exp） */
-export function isCppExpWorkerSupported(state: GameState): boolean {
-    if (state.phase === "ended") return false;
+/**
+ * 为当前对局分派 C++20 HexGNN-V2 双轨路由（基础地图 aoi-base 的 2~4 人局全覆盖）：
+ *  - exact：官方基础 / 强化包 / 《过去与未来》扩展 / 自选官方派系（2~4 人）→ 原生 C++ Gumbel-64
+ *  - approx_g64：仅开了 DIY@洛瑞 / DIY@pyc / DIY 宫殿（2~4 人）→ 近似 C++ Gumbel-64（Top-K 过滤）+ DIY 专属动作 HexGNN-V2 PK
+ *  - hex_eval：船扩 / 拆城与重建 / 民间与自制派系 / 第二终局 / 未知待决策（2~4 人）→ TS 权威规则展开 + C++ HexGNN-V2 批量估值
+ *  - ts_fallback：5 人局 / 小地图 aoi-small / 含外挂开关电脑 / 已终局
+ */
+export function classifyCppExpMode(state: GameState): CppExpRoute {
+    if (state.phase === "ended") return "ts_fallback";
     const opts = state.options;
-    if (opts.playerCount !== 4) return false;
-    if (state.players.length !== 0 && state.players.length !== 4) return false;
-    if (opts.mapId !== "aoi-base") return false;
-    if (shipsOf(state) || rebuildOf(state)) return false;
-    if (opts.diyBalance === true || opts.diyTiles === true || (opts.diyFactions !== undefined && Object.keys(opts.diyFactions).length > 0)) return false;
-    if (opts.secondFinalScore === true) return false;
-    if (opts.customFactions && opts.customFactions.length > 0) return false;
-    if (opts.communityFactions && opts.communityFactions.length > 0) return false;
-    if (opts.communityPalaces && opts.communityPalaces.length > 0) return false;
-    if (opts.bots && opts.bots.some((b) => b.freeResources || b.freeTracks)) return false;
+    if (opts.playerCount < 2 || opts.playerCount > 4) return "ts_fallback";
+    if (state.players.length !== 0 && state.players.length !== opts.playerCount) return "ts_fallback";
+    if (opts.mapId !== "aoi-base") return "ts_fallback";
+    if (opts.bots && opts.bots.some((b) => b.freeResources || b.freeTracks)) return "ts_fallback";
 
     const sm = opts.setupMode;
-    if (sm && sm.kind !== "sets" && sm.kind !== "draft") return false;
-    if (sm && sm.kind === "draft" && sm.order !== "snake" && sm.order !== "reverseSnake") return false;
+    const unsupportedSetupMode = Boolean(
+        sm && ((sm.kind !== "sets" && sm.kind !== "draft")
+            || (sm.kind === "draft" && sm.order !== "snake" && sm.order !== "reverseSnake")),
+    );
+    const hasUnknownFaction = state.players.some((p) => p.faction && !FACTION_ID_MAP.has(p.faction));
+    const hasUnsupportedPending = state.pending.some((d) => decisionKindInt(d.kind) === 0);
 
-    // 校验所有已出场派系、宫殿、奖励板、计分板都在官方 C++20 枚举范围内
-    for (const p of state.players) {
-        if (p.faction && !FACTION_ID_MAP.has(p.faction)) return false;
-        if (p.palaceTile !== null && !PALACE_SET.has(p.palaceTile)) return false;
-        if (p.bonusTile !== null && !BONUS_ID_MAP.has(p.bonusTile)) return false;
+    // 船扩、拆城与重建、第二终局、民间/自制派系或当前存在 C++ 不认识的自定义待决策 → 轨道二（TS 真实规则展开 + C++ HexGNN-V2 批量打分）
+    if (
+        shipsOf(state)
+        || rebuildOf(state)
+        || opts.secondFinalScore === true
+        || (opts.customFactions && opts.customFactions.length > 0)
+        || (opts.communityFactions && opts.communityFactions.length > 0)
+        || hasUnknownFaction
+        || hasUnsupportedPending
+        || unsupportedSetupMode
+    ) {
+        return "hex_eval";
     }
-    for (const rs of state.board.roundScores) {
-        if (!ROUND_SCORE_MAP.has(rs)) return false;
-    }
-    if (!FINAL_SCORE_MAP.has(state.board.finalRoundScore)) return false;
-    for (const d of state.pending) {
-        if (d.kind === "customSetup" || d.kind === "customBonusTiles" || d.kind === "cityTileCopy"
-            || d.kind === "dock" || d.kind === "swapBuilding" || d.kind === "shipPlace"
-            || d.kind === "clearShipMoveX" || d.kind === "tradeBox" || d.kind === "shipPayBox"
-            || d.kind === "bookPay" || d.kind === "scienceDrop" || d.kind === "scienceSwap" || d.kind === "shipSkill") {
-            return false;
-        }
-    }
-    return true;
+
+    // 仅开了 DIY@洛瑞 / DIY@pyc / DIY 宫殿（或池内出现非官方宫殿/奖励/计分）→ 轨道一（近似 C++ Gumbel-64 + 专属动作 PK）
+    const hasDiyApprox =
+        opts.diyBalance === true
+        || opts.diyTiles === true
+        || (opts.diyFactions !== undefined && Object.keys(opts.diyFactions).length > 0)
+        || (opts.communityPalaces !== undefined && opts.communityPalaces.length > 0)
+        || state.players.some((p) =>
+            (p.palaceTile !== null && !PALACE_SET.has(p.palaceTile))
+            || (p.bonusTile !== null && !BONUS_ID_MAP.has(p.bonusTile)),
+        )
+        || state.board.roundScores.some((rs) => !ROUND_SCORE_MAP.has(rs))
+        || !FINAL_SCORE_MAP.has(state.board.finalRoundScore);
+
+    return hasDiyApprox ? "approx_g64" : "exact";
+}
+
+/** 是否可由 C++20 HexGNN-V2 Worker 接管（含 2~4 人精确 G64、轨道一近似 G64 与轨道二 HexGNN-V2 批量估值） */
+export function isCppExpWorkerSupported(state: GameState): boolean {
+    return classifyCppExpMode(state) !== "ts_fallback";
 }
 
 /** 规范化动作签名（严格对齐 C++ canonical_move_signature） */
@@ -301,9 +333,18 @@ function decisionKindInt(kind: Decision["kind"]): number {
     }
 }
 
-/** 将权威 GameState 序列化为 C++20 worker_main.cpp 可直接消费的紧凑整数数组 */
-export function serializeFastStateInts(state: GameState): number[] | null {
-    if (!isCppExpWorkerSupported(state)) return null;
+/** 将权威 GameState 序列化为 C++20 worker_main.cpp 可直接消费的紧凑整数数组（支持 2~4 人空壳占位及 approx/forEval 安全容错） */
+export function serializeFastStateInts(
+    state: GameState,
+    opts?: { approx?: boolean; forEval?: boolean },
+): number[] | null {
+    const approx = opts?.approx === true;
+    const forEval = opts?.forEval === true;
+    const nPlayers = state.options.playerCount;
+    if (state.options.mapId !== "aoi-base" || nPlayers < 2 || nPlayers > 4) return null;
+    if (state.players.length !== 0 && state.players.length !== nPlayers) return null;
+    if (!approx && classifyCppExpMode(state) !== "exact") return null;
+
     const out: number[] = [];
 
     const sm = state.options.setupMode;
@@ -316,7 +357,7 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         (sm?.kind === "draft" && sm.all === true ? 4 : 0);
 
     // 判断 players_ready：@aoi/engine 在轮抽/选组完成前 state.players 为空数组 []
-    const playersReady = state.players.length === 4 ? 1 : 0;
+    const playersReady = state.players.length === nPlayers ? 1 : 0;
 
     // Header
     out.push(
@@ -325,11 +366,11 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         100, // next_group_id safe start
         state.round,
         PHASE_ID[state.phase],
-        state.options.playerCount,
+        nPlayers,
         setupKind,
         flags,
         playersReady,
-        state.nextTurnOrder.length,
+        Math.min(nPlayers, state.nextTurnOrder.length),
     );
     for (let i = 0; i < 4; i++) out.push(state.turnOrder[i] ?? i);
     for (let i = 0; i < 4; i++) out.push(state.nextTurnOrder[i] ?? 0);
@@ -340,7 +381,8 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         const hs = state.hexes[hx];
         if (!hs) return null;
         const st = hs.structure;
-        const sType = st ? STRUCT_ID[st.type] : 0;
+        // approx / EVAL_BATCH 模式下将船扩船厂（3 魔力大建筑）投影为大学(5)，让 HexGNN-V2 看见真实占位与建筑力
+        const sType = st ? (approx && st.type === "shipyard" ? 5 : STRUCT_ID[st.type]) : 0;
         const sOwner = st ? st.owner : -1;
         const sFlags = st ? ((st.neutral ? 1 : 0) | (st.annex ? 2 : 0)) : 0;
         const cId = st && st.city !== null ? st.city : -1;
@@ -349,19 +391,27 @@ export function serializeFastStateInts(state: GameState): number[] | null {
     }
 
     // Bridges
-    if (state.bridges.length > 20) return null;
-    out.push(state.bridges.length);
+    if (!approx && state.bridges.length > 20) return null;
+    const bridgesToEmit: { owner: number; ia: number; ib: number; neutral: number }[] = [];
     for (const br of state.bridges) {
         const ia = LAND_INDEX.get(br.a);
         const ib = LAND_INDEX.get(br.b);
-        if (ia === undefined || ib === undefined) return null;
-        out.push(br.owner, ia, ib, br.neutral ? 1 : 0);
+        if (ia === undefined || ib === undefined) {
+            if (!approx) return null;
+            continue;
+        }
+        bridgesToEmit.push({ owner: br.owner, ia, ib, neutral: br.neutral ? 1 : 0 });
+        if (bridgesToEmit.length >= 20) break;
     }
+    out.push(bridgesToEmit.length);
+    for (const br of bridgesToEmit) out.push(br.owner, br.ia, br.ib, br.neutral);
 
     // Cities
-    if (state.cities.length > 24) return null;
-    out.push(state.cities.length);
-    for (const ct of state.cities) {
+    if (!approx && state.cities.length > 24) return null;
+    const citiesCap = Math.min(24, state.cities.length);
+    out.push(citiesCap);
+    for (let ci = 0; ci < citiesCap; ci++) {
+        const ct = state.cities[ci];
         const tileId = ct.tile !== null ? (CITY_TILE_MAP.get(ct.tile) ?? -1) : -1;
         const rivIdx = ct.river !== undefined ? (RIVER_INDEX.get(ct.river) ?? -1) : -1;
         const hxs: number[] = [];
@@ -373,42 +423,60 @@ export function serializeFastStateInts(state: GameState): number[] | null {
     }
 
     // Board
-    const sets = state.board.setupSets ?? [];
-    out.push(sets.length);
-    for (const ss of sets) {
+    const setsRaw = state.board.setupSets ?? [];
+    const setsCap = approx ? Math.min(7, setsRaw.length) : setsRaw.length;
+    if (!approx && setsCap > 7) return null;
+    out.push(setsCap);
+    for (let si = 0; si < setsCap; si++) {
+        const ss = setsRaw[si];
         const fid = FACTION_ID_MAP.get(ss.faction);
         const bid = BONUS_ID_MAP.get(ss.bonusTile);
-        if (fid === undefined || bid === undefined) return null;
-        out.push(TERRAIN_ID[ss.planning], fid, bid, ss.takenBy ?? -1);
+        if ((fid === undefined || bid === undefined) && !approx) return null;
+        out.push(TERRAIN_ID[ss.planning], fid ?? 0, bid ?? 0, ss.takenBy ?? -1);
     }
 
     const draft = state.board.draft;
     out.push(draft ? 1 : 0);
     if (draft) {
-        out.push(draft.planning.length, ...draft.planning.map((t) => TERRAIN_ID[t]));
+        const dplan = draft.planning.slice(0, 7).map((t) => TERRAIN_ID[t]);
+        out.push(dplan.length, ...dplan);
         const dfacs: number[] = [];
         for (const f of draft.faction) {
             const id = FACTION_ID_MAP.get(f);
-            if (id === undefined) return null;
+            if (id === undefined) {
+                if (!approx) return null;
+                continue;
+            }
             dfacs.push(id);
+            if (dfacs.length >= 18) break;
         }
         out.push(dfacs.length, ...dfacs);
         const dbon: number[] = [];
         for (const b of draft.bonusTile) {
             const id = BONUS_ID_MAP.get(b);
-            if (id === undefined) return null;
+            if (id === undefined) {
+                if (!approx) return null;
+                continue;
+            }
             dbon.push(id);
+            if (dbon.length >= 13) break;
         }
         out.push(dbon.length, ...dbon);
-        out.push(draft.palaceTile.length, ...draft.palaceTile);
+        const dpal = approx
+            ? draft.palaceTile.filter((pid) => pid >= 1 && pid <= 20).slice(0, 20)
+            : draft.palaceTile;
+        out.push(dpal.length, ...dpal);
 
         for (let s = 0; s < 4; s++) {
             const pk = draft.picks[s];
+            const pkPal = pk?.palaceTile !== undefined && pk.palaceTile !== null && pk.palaceTile >= 1 && pk.palaceTile <= 20
+                ? pk.palaceTile
+                : 0;
             out.push(
                 pk?.planning ? TERRAIN_ID[pk.planning] : -1,
                 pk?.faction ? (FACTION_ID_MAP.get(pk.faction) ?? -1) : -1,
                 pk?.bonusTile ? (BONUS_ID_MAP.get(pk.bonusTile) ?? -1) : -1,
-                pk?.palaceTile ?? 0,
+                pkPal,
                 0,
                 0,
             );
@@ -443,18 +511,27 @@ export function serializeFastStateInts(state: GameState): number[] | null {
     for (let r = 0; r < 6; r++) out.push(ROUND_SCORE_MAP.get(state.board.roundScores[r]) ?? 0);
     out.push(FINAL_SCORE_MAP.get(state.board.finalRoundScore) ?? 0);
 
-    out.push(state.board.bonusTiles.length);
+    const btsToEmit: { bid: number; coins: number }[] = [];
     for (const bt of state.board.bonusTiles) {
         const bid = BONUS_ID_MAP.get(bt.id);
-        if (bid === undefined) return null;
-        out.push(bid, bt.coins);
+        if (bid === undefined) {
+            if (!approx) return null;
+            continue;
+        }
+        btsToEmit.push({ bid, coins: Math.max(0, Math.min(255, bt.coins)) });
+        if (btsToEmit.length >= 13) break;
     }
+    out.push(btsToEmit.length);
+    for (const bt of btsToEmit) out.push(bt.bid, bt.coins);
 
-    out.push(state.board.innovationDisplay.length);
+    const innovsToEmit: number[][] = [];
     for (const sp of state.board.innovationDisplay) {
         const iid = INNOV_ID_MAP.get(sp.tile);
-        if (iid === undefined) return null;
-        out.push(
+        if (iid === undefined) {
+            if (!approx) return null;
+            continue;
+        }
+        innovsToEmit.push([
             iid,
             sp.books.banking ?? 0,
             sp.books.law ?? 0,
@@ -462,40 +539,53 @@ export function serializeFastStateInts(state: GameState): number[] | null {
             sp.books.medicine ?? 0,
             sp.books.gray ?? 0,
             sp.takenBy ?? -1,
-        );
+        ]);
+        if (innovsToEmit.length >= 12) break;
     }
+    out.push(innovsToEmit.length);
+    for (const row of innovsToEmit) out.push(...row);
 
     for (const d of DISCIPLINES) {
         const row = state.board.competencyGrid[d];
         for (let i = 0; i < 3; i++) {
             const cid = COMP_ID_MAP.get(row[i]);
-            if (cid === undefined) return null;
-            out.push(cid);
+            if (cid === undefined && !approx) return null;
+            out.push(cid ?? 0);
         }
     }
     const allComps = [...COMPETENCY_IDS, ...EXPANSION_COMPETENCY_IDS] as readonly CompetencyId[];
     for (const cid of allComps) out.push(state.board.competenciesLeft[cid] ?? 0);
 
-    out.push(state.board.competenciesOut.length);
+    const compsOutEmit: number[] = [];
     for (const cid of state.board.competenciesOut) {
         const id = COMP_ID_MAP.get(cid);
-        if (id === undefined) return null;
-        out.push(id);
+        if (id === undefined) {
+            if (!approx) return null;
+            continue;
+        }
+        compsOutEmit.push(id);
+        if (compsOutEmit.length >= 5) break;
     }
+    out.push(compsOutEmit.length, ...compsOutEmit);
 
-    out.push(state.board.palaceTilesAvailable.length, ...state.board.palaceTilesAvailable);
+    const palsAvailEmit = approx
+        ? state.board.palaceTilesAvailable.filter((pid) => pid >= 1 && pid <= 20).slice(0, 8)
+        : state.board.palaceTilesAvailable;
+    if (!approx && palsAvailEmit.length > 8) return null;
+    out.push(palsAvailEmit.length, ...palsAvailEmit);
     const allCityTiles: readonly CityTileId[] = ["tools", "spades", "books", "coins", "levels", "power", "scholar", "unlock"];
     for (const ct of allCityTiles) out.push(state.board.cityTilesLeft[ct] ?? 0);
 
-    // Players (when playersReady === 0, emit 4 zeroed placeholder players)
+    // Players（playersReady === 0 时发 4 席零化占位；2~3 人局的空壳占位席 s >= nPlayers 设为静默已 pass 槽位）
     for (let s = 0; s < 4; s++) {
         const p = state.players[s];
         if (!p) {
+            const isDummySeat = playersReady === 1 && s >= nPlayers;
             out.push(
                 s, 0, 0, 0,
-                20, 0, 0, 0, 7,
+                isDummySeat ? 0 : 20, 0, 0, 0, isDummySeat ? 0 : 7,
                 0, 0, 0, 0,
-                5, 7, 0,
+                isDummySeat ? 0 : 5, isDummySeat ? 0 : 7, 0,
                 3, 0, 0,
                 0, 0, 0, 0,
                 0,
@@ -503,43 +593,61 @@ export function serializeFastStateInts(state: GameState): number[] | null {
                 0,
                 0, 0, 0,
                 -1, 0, 0, 0, 0,
-                0, -1, -1, -1, -1, -1, 0,
+                0, -1, -1, -1, -1, -1, isDummySeat ? 1 : 0,
             );
             continue;
         }
         const fid = p.faction ? (FACTION_ID_MAP.get(p.faction) ?? 0) : 0;
         const plan = p.planning ? TERRAIN_ID[p.planning] : 0;
         const home = p.homeTerrain ? TERRAIN_ID[p.homeTerrain] : 0;
+        const palTile = p.palaceTile !== null && p.palaceTile >= 1 && p.palaceTile <= 20 ? p.palaceTile : 0;
         out.push(
             p.seat, fid, plan, home,
-            p.vp, p.coins, p.tools, p.scholars, p.scholarsInSupply,
-            p.books.banking, p.books.law, p.books.engineering, p.books.medicine,
-            p.power[0], p.power[1], p.power[2],
-            p.bridges, p.sailing, p.terraforming,
-            p.science.banking, p.science.law, p.science.engineering, p.science.medicine,
-            p.keys,
-            p.buildingsLeft.workshop, p.buildingsLeft.guild, p.buildingsLeft.school,
-            p.buildingsLeft.palace, p.buildingsLeft.university,
-            p.palaceTile ?? 0,
+            p.vp, p.coins, p.tools, Math.max(0, p.scholars), Math.max(0, p.scholarsInSupply),
+            Math.max(0, p.books.banking), Math.max(0, p.books.law), Math.max(0, p.books.engineering), Math.max(0, p.books.medicine),
+            Math.max(0, p.power[0]), Math.max(0, p.power[1]), Math.max(0, p.power[2]),
+            Math.max(0, p.bridges), Math.max(0, p.sailing), Math.max(0, p.terraforming),
+            Math.max(0, p.science.banking), Math.max(0, p.science.law), Math.max(0, p.science.engineering), Math.max(0, p.science.medicine),
+            Math.max(0, p.keys),
+            Math.max(0, p.buildingsLeft.workshop), Math.max(0, p.buildingsLeft.guild), Math.max(0, p.buildingsLeft.school),
+            Math.max(0, p.buildingsLeft.palace), Math.max(0, p.buildingsLeft.university),
+            palTile,
         );
-        out.push(p.innovations.length);
+        const pInnovs: number[] = [];
         for (const iid of p.innovations) {
             const id = INNOV_ID_MAP.get(iid);
-            if (id === undefined) return null;
-            out.push(id);
+            if (id === undefined) {
+                if (!approx) return null;
+                continue;
+            }
+            pInnovs.push(id);
+            if (pInnovs.length >= 3) break;
         }
-        out.push(p.competencies.length);
+        out.push(pInnovs.length, ...pInnovs);
+
+        const pComps: number[] = [];
         for (const cid of p.competencies) {
             const id = COMP_ID_MAP.get(cid);
-            if (id === undefined) return null;
-            out.push(id);
+            if (id === undefined) {
+                if (!approx) return null;
+                continue;
+            }
+            pComps.push(id);
+            if (pComps.length >= 12) break;
         }
-        out.push(p.cityTiles.length);
+        out.push(pComps.length, ...pComps);
+
+        const pCities: number[] = [];
         for (const ct of p.cityTiles) {
             const id = CITY_TILE_MAP.get(ct);
-            if (id === undefined) return null;
-            out.push(id);
+            if (id === undefined) {
+                if (!approx) return null;
+                continue;
+            }
+            pCities.push(id);
+            if (pCities.length >= 12) break;
         }
+        out.push(pCities.length, ...pCities);
         const bonId = p.bonusTile !== null ? (BONUS_ID_MAP.get(p.bonusTile) ?? -1) : -1;
         let libMask = 0;
         for (const lt of p.libellasTiles ?? []) {
@@ -553,8 +661,8 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         out.push(
             bonId,
             specialUsedMask(p.specialsUsed),
-            p.annexes,
-            p.unlocks,
+            Math.max(0, p.annexes),
+            Math.max(0, p.unlocks),
             libMask,
             fut !== undefined ? 1 : 0,
             finc(fut?.income[0]), finc(fut?.income[1]), finc(fut?.income[2]),
@@ -568,26 +676,34 @@ export function serializeFastStateInts(state: GameState): number[] | null {
     if (trn) {
         const builtHexes = trn.builtHexes ?? [];
         const builtBridges = trn.builtBridges ?? [];
-        if (builtHexes.length > 12) return null;
-        out.push(1, trn.seat, trn.mainActionDone ? 1 : 0, trn.unlockUsed ? 1 : 0, builtHexes.length);
-        for (let i = 0; i < builtHexes.length; i++) {
+        if (!approx && builtHexes.length > 12) return null;
+        const builtEmit: [number, number][] = [];
+        for (let i = 0; i < builtHexes.length && builtEmit.length < 12; i++) {
             const hi = LAND_INDEX.get(builtHexes[i]);
-            if (hi === undefined) return null;
-            out.push(hi, builtBridges[i] !== undefined ? builtBridges[i] : 255);
+            if (hi === undefined) {
+                if (!approx) return null;
+                continue;
+            }
+            builtEmit.push([hi, builtBridges[i] !== undefined ? builtBridges[i] : 255]);
         }
+        out.push(1, trn.seat, trn.mainActionDone ? 1 : 0, trn.unlockUsed ? 1 : 0, builtEmit.length);
+        for (const [hi, bi] of builtEmit) out.push(hi, bi);
     } else {
         out.push(0, 0, 0, 0, 0);
     }
 
     // Pending decisions
-    if (state.pending.length > 32) return null;
+    const pendingToEmit = forEval
+        ? state.pending.filter((d) => decisionKindInt(d.kind) > 0).slice(0, 32)
+        : state.pending;
+    if (pendingToEmit.length > 32) return null;
     // 为共享前缀（sameBatch）或 pack.setId 分配一致的 group_id
     const prefixCounts = new Map<string, number>();
     const prefixOf = (id: string) => {
         const dash = id.lastIndexOf("-");
         return dash > 0 ? id.slice(0, dash) : id;
     };
-    for (const d of state.pending) {
+    for (const d of pendingToEmit) {
         if (!d.pack) {
             const pfx = `${d.seat}:${prefixOf(d.id)}`;
             prefixCounts.set(pfx, (prefixCounts.get(pfx) ?? 0) + 1);
@@ -604,8 +720,8 @@ export function serializeFastStateInts(state: GameState): number[] | null {
         return g;
     };
 
-    out.push(state.pending.length);
-    for (const d of state.pending) {
+    out.push(pendingToEmit.length);
+    for (const d of pendingToEmit) {
         const dk = decisionKindInt(d.kind);
         if (dk === 0) return null;
         let count = 0;
@@ -778,10 +894,12 @@ class CppExpWorkerClient {
                         return;
                     }
                 }
-                const parts = line.split(" ");
-                const tag = parts[0];
-                if ((tag === "OK" || tag === "ERR" || tag === "VOK") && parts.length >= 2) {
-                    const id = Number(parts[1]);
+                const firstSp = line.indexOf(" ");
+                const tag = firstSp >= 0 ? line.slice(0, firstSp) : line;
+                if (tag === "OK" || tag === "OKK" || tag === "EOK" || tag === "ERR" || tag === "VOK") {
+                    const rest = line.slice(firstSp + 1);
+                    const idEnd = rest.search(/[ \t]/);
+                    const id = Number(idEnd >= 0 ? rest.slice(0, idEnd) : rest);
                     const req = this.inflight.get(id);
                     if (req) {
                         this.inflight.delete(id);
@@ -898,6 +1016,87 @@ class CppExpWorkerClient {
         return null;
     }
 
+    async pickMoveTopK(
+        state: GameState,
+        seat: Seat,
+        mode: CppSearchModeName = resolveCppSearchMode(),
+        maxK = 8,
+        oppWeight = NN_EXP_OPP_WEIGHT,
+        timeoutMs = 15000,
+        approx = true,
+    ): Promise<{ candidates: { sig: string; q: number }[]; elapsedMs: number; roundSpan: number; mode: CppSearchModeName } | null> {
+        const ints = serializeFastStateInts(state, { approx, forEval: false });
+        if (ints === null) return null;
+
+        const reqId = this.nextReqId++;
+        const modeInt = SEARCH_MODE_INT[mode];
+        const oppX1000 = Math.round(oppWeight * 1000);
+        const seed = (Math.floor(Math.random() * 0x7fffffff) | 1) >>> 0;
+        const clampedK = Math.max(1, Math.min(16, maxK));
+        const cmd = `PICK_TOPK ${reqId} ${modeInt} ${seat} ${oppX1000} ${seed} ${clampedK} ${ints.join(" ")}`;
+
+        const line = await this.sendRaw(cmd, reqId, timeoutMs);
+        if (!line.startsWith("OKK ")) return null;
+        const tabIdx = line.indexOf("\t");
+        const head = (tabIdx >= 0 ? line.slice(0, tabIdx) : line).split(" ");
+        if (head.length < 5) return null;
+
+        const elapsedUs = Number(head[2]);
+        const roundSpan = Number(head[3]);
+        const candidates: { sig: string; q: number }[] = [];
+        if (tabIdx >= 0) {
+            for (const entry of line.slice(tabIdx + 1).split("\t")) {
+                const pipe = entry.lastIndexOf("|");
+                if (pipe <= 0) continue;
+                const sig = entry.slice(0, pipe);
+                const q = Number(entry.slice(pipe + 1)) / 1000;
+                if (Number.isFinite(q)) candidates.push({ sig, q });
+            }
+        }
+        return { candidates, elapsedMs: elapsedUs / 1000, roundSpan, mode };
+    }
+
+    async evalStatesBatch(
+        states: readonly GameState[],
+        seat: Seat,
+        oppWeight = NN_EXP_OPP_WEIGHT,
+        timeoutMs = 10000,
+    ): Promise<{ values: (number | null)[]; elapsedMs: number } | null> {
+        if (states.length === 0) return { values: [], elapsedMs: 0 };
+        const serialized: (string | null)[] = states.map((st) => {
+            const ints = serializeFastStateInts(st, { approx: true, forEval: true });
+            return ints ? ints.join(" ") : null;
+        });
+        const validIndices: number[] = [];
+        const segments: string[] = [];
+        for (let i = 0; i < serialized.length; i++) {
+            const seg = serialized[i];
+            if (seg !== null) {
+                validIndices.push(i);
+                segments.push(seg);
+            }
+        }
+        if (segments.length === 0) return { values: states.map(() => null), elapsedMs: 0 };
+
+        const reqId = this.nextReqId++;
+        const oppX1000 = Math.round(oppWeight * 1000);
+        const cmd = `EVAL_BATCH ${reqId} ${seat} ${oppX1000} ${segments.length}\t${segments.join("\t")}`;
+        const line = await this.sendRaw(cmd, reqId, timeoutMs);
+        if (!line.startsWith("EOK ")) return null;
+        const parts = line.split(" ");
+        if (parts.length < 3 + segments.length) return null;
+
+        const elapsedUs = Number(parts[2]);
+        const values: (number | null)[] = states.map(() => null);
+        for (let k = 0; k < validIndices.length; k++) {
+            const raw = Number(parts[3 + k]);
+            if (Number.isFinite(raw) && raw > -900_000_000) {
+                values[validIndices[k]] = raw / 1000;
+            }
+        }
+        return { values, elapsedMs: elapsedUs / 1000 };
+    }
+
     async verifyState(state: GameState, seat: Seat): Promise<{ checksum: number; numLegals: number; valPred: number; legalSigs: string[] } | null> {
         const ints = serializeFastStateInts(state);
         if (ints === null) return null;
@@ -938,11 +1137,263 @@ export function getCppExpWorker(): CppExpWorkerClient {
     return singletonClient;
 }
 
+const scratchPlace80Worker = new Float32Array(PLACE_EXP_DIM);
+
+function relativeFinalScoreLocal(state: GameState, seat: Seat, oppWeight: number): number | null {
+    const scores = scoresNow(state);
+    const n = scores.length;
+    if (n < 2 || n > 5) return null;
+    const my = scores[seat] ?? 0;
+    if (oppWeight === 0) return my;
+    let oppSum = 0;
+    for (let i = 0; i < n; i++) if (i !== seat) oppSum += scores[i];
+    return my - oppWeight * (oppSum / (n - 1));
+}
+
+/** 船扩估值增量 Δ（仅补 HexGNN-V2 看不见的帆船/箱/贸易标记/船厂/船技能，不重复叠加 unlocks） */
+function shipAssetDelta(state: GameState, seat: Seat, oppWeight: number): number {
+    if (!shipsOf(state)) return 0;
+    const n = state.players.length;
+    if (n < 2) return 0;
+    const my = shipAssetValue(state, seat);
+    if (oppWeight === 0) return my;
+    let oppSum = 0;
+    for (let i = 0; i < n; i++) {
+        if (i !== seat) oppSum += shipAssetValue(state, i as Seat);
+    }
+    return my - oppWeight * (oppSum / (n - 1));
+}
+
+/** 拆城与重建 35 号「时间旅行标记」（落空地建工坊得 1 金 + 1 任意色书）估值增量 Δ */
+function rebuildTravelMarkDelta(state: GameState, seat: Seat, oppWeight: number): number {
+    if (!rebuildOf(state)) return 0;
+    const n = state.players.length;
+    if (n < 2) return 0;
+    const counts = new Array<number>(n).fill(0);
+    for (const h of Object.values(state.hexes)) {
+        if (h.travel !== undefined && h.travel >= 0 && h.travel < n) {
+            counts[h.travel]++;
+        }
+    }
+    const perMark = 1.2;
+    const my = counts[seat] * perMark;
+    if (oppWeight === 0) return my;
+    let oppSum = 0;
+    for (let i = 0; i < n; i++) if (i !== seat) oppSum += counts[i] * perMark;
+    return my - oppWeight * (oppSum / (n - 1));
+}
+
+function isPriorityVariantMove(m: Move): boolean {
+    if (m.t === "pass" || m.t === "specialAction" || m.t === "shipMoveStart") return true;
+    if (m.t === "upgrade" && m.to === "shipyard") return true;
+    if (m.t === "decide" && (m.choice.kind === "travelMark" || m.choice.kind === "cityTileCopy" || m.choice.kind === "dock" || m.choice.kind === "shipPlace")) {
+        return true;
+    }
+    return false;
+}
+
+/** 轨道二：TS 权威规则完整回合展开 + 一次性 C++ HexGNN-V2 批量估值（+ 船扩/拆城估值补丁） */
+async function pickHexEvalTrack(
+    worker: CppExpWorkerClient,
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    oppWeight = NN_EXP_OPP_WEIGHT,
+): Promise<{ move: Move; elapsedMs: number } | null> {
+    if (state.phase === "setup") return null;
+    const t0 = Date.now();
+    const aoiModels = getDefaultAoiValueModels();
+    const expBundle = getDefaultExpBundle();
+    const setupSub = createExpSetupPicker(() => expBundle, null);
+    let rolled = expandTurnCandidatesExp(state, seat, moves, OFFICIAL_ENHANCED_TUNED, setupSub, aoiModels, expBundle);
+    if (rolled.length === 0) return null;
+
+    // 候选超过 48 条时先用极速 TS 粗排留 Top-48（保送最优 pass、船/拆城/民间专属行动），保证批量估值延迟 < 15ms
+    const MAX_BATCH = 48;
+    if (rolled.length > MAX_BATCH) {
+        const preScored = rolled.map((item) => {
+            let sc = evaluateExpRelative(item.endState, seat, aoiModels, expBundle, 0);
+            if (sc === null || !Number.isFinite(sc)) sc = evaluate(item.endState, seat, OFFICIAL_ENHANCED_TUNED).total;
+            sc += shipAssetDelta(item.endState, seat, 0) + rebuildTravelMarkDelta(item.endState, seat, 0);
+            return { item, sc };
+        });
+        preScored.sort((a, b) => b.sc - a.sc);
+        const kept = new Set<RolledExpCandidate>(preScored.slice(0, MAX_BATCH - 6).map((x) => x.item));
+        // 保送最高分的几类特殊/新机制动作进入 HexGNN-V2 精排
+        for (const x of preScored) {
+            if (kept.size >= MAX_BATCH) break;
+            if (!kept.has(x.item) && (isPriorityVariantMove(x.item.move) || isPriorityVariantMove(x.item.action))) {
+                kept.add(x.item);
+            }
+        }
+        for (const x of preScored) {
+            if (kept.size >= MAX_BATCH) break;
+            kept.add(x.item);
+        }
+        rolled = [...kept];
+    }
+
+    // 区分终局状态（直接用权威 scoresNow）与局中状态（批量送 C++ HexGNN-V2）
+    const nonEndedIdx: number[] = [];
+    const nonEndedStates: GameState[] = [];
+    for (let i = 0; i < rolled.length; i++) {
+        if (rolled[i].endState.phase !== "ended") {
+            nonEndedIdx.push(i);
+            nonEndedStates.push(rolled[i].endState);
+        }
+    }
+
+    const batchVals: (number | null)[] = rolled.map(() => null);
+    if (nonEndedStates.length > 0) {
+        const res = await worker.evalStatesBatch(nonEndedStates, seat, oppWeight);
+        if (res === null) return null;
+        for (let k = 0; k < nonEndedIdx.length; k++) {
+            batchVals[nonEndedIdx[k]] = res.values[k];
+        }
+    }
+
+    let anyCppVal = nonEndedStates.length === 0;
+    const scored: TurnScored[] = rolled.map((item, idx) => {
+        let val: number | null;
+        if (item.endState.phase === "ended") {
+            val = relativeFinalScoreLocal(item.endState, seat, oppWeight);
+        } else {
+            val = batchVals[idx];
+            if (val !== null) {
+                anyCppVal = true;
+                val += shipAssetDelta(item.endState, seat, oppWeight) + rebuildTravelMarkDelta(item.endState, seat, oppWeight);
+            }
+        }
+        if (val === null || !Number.isFinite(val)) {
+            val = evaluate(item.endState, seat, OFFICIAL_ENHANCED_TUNED).total
+                + shipAssetDelta(item.endState, seat, oppWeight)
+                + rebuildTravelMarkDelta(item.endState, seat, oppWeight);
+        }
+        if (item.move.t === "decide" && item.move.choice.kind === "chrono" && !("skip" in item.move.choice) && expBundle.placementNetExp) {
+            val += 0.15 * expBundle.placementNetExp.forward(encodePlaceExp80(state, seat, item.move, scratchPlace80Worker))[0];
+        }
+        return {
+            move: item.move,
+            action: item.action,
+            converts: item.converts,
+            value: val,
+        };
+    });
+
+    if (!anyCppVal) return null;
+    const picked = pickBestTurn(scored, Math.random);
+    let finalMove = picked.move;
+    if (picked.action.t === "pass" && picked.move.t === "pass" && state.round >= LAST_ROUND) {
+        finalMove = lastRoundCleanupAoiValue(state, seat, moves, OFFICIAL_ENHANCED_TUNED, aoiModels) ?? picked.move;
+    }
+    if (validateMove(state, seat, finalMove) !== null) return null;
+    return { move: finalMove, elapsedMs: Date.now() - t0 };
+}
+
+/** 轨道一：DIY@洛瑞 / DIY@pyc / DIY 宫殿 → 近似 C++ Gumbel-64（Top-K 过滤）+ DIY 专属动作 HexGNN-V2 PK */
+async function pickApproxG64Track(
+    worker: CppExpWorkerClient,
+    state: GameState,
+    seat: Seat,
+    moves: readonly Move[],
+    mode: CppSearchModeName,
+): Promise<{ move: Move; elapsedMs: number; roundSpan: number; mode: CppSearchModeName; usedHexEvalFallback: boolean } | null> {
+    // 轮抽 / 选宫殿阶段若候选里出现 DIY 宫殿（编号 > 20），交回 TS 开局选择器避免完全忽略 DIY 宫殿
+    if (state.phase === "setup" && moves.some((m) =>
+        m.t === "decide" && (
+            (m.choice.kind === "palaceTile" && m.choice.tile > 20)
+            || (m.choice.kind === "draftPick" && m.choice.item.category === "palaceTile" && m.choice.item.id > 20)
+        )
+    )) {
+        return null;
+    }
+
+    const t0 = Date.now();
+    const res = await worker.pickMoveTopK(state, seat, mode, 8, NN_EXP_OPP_WEIGHT, 15000, true);
+    if (res === null) return null;
+
+    const sigToMove = new Map<string, Move>();
+    for (const m of moves) {
+        const s = canonicalMoveSignature(state, m);
+        if (!sigToMove.has(s)) sigToMove.set(s, m);
+    }
+
+    const cppSigSet = new Set<string>(res.candidates.map((c) => c.sig));
+    let bestCppMove: Move | null = null;
+    let bestCppQ = -Infinity;
+    for (const cand of res.candidates) {
+        const m = sigToMove.get(cand.sig);
+        if (m && validateMove(state, seat, m) === null) {
+            bestCppMove = m;
+            bestCppQ = cand.q;
+            break;
+        }
+    }
+
+    // 若 C++ Top-8 全部不匹配真实规则（如 DIY 改价导致合法集合偏移），自动无缝切轨道二（TS 真实展开 + HexGNN-V2 批量估值）
+    if (bestCppMove === null) {
+        const hexRes = await pickHexEvalTrack(worker, state, seat, moves, NN_EXP_OPP_WEIGHT);
+        if (hexRes !== null) {
+            return { move: hexRes.move, elapsedMs: Date.now() - t0, roundSpan: 0, mode, usedHexEvalFallback: true };
+        }
+        return null;
+    }
+
+    // DIY 专属动作 PK：检查是否存在 C++ Top-K 未覆盖的特殊行动（如 DIY 宫殿 / DIY 改版派系或能力专属动作），
+    // 用 TS 按真实规则走完回合后直接调用 C++ HexGNN-V2 与 bestCppQ 同量纲对比
+    if (state.phase === "actions" && state.pending.length === 0 && Number.isFinite(bestCppQ)) {
+        const diySpecialMoves = moves.filter((m) =>
+            m.t === "specialAction" && !cppSigSet.has(canonicalMoveSignature(state, m)),
+        ).slice(0, 10);
+        if (diySpecialMoves.length > 0) {
+            const aoiModels = getDefaultAoiValueModels();
+            const expBundle = getDefaultExpBundle();
+            const setupSub = createExpSetupPicker(() => expBundle, null);
+            const rolled = expandTurnCandidatesExp(state, seat, diySpecialMoves, OFFICIAL_ENHANCED_TUNED, setupSub, aoiModels, expBundle);
+            if (rolled.length > 0) {
+                const evalRes = await worker.evalStatesBatch(rolled.map((r) => r.endState), seat, NN_EXP_OPP_WEIGHT);
+                if (evalRes) {
+                    let bestDiyMove: Move | null = null;
+                    let bestDiyQ = -Infinity;
+                    for (let i = 0; i < rolled.length; i++) {
+                        const q = rolled[i].endState.phase === "ended"
+                            ? relativeFinalScoreLocal(rolled[i].endState, seat, NN_EXP_OPP_WEIGHT)
+                            : evalRes.values[i];
+                        if (q !== null && q > bestDiyQ && validateMove(state, seat, rolled[i].move) === null) {
+                            bestDiyQ = q;
+                            bestDiyMove = rolled[i].move;
+                        }
+                    }
+                    // 保守滞回阈值 +1.0 VP：仅当 DIY 专属动作的 HexGNN-V2 估值明显优于 C++ G64 胜者时才覆盖
+                    if (bestDiyMove !== null && bestDiyQ > bestCppQ + 1.0) {
+                        return {
+                            move: bestDiyMove,
+                            elapsedMs: Date.now() - t0,
+                            roundSpan: res.roundSpan,
+                            mode,
+                            usedHexEvalFallback: false,
+                        };
+                    }
+                }
+            }
+        }
+    }
+
+    return {
+        move: bestCppMove,
+        elapsedMs: Date.now() - t0,
+        roundSpan: res.roundSpan,
+        mode,
+        usedHexEvalFallback: false,
+    };
+}
+
 /**
- * 异步为 NN-Exp 选择合法动作：
- *  - 若为标准 4 人基础地图局（含基础 / 强化包 / 《过去与未来》扩展，不含船扩/DIY/民间派系）且本地 C++20 Worker 就绪，
- *    通过独立子进程异步执行 Gumbel-64（默认，均 ~28ms，0 阻塞主线程）；
- *  - 否则或出现异常/超时时，自动无缝回退到 fallbackSync（纯 TS NN-Exp），绝不抛错。
+ * 异步为 NN-Exp 选择合法动作（基础地图 2~4 人双轨架构）：
+ *  - exact（2~4 人基础/强化包/过去与未来/自选官方派系）：原生 C++20 HexGNN-V2 + Gumbel-64；
+ *  - approx_g64（2~4 人 DIY@洛瑞/DIY@pyc/DIY 宫殿）：近似 C++ Gumbel-64（Top-K 过滤）+ DIY 专属动作 HexGNN-V2 PK；
+ *  - hex_eval（2~4 人拆城与重建/船扩/民间派系/第二终局）：TS 权威规则展开 + C++ HexGNN-V2 批量估值 + 船扩/拆城估值补丁；
+ *  - 5 人局 / 小地图 / 二进制缺失 / 超时或异常：无缝回退 fallbackSync（纯 TS NN-Exp），绝不抛错。
  */
 export async function pickNnExpAsync(
     state: GameState,
@@ -950,19 +1401,39 @@ export async function pickNnExpAsync(
     moves: readonly Move[],
     fallbackSync: () => Move,
     mode: CppSearchModeName = resolveCppSearchMode(),
-): Promise<{ move: Move; engine: "cpp" | "ts"; elapsedMs: number; roundSpan: number; mode: CppSearchModeName }> {
+): Promise<{ move: Move; engine: "cpp" | "ts"; route: CppExpRoute; elapsedMs: number; roundSpan: number; mode: CppSearchModeName }> {
     const worker = getCppExpWorker();
-    if (moves.length > 1 && isCppExpWorkerSupported(state) && worker.isBinaryAvailable()) {
+    const route = classifyCppExpMode(state);
+    if (moves.length > 1 && route !== "ts_fallback" && worker.isBinaryAvailable()) {
         try {
-            const res = await worker.pickMove(state, seat, moves, mode);
-            if (res !== null) {
-                return { move: res.move, engine: "cpp", elapsedMs: res.elapsedMs, roundSpan: res.roundSpan, mode: res.mode };
+            if (route === "exact") {
+                const res = await worker.pickMove(state, seat, moves, mode);
+                if (res !== null) {
+                    return { move: res.move, engine: "cpp", route: "exact", elapsedMs: res.elapsedMs, roundSpan: res.roundSpan, mode: res.mode };
+                }
+            } else if (route === "approx_g64") {
+                const res = await pickApproxG64Track(worker, state, seat, moves, mode);
+                if (res !== null) {
+                    return {
+                        move: res.move,
+                        engine: "cpp",
+                        route: res.usedHexEvalFallback ? "hex_eval" : "approx_g64",
+                        elapsedMs: res.elapsedMs,
+                        roundSpan: res.roundSpan,
+                        mode: res.mode,
+                    };
+                }
+            } else if (route === "hex_eval") {
+                const res = await pickHexEvalTrack(worker, state, seat, moves, NN_EXP_OPP_WEIGHT);
+                if (res !== null) {
+                    return { move: res.move, engine: "cpp", route: "hex_eval", elapsedMs: res.elapsedMs, roundSpan: 0, mode: "one_turn" };
+                }
             }
         } catch (err) {
-            console.warn(`[NN-Exp C++ Worker] 推理回退纯 TS：${err instanceof Error ? err.message : String(err)}`);
+            console.warn(`[NN-Exp C++ Worker] (${route}) 推理回退纯 TS：${err instanceof Error ? err.message : String(err)}`);
         }
     }
     const t0 = Date.now();
     const move = fallbackSync();
-    return { move, engine: "ts", elapsedMs: Date.now() - t0, roundSpan: 0, mode: "one_turn" };
+    return { move, engine: "ts", route: "ts_fallback", elapsedMs: Date.now() - t0, roundSpan: 0, mode: "one_turn" };
 }

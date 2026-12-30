@@ -2363,7 +2363,12 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 const res = await pickNnExpAsync(pub, seat, moves, () => this.aiMove(game, seat, moves, "nnExp"));
                 const ms = Math.round(res.elapsedMs);
                 if (res.engine === "cpp" && ms > AI_SLOW_MS) {
-                    console.warn(`房间 ${this.roomId}：NN-Exp（C++ ${res.mode}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+                    const tag = res.route === "approx_g64"
+                        ? `C++ 近似${res.mode}`
+                        : res.route === "hex_eval"
+                            ? "C++ HexGNN-V2"
+                            : `C++ ${res.mode}`;
+                    console.warn(`房间 ${this.roomId}：NN-Exp（${tag}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
                 }
                 return res.move;
             } catch (e) {
