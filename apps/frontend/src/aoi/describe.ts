@@ -191,7 +191,9 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         case "spades": {
             // 蜥蜴 pyc 的那一次：可达范围 +N，接在说明后面
             const reach = (d.reach ?? 0) > 0 ? `（这一次可达范围 +${d.reach}）` : "";
-            return spadesText(d) + reach;
+            // 双筑人：同一格可以一次放两座（第二座照付）
+            const double = "同一格可以一次放两座工坊（第二座照付 1 工具 2 金币）";
+            return spadesText(d) + (isStackedFaction(state, d.seat) ? `；${double}` : "") + reach;
         }
         case "bridge": return d.id.startsWith("setup-bridge-") ? "河流守卫开局：免费建一座桥（用自己的桥），选择位置"
             : d.neutral === true ? "建一座白桥（创新板块「老桥」，不占自己 3 座桥的名额）：选择位置" : "选择桥的位置";
@@ -400,6 +402,11 @@ const TILE_KIND: Record<Extract<GameEvent, { type: "tileTaken" }>["kind"], strin
 export function futuristSetupText(income: readonly FuturistIncomeId[], profit30: FuturistProfit30, profit40: FuturistProfit40): string {
     const rounds = income.map((id, i) => `第 ${FUTURIST_INCOME_ROUNDS[i]} 轮 ${FUTURIST_INCOME_LABEL[id].short}`).join("，");
     return `${rounds}；30 分：${FUTURIST_PROFIT_LABEL[profit30].short}；40 分：${FUTURIST_PROFIT_LABEL[profit40].short}`;
+}
+
+/** 这个座位是不是"一格能放两座"的派系（双筑人） */
+function isStackedFaction(state: GameState | undefined, seat: Seat): boolean {
+    return state !== undefined && factionModule(state.players[seat].faction)?.stackedBuild === true;
 }
 
 /** 免费铲子的决定写成一句话（不含可达范围 +N） */

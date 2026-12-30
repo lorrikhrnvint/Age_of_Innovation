@@ -128,7 +128,14 @@ export function applyBookAction(
     if (id === "levels2") pending.push({ id: `levels-${state.version}`, seat, kind: "scienceLevels", levels: 2 });
     if (id === "spade3") pending.push({ id: `spades-${state.version}`, seat, kind: "spades", spades: 3, canBuild: true });
     // 免费工坊（过去与未来扩展）：任意一个空的家园地形格，不用在可达范围内，不能改造；可以不放
-    if (id === "freeWorkshop") pending.push({ id: `workshop-${state.version}`, seat, kind: "placeBuilding", structure: "workshop" });
+    if (id === "freeWorkshop") {
+        // 双筑人：免费的这一座和"再付一座"在同一个决定里选（第二座照付 1 工具 2 金币）
+        if (factionModule(state.players[seat].faction)?.stackedBuild === true) {
+            pending.push({ id: `workshop-${state.version}`, seat, kind: "spades", spades: 0, canBuild: true, freeWorkshop: true, anyHome: true });
+        } else {
+            pending.push({ id: `workshop-${state.version}`, seat, kind: "placeBuilding", structure: "workshop" });
+        }
+    }
     // 拆城扩 14：免费建 1 座工坊，缺的铲子按改造等级付工具补（工坊本身不要钱，等于 0 把免费铲的"改造并建造"）
     if (id === "rebuildFreeWorkshop") pending.push(freeWorkshopSpadesDecision(`workshop-${state.version}`, seat));
     // 拆城扩 16：1 座桥 + 1 把免费铲，先做哪件自己定

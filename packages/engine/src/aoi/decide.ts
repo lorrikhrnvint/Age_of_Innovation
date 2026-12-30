@@ -12,13 +12,13 @@ import { applyCityTile, validateCityTile } from "./city.js";
 import { applyCompetency, validateCompetency } from "./competency.js";
 import { BUILD_WORKSHOP_COST, DISCIPLINES } from "./constants.js";
 import { applyDock, validateDock } from "./docks.js";
-import { applyShipPayBox, applyShipPlace, applyTradeBox, shipNextTo, shipReachSet, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
+import { applyShipPayBox, applyShipPlace, applyTradeBox, shipNextTo, shipReachSet, shipsNextTo, validateShipPayBox, validateShipPlace, validateTradeBox } from "./ships.js";
 import { applyBookPay, applyScienceDrop, validateBookPay, validateScienceDrop } from "./shipSkills.js";
 import { applyClearShipMoveX, validateClearShipMoveX } from "./shipyard.js";
 import {
     applyLibellasTile, applySwapTower, applyUpgradeWorkshop, validateLibellasTile, validateSwapTower, validateUpgradeWorkshop,
 } from "./faction.js";
-import { applyFactionChoice, validateFactionChoice } from "./extension.js";
+import { applyFactionChoice, factionModule, validateFactionChoice } from "./extension.js";
 import { applyPalaceChoice, palaceModified, validatePalaceChoice } from "./palaceExtension.js";
 import { applyLeech, validateLeech } from "./leech.js";
 import { payFlight, validateFlight } from "./flight.js";
@@ -333,13 +333,19 @@ export interface SpadesHow {
     toHome?: boolean;
     coinSpades?: number;
     shipPay?: boolean;
+    /** 双筑人：同一格一次放两座工坊（第二座照付；免费工坊这条路上第一座免费） */
+    double?: boolean;
+    /** 双筑人：第二座也用船抵费（旁边还得有另一艘自己的帆船） */
+    shipPay2?: boolean;
 }
-function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean }): SpadesHow {
+function spadesHow(choice: { use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean; double?: boolean; shipPay2?: boolean }): SpadesHow {
     return {
         ...(choice.use === undefined ? {} : { use: choice.use }),
         ...(choice.toHome === undefined ? {} : { toHome: choice.toHome }),
         ...(choice.coinSpades === undefined ? {} : { coinSpades: choice.coinSpades }),
         ...(choice.shipPay === undefined ? {} : { shipPay: choice.shipPay }),
+        ...(choice.double === undefined ? {} : { double: choice.double }),
+        ...(choice.shipPay2 === undefined ? {} : { shipPay2: choice.shipPay2 }),
     };
 }
 
@@ -428,6 +434,17 @@ export function validateSpades(
         if (!build || d.freeWorkshop === true) return "bad-move";
         if (shipNextTo(state, seat, hex) === null) return "bad-move";
     }
+    // 双筑人：同一格一次放两座（第二座照付；用船抵第二座时旁边得还有另一艘自己的帆船）
+    const doubleBuild = how.double === true;
+    if (doubleBuild) {
+        if (!build || factionModule(state.players[seat].faction)?.stackedBuild !== true) return "bad-move";
+        if (p.buildingsLeft.workshop < 2) return "limit-reached";
+    }
+    const shipPay2 = how.shipPay2 === true;
+    if (shipPay2) {
+        if (!doubleBuild) return "bad-move";
+        if (shipsNextTo(state, seat, hex).length < (shipPay ? 2 : 1)) return "bad-move";
+    }
     if (build) {
         if (p.buildingsLeft.workshop === 0) return "limit-reached";
         const paidCount = Math.max(0, needed - d.spades);
@@ -435,7 +452,9 @@ export function validateSpades(
         if (breakdown === null) return "bad-move";
         // 买铲子、挖隧道的工具先付，用铲子马上拿到的派系奖励（哥布林的金币）和宫殿买铲奖励可以拿来付工坊的钱
         const first = addBundles(breakdown.cost, tools);
-        const then = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
+        // 双筑人两座：第二座照付建造费（用船抵第二座时那份也免）
+        let then = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
+        if (doubleBuild) then = addBundles(then, shipPay2 ? {} : BUILD_WORKSHOP_COST);
         const instantGain = addBundles(spadeGain(state, seat, needed), breakdown.extraGain);
         if (payWithSpadeGain(p, first, then, instantGain) === null) return "insufficient-resources";
     } else if (how.toHome === true) {
@@ -494,20 +513,32 @@ export function applySpades(
     const coinSpades = how.coinSpades ?? 0;
     const shipPay = build && how.shipPay === true;
     const paidShip = shipPay ? shipNextTo(state, seat, hex) : null;
+    // 双筑人：一次放两座，第二座也可能用另一艘船抵
+    const doubleBuild = build && how.double === true;
+    const nearShips = doubleBuild ? shipsNextTo(state, seat, hex) : [];
+    const secondShip = build && how.shipPay2 === true ? nearShips.find((id) => id !== paidShip) ?? null : null;
     if (build) {
         const paidCount = Math.max(0, needed - d.spades);
         const breakdown = paidSpadesBreakdown(state, p, paidCount, coinSpades)!;
         const workshopCost = d.freeWorkshop === true || shipPay ? {} : BUILD_WORKSHOP_COST;
-        const cost = addBundles(breakdown.cost, workshopCost);
+        const secondCost = doubleBuild ? (how.shipPay2 === true ? {} : BUILD_WORKSHOP_COST) : {};
+        const cost = addBundles(breakdown.cost, addBundles(workshopCost, secondCost));
         const instantGain = addBundles(spadeGain(state, seat, steps), breakdown.extraGain);
-        player = payWithSpadeGain(player, breakdown.cost, workshopCost, instantGain)!;
+        player = payWithSpadeGain(player, breakdown.cost, addBundles(workshopCost, secondCost), instantGain)!;
         if (Object.keys(breakdown.extraGain).length > 0) player = gainResources(player, breakdown.extraGain).player;
-        player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
+        player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - (doubleBuild ? 2 : 1) } };
         structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: null };
-        turn = { ...turn!, builtHexes: [...turn!.builtHexes, hex] };
+        turn = { ...turn!, builtHexes: doubleBuild ? [...turn!.builtHexes, hex, hex] : [...turn!.builtHexes, hex] };
         events.push({ type: "built", seat, hex, structure: "workshop" });
+        if (doubleBuild) events.push({ type: "built", seat, hex, structure: "workshop" });
         if (paidShip !== null) {
             const paid = applyShipPayWorkshop(state, seat, hex, paidShip, player, turn, rest, events);
+            player = paid.player;
+            turn = paid.turn;
+            rest = paid.pending;
+        }
+        if (secondShip !== null) {
+            const paid = applyShipPayWorkshop(state, seat, hex, secondShip, player, turn, rest, events, "-2");
             player = paid.player;
             turn = paid.turn;
             rest = paid.pending;
@@ -549,7 +580,12 @@ export function applySpades(
     return {
         state: {
             ...state,
-            hexes: { ...state.hexes, [hex]: { ...h, terrain, structure } }, // 只改造不建时，自己的时间旅行板块还留着
+            hexes: {
+                ...state.hexes,
+                [hex]: doubleBuild
+                    ? { ...h, terrain, structure, second: { owner: seat, type: "workshop", neutral: false, annex: false, city: h.structure?.city ?? null } }
+                    : { ...h, terrain, structure },
+            }, // 只改造不建时，自己的时间旅行板块还留着
             players: state.players.map((q) => (q.seat === seat ? player : q)),
             turn,
             pending,

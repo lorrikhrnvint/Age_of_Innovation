@@ -362,16 +362,28 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     const distance = terrainDistance(h.terrain, p.homeTerrain);
     const move: Move = { t: "decide", id, choice: { kind: "spades", hex, build: false } };
     const free = d.freeWorkshop === true; // 蜥蜴组成城市以后的那一次：建工坊不花钱
+    // 双筑人：同一格可以一次放两座（第二座照付 1 工具 2 金币；旁边有船时第二座也能用船抵）
+    const stacked = factionModule(p.faction)?.stackedBuild === true && (p.buildingsLeft.workshop ?? 0) >= 2;
+    const shipsHere = stacked ? shipsNextTo(state, seat, hex).length : 0;
     const extra = d.firstHex !== undefined; // 第一格已经改成家园地形了：现在用的是多的铲子，或者只剩建不建
     if (extra && spades === 0) {
         // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）；旁边有自己的帆船时也可退船免掉工坊花费
         if (hex !== d.firstHex) return [];
         const hasShip = !free && shipNextTo(state, seat, hex) !== null;
+        const second = free ? BUILD_WORKSHOP_COST : BUILD_WORKSHOP_COST;
         return [
             choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST),
             ...(hasShip ? [choice(state, seat,
                 "建工坊：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）",
                 { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true } })] : []),
+            ...(stacked ? [
+                choice(state, seat, "建 2 座工坊（第二座付 1 工具 2 金币）",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true } },
+                    addBundles(free ? {} : BUILD_WORKSHOP_COST, second)),
+                ...(shipsHere >= 1 ? [choice(state, seat, "建 2 座工坊：第二座退 1 艘帆船抵费（第一座照付）",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true } },
+                    free ? {} : BUILD_WORKSHOP_COST)] : []),
+            ] : []),
         ];
     }
     if (distance === 0) {
@@ -380,7 +392,15 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，工坊放到任意一个空的家园地形格上，够不着的也行
         const label = d.anyHome === true ? (spades > 0 ? "不用免费铲子，把工坊放在这里（不花钱，不用在范围内）" : "把工坊放在这里（不花钱，不用在范围内）")
             : spades > 0 ? "放弃免费铲子，在这里建免费工坊（不花钱）" : "建免费工坊（不花钱）";
-        return [choice(state, seat, label, { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
+        return [
+            choice(state, seat, label, { t: "decide", id, choice: { kind: "spades", hex, build: true } }),
+            ...(stacked ? [
+                choice(state, seat, `${label}，同格再放 1 座（第二座付 1 工具 2 金币）`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true } }, BUILD_WORKSHOP_COST),
+                ...(shipsHere >= 1 ? [choice(state, seat, `${label}，同格再放 1 座：第二座退 1 艘帆船抵费`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true } })] : []),
+            ] : []),
+        ];
     }
     if (spades === 0) return []; // 蜥蜴的铲子已经用掉（或者放弃）了，免费工坊只能建在家园地形上
     const most = Math.min(spades, distance);
@@ -434,6 +454,16 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
                     `${baseLabel}：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）`,
                     { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
                     bd.cost));
+            }
+            if (!stacked) continue;
+            const two = addBundles(free ? {} : BUILD_WORKSHOP_COST, BUILD_WORKSHOP_COST);
+            result.push(choice(state, seat, `${baseLabel}，同格再放 1 座（第二座付 1 工具 2 金币）`,
+                { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                addBundles(bd.cost, two)));
+            if (shipsHere >= 1) {
+                result.push(choice(state, seat, `${baseLabel}，同格再放 1 座：第二座退 1 艘帆船抵费`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    addBundles(bd.cost, free ? {} : BUILD_WORKSHOP_COST)));
             }
         }
     }

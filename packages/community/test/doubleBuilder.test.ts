@@ -153,6 +153,36 @@ describe("双筑人", () => {
         expect(validateMove(state, seat, { t: "upgrade", hex, to: "guild", second: "guild" })).toBe("cannot-upgrade");
     });
 
+    it("免费工坊这条路上也能放两座：第一座免费，第二座付 1 工具 2 金币", () => {
+        const { state: base, seat } = start();
+        const { state: cleaned, row } = clean(base, seat);
+        const hex = row[0];
+        let state = { ...cleaned, hexes: { ...cleaned.hexes, [hex]: { ...cleaned.hexes[hex], terrain: cleaned.players[seat].homeTerrain } } };
+        state = turnOf(withPlayer(state, seat, { coins: 20, tools: 10 }), seat);
+        // 摆一个"免费工坊"的免费铲子决定（书本行动免费工坊、拆城扩 14 都是这一个）
+        state = { ...state, pending: [{ id: "free-ws", seat, kind: "spades", spades: 0, canBuild: true, freeWorkshop: true, anyHome: true }] };
+        const move = { t: "decide" as const, id: "free-ws", choice: { kind: "spades" as const, hex, build: true, double: true } };
+        const applied = applyMove(state, seat, move);
+        expect(applied.state.hexes[hex].structure?.type).toBe("workshop");
+        expect(applied.state.hexes[hex].second?.type).toBe("workshop");
+        // 第一座免费，第二座付 1 工具 2 金币
+        expect(applied.state.players[seat].tools).toBe(10 - 1);
+        expect(applied.state.players[seat].coins).toBe(20 - 2);
+        expect(applied.state.players[seat].buildingsLeft.workshop).toBe(state.players[seat].buildingsLeft.workshop - 2);
+    });
+
+    it("书本行动「免费工坊」在双筑人手里也走这条两座的路", () => {
+        const { state: base, seat } = start();
+        const { state: cleaned } = clean(base, seat);
+        let state = turnOf(withPlayer(cleaned, seat, { coins: 20, tools: 10, books: { banking: 0, law: 3, engineering: 0, medicine: 0 } }), seat);
+        state = { ...state, board: { ...state.board, bookActions: ["freeWorkshop" as const], bookActionsUsed: [] } };
+        const booked = applyMove(state, seat, { t: "bookAction", id: "freeWorkshop", books: { law: 1 } });
+        const d = booked.state.pending[0];
+        expect(d.kind).toBe("spades");
+        expect(d.kind === "spades" && d.freeWorkshop).toBe(true);
+        expect(d.kind === "spades" && d.anyHome).toBe(true);
+    });
+
     it("用 2 本书免费升行会：第一座免费，第二座照付（2 工具 6 金币）", () => {
         const { state: base, seat } = start();
         const hex = rowOf(base)[0];

@@ -118,15 +118,28 @@ function decisionMoves(state: GameState, d: Decision): Move[] {
                     const distance = terrainDistance(state.hexes[hex].terrain, p.homeTerrain);
                     const paidBuild = Math.max(0, distance - d.spades);
                     const hasShip = d.freeWorkshop !== true && shipNextTo(state, d.seat, hex) !== null;
-                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean }[] = [
+                    // 双筑人：同一格一次放两座工坊（第二座照付；免费工坊这条路上第一座免费，第二座可用另一艘船抵）
+                    const stacked = factionModule(p.faction)?.stackedBuild === true && p.buildingsLeft.workshop >= 2;
+                    const shipsHere = stacked ? shipsNextTo(state, d.seat, hex).length : 0;
+                    const hows: { build: boolean; use?: number; toHome?: boolean; coinSpades?: number; shipPay?: boolean; double?: boolean; shipPay2?: boolean }[] = [
                         { build: false }, { build: true }, { build: false, toHome: true },
                         ...(hasShip ? [{ build: true, shipPay: true }] : []),
                         ...Array.from({ length: Math.max(0, d.spades - 1) }, (_, i) => ({ build: false, use: i + 1 })),
                     ];
+                    if (stacked) {
+                        hows.push({ build: true, double: true });
+                        if (shipsHere >= 1) hows.push({ build: true, double: true, shipPay2: true });
+                        if (hasShip && shipsHere >= 2) hows.push({ build: true, double: true, shipPay: true, shipPay2: true });
+                    }
                     if (canCoinSpade && paidBuild > 0) {
                         for (let cs = 1; cs <= paidBuild; cs++) {
                             hows.push({ build: true, coinSpades: cs }, { build: false, toHome: true, coinSpades: cs });
                             if (hasShip) hows.push({ build: true, coinSpades: cs, shipPay: true });
+                            if (stacked) {
+                                hows.push({ build: true, double: true, coinSpades: cs });
+                                if (shipsHere >= 1) hows.push({ build: true, double: true, coinSpades: cs, shipPay2: true });
+                                if (hasShip && shipsHere >= 2) hows.push({ build: true, double: true, coinSpades: cs, shipPay: true, shipPay2: true });
+                            }
                         }
                     }
                     return hows.flatMap((how) => [
