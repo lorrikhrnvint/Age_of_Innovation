@@ -130,6 +130,8 @@ export function validatePlaceBuilding(state: GameState, seat: Seat, hex: HexId):
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块
     if (occupied !== null) return occupied;
     if (h.terrain !== p.homeTerrain) return "not-home-terrain"; // 不能改造
+    // 双筑人开局：一格放两座，规划板上要够两座（放的是同一种）
+    if (d.double === true && p.buildingsLeft[d.structure as BuildingType] < 2) return "limit-reached";
     return null; // 不用在可达范围内
 }
 
@@ -141,23 +143,46 @@ export function applyPlaceBuilding(state: GameState, seat: Seat, hex: HexId): Ap
     const d = state.pending[0];
     if (d.kind !== "placeBuilding") throw new Error("队列第一个不是放建筑");
     const neutral = d.neutral === true;
+    // 双筑人开局：一格两座（同一种建筑，按两座建造算，邻居可以吸两次能）
+    const double = d.double === true && !neutral;
+    const hexes = double
+        ? {
+            ...state.hexes,
+            [hex]: {
+                ...state.hexes[hex],
+                structure: { owner: seat, type: d.structure, neutral: false, annex: false, city: null },
+                second: { owner: seat, type: d.structure, neutral: false, annex: false, city: null },
+            },
+        }
+        : {
+            ...state.hexes,
+            [hex]: { ...state.hexes[hex], structure: { owner: seat, type: d.structure, neutral, annex: false, city: null } },
+        };
     const turn = state.turn !== null && state.turn.seat === seat
-        ? { ...state.turn, builtHexes: [...state.turn.builtHexes, hex] }
+        ? { ...state.turn, builtHexes: double ? [...state.turn.builtHexes, hex, hex] : [...state.turn.builtHexes, hex] }
         : state.turn;
     return {
         state: {
             ...state,
-            hexes: {
-                ...state.hexes,
-                [hex]: { ...state.hexes[hex], structure: { owner: seat, type: d.structure, neutral, annex: false, city: null } },
-            },
+            hexes,
             players: state.players.map((p) => (p.seat === seat && !neutral
-                ? { ...p, buildingsLeft: { ...p.buildingsLeft, [d.structure]: p.buildingsLeft[d.structure as BuildingType] - 1 } }
+                ? {
+                    ...p,
+                    buildingsLeft: {
+                        ...p.buildingsLeft,
+                        [d.structure]: p.buildingsLeft[d.structure as BuildingType] - (double ? 2 : 1),
+                    },
+                }
                 : p)),
             turn,
             pending: state.pending.slice(1),
         },
-        events: [{ type: "built", seat, hex, structure: d.structure }],
+        events: double
+            ? [
+                { type: "built", seat, hex, structure: d.structure },
+                { type: "built", seat, hex, structure: d.structure },
+            ]
+            : [{ type: "built", seat, hex, structure: d.structure }],
     };
 }
 

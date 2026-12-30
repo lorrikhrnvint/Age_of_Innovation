@@ -5,7 +5,7 @@ import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
     activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
-    terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
+    terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel, factionModule, isStacked, stackedUpgradeTargets, shipsNextTo, scaleBundle,
     rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
@@ -236,6 +236,10 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
         }
         const maxBuildCs = coinPrice !== null ? buildSpades : 0;
         const hasShip = shipNextTo(state, seat, hex) !== null;
+        // 双筑人：一格一次放两座工坊（付两份建造费用；飞工坊/船只这类减费只减第一座，第二座照付，
+        // 第二座付了钱还能再用另一艘相邻的船殖民）
+        const stacked = factionModule(p.faction)?.stackedBuild === true && (p.buildingsLeft.workshop ?? 0) >= 2;
+        const nearShips = stacked ? shipsNextTo(state, seat, hex).length : 0;
         for (let cs = 0; cs <= maxBuildCs; cs++) {
             const bd = paidSpadesBreakdown(state, p, buildSpades, cs)!;
             const discountTag = discount > 0 && distance > 0 ? `（边缘格减 ${Math.min(distance, discount)} 铲）` : "";
@@ -251,6 +255,20 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
                     { t: "terraformAndBuild", hex, spades: buildSpades, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
                     bd.cost));
             }
+            if (!stacked) continue;
+            const twice = addBundles(bd.cost, scaleBundle(BUILD_WORKSHOP_COST, 2));
+            const dense = buildSpades === 0 ? `建 2 座工坊${discountTag}` : `改造 ${buildSpades} 铲并建 2 座工坊${discountTag}${coinTag}`;
+            result.push(choice(state, seat, dense, { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, ...(cs > 0 ? { coinSpades: cs } : {}) }, twice));
+            if (nearShips >= 1) {
+                result.push(choice(state, seat, `${dense}：退 1 艘帆船，免掉第一座的 1 工具、2 金币（第二座照付）`,
+                    { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
+                    addBundles(bd.cost, BUILD_WORKSHOP_COST)));
+            }
+            if (nearShips >= 2) {
+                result.push(choice(state, seat, `${dense}：退 2 艘帆船，两座的 1 工具、2 金币都免掉`,
+                    { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, shipPay: true, shipPay2: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
+                    bd.cost));
+            }
         }
         return [...result, ...flightChoices(state, seat, hex, result), ...tunnelChoices(state, seat, hex, result), ...toolBridgeChoices(state, seat, hex, hexName)];
     }
@@ -258,9 +276,17 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const result: Choice[] = [];
     if (!h.structure.neutral) {
         const from = h.structure.type;
-        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
-        for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
-            result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
+        // 双筑人：一格两座同类建筑只能两座一起升（一次付两座的钱）
+        if (isStacked(h) && factionModule(p.faction)?.stackedUpgrade === true) {
+            for (const [to, second] of stackedUpgradeTargets(state, seat, hex)) {
+                const two = to === second ? `2 座${STRUCTURE_NAME[to]}` : `1 ${STRUCTURE_NAME[to]} + 1 ${STRUCTURE_NAME[second]}`;
+                result.push(choice(state, seat, `两座一起升级成 ${two}`, { t: "upgrade", hex, to, second }, upgradeCost(state, seat, hex, to, second)));
+            }
+        } else {
+            // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
+            for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
+                result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
+            }
         }
     }
     // 手上有附楼才给这个按钮，免得每座建筑都多一个灰按钮

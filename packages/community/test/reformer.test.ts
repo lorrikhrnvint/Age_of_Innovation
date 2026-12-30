@@ -276,15 +276,16 @@ describe("拆过的格子：按建筑数算的地方都算两座", () => {
         expect(countOf(two, sameSeat, "guild")).toBe(2);
     });
 
-    it("拆分只算 1 次建造：只有一条建成事件，动作分也只给一次", () => {
+    it("拆分算 2 次建造：两条建成事件、建造记录记两次（12-30 定的，邻居能吸 2 次能量）", () => {
         const base = board(start());
         const hex = base.row[0];
         const state = withStructure(base.state, hex, base.seat, "university");
         const applied = applyMove(state, base.seat, splitMove(hex));
-        expect(applied.events.filter((e) => e.type === "built")).toHaveLength(1);
-        // 动作分：大学拆成 学校 + 工坊，按表里前面的那座（学校）算一次
-        const built = applied.events.find((e) => e.type === "built");
-        expect(built && "structure" in built ? built.structure : null).toBe("school");
+        const built = applied.events.filter((e) => e.type === "built");
+        expect(built).toHaveLength(2);
+        // 两条事件各写一座：学校 + 工坊
+        expect(built.map((e) => (e.type === "built" ? e.structure : null))).toEqual(["school", "workshop"]);
+        expect(applied.state.turn?.builtHexes).toEqual([hex, hex]);
     });
 
     it("附楼 + 第二座：组城时一格按 3 座算（12-18 定的，不压到 2 座）", () => {

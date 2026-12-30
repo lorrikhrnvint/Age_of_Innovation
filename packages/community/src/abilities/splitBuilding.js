@@ -4,7 +4,7 @@
 //  - 宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊
 //  - 两座在同一格（HexState.second），这一格永久不能再拆分、升级、降级
 //  - 两座各算 1 座建筑（组城、按建筑数算分、终局连片都算两座）；吸能时这一格算一块地
-//  - 拆分算建造行动，但只算 1 次：发一条"建成"事件，动作分按两座里能量值高的那座（写在前面的那座）算
+//  - 拆分算 2 次建造行动（12-30 定的，和双筑人一样）：发两条"建成"事件，邻居可以吸 2 次能量
 //  - 大学拆出学校时排"选能力板块"（和升级成学校一样）
 //  - 规划板上没有要拆出来的建筑时不能拆；拆掉的建筑放回规划板
 
@@ -93,7 +93,7 @@ export default function ability(kit) {
                     "主行动：把你的一座宫殿/大学/学校/行会拆成两座，两座留在同一格",
                     "宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊",
                     "拆过的格子永久不能再拆分、升级、降级",
-                    "拆分算建造，但只算 1 次：动作分按两座里能量值高的那座给，大学拆成学校时拿一块能力板块",
+                    "拆分算 2 次建造行动：邻居可以吸 2 次能量；大学拆成学校时拿一块能力板块",
                     "两座各算 1 座建筑（组城、按建筑数算分、终局连片都算两座）；吸能时这一格算一块地",
                 ],
                 actions: {
@@ -125,7 +125,7 @@ export default function ability(kit) {
                             const first = { ...current, type: a, city: current.city };
                             /** @type {Structure} */
                             const second = { owner: seat, type: b, neutral: false, annex: false, city: current.city };
-                            const turn = state.turn === null ? null : { ...state.turn, builtHexes: [...state.turn.builtHexes, hex] };
+                            const turn = state.turn === null ? null : { ...state.turn, builtHexes: [...state.turn.builtHexes, hex, hex] };
                             /** @type {GameState} */
                             const next = {
                                 ...state,
@@ -133,11 +133,12 @@ export default function ability(kit) {
                                 players: state.players.map((q) => (q.seat === seat ? { ...q, buildingsLeft } : q)),
                                 turn,
                             };
-                            // 拆分只算一次建造（秋源 12-18 定的）：只发一条"建成"事件，动作分按两座里能量值高的那座给；
-                            // 组城靠这条事件重算这一格，两座都会一起归进城市；吸能只记这一格一次
+                            // 拆分算 2 次建造（12-30 定的）：发两条"建成"事件、建造记录也记两次，邻居可以吸 2 次能量；
+                            // 组城靠这些事件重算这一格，两座都会一起归进城市
                             /** @type {import("@aoi/engine/aoi").GameEvent[]} */
                             const events = [
                                 { type: "built", seat, hex, structure: a },
+                                { type: "built", seat, hex, structure: b },
                                 { type: "faction", seat, text: `在 ${hex} 拆开${NAME[from]} → ${NAME[a]} + ${NAME[b]}` },
                             ];
                             // 大学拆出学校：和升级成学校一样，选一张能力板块（插在队列最前面，马上选）

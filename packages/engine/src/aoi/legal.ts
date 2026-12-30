@@ -9,6 +9,7 @@ import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
 import { CONVERSIONS } from "./convert.js";
 import { buildSpadeDiscount } from "./build.js";
+import { stackedUpgradeTargets } from "./upgrade.js";
 import { bridgeOptions } from "./bridge.js";
 import { factionOf, swapTowerOptions, upgradeWorkshopOptions } from "./faction.js";
 import { futuristSetups } from "./futurist.js";
@@ -18,7 +19,7 @@ import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { travelMarkOptions } from "./rebuild.js";
 import { decisionGroup, focusDecision } from "./decide.js";
-import { factionActions, factionChoices } from "./extension.js";
+import { factionActions, factionChoices, factionModule } from "./extension.js";
 import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
 import { innovationCost, innovationCostVariants } from "./innovation.js";
@@ -26,7 +27,7 @@ import { innovationBookDiscountOf } from "./content/bonusTiles.js";
 import { validateMove } from "./move.js";
 import { SHIP_OPTION_IDS, clearXOnly, shipExchangePicks, shipMoveXSources } from "./shipyard.js";
 import { spendPower } from "./power.js";
-import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap, validateShipMoveStart } from "./ships.js";
+import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsNextTo, shipsOnMap, validateShipMoveStart } from "./ships.js";
 import { bookPayChoices, SHIP_SKILL_SOURCE, validateShipSkillAction } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
 import {
@@ -297,6 +298,8 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     // 改造并建造：每个空的陆地格，改 1 铲、2 铲……一直到改成家园地形；改好了可以顺带建工坊。
     // 每一种都再列一条飞过去的（宫殿板块 9）、一条挖隧道过去的（鼹鼠）
     const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
+    // 双筑人：一格两座建筑，建工坊时可以一次放两座
+    const stackedBuild = factionModule(state.players[seat].faction)?.stackedBuild === true;
     for (const hex of landHexes(state)) {
         const h = state.hexes[hex];
         if (occupiedError(state, seat, hex) !== null) continue;
@@ -317,15 +320,33 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
                     moves.push({ t: "terraformAndBuild", hex, spades, build: true, flight: true, shipPay: true, ...extra });
                     moves.push({ t: "terraformAndBuild", hex, spades, build: true, tunnel: true, shipPay: true, ...extra });
                 }
+                // 双筑人：一格一次建两座工坊（双份工坊的钱；退船抵费的话第二座要另付，旁边还有船才能也抵掉）
+                if (build && stackedBuild && p.buildingsLeft.workshop >= 2) {
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, ...extra });
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, flight: true, ...extra });
+                    moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, tunnel: true, ...extra });
+                    if (hasShip) {
+                        moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, shipPay: true, ...extra });
+                        moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, shipPay: true, flight: true, ...extra });
+                        moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, shipPay: true, tunnel: true, ...extra });
+                        if (shipsNextTo(state, seat, hex).length >= 2) {
+                            moves.push({ t: "terraformAndBuild", hex, spades, build: true, double: true, shipPay: true, shipPay2: true, ...extra });
+                        }
+                    }
+                }
             }
         };
         for (let spades = 1; spades <= distance; spades++) pushWays(spades, false);
         pushWays(buildSpades, true);
     }
-    // 升级：自己的每座建筑，升成每一种。拆过的格子（改造家）永久不能升级，不列
+    // 升级：自己的每座建筑，升成每一种。拆过的格子（改造家）永久不能升级，不列；
+    // 双筑人一格两座同类建筑的格子列"两座一起升"（工坊两座 → 两个行会、行会两座 → 两个学校 / 学校 + 宫殿）
     for (const hex of landHexes(state)) {
         if (state.hexes[hex].structure?.owner !== seat) continue;
-        if (isStacked(state.hexes[hex])) continue;
+        if (isStacked(state.hexes[hex])) {
+            for (const [to, second] of stackedUpgradeTargets(state, seat, hex)) moves.push({ t: "upgrade", hex, to, second });
+            continue;
+        }
         for (const to of UPGRADE_TO) moves.push({ t: "upgrade", hex, to });
     }
     moves.push({ t: "advanceTrack", track: "sailing" }, { t: "advanceTrack", track: "terraforming" });

@@ -13,6 +13,8 @@ import { addBundles, gainResources, negateBundle, payResources, scaleBundle } fr
 import { occupiedSpecialError } from "./powerActions.js";
 import { shipDecisions } from "./shipSkills.js";
 import { isStacked, structuresOn } from "./stack.js";
+import { factionModule } from "./extension.js";
+import { upgradeCost } from "./upgrade.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
     CONTRACT_VERSION,
@@ -37,7 +39,16 @@ function validateFreeGuild(state: GameState, seat: Seat, hex: HexId | undefined)
     const s = h?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
     if (s.neutral || s.type !== "workshop") return "cannot-upgrade";
-    if (isStacked(h)) return "cannot-upgrade"; // 拆过的格子（改造家）永久不能再升级
+    // 拆过的格子（改造家、小人族）永久不能再升级；双筑人一格两座工坊可以两座一起升，
+    // 但"免费"只免第一座，第二座照常付钱（卡面上的口径）
+    if (isStacked(h)) {
+        if (factionModule(state.players[seat].faction)?.stackedUpgrade !== true) return "cannot-upgrade";
+        if (h.second === undefined || h.second.owner !== seat || h.second.neutral || h.second.type !== "workshop") return "cannot-upgrade";
+        const p = state.players[seat];
+        if (p.buildingsLeft.guild < 2) return "limit-reached";
+        if (payResources(p, upgradeCost(state, seat, hex, "guild")) === null) return "insufficient-resources";
+        return null;
+    }
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
@@ -139,11 +150,24 @@ export function applyBookAction(
     if (id === "freeGuild" && hex !== undefined) {
         // 和升级一样：行会从规划板上拿走，工坊放回去；算作建造，回合结束时邻居可以吸能
         const h = state.hexes[hex];
-        hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" } } };
-        const left = player.buildingsLeft;
-        player = { ...player, buildingsLeft: { ...left, guild: left.guild - 1, workshop: left.workshop + 1 } };
-        builtHexes = [...builtHexes, hex];
-        events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+        if (isStacked(h) && factionModule(state.players[seat].faction)?.stackedUpgrade === true) {
+            // 双筑人：两座工坊一起变行会。第一座免费，第二座按单座的升级费用付
+            const second = upgradeCost(state, seat, hex, "guild");
+            player = payResources(player, second)!;
+            hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" }, second: { ...h.second!, type: "guild" } } };
+            const left = player.buildingsLeft;
+            player = { ...player, buildingsLeft: { ...left, guild: left.guild - 2, workshop: left.workshop + 2 } };
+            builtHexes = [...builtHexes, hex, hex];
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+            events.push({ type: "resources", seat, delta: negateBundle(second), reason: "upgrade" });
+        } else {
+            hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" } } };
+            const left = player.buildingsLeft;
+            player = { ...player, buildingsLeft: { ...left, guild: left.guild - 1, workshop: left.workshop + 1 } };
+            builtHexes = [...builtHexes, hex];
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+        }
     }
     events.push({ type: "resources", seat, delta: addBundles(negateBundle({ books }), gain), reason: "bookAction" });
     // 船扩能力板块「公共行动金币」：每做一次公共行动（书本行动）立刻得 2 金币

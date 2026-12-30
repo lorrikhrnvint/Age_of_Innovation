@@ -114,6 +114,16 @@ export interface FactionModule {
      */
     palaceDraftExtra?: boolean;
     /**
+     * 一格两座建筑（双筑人）：建工坊时可以一次在这一格建两座（terraformAndBuild 的 double），
+     * 两座都付工坊的钱；建完这一格就是 HexState.second 有两座的状态
+     */
+    stackedBuild?: boolean;
+    /**
+     * 一格两座建筑（双筑人）：自己一格上有两座同类建筑时可以对这两座同时升级（upgrade 的 second），
+     * 一次付两座的升级费用、算两次升级行动；别的派系一格两座的格子永久不能升级
+     */
+    stackedUpgrade?: boolean;
+    /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */

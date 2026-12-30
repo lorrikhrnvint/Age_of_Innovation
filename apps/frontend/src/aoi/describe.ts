@@ -301,11 +301,15 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "terraformAndBuild": {
             const fly = m.flight ? "飞过去，" : m.tunnel ? "挖隧道过去，" : "";
-            const pay = m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
-            if (m.spades === 0) return `${fly}在 ${n.hex(m.hex)} 建工坊${pay}`;
-            return `${fly}改造 ${n.hex(m.hex)}（${m.spades} 铲）${m.build ? `并建工坊${pay}` : ""}`;
+            const pay = (m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "") + (m.shipPay2 === true ? "，再退 1 艘帆船免掉第二座" : "");
+            const count = m.double === true ? " 2 座工坊" : "工坊";
+            if (m.spades === 0) return `${fly}在 ${n.hex(m.hex)} 建${count}${pay}`;
+            return `${fly}改造 ${n.hex(m.hex)}（${m.spades} 铲）${m.build ? `并建${count}${pay}` : ""}`;
         }
-        case "upgrade": return `把 ${n.hex(m.hex)} 升级成${STRUCTURE_NAME[m.to]}`;
+        case "upgrade":
+            return m.second === undefined
+                ? `把 ${n.hex(m.hex)} 升级成${STRUCTURE_NAME[m.to]}`
+                : `把 ${n.hex(m.hex)} 的两座一起升级成${STRUCTURE_NAME[m.to]} + ${STRUCTURE_NAME[m.second]}`;
         case "advanceTrack": return `推进${m.track === "sailing" ? "航行" : "改造"}轨`;
         case "sendScholar":
             return m.space === "return"

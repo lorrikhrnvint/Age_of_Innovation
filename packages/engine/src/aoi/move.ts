@@ -96,8 +96,8 @@ function validateMoveKind(state: GameState, seat: Seat, move: Move): RuleError |
         case "shipMoveEnd": return validateShipMoveEnd(state, seat);
         case "riverCity": return validateRiverCity(state, seat, move.river);
         case "unlock": return validateUnlock(state, seat, move.space);
-        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades);
-        case "upgrade": return validateUpgrade(state, seat, move.hex, move.to);
+        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2);
+        case "upgrade": return validateUpgrade(state, seat, move.hex, move.to, move.second);
         case "endTurn": return validateEndTurn(state, seat);
         case "decide": return validateDecide(state, seat, move.id, move.choice);
         case "sendScholar": return validateSendScholar(state, seat, move.discipline, move.space);
@@ -223,8 +223,8 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
         case "shipMoveEnd": return applyShipMoveEnd(state, seat);
         case "riverCity": return applyRiverCity(state, seat, move.river);
         case "unlock": return applyUnlock(state, seat, move.space);
-        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades);
-        case "upgrade": return applyUpgrade(state, seat, move.hex, move.to);
+        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2);
+        case "upgrade": return applyUpgrade(state, seat, move.hex, move.to, move.second);
         case "endTurn": return applyEndTurn(state, seat);
         case "decide": return applyDecide(state, seat, move.choice);
         case "sendScholar": return applySendScholar(state, seat, move.discipline, move.space);

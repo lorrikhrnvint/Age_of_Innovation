@@ -180,6 +180,22 @@ export function shipNextTo(state: GameState, seat: Seat, hex: HexId): number | n
 }
 
 /**
+ * 这一格旁边自己有哪几艘船（按编号排）。双筑人一次建两座工坊时，每座都能各退一艘抵费：
+ * 第一座用 shipPay 那艘、第二座用 shipPay2 那艘
+ */
+export function shipsNextTo(state: GameState, seat: Seat, hex: HexId): number[] {
+    const p = state.players[seat];
+    if (p === undefined) return [];
+    const geo = geometryOf(state);
+    const near = around(geo, hex);
+    const out: number[] = [];
+    for (const s of shipsOnMap(p)) {
+        if (geo.byId[s.hex]?.river === true && near.includes(s.hex)) out.push(s.ship);
+    }
+    return out.sort((a, b) => a - b);
+}
+
+/**
  * 这艘船这次最多能免费挪几格（84 版起）：航行轨等级 + 过去与未来扩展「航行 +1」能力板块 + 当轮持有的「河边工坊（航行 +1）」跳过奖励板
  * （即 reachRange(p)）；付 1 点能量再多 1 格。83 版及更早老存档仅按航行轨等级算
  */
