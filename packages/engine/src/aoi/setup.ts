@@ -695,7 +695,12 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
         onBoard = onBoard.slice(0, DRAFT_EXTRA.bonusTile);
     }
     const leftover: DraftPool = { ...pool, bonusTile: [] };
-    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })) };
+    // 轮抽里摆出来过的回合奖励板块（含没人拿走、收回盒子的）：记下来，"本局没出现的板块"要扣掉它们
+    const shown = [
+        ...pool.picks.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null),
+        ...pool.bonusTile,
+    ];
+    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })), bonusTilesShown: shown };
     const cv = state.contractVersion ?? CONTRACT_VERSION;
     if (state.options.customSetup === true && cv >= 89) {
         const picked = new Set(players.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null));

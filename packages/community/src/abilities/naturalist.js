@@ -44,16 +44,54 @@ export default function ability(kit) {
     const nameOf = (id) => (id === null ? "无" : (NAME[/** @type {keyof typeof NAME} */ (id)] ?? id));
 
     /**
+     * 玩家身上这块派系数据（没写过就是空对象）
+     * @param {PlayerState} player
+     * @returns {Record<string, unknown>}
+     */
+    const rawOf = (player) => {
+        const raw = kit.ext.get(player, KEY);
+        return typeof raw === "object" && raw !== null && !Array.isArray(raw) ? /** @type {Record<string, unknown>} */ (raw) : {};
+    };
+
+    /**
      * 角色板旁边那片板块是哪个（没有就是 null）
      * @param {PlayerState} player
      * @returns {BonusTileId | null}
      */
     const extraOf = (player) => {
-        const raw = kit.ext.get(player, KEY);
-        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-        const tile = /** @type {Record<string, unknown>} */ (raw).tile;
+        const tile = rawOf(player).tile;
         return typeof tile === "string" ? /** @type {BonusTileId} */ (tile) : null;
     };
+
+    /**
+     * 上一次 pass 之前手上拿的那片（引擎 pass 时已经把它放回场上，这次挑片不能再挑回来）
+     * @param {PlayerState} player
+     * @returns {BonusTileId | null}
+     */
+    const heldOf = (player) => {
+        const tile = rawOf(player).held;
+        return typeof tile === "string" ? /** @type {BonusTileId} */ (tile) : null;
+    };
+
+    /**
+     * 这一次挑第二片时不能选的那几片（就是刚放回场上的两块旧片）
+     * @param {PlayerState} player
+     * @returns {string[]}
+     */
+    const blockedOf = (player) => {
+        const raw = rawOf(player).blocked;
+        return Array.isArray(raw) ? raw.filter((x) => typeof x === "string") : [];
+    };
+
+    /**
+     * 写回这块派系数据（没写的字段保持原样）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {Record<string, unknown>} patch
+     * @returns {GameState}
+     */
+    const setRaw = (state, seat, patch) =>
+        kit.ext.set(state, seat, KEY, /** @type {import("@aoi/engine/aoi").Json} */ ({ ...rawOf(state.players[seat]), ...patch }));
 
     /**
      * 记下角色板旁边那片板块（null = 现在手上没有）
@@ -62,11 +100,11 @@ export default function ability(kit) {
      * @param {BonusTileId | null} tile
      * @returns {GameState}
      */
-    const setExtra = (state, seat, tile) => kit.ext.set(state, seat, KEY, { tile });
+    const setExtra = (state, seat, tile) => setRaw(state, seat, { tile });
 
     /**
-     * 这一局还没出现过的回合奖励板块：版图上摆着的、别人已经拿到手上的都不算。
-     * 没被选中的固定组合、轮抽里没人要的那些本来就不在本局里，可以拿来用。
+     * 这一局还没出现过的回合奖励板块：版图上摆着的、轮抽池里摆出来过的（哪怕没人拿走）、
+     * 别人已经拿到手上的都不算。固定组合里没被选上的那些本来就不在本局里，可以拿来用。
      * 开了哪个扩展就只从那几个扩展的池子里算
      * @param {GameState} state
      * @returns {BonusTileId[]}
@@ -80,8 +118,14 @@ export default function ability(kit) {
         /** @type {Set<string>} */
         const used = new Set();
         for (const t of state.board.bonusTiles) used.add(t.id);
+        // 轮抽开局：轮抽池里摆出来过的（没人拿走、收回盒子的）也算本局已经出现
+        for (const id of state.board.bonusTilesShown ?? []) used.add(id);
         const draft = state.board.draft;
-        if (draft !== null) for (const pick of draft.picks) if (pick.bonusTile !== null) used.add(pick.bonusTile);
+        if (draft !== null) {
+            for (const pick of draft.picks) if (pick.bonusTile !== null) used.add(pick.bonusTile);
+            // 轮抽池里摆出来过的也算本局已经出现（没人拿走也是出现过了）
+            for (const id of draft.bonusTile) used.add(id);
+        }
         for (const q of state.players) {
             if (q.bonusTile !== null) used.add(q.bonusTile);
             const extra = extraOf(q);
@@ -102,6 +146,7 @@ export default function ability(kit) {
                     "开局：1 门任意学科前进 1 级、另 1 门任意学科前进 1 级（在角色记录里把“开局学科选择”设成 2 次，开局资源不用填）。",
                     "开局设置时，从本局没出现的回合奖励板块里抽 1 块放在角色板旁边，和角色一起归你（玩家卡片上会看到是哪一块）。",
                     "每轮 pass 时：交换掉手上 2 块回合奖励板块，再拿 2 块新的（连同上面积攒的金币）。两块的 pass 奖励都结算。",
+                    "两块旧板是一起放回场上的：刚放回场上的那两块不会再出现在这次挑选里（对应你说的“先挑 2 片新的，再放回原来的 2 片”）。",
                     "第 1 轮 pass 也一样：开局那块 + 这一轮正常换来的那块，pass 以后手上就是 2 块。第 6 轮 pass 不换，只结算。",
                     "每轮结算科学奖励时，回合计分板块指定的那门学科视为少 2 级（等级不会算成负的）。",
                 ],
@@ -141,18 +186,29 @@ export default function ability(kit) {
                     events.push({ type: "faction", seat, text: `博物学家：「${nameOf(extra)}」的 pass 奖励一起结算` });
                     // 2. 第 6 轮不换板块：这片就留在角色板旁边，游戏结束
                     if (state.round >= kit.engine.LAST_ROUND) {
-                        return { state: next, events };
+                        return { state: setRaw(next, seat, { held: next.players[seat].bonusTile }), events };
                     }
-                    // 3. 把手上的旧片放回场上（金币已经拿走了），排一个"从场上挑 1 片"的决策
-                    next = {
-                        ...next,
-                        board: { ...next.board, bonusTiles: [...next.board.bonusTiles, { id: extra, coins: 0 }] },
-                    };
-                    next = setExtra(next, seat, null);
-                    if (next.board.bonusTiles.length > 0) {
-                        pending.push({ id: `brick-${state.version}-naturalist-take`, seat, kind: "faction", key: "naturalistTake" });
-                        events.push({ type: "faction", seat, text: `博物学家：第二片板块放回场上，还要从场上再换 1 片` });
+                    // 3. 两块旧片都放回场上（引擎已经放回了手上那片，这里放回角色板旁边这片），
+                    //    然后从场上挑 1 片新的；刚放回场上的两块不在可选项里
+                    const held = heldOf(state.players[seat]);
+                    /** @type {string[]} */
+                    const blocked = [];
+                    if (held !== null) blocked.push(held);
+                    blocked.push(extra);
+                    const board = [...next.board.bonusTiles, { id: extra, coins: 0 }];
+                    const selectable = board.filter((t) => !blocked.some((id) => id === t.id));
+                    if (selectable.length === 0) {
+                        // 场上没有第二片可换：这次就不换了，角色板旁边那片留在手上
+                        events.push({ type: "faction", seat, text: "博物学家：场上没有别的板块可换，角色板旁边那块留在手上" });
+                        return {
+                            state: setRaw({ ...next, board: { ...next.board, bonusTiles: board } }, seat, { held: next.players[seat].bonusTile }),
+                            events,
+                        };
                     }
+                    next = { ...next, board: { ...next.board, bonusTiles: board } };
+                    next = setRaw(next, seat, { tile: null, held: next.players[seat].bonusTile, blocked });
+                    pending.push({ id: `brick-${state.version}-naturalist-take`, seat, kind: "faction", key: "naturalistTake" });
+                    events.push({ type: "faction", seat, text: "博物学家：两块旧板放回场上，再从场上换 1 块" });
                     return { state: { ...next, pending: [...next.pending, ...pending] }, events };
                 },
                 // 轮末科学奖励：这门学科少 2 级算
@@ -171,12 +227,15 @@ export default function ability(kit) {
                 },
                 decisions: {
                     naturalistTake: {
-                        title: "博物学家：从场上挑 1 块回合奖励板块（上面积攒的金币一起拿走）",
+                        title: "博物学家：从场上挑 1 块回合奖励板块（刚放回场上的两块不在里面；板上金币一起拿走）",
                         choices(state, seat) {
-                            return state.board.bonusTiles.map((t) => ({
-                                value: { tile: t.id },
-                                label: `「${nameOf(t.id)}」${t.coins > 0 ? `（+${t.coins} 金币）` : ""}`,
-                            }));
+                            const blocked = blockedOf(state.players[seat]);
+                            return state.board.bonusTiles
+                                .filter((t) => !blocked.some((id) => id === t.id))
+                                .map((t) => ({
+                                    value: { tile: t.id },
+                                    label: `「${nameOf(t.id)}」${t.coins > 0 ? `（+${t.coins} 金币）` : ""}`,
+                                }));
                         },
                         apply(state, seat, decision, value) {
                             const pick = value !== null && typeof value === "object" ? /** @type {Record<string, unknown>} */ (value) : {};
@@ -197,7 +256,7 @@ export default function ability(kit) {
                                 };
                                 events.push({ type: "resources", seat, delta: { coins: found.coins }, reason: "bonusTile" });
                             }
-                            next = setExtra(next, seat, found.id);
+                            next = setRaw(next, seat, { tile: found.id, held: next.players[seat].bonusTile, blocked: [] });
                             events.push({ type: "faction", seat, text: `博物学家：拿到「${nameOf(found.id)}」放在角色板旁边` });
                             return { state: next, events };
                         },

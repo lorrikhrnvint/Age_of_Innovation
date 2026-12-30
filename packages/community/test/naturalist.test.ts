@@ -2,11 +2,11 @@
 // 每轮 pass 时手上 2 块板块 2 换 2，两块的 pass 奖励都结算；结算科学奖励时对应学科少 2 级。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionModule, invariantErrors, ROUND_SCORE_TILES, scienceBonusOf,
+    applyMove, BONUS_TILE_IDS, clearFactions, createGame, factionModule, invariantErrors, ROUND_SCORE_TILES, scienceBonusOf,
     type Decision, type FactionId, type GameState, type Seat,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
-import { answerAll, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
+import { answerAll, draftGame, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
 
@@ -55,6 +55,43 @@ describe("博物学家：开局", () => {
         expect(invariantErrors(state)).toEqual([]);
     });
 
+    it("全摆轮抽：整副板块都摆出来过，没有“本局未出现”的可抽，就不发那片额外的", () => {
+        const id = register();
+        const made = draftGame([{ faction: id }, { faction: "goblins" }]);
+        const seat = seatOf(made, id);
+        const state = answerAll(placeAll(made).state).state;
+        // 摆出来过的就是整副
+        expect((state.board.bonusTilesShown ?? []).length).toBe(BONUS_TILE_IDS.length);
+        expect(extraOf(state, seat)).toBeNull();
+        expect(invariantErrors(state)).toEqual([]);
+    });
+
+    it("普通轮抽：摆出来过又收回盒子的那几块不能当那片额外的", () => {
+        const id = register();
+        // 普通轮抽只摆「人数 + 几」个派系，未必抽到登记的这一个：换个种子直到它被摆出来
+        let state: GameState | null = null;
+        for (let s = 0; s < 60 && state === null; s += 1) {
+            const made = createGame({
+                playerCount: 2, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: false }, communityFactions: [id], ships: false,
+            }, `community-${s}`);
+            if (made.pending[0]?.kind === "draftPick" && made.pending[0].options.some((o) => o.category === "faction" && o.id === id)) state = made;
+        }
+        expect(state).not.toBeNull();
+        let draft = state!;
+        while (draft.pending[0]?.kind === "draftPick") {
+            const d = draft.pending[0];
+            const item = d.options.find((o) => o.category === "faction" && o.id === id) ?? d.options[0];
+            draft = applyMove(draft, d.seat, { t: "decide", id: d.id, choice: { kind: "draftPick", item } }).state;
+        }
+        const done = answerAll(placeAll(draft).state).state;
+        const seat = seatOf(done, id);
+        const extra = extraOf(done, seat);
+        expect(extra).not.toBeNull();
+        const shown = done.board.bonusTilesShown ?? [];
+        expect(shown.length).toBeGreaterThan(0);
+        expect(shown).not.toContain(extra);
+    });
+
     it("记录里开局学科选择 2 次，开局两门任意学科各 +1 级", () => {
         const { state, seat } = game();
         const total = Object.values(state.players[seat].science).reduce((a, b) => a + b, 0);
@@ -95,6 +132,37 @@ describe("博物学家：pass 时 2 换 2", () => {
         expect(done.board.bonusTiles.some((t) => t.id === pick)).toBe(false);
         expect(done.players[seat].coins).toBeGreaterThanOrEqual(before.coins);
         expect(invariantErrors(done)).toEqual([]);
+    });
+
+    it("刚放回场上的那片不再出现在这次挑选里（第 1 轮：角色板旁边那片）", () => {
+        const { state, seat, id } = game();
+        const extra = extraOf(state, seat)!;
+        const passed = applyMove(turnOf(state, seat), seat, { t: "pass", bonusTile: state.board.bonusTiles[0].id }).state;
+        const d = takeDecision(passed, seat)!;
+        const choices = factionModule(id)!.choices!(passed, seat, d).map((c) => (c.value as { tile: string }).tile);
+        expect(choices.length).toBeGreaterThan(0);
+        expect(choices).not.toContain(extra);
+    });
+
+    it("第 2 轮挑片：引擎放回场上的那片和角色板旁边那片，两块旧片都不能挑回来", () => {
+        const { state, seat, id } = game();
+        const taken1 = state.board.bonusTiles[0].id;
+        const passed = applyMove(turnOf(state, seat), seat, { t: "pass", bonusTile: taken1 }).state;
+        const d1 = takeDecision(passed, seat)!;
+        const pick1 = passed.board.bonusTiles.find((t) => t.id !== extraOf(passed, seat))!.id;
+        const done = applyMove(passed, seat, { t: "decide", id: d1.id, choice: { kind: "faction", value: { tile: pick1 } } }).state;
+        // 第 2 轮：手上是 taken1，角色板旁边是 pick1
+        expect(done.players[seat].bonusTile).toBe(taken1);
+        expect(extraOf(done, seat)).toBe(pick1);
+        const taken2 = done.board.bonusTiles[0].id;
+        const passed2 = applyMove(turnOf({ ...done, round: 2 }, seat), seat, { t: "pass", bonusTile: taken2 }).state;
+        const d2 = takeDecision(passed2, seat)!;
+        const choices = factionModule(id)!.choices!(passed2, seat, d2).map((c) => (c.value as { tile: string }).tile);
+        expect(choices).not.toContain(taken1);
+        expect(choices).not.toContain(pick1);
+        // 两块旧片都回到了场上
+        expect(passed2.board.bonusTiles.some((t) => t.id === taken1)).toBe(true);
+        expect(passed2.board.bonusTiles.some((t) => t.id === pick1)).toBe(true);
     });
 
     it("挑的那片板块上有金币，挑的时候一起拿走", () => {
