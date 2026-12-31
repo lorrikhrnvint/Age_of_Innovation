@@ -194,6 +194,16 @@ describe("魔术师：法律学——建临河工坊得 2 分 1 金币", () => {
         expect(picked.players[seat].vp).toBe(plain.players[seat].vp);
         expect(picked.players[seat].coins).toBe(plain.players[seat].coins);
     });
+
+    it("挑的是别的学科时，临河工坊不给这些（生效的只有挑的那一项）", () => {
+        const { state, seat } = board();
+        const geo = geometryOf(state);
+        const made = ground(state, seat, (hex) => reachable(state, seat)(hex) && isRiverside(geo, hex));
+        const plain = applyMove(made.state, seat, { t: "terraformAndBuild", hex: made.hex, spades: 0, build: true }).state;
+        const picked = applyMove(withPick(made.state, seat, "medicine"), seat, { t: "terraformAndBuild", hex: made.hex, spades: 0, build: true }).state;
+        expect(picked.players[seat].vp).toBe(plain.players[seat].vp);
+        expect(picked.players[seat].coins).toBe(plain.players[seat].coins);
+    });
 });
 
 describe("魔术师：工程学——每用 1 把铲子得 1 能量 2 金币", () => {
@@ -225,6 +235,19 @@ describe("魔术师：医学——公共能量行动少花 1 能量、得 2 分"
         expect(after.players[seat].power[2]).toBe(before.power[2] - 3);
         expect(after.players[seat].coins).toBe(before.coins + 7);
         expect(after.players[seat].vp).toBe(before.vp + 2);
+    });
+
+    it("同一大轮里做两次都少花 1 能量、都给 2 分（效果一直在）", () => {
+        const { state, seat } = board();
+        const rich = withPick(withPlayer(turnOf(state, seat), seat, { power: [8, 3, 8] }), seat, "medicine");
+        let now = rich;
+        for (let i = 0; i < 2; i++) {
+            const before = now.players[seat];
+            now = applyMove(now, seat, { t: "powerAction", id: "coins7" }).state;
+            now = { ...now, turn: { seat, mainActionDone: false, builtHexes: [] } };
+            expect(now.players[seat].power[2]).toBe(before.power[2] - 3); // 每次都是 3，不是 4
+            expect(now.players[seat].vp).toBe(before.vp + 2); // 每次都是 +2
+        }
     });
 
     it("没选医学时照常花 4 能量、不给分", () => {
