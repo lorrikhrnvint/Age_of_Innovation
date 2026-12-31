@@ -120,3 +120,26 @@ export function predictAoiValue(
     const r1 = 20 * forward(models[1], features) + models[1].offset[round - 1];
     return vp + (r0 + r1) / 2;
 }
+
+/**
+ * 与 predictAoiValue 完全一致，但同时返回 td50 / td52 倒数第二层 112 维 ReLU 激活（复用内部缓冲，零堆分配），
+ * 供 NN-Exp 的 ResTower 残差塔拼接 [x512, h50, h52] 使用。调用方需在下一次推理前读取 h50 / h52。
+ */
+export function predictAoiValueWithHidden(
+    { round, vp, features }: AoiValueInput,
+    models: readonly [CompiledAoiValueModel, CompiledAoiValueModel] = getDefaultAoiValueModels(),
+): { value: number; h50: Float32Array; h52: Float32Array } {
+    if (!Number.isInteger(round) || round < 1 || round > 6 || !Number.isFinite(vp)) {
+        throw new Error("Expected a round from 1 to 6 and a numeric vp");
+    }
+    if (features.length < 392) {
+        throw new Error(`Expected at least 392 numeric features, got ${features.length}`);
+    }
+    const r0 = 20 * forward(models[0], features) + models[0].offset[round - 1];
+    const r1 = 20 * forward(models[1], features) + models[1].offset[round - 1];
+    return {
+        value: vp + (r0 + r1) / 2,
+        h50: models[0].layers[1].outBuf,
+        h52: models[1].layers[1].outBuf,
+    };
+}

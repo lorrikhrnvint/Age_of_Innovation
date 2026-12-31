@@ -27,3 +27,4 @@ export * from "./setup/bpPick.js";
 export * from "./features/index.js";
 export * from "./model/index.js";
 export * from "./aoiValue/index.js";
+export * from "./externalAoiAi/index.js";

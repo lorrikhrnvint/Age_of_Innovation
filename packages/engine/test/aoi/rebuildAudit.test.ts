@@ -279,7 +279,7 @@ describe("5. 创新板块（第一批 9 块）", () => {
     function displayWith(tile: string): GameState["board"]["innovationDisplay"] {
         return [{ tile: nb(tile), books: {}, takenBy: null }, { tile: nb("census"), books: {}, takenBy: null }, { tile: nb("sewerage"), books: {}, takenBy: null }];
     }
-    it("34 城市建设：1 侧楼 + 2 座白桥 + 领一张城市板块；领的时候不给钥匙、不算建城", () => {
+    it("34 城市建设：1 侧楼 + 免费建 2 座自己的桥 + 领一张城市板块；领的时候不给钥匙、不算建城", () => {
         const s0 = blank();
         const s: GameState = {
             ...withPlayer(s0, plains, { books: booksOf(9), coins: 20, cityTiles: ["coins"], annexes: 0, keys: 0 }),
@@ -288,8 +288,8 @@ describe("5. 创新板块（第一批 9 块）", () => {
         const developed = applyDevelopInnovation(s, plains, nb("cityBuild"), booksOf(4));
         expect(developed.state.players[plains].innovations).toContain(nb("cityBuild"));
         expect(developed.state.players[plains].annexes).toBe(1);
-        // 2 座白桥（中立，不占自己那 3 座桥的名额）
-        expect(developed.state.pending.filter((x) => x.kind === "bridge" && x.neutral === true)).toHaveLength(2);
+        // 免费建 2 座自己的桥（非白桥，占自己 3 座桥的名额）
+        expect(developed.state.pending.filter((x) => x.kind === "bridge" && x.neutral !== true)).toHaveLength(2);
         const d = developed.state.pending.find((x) => x.kind === "cityTileCopy");
         expect(d).toBeTruthy();
         if (d?.kind !== "cityTileCopy") return;

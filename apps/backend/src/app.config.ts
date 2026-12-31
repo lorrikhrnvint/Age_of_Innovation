@@ -18,6 +18,7 @@ import { factionRoutes } from "./factionApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
 import { catalogItem } from "@aoi/community";
+import { warmupExternalAoiAi } from "@aoi/bot";
 import { proposalRoutes } from "./proposalApi.js";
 import { proposalHookRoutes } from "./proposalHookApi.js";
 import { feedbackRoutes } from "./feedbackApi.js";
@@ -112,9 +113,14 @@ const server = defineServer({
     statsRoutes(app);
 
     /**
-     * 本地试玩「自动替我走」AI 算步接口：复用服务端已加载的 AI+ / NN-Base 权重为本地对局计算一步，见 localAiApi.ts
+     * 本地试玩「自动替我走」AI 算步接口：复用服务端已加载的 AI+ / NN-Base / fast-v14 / vnext-v3 权重为本地对局计算一步，见 localAiApi.ts
      */
     localAiRoutes(app);
+
+    /**
+     * 后台预热已启用的外置权重（fast-v14）与零导入 WASM 内核磁盘缓存（不预挂载内存，测试环境默认跳过下载）
+     */
+    void warmupExternalAoiAi(["fastV14"]);
 
     /**
      * 投稿和 GitHub 上的 PR 同步（M7-6）：GitHub Actions 每周来取一趟投稿、开成 PR，见 proposalHookApi.ts 开头。

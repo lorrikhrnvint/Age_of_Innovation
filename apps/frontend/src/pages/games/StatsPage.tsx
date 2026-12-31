@@ -28,7 +28,7 @@ type SortDir = "desc" | "asc";
 const SCOPE_OPTIONS: [SeatScope, string, string][] = [
     ["human", "仅真人", "统计全部完结局里的真人玩家座位（排除电脑低分干扰，同时保留单人打 AI 的测试样本）"],
     ["pvp", "仅多人局", "仅统计至少有 2 名真人的联机对抗局中的真人座位"],
-    ["humanAi", "真人+AI", "统计真人与正规 AI（AI / AI+ / NN-Base）座位，排除早期随机电脑及无视资源/轨道电脑"],
+    ["humanAi", "真人+AI", "统计真人与正规 AI（AI / AI+ / fast-v14 / NN-Base / NN-Exp）座位，排除早期随机电脑及无视资源/轨道电脑"],
     ["all", "全部座位", "包含所有真人与全部电脑座位"],
 ];
 

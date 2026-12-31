@@ -94,16 +94,25 @@ describe("33 三线建设：内陆（不沿海）建筑 4 个 12 分、5 个 18 
     });
 });
 
-describe("34 城市建设：1 个侧楼 + 2 座桥 + 领一张自己城市板块的分数和资源", () => {
-    it("拿到时侧楼 +1，排 2 座白桥和一个挑城市板块的决策", () => {
+describe("34 城市建设：1 个侧楼 + 免费建 2 座桥（用自己的桥）+ 领一张自己城市板块的分数和资源", () => {
+    it("拿到时侧楼 +1，排 2 座自己的桥（非白桥）和一个挑城市板块的决策；v90 老存档仍兼容白桥", () => {
         const s = withPlayer(blank(), plains, { cityTiles: ["tools"] });
         const bonus = innovationBonus(s, plains, "cityBuild");
         expect(bonus.state.players[plains].annexes - s.players[plains].annexes).toBe(1);
         const bridges = bonus.state.pending.filter((d) => d.kind === "bridge");
         expect(bridges).toHaveLength(2);
-        for (const b of bridges) expect(b).toMatchObject({ seat: plains, neutral: true });
+        for (const b of bridges) {
+            expect(b.seat).toBe(plains);
+            expect(b.neutral).toBeUndefined();
+        }
         const copy = bonus.state.pending.find((d) => d.kind === "cityTileCopy");
         expect(copy).toMatchObject({ seat: plains, kind: "cityTileCopy", options: ["tools"] });
+
+        // 90 版及更早老存档回放仍保持白桥
+        const legacy = innovationBonus({ ...s, contractVersion: 90 }, plains, "cityBuild");
+        const legacyBridges = legacy.state.pending.filter((d) => d.kind === "bridge");
+        expect(legacyBridges).toHaveLength(2);
+        for (const b of legacyBridges) expect(b).toMatchObject({ seat: plains, neutral: true });
     });
 
     it("一张城市板块都没有时不排这个决策（免得卡住）", () => {

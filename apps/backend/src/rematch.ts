@@ -14,7 +14,7 @@ import { makeRoomCode } from "./rooms/GameRoom.js";
 import { store, type SavedGame, type SavedSeat } from "./rooms/store.js";
 
 export type RematchMode = "samePool" | "sameBp";
-export type RematchBotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+export type RematchBotKind = "random" | "ai" | "plus" | "nn" | "nnBase" | "nnExp" | "fastV14";
 
 const BP_DECISION_KINDS = new Set(["customSetup", "draftPick", "pickSet", "shipSkill", "customBonusTiles"]);
 
@@ -170,18 +170,22 @@ export function listMatchingHotCodes(saved: SavedGame): string[] {
     return matched;
 }
 
-function botFlagsOf(kind: RematchBotKind): Pick<SavedSeat, "bot" | "ai" | "plus" | "nn" | "nnBase"> {
+function botFlagsOf(kind: RematchBotKind): Pick<SavedSeat, "bot" | "ai" | "plus" | "nn" | "nnBase" | "nnExp" | "fastV14"> {
     return {
         bot: true,
         ...(kind !== "random" ? { ai: true } : {}),
         ...(kind === "plus" ? { plus: true } : {}),
         ...(kind === "nn" ? { nn: true } : {}),
         ...(kind === "nnBase" ? { nnBase: true } : {}),
+        ...(kind === "nnExp" ? { nnExp: true } : {}),
+        ...(kind === "fastV14" ? { fastV14: true } : {}),
     };
 }
 
 function botPrefixOf(kind: RematchBotKind): string {
     switch (kind) {
+        case "fastV14": return "fast-v14";
+        case "nnExp": return "NN-Exp";
         case "nnBase": return "NN-Base";
         case "nn": return "NN";
         case "plus": return "AI+";
@@ -226,6 +230,9 @@ export function createRematchGame(
                     ...(s.plus ? { plus: true } : {}),
                     ...(s.nn ? { nn: true } : {}),
                     ...(s.nnBase ? { nnBase: true } : {}),
+                    ...(s.nnExp ? { nnExp: true } : {}),
+                    ...(s.fastV14 ? { fastV14: true } : {}),
+                    ...(s.vnextV3 ? { vnextV3: true } : {}),
                 };
             }
             const accountId = owners.get(s.seat) ?? s.accountId ?? null;

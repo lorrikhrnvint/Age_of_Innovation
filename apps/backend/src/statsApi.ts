@@ -20,7 +20,7 @@ import { store as defaultStore, type GameStore } from "./rooms/store.js";
 const STATS_SCHEMA_VERSION = 1;
 
 export type SeatActorKind = "human" | "ai" | "random";
-export type AiTier = "nnBase" | "nn" | "plus" | "ai";
+export type AiTier = "vnextV3" | "fastV14" | "nnExp" | "nnBase" | "nn" | "plus" | "ai";
 export type SetupModeKind = "sets" | "draft" | "draftAll";
 
 export interface PublicGameSwitches {
@@ -356,11 +356,14 @@ function computeForGame(
             const isFormalAi = Boolean(
                 isBot &&
                 !hasFreeSwitch &&
-                (savedSeat?.nnBase || savedSeat?.nn || savedSeat?.plus || savedSeat?.ai),
+                (savedSeat?.vnextV3 || savedSeat?.fastV14 || savedSeat?.nnExp || savedSeat?.nnBase || savedSeat?.nn || savedSeat?.plus || savedSeat?.ai),
             );
             const kind: SeatActorKind = !isBot ? "human" : isFormalAi ? "ai" : "random";
             const aiTier: AiTier | undefined = !isFormalAi
                 ? undefined
+                : savedSeat?.vnextV3 ? "vnextV3"
+                : savedSeat?.fastV14 ? "fastV14"
+                : savedSeat?.nnExp ? "nnExp"
                 : savedSeat?.nnBase ? "nnBase"
                 : savedSeat?.nn ? "nn"
                 : savedSeat?.plus ? "plus"

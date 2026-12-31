@@ -142,4 +142,48 @@ describe("localAiApi (/api/local/auto-move)", () => {
         });
         expect(ended.status).toBe(400);
     });
+
+    it("支持外置双权重插槽 fastV14 与 vnextV3 算步", async () => {
+        const calls: string[] = [];
+        const { server, url } = await startTestApp({
+            agents: {
+                fastV14: {
+                    name: "stubFastV14",
+                    description: "test",
+                    pick: (_state, _seat, moves) => { calls.push("fastV14"); return moves[0]; },
+                },
+                vnextV3: {
+                    name: "stubVnextV3",
+                    description: "test",
+                    pick: (_state, _seat, moves) => { calls.push("vnextV3"); return moves[moves.length - 1]; },
+                },
+            },
+        });
+        servers.push(server);
+
+        const state = createGame({ playerCount: 4, mapId: "aoi-base", setupMode: { kind: "draft", order: "reverseSnake" }, expansion: true, ships: false }, "local-ai-ext-4p");
+        const seat = actingSeatOf(state);
+
+        const resFast = await fetch(`${url}/api/local/auto-move`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ state: toPublicState(state), seat, kind: "fastV14" }),
+        });
+        expect(resFast.status).toBe(200);
+        const bodyFast = await resFast.json() as { move: Move };
+        expect(validateMove(state, seat, bodyFast.move)).toBeNull();
+
+        const next = applyMove(state, seat, bodyFast.move).state;
+        const nextSeat = actingSeatOf(next);
+
+        const resVnext = await fetch(`${url}/api/local/auto-move`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ state: toPublicState(next), seat: nextSeat, kind: "vnextV3" }),
+        });
+        expect(resVnext.status).toBe(200);
+        const bodyVnext = await resVnext.json() as { move: Move };
+        expect(validateMove(next, nextSeat, bodyVnext.move)).toBeNull();
+        expect(calls).toEqual(["fastV14", "vnextV3"]);
+    });
 });

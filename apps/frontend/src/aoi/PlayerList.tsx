@@ -14,9 +14,12 @@ import { BookIcon, CoinIcon, KeyIcon, PowerIcon, ToolIcon, UnlockIcon } from "./
 import { BOOK_NAME, DISCIPLINE_NAME, FUTURIST_PROFIT_LABEL, TERRAIN_NAME, factionName } from "./labels.ts";
 import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./pieces.tsx";
 
-const TAKEOVER_AI_OPTIONS: { id: BotKind; name: string }[] = [
+const TAKEOVER_AI_OPTIONS: { id: BotKind; name: string; disabled?: boolean; title?: string }[] = [
     { id: "plus", name: "AI+" },
     { id: "nnBase", name: "NN-Base" },
+    { id: "nnExp", name: "NN-Exp" },
+    { id: "fastV14", name: "fast-v14" },
+    { id: "vnextV3", name: "vnext-v3（正在优化中）", disabled: true, title: "vnext-v3 实验性架构正在优化中，暂未开放选择" },
 ];
 
 const TAKEOVER_AI_NAME: Record<BotKind, string> = {
@@ -25,6 +28,9 @@ const TAKEOVER_AI_NAME: Record<BotKind, string> = {
     plus: "AI+",
     nn: "NN",
     nnBase: "NN-Base",
+    nnExp: "NN-Exp",
+    fastV14: "fast-v14",
+    vnextV3: "vnext-v3",
 };
 
 export interface PlayerCardTimeout {
@@ -306,9 +312,11 @@ export function PlayerList({ state, name, me, meLabel, offline = [], viewed, onV
                                                         key={opt.id}
                                                         type="button"
                                                         role="radio"
+                                                        disabled={opt.disabled}
+                                                        title={opt.title}
                                                         aria-checked={aiKind === opt.id}
                                                         className={aiKind === opt.id ? "on" : undefined}
-                                                        onClick={() => setAiKind(opt.id)}
+                                                        onClick={() => { if (!opt.disabled) setAiKind(opt.id); }}
                                                     >
                                                         {opt.name}
                                                     </button>

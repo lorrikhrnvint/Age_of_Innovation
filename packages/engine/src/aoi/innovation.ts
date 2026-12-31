@@ -260,9 +260,11 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
     if (def.buildSpades !== undefined && def.buildSpades > 0) {
         next.push({ id: `${id}-build`, seat, kind: "spades", spades: def.buildSpades, canBuild: true });
     }
-    // 拆城扩 34 城市建设：2 座白桥（不占自己 3 座桥的名额，和"老桥"那座一样）
+    // 拆城扩 34 城市建设：免费建 2 座桥（91 版起用自己的桥，占自己 3 座桥的名额；90 版及更早存档保留白桥以兼容回放）
     for (let i = 0; i < (def.bridges ?? 0); i++) {
-        next.push({ id: `${id}-bridge-${i}`, seat, kind: "bridge", neutral: true });
+        next.push(cv <= 90
+            ? { id: `${id}-bridge-${i}`, seat, kind: "bridge", neutral: true }
+            : { id: `${id}-bridge-${i}`, seat, kind: "bridge" });
     }
     // 拆城扩 34 城市建设：再挑一张自己已经拿到的城市板块，领它的分数和资源（不拿钥匙、不触发建城计分）
     if (def.chooseCityTile === true) {

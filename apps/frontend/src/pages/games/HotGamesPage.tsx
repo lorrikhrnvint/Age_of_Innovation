@@ -15,7 +15,9 @@ import { activeRuleSwitches, modeName, ruleSwitchSummary, shortTime } from "./da
 
 const BOT_CHOICES: { id: RematchBotKind; label: string; note: string }[] = [
     { id: "plus", label: "AI+", note: "均衡强度，支持任意人数与规则" },
-    { id: "nnBase", label: "NN-Base", note: "神经网络评估，适合 2~4 人局" },
+    { id: "nnBase", label: "NN-Base", note: "神经网络评估，适合 2~5 人局" },
+    { id: "nnExp", label: "NN-Exp", note: "全图 Hex-GNN + Gumbel-64，4 人标准基础/扩展最强" },
+    { id: "fastV14", label: "fast-v14", note: "外置策略+价值网络与 MaxN-PUCT 搜索" },
     { id: "random", label: "随机电脑", note: "随机走棋，适合轻松测试思路" },
 ];
 

@@ -40,7 +40,7 @@ fi
 step "装基础工具"
 apt-get update -y
 apt-get install -y curl ca-certificates gnupg debian-keyring debian-archive-keyring \
-    apt-transport-https sqlite3 unzip iptables-persistent netfilter-persistent
+    apt-transport-https sqlite3 unzip iptables-persistent netfilter-persistent g++
 
 step "装 Node.js $NODE_MAJOR"
 if command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" = "$NODE_MAJOR" ]; then

@@ -36,18 +36,24 @@ const RANDOM_BOT_TEXT = "随机电脑：开局初始工坊由 PlacementNet 神�
 const AI_BOT_TEXT = "AI 电脑：开局按 BP 模拟器的统计挑胜率高的组合、派系、板块，初始工坊由 PlacementNet 神经网络自动摆放；之后每一步把能走的都试一下，一直想到这个回合结束，挑对自己最有利的，按正常规则打（不能开那两个开关）";
 const AI_PLUS_TEXT = "AI+：和 AI 电脑一样想（开局 BP 选组 + PlacementNet 自动摆初始工坊），只是“每样东西值几分”是让电脑自己和自己打了两万多局调出来的，比 AI 电脑强（2 人局平均多 18 分、4 人局多 13 分左右）";
 const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动与子决策 100% 由 @一千 的 AoI-Value 价值网络直接打分（不融合 AI+、不改编码特征），开局轮抽与初始工坊摆放由神经网络自主完成（无需房主代摆）；支持 2～5 人局（大/小地图均支持），非商用";
-/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味） */
-const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean } }[] = [
-    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false } },
-    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false } },
-    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false } },
-    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true } },
+const AI_NN_EXP_TEXT = "NN-Exp（全图 Hex-GNN V2 · Gumbel-64 跨轮搜索）：在冻结 AoI-Value 底座上叠加 138 万参数 81 格全图图神经网络 + 4 人交叉注意力与跨轮次 Gumbel-64 MCTS；基础地图 2～4 人局支持全开关双轨接入（官方/自选派系走原生 G64，DIY 走近似 G64 + 专属动作 PK，船扩/拆城/民间派系走 TS 真实展开 + HexGNN-V2 批量估值）";
+const AI_FAST_V14_TEXT = "fast-v14（外置双权重主力）：纯神经宏动作策略+价值网络 + MaxN-PUCT 树搜索（独立异步 WASM 子进程），支持 2～5 人与大/小地图；基础局强于 AI+、弱于 NN-Base 与 NN-Exp，官方扩展「过去与未来」大幅强于 AI+、略高于 NN-Base、弱于 NN-Exp；遇到船扩 / DIY / 民间派系自动回退 NN-Base";
+const AI_VNEXT_V3_TEXT = "vnext-v3（正在优化中，暂未开放选择）：外置变长语义集合编码 Afterstate TD(λ) 价值集成实验性架构，正在优化推理耗时与表现";
+/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（全图 Hex-GNN）、fast-v14、vnext-v3（优化中） */
+const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; disabled?: boolean; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean; fastV14?: boolean; vnextV3?: boolean } }[] = [
+    { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
+    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
+    { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
+    { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true, nnExp: false, fastV14: false, vnextV3: false } },
+    { id: "nnExp", name: "NN-Exp", tag: "NN-Exp", text: AI_NN_EXP_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: true, fastV14: false, vnextV3: false } },
+    { id: "fastV14", name: "fast-v14", tag: "fast-v14", text: AI_FAST_V14_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: true, vnextV3: false } },
+    { id: "vnextV3", name: "vnext-v3（优化中）", tag: "vnext-v3（优化中）", text: AI_VNEXT_V3_TEXT, disabled: true, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: true } },
 ];
-const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean }): BotKind => (
-    !p.ai ? "random" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
+const botKindOf = (p: { ai: boolean; plus: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean; fastV14?: boolean; vnextV3?: boolean }): BotKind => (
+    !p.ai ? "random" : p.vnextV3 ? "vnextV3" : p.fastV14 ? "fastV14" : p.nnExp ? "nnExp" : p.nnBase ? "nnBase" : p.nn ? "nn" : p.plus ? "plus" : "ai"
 );
 
-/** "AI玩家声明"按钮与弹窗：说明 NN-Base 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
+/** "AI玩家声明"按钮与弹窗：说明 NN-Base 与 NN-Exp 使用 @一千（黄色）的 AoI-Value 价值网络、非商用及适用范围 */
 function AiDeclarationDialog() {
     const dialog = useRef<HTMLDialogElement>(null);
     return (
@@ -72,12 +78,19 @@ function AiDeclarationDialog() {
                                 第 1～6 轮的回合行动与回合内子决策<strong>100% 由 <code>AoI-Value</code> 价值网络直接打分</strong>；
                                 开局轮抽与初始工坊摆放由本站神经网络模块（<code>DraftNet + PlacementNet</code>）自主完成，无需房主代摆。
                             </p>
+                            <p>
+                                升级后的 <strong>NN-Exp</strong>（全图 <code>HexGNN-V2 + Gumbel-64</code>）在<strong>完全冻结原版 <code>AoI-Value</code> 价值底座</strong>的前提下，
+                                叠加了本站训练的 <strong>138 万参数 81 格全图多关系图神经网络 + 4 人交叉注意力</strong>（<code>HexGNN-V2</code>，同时输出全图 4 座终局分预测与 81 格空间落子先验）、
+                                原子级解锁标记规划（<code>unlockPlans</code>）、跨轮次 <code>Gumbel-64</code> Max^n MCTS 搜索引擎，
+                                以及扩展版轮抽与落位网络（<code>DraftNetExp + PlacementNetExp</code>，涵盖未来人开局摆法与时间旅行标记选格）。
+                            </p>
                         </section>
                         <section>
                             <h3 className="ui-kicker">非商用许可声明</h3>
                             <p>
                                 <code>AoI-Value</code> 的代码遵循 <strong>PolyForm Noncommercial 1.0.0</strong> 许可，模型权重与文档遵循{" "}
-                                <strong>CC BY-NC 4.0</strong>（署名—非商业性使用）许可。本站接入与提供的 AI 玩家<strong>仅供非商用</strong>学习与牌友在线交流试玩，不得用于任何商业用途。
+                                <strong>CC BY-NC 4.0</strong>（署名—非商业性使用）许可。本站接入的 <strong>NN-Base</strong> 与基于其底座扩展训练的{" "}
+                                <strong>NN-Exp</strong> 均<strong>仅供非商用</strong>学习与牌友在线交流试玩，不得用于任何商业用途。
                             </p>
                         </section>
                         <section>
@@ -86,6 +99,32 @@ function AiDeclarationDialog() {
                                 <code>AoI-Value</code> 价值网络基于<strong>基础地图的官方基础 4 人局</strong>训练，<strong>NN-Base</strong>{" "}
                                 <strong>支持 2～5 人局（基础地图与小地图均支持）</strong>。
                                 在非 4 人局、小地图以及开启<strong>过去与未来扩展、DIY（洛瑞 / pyc）、民间派系</strong>等变体规则的对局中，<code>NN-Base</code> 仅对超出基础维度的变体特征做安全掩码投影，<strong>实际表现效果待观察</strong>。
+                            </p>
+                            <p>
+                                <strong>NN-Exp</strong> 基于<strong>基础地图 + 官方强化包 + 《过去与未来》扩展 4 人标准轮抽局</strong>，
+                                通过上万局 <code>Gumbel-128</code> 跨轮次自对弈与混合局面强化学习（120 万+ 81 格全图局面）训练而成：
+                                在标准 4 人基础地图实测中，纯基础局领先 <code>NN-Base</code> 约 <strong>+17.4 VP</strong>（场均 180+ VP），
+                                《过去与未来》扩展局领先约 <strong>+26.2 VP</strong>（胜率约 3.5 倍），并针对 6 个扩展派系、3 张扩展宫殿、全图几何卡位、解锁标记与时间旅行防罚分（终局罚分率降至 ~2%）进行了专项强化。
+                                基础地图（<code>aoi-base</code>）2～4 人局已全量接入 C++20 <code>HexGNN-V2</code> 双轨引擎：
+                                官方基础 / 强化包 / 《过去与未来》扩展 / 自选官方派系自动启用原生 <code>Gumbel-64</code>（2～3 人局自动空壳占位适配）；
+                                开启 <code>DIY@洛瑞 / DIY@pyc / DIY 宫殿</code> 自动启用近似 <code>Gumbel-64</code> + DIY 专属动作 PK；
+                                开启 <code>船扩 / 拆城与重建 / 民间派系 / 第二终局</code> 自动启用「TS 真实规则展开 + C++ <code>HexGNN-V2</code> 批量估值」（完整使用造船、拆城与民间能力）；
+                                5 人局或小地图会自动平滑回退至兼容版 TS <code>NN-Exp</code>（变体及非 4 人局下的<strong>实际表现效果待观察</strong>）。
+                            </p>
+                        </section>
+                        <section>
+                            <h3 className="ui-kicker">外置双权重模型（fast-v14 & vnext-v3）</h3>
+                            <p>
+                                房间内同时接入了 <strong>fast-v14</strong>（纯神经宏动作策略+价值网络与 MaxN-PUCT 树搜索）与{" "}
+                                <strong>vnext-v3</strong>（实验性新架构，变长语义集合编码 Afterstate TD(λ) 价值集成），来自开源仓库{" "}
+                                <a href="https://github.com/vivi-shiki/age-of-innovation-ai" target="_blank" rel="noreferrer">vivi-shiki/age-of-innovation-ai</a>（MIT 许可），
+                                通过独立零依赖 WASM 异步子进程接入（不阻塞主服事件循环，闲置 5 分钟自动释放内存，不修改本站规则引擎内核）。
+                            </p>
+                            <p>
+                                标准 4 人基础地图同桌换座实测强度排名：<br />
+                                • <strong>纯基础局</strong>：<code>AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp</code>（同桌均分约 <code>112.7 &lt; 165.0 &lt; 178.7 &lt; 193.6 VP</code>）<br />
+                                • <strong>官方扩展「过去与未来」</strong>：<code>AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp</code>（同桌均分约 <code>110.3 &lt; 168.8 ≤ 172.6 &lt; 186.8 VP</code>）<br />
+                                • <code>vnext-v3</code> 为实验性架构（实测强度介于 <code>AI+</code> 与 <code>NN-Base</code> 之间，当前正在优化推理耗时与表现，暂未开放选择）。外置权重原生支持 2～5 人基础与官方扩展局，遇到船扩、DIY 或民间派系时自动平滑回退到 <code>NN-Base</code>。
                             </p>
                         </section>
                     </div>
@@ -103,7 +142,7 @@ const TIMEOUT_HELP = {
     items: [
         {
             name: "超时提醒",
-            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+ 或 NN-Base 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
+            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+、NN-Base、NN-Exp 或 fast-v14 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
         },
     ],
 };
@@ -338,8 +377,9 @@ function WaitingRoom() {
                                             const on = botKindOf(p) === k.id;
                                             return (
                                                 <button key={k.id} type="button" role="radio" aria-checked={on} className={on ? "on" : undefined}
+                                                    disabled={k.disabled && !on}
                                                     title={k.text}
-                                                    onClick={() => void setBot(p.seat, k.patch)}>{k.name}</button>
+                                                    onClick={() => { if (!k.disabled) void setBot(p.seat, k.patch); }}>{k.name}</button>
                                             );
                                         })}
                                     </span>
@@ -391,6 +431,12 @@ function WaitingRoom() {
                                 title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
                             <button type="button" className="ui-btn add-bot"
                                 title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_NN_EXP_TEXT} onClick={() => void addBot("nnExp")}>＋ 加一个NN-Exp</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_FAST_V14_TEXT} onClick={() => void addBot("fastV14")}>＋ 加一个 fast-v14</button>
+                            <button type="button" className="ui-btn add-bot" disabled
+                                title={AI_VNEXT_V3_TEXT}>＋ 加一个 vnext-v3（正在优化中）</button>
                         </>
                     )}
                     <AiDeclarationDialog />
@@ -402,9 +448,17 @@ function WaitingRoom() {
                     </p>
                 )}
                 <p className="muted waitroom-note">
-                    {watching
-                        ? "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
-                        : "强度：AI+<NN-Base"}
+                    {watching ? (
+                        "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
+                    ) : (
+                        <>
+                            基础局强度：AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp
+                            <br />
+                            扩展局强度：AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp
+                            <br />
+                            注：vnext-v3 为实验性架构（正在优化中，暂未开放选择）
+                        </>
+                    )}
                 </p>
                 {!watching && (
                     <div className="waitroom-sound">

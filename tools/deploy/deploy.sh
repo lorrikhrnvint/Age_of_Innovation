@@ -31,6 +31,24 @@ if ! remote "[ -d $AOI_ROOT/shared/game-assets ]"; then
 fi
 echo "有"
 
+# 首次部署时若服务器上还没有外置 fast-v14 WASM 权重，则从本机缓存（或 GitHub Actions runner 现拉校验）同步一份到 $AOI_ROOT/shared/external-ai
+# 跨版本共用，避免国内服务器每次冷启去连 GitHub Release
+if ! remote "[ -f $AOI_ROOT/shared/external-ai/aoi_core.wasm ] && [ -f $AOI_ROOT/shared/external-ai/fast-v14-iter0150-champion.json ]"; then
+    if [ ! -f .cache/age-of-innovation-ai/aoi_core.wasm ] || [ ! -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
+        step "拉取外置 fast-v14 WASM 与权重到本地缓存（用于同步给服务器）"
+        npx tsx -e 'import { warmupExternalAoiAi } from "./packages/bot/src/externalAoiAi/runtime.ts"; warmupExternalAoiAi(["fastV14"]).then(() => process.exit(0)).catch((e) => { console.warn("[deploy] 预拉 fast-v14 失败（将跳过预同步）：", e); process.exit(0); });' || true
+    fi
+    if [ -f .cache/age-of-innovation-ai/aoi_core.wasm ] && [ -f .cache/age-of-innovation-ai/fast-v14-iter0150-champion.json ]; then
+        step "首次同步外置 fast-v14 WASM 权重 → $AOI_ROOT/shared/external-ai"
+        COPYFILE_DISABLE=1 tar -cz -C .cache/age-of-innovation-ai aoi_core.wasm fast-v14-iter0150-champion.json \
+            | remote "set -e
+                mkdir -p $AOI_ROOT/shared/external-ai
+                tar -xz --no-same-owner --warning=no-unknown-keyword -C $AOI_ROOT/shared/external-ai
+                chmod 755 $AOI_ROOT/shared/external-ai
+                chmod 644 $AOI_ROOT/shared/external-ai/*"
+    fi
+fi
+
 # 从 GitHub 上合进来的投稿（PR）里只有能力文件，不带登记表（packages/community/src/abilities/index.ts）：
 # 好几条 PR 同时开着时都改它会互相冲突。所以打包网页之前照现在的文件重新生成一次（只看文件名，不运行能力文件）。
 # 服务器上的那一份在下面“装依赖”那一步里再生成一次
@@ -83,6 +101,12 @@ remote "set -e
     # --prefer-offline：服务器的 npm 缓存里有的包直接用，不再一个个去问镜像有没有更新（锁文件里版本是定死的）
     npm ci --workspace apps/backend --include-workspace-root --prefer-offline --no-audit --no-fund --loglevel=error
     node packages/community/scripts/gen-index.mjs     # 传上来的是提交里的那一份登记表，可能比能力文件旧（见上面“生成登记表”）
+    # 编译 C++20 NN-Exp Gumbel-64 常驻推理进程（无 g++/clang++ 或编译失败时自动平滑退回纯 TS NN-Exp，不阻塞部署）
+    if [ -f training/cpp_engine/build_worker.sh ] && { command -v g++ >/dev/null 2>&1 || command -v clang++ >/dev/null 2>&1; }; then
+        bash training/cpp_engine/build_worker.sh || echo '[deploy] 警告：C++ worker 编译失败，NN-Exp 将回退纯 TS'
+    else
+        echo '[deploy] 提示：服务器未安装 g++/clang++，NN-Exp 将使用纯 TS（装完 g++ 重跑部署即可启用 C++ Gumbel-64）'
+    fi
     # 切换之前先看新版本里有没有别的用户读不到的（游戏服务器用 aoi 跑，Caddy 用 caddy 用户读网页）。
     # 有就停在这里：还没切换，线上还是原来的版本（12-18 补）
     bad=\$(find $AOI_ROOT/releases/$release -type l -prune -o \\( -type d ! -perm -o+rx -o ! -type d ! -perm -o+r \\) -print -quit)

@@ -9,15 +9,15 @@ import {
     getLegalMoves, pickRandomMove, toPublicState, validateMove,
     type GameState, type Move, type Seat,
 } from "@aoi/engine/aoi";
-import type { Player } from "@aoi/bot";
+import { pickExternalAoiAiAsync, pickNnExpAsync, type Player } from "@aoi/bot";
 import { siteGuard } from "./accounts/accountApi.js";
 import { RateLimiter } from "./accounts/rateLimit.js";
 import { registerCustomFactions } from "./community.js";
 import { GameRoom } from "./rooms/GameRoom.js";
 
-export type LocalAiBotKind = "random" | "ai" | "plus" | "nn" | "nnBase";
+export type LocalAiBotKind = "random" | "ai" | "plus" | "nn" | "nnBase" | "nnExp" | "fastV14" | "vnextV3";
 
-const VALID_KINDS = new Set<string>(["random", "ai", "plus", "nn", "nnBase"]);
+const VALID_KINDS = new Set<string>(["random", "ai", "plus", "nn", "nnBase", "nnExp", "fastV14", "vnextV3"]);
 
 /** 单个 IP 每 10 分钟最多请求次数（一次完整 4 人局走完约 250~400 步） */
 const WINDOW_MS = 10 * 60 * 1000;
@@ -52,6 +52,9 @@ function isGameStateLike(v: unknown): v is GameState {
 function agentOf(kind: LocalAiBotKind, overrides?: Partial<Record<LocalAiBotKind, Player>>): Player {
     if (overrides?.[kind]) return overrides[kind]!;
     switch (kind) {
+        case "vnextV3": return GameRoom.aiVnextV3;
+        case "fastV14": return GameRoom.aiFastV14;
+        case "nnExp": return GameRoom.aiNnExp;
         case "nnBase": return GameRoom.aiNnBase;
         case "nn": return GameRoom.aiNn;
         case "plus": return GameRoom.aiPlus;
@@ -65,7 +68,7 @@ export function localAiRoutes(app: Application, opts: LocalAiApiOptions = {}) {
     const limiter = opts.limiter ?? new RateLimiter();
     const json = express.json({ limit: "2mb" });
 
-    app.post("/api/local/auto-move", siteGuard(guard), json, (req, res) => {
+    app.post("/api/local/auto-move", siteGuard(guard), json, async (req, res) => {
         const ip = req.ip || req.socket.remoteAddress || "unknown";
         const key = `local-ai:${ip}`;
         if (limiter.count(key, WINDOW_MS) >= MAX_PER_WINDOW) {
@@ -109,9 +112,23 @@ export function localAiRoutes(app: Application, opts: LocalAiApiOptions = {}) {
         const start = Date.now();
         let chosen: Move;
         try {
-            chosen = agent.pick(toPublicState(state), seat as Seat, moves, Math.random);
-            const ms = Date.now() - start;
-            if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            const pub = toPublicState(state);
+            if (kind === "nnExp" && !opts.agents?.nnExp) {
+                const resPick = await pickNnExpAsync(pub, seat as Seat, moves, () => agent.pick(pub, seat as Seat, moves, Math.random));
+                chosen = resPick.move;
+                const ms = Math.round(resPick.elapsedMs);
+                if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}/${resPick.engine === "cpp" ? resPick.mode : "TS"}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            } else if ((kind === "fastV14" || kind === "vnextV3") && !opts.agents?.[kind]) {
+                const fallbackNnBase = agentOf("nnBase", opts.agents);
+                const resPick = await pickExternalAoiAiAsync(pub, seat as Seat, moves, kind, () => fallbackNnBase.pick(pub, seat as Seat, moves, Math.random));
+                chosen = resPick.move;
+                const ms = Math.round(resPick.elapsedMs);
+                if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}/${resPick.engine}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            } else {
+                chosen = agent.pick(pub, seat as Seat, moves, Math.random);
+                const ms = Date.now() - start;
+                if (ms > AI_SLOW_MS) console.warn(`本地试玩 AI（${kind}，座位 ${seat}）这一步想了 ${ms} 毫秒`);
+            }
         } catch (e) {
             console.error(`本地试玩 AI（${kind}，座位 ${seat}）出错，退回随机挑一条`, e);
             chosen = pickRandomMove(state, moves);

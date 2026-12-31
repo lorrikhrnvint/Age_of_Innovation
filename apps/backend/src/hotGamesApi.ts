@@ -294,7 +294,7 @@ export function hotGamesRoutes(
         const turnPosition = typeof rawPos === "number" && Number.isInteger(rawPos) ? rawPos : 0;
         const rawBot = req.body?.botKind;
         const botKind: RematchBotKind =
-            rawBot === "random" || rawBot === "ai" || rawBot === "plus" || rawBot === "nn" || rawBot === "nnBase"
+            rawBot === "random" || rawBot === "ai" || rawBot === "plus" || rawBot === "nn" || rawBot === "nnBase" || rawBot === "nnExp" || rawBot === "fastV14"
                 ? rawBot
                 : "plus";
         const result = createHotChallengeGame(code, { turnPosition, botKind }, me(res));
