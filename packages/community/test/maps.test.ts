@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { MAPS, applyMove, createGame, getLegalMoves, invariantErrors } from "@aoi/engine/aoi";
 import {
-    RIVER_PRESETS, analyzeMapDef, emptyMapRecord, generateRandomMap, mapRecordChanges, mapRecordId,
-    mapVariantOf, normalizeMapRecord, validateMapRecord, type MapRecord,
+    BUILTIN_MAP_RECORDS, RIVER_PRESETS, analyzeMapDef, emptyMapRecord, generateRandomMap, mapRecordChanges, mapRecordId,
+    mapRecordToDef, mapVariantOf, normalizeMapRecord, validateMapRecord, type MapRecord,
 } from "../src/maps/index.js";
 
 describe("地图工坊：校验、精选河道模板与随机地图生成器", () => {
@@ -174,5 +174,42 @@ describe("地图工坊：校验、精选河道模板与随机地图生成器", (
         }
         expect(state.phase).toBe("ended");
         expect(invariantErrors(state)).toEqual([]);
+    });
+
+    it("内置 3 张经典《神秘大地》基础地图（loon lake / fjords / TM original）拓扑精确、0 同色相邻、河网准确且可重排着色与正常开局", () => {
+        expect(BUILTIN_MAP_RECORDS.map((m) => m.record.name)).toEqual(["loon lake", "fjords", "TM original"]);
+        const expected: Record<string, { land: number; river: number; spread: number; riverComps: number }> = {
+            "loon lake": { land: 80, river: 33, spread: 1, riverComps: 1 },
+            "fjords": { land: 77, river: 35, spread: 0, riverComps: 6 },
+            "TM original": { land: 77, river: 36, spread: 0, riverComps: 1 },
+        };
+        for (const { record } of BUILTIN_MAP_RECORDS) {
+            expect(mapVariantOf(record)).toBe("base");
+            const check = validateMapRecord(record);
+            expect(check.ok, `${record.name}: ${check.errors.join("; ")}`).toBe(true);
+            const a = check.analysis!;
+            expect(a.landCount, `${record.name} 陆地数`).toBe(expected[record.name].land);
+            expect(a.riverCount, `${record.name} 河流数`).toBe(expected[record.name].river);
+            expect(a.sameColorPairs, `${record.name} 同色相邻`).toEqual([]);
+            expect(a.riverComponents.length, `${record.name} 河网连通段`).toBe(expected[record.name].riverComps);
+            expect(a.terrainSpread, `${record.name} 7色极差`).toBe(expected[record.name].spread);
+
+            // 锁定当前河道重排 7 色时保持版图外 "." 轮廓不变
+            const recolored = generateRandomMap({
+                size: record.size,
+                variant: "base",
+                fixedRiverRows: record.rows,
+                seed: `recolor-${record.name}`,
+            });
+            expect(validateMapRecord(recolored.record).ok).toBe(true);
+            expect(recolored.analysis.landCount).toBe(expected[record.name].land);
+            expect(recolored.analysis.riverCount).toBe(expected[record.name].river);
+
+            // 可正常在引擎里建局并拿到合法动作
+            const def = mapRecordToDef(record);
+            const state = createGame({ playerCount: 3, mapId: def.id, customMap: def, setupMode: { kind: "sets" } }, `tm-${record.name}`);
+            expect(invariantErrors(state)).toEqual([]);
+            expect(getLegalMoves(state, state.pending[0]?.seat ?? state.turn?.seat ?? 0).length).toBeGreaterThan(0);
+        }
     });
 });

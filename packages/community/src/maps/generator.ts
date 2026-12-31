@@ -233,7 +233,7 @@ function selectSkeleton(opts: GenerateMapOptions): Skeleton {
     if (opts.fixedRiverRows !== undefined) {
         return {
             rows: opts.fixedRiverRows.map((line, r) =>
-                [...line].map((ch, c) => (spec.mask[r]?.[c] === "." ? "." : ch === "~" ? "~" : "#")).join(""),
+                [...line].map((ch, c) => (spec.mask[r]?.[c] === "." || ch === "." ? "." : ch === "~" ? "~" : "#")).join(""),
             ),
             canals: (opts.fixedCanals ?? []).map(([a, b]) => [a, b]),
         };

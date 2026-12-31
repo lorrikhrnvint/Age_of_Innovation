@@ -3,7 +3,7 @@ import "../../codex/codex.css";
 import "../workshop.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    MAP_VARIANT_LABEL, analyzeMapDef, generateRandomMap, mapRecordToDef, mapVariantOf,
+    MAP_VARIANT_LABEL, analyzeMapDef, generateRandomMap, mapRecordToDef, mapVariantOf, normalizeMapRecord,
     type MapRecord, type MapVariant,
 } from "@aoi/community";
 import { Shell } from "../../../app/Shell.tsx";
@@ -28,8 +28,8 @@ type MapCard =
     | { kind: "server"; id: string; entry: MapEntry }
     | { kind: "draft"; id: string; draft: StoredMapDraft };
 
-function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick }: {
-    card: MapCard; selecting: boolean; selected: boolean; disabled: boolean; lockedTitle: string; onClick: () => void;
+function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick, onCopy }: {
+    card: MapCard; selecting: boolean; selected: boolean; disabled: boolean; lockedTitle: string; onClick: () => void; onCopy: () => void;
 }) {
     const record: MapRecord = card.kind === "server" ? card.entry.record : card.draft.record;
     const variant = mapVariantOf(record);
@@ -51,14 +51,23 @@ function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick
     } else {
         meta = `草稿 · 改于 ${shortTime(card.draft.updatedAt)}`;
     }
+    const isDisabled = selecting && disabled;
 
     return (
-        <button
-            type="button"
-            className={`ccard mw-card${selecting ? " is-selecting" : ""}${selected ? " is-selected" : ""}`}
-            disabled={selecting && disabled}
-            title={selecting && disabled ? lockedTitle : title}
-            onClick={onClick}
+        <div
+            role="button"
+            tabIndex={isDisabled ? -1 : 0}
+            className={`ccard mw-card${selecting ? " is-selecting" : ""}${selected ? " is-selected" : ""}${isDisabled ? " is-disabled" : ""}`}
+            aria-disabled={isDisabled || undefined}
+            title={isDisabled ? lockedTitle : title}
+            onClick={() => { if (!isDisabled) onClick(); }}
+            onKeyDown={(e) => {
+                if (isDisabled) return;
+                if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onClick();
+                }
+            }}
             aria-pressed={selecting ? selected : undefined}
         >
             <span className="mw-card-thumb" aria-hidden>
@@ -79,8 +88,19 @@ function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick
                         {variant === "ships" && record.canals.length > 0 ? ` · ${record.canals.length} 运河` : ""}
                     </small>
                 )}
+                {!selecting && (
+                    <span className="mw-card-actions">
+                        <button
+                            type="button"
+                            className="ui-btn ui-btn-sm ui-btn-quiet mw-card-copy"
+                            onClick={(e) => { e.stopPropagation(); onCopy(); }}
+                        >
+                            复制并修改
+                        </button>
+                    </span>
+                )}
             </span>
-        </button>
+        </div>
     );
 }
 
@@ -133,6 +153,15 @@ export function MapWorkshopHome() {
         setMapWorkshopNotice(null);
         if (card.kind === "server") setMapWorkshopDraft({ record: card.entry.record, base: card.entry.id, key: null });
         else openMapDraft(card.draft.key);
+        navigate({ name: "workshop", section: "maps", edit: true });
+    };
+
+    const copyAndEdit = (card: MapCard) => {
+        const rec = card.kind === "server" ? card.entry.record : card.draft.record;
+        const baseName = rec.name.replace(/（副本）$/, "").trim() || "未命名地图";
+        const copied: MapRecord = normalizeMapRecord({ ...rec, name: `${baseName.slice(0, 20)}（副本）` });
+        setMapWorkshopDraft({ record: copied, base: null, key: null });
+        setMapWorkshopNotice({ text: `已复制「${rec.name || "未命名地图"}」为新副本，现在可以自由修改并另存为新地图` });
         navigate({ name: "workshop", section: "maps", edit: true });
     };
 
@@ -302,6 +331,7 @@ export function MapWorkshopHome() {
                                     disabled={lockedCard(card)}
                                     lockedTitle={!writable ? "现在只能试玩：服务器上的地图删不了" : "这是别人的地图，只有作者和管理员能删"}
                                     onClick={() => open(card)}
+                                    onCopy={() => copyAndEdit(card)}
                                 />
                             ))}
                         </div>

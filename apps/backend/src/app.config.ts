@@ -29,6 +29,7 @@ import { statsRoutes } from "./statsApi.js";
 import { proposals } from "./proposalStore.js";
 import { accounts } from "./accounts/accountStore.js";
 import { moveBuiltinFactionsOnStart } from "./builtinFactions.js";
+import { moveBuiltinMapsOnStart } from "./builtinMaps.js";
 import { store } from "./rooms/store.js";
 
 const server = defineServer({
@@ -150,6 +151,11 @@ const server = defineServer({
      * 野牛族、熔岩族（M7-3）：存档里还没有就搬进派系工坊（只搬一次），见 builtinFactions.ts
      */
     moveBuiltinFactionsOnStart(store);
+
+    /**
+     * 内置经典地图（loon lake / fjords / TM original）：存档里还没有就搬进地图工坊（只搬一次），见 builtinMaps.ts
+     */
+    moveBuiltinMapsOnStart(store);
 
     /**
      * Use @colyseus/monitor

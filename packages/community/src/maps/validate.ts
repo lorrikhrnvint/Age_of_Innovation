@@ -243,9 +243,10 @@ export function validateMapRecord(raw: unknown): MapValidationResult {
                 continue;
             }
             for (let c = 0; c < spec.cols; c++) {
+                const allowEdgeVoid = record.size === "base" && (c === 0 || c === spec.cols - 1);
                 if (mask[c] === "." && line[c] !== ".") {
                     errors.push(`第 ${r + 1} 行第 ${c + 1} 列是版图外留空，必须为 "."`);
-                } else if (mask[c] !== "." && line[c] === ".") {
+                } else if (mask[c] !== "." && line[c] === "." && !allowEdgeVoid) {
                     errors.push(`第 ${r + 1} 行第 ${c + 1} 列不能留空 "."`);
                 }
             }

@@ -227,11 +227,16 @@ export function MapWorkshopEditor() {
     };
 
     const copyToMine = () => {
-        const copyName = `${record.name.slice(0, 20)}（副本）`;
-        const copied: MapRecord = { ...record, name: copyName };
+        const baseName = record.name.replace(/（副本）$/, "").trim() || "未命名地图";
+        const copyName = `${baseName.slice(0, 20)}（副本）`;
+        const copied: MapRecord = normalizeMapRecord({ ...record, name: copyName });
+        setUndoStack([]);
+        setRedoStack([]);
+        setCanalFirst(null);
         setMapWorkshopDraft({ record: copied, base: null, key: null });
+        prevSig.current = `||${mapRecordId(copied)}`;
         setRecord(copied);
-        setMapWorkshopNotice({ text: "已复制一份到你的编辑区，现在可以自由修改并保存为自己的地图" });
+        setMapWorkshopNotice({ text: "已复制为新副本，现在可以自由修改并另存为自己的地图" });
     };
 
     const saveDraft = () => {
@@ -358,9 +363,12 @@ export function MapWorkshopEditor() {
                     <div className="ws-home-buttons">
                         <button type="button" className="ui-btn" onClick={playtest} disabled={!validation.ok}>本地试玩</button>
                         {locked ? (
-                            <button type="button" className="ui-btn ui-btn-primary" onClick={copyToMine}>复制一份去改</button>
+                            <button type="button" className="ui-btn ui-btn-primary" onClick={copyToMine}>复制并修改</button>
                         ) : (
                             <>
+                                {saved !== undefined && (
+                                    <button type="button" className="ui-btn" onClick={copyToMine}>复制并修改</button>
+                                )}
                                 <button type="button" className="ui-btn" onClick={saveDraft}>存草稿</button>
                                 <button
                                     type="button"
@@ -511,7 +519,7 @@ export function MapWorkshopEditor() {
                         </div>
                         <p className="muted mw-canvas-tip">
                             {locked
-                                ? "只读预览模式：点右上角「复制一份去改」可另存为你的地图进行编辑。"
+                                ? "只读预览模式：点上方「复制并修改」可另存为你的地图自由编辑。"
                                 : brush === "canal"
                                     ? "运河模式：依次点击两格河流建立/取消船扩运河（开启船扩时帆船在两端 1 步直达）。"
                                     : touchDrag

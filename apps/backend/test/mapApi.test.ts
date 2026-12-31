@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import express from "express";
 import type { Server } from "node:http";
-import { emptyMapRecord, generateRandomMap } from "@aoi/community";
+import { BUILTIN_MAP_RECORDS, emptyMapRecord, generateRandomMap } from "@aoi/community";
+import { moveBuiltinMaps } from "../src/builtinMaps.js";
 import { GameStore } from "../src/rooms/store.js";
 import { AccountStore } from "../src/accounts/accountStore.js";
 import { mapRoutes, type MapEntry, type MapList, type MapLog } from "../src/mapApi.js";
@@ -105,5 +106,23 @@ describe("地图工坊服务端接口（/api/maps）", () => {
         } finally {
             await srv.close();
         }
+    });
+
+    it("启动时自动将内置经典基础地图（loon lake / fjords / TM original）收录进地图工坊且幂等不复活", () => {
+        const store = new GameStore(":memory:");
+        const first = moveBuiltinMaps(store);
+        expect(first.moved).toBe(true);
+        expect(first.maps.map((m) => m.name)).toEqual(["loon lake", "fjords", "TM original"]);
+        const listed = store.listMaps();
+        expect(listed).toHaveLength(BUILTIN_MAP_RECORDS.length);
+        expect(listed.every((m) => m.adopted && m.owner === "" && m.author === "内置")).toBe(true);
+
+        // 再次启动不再重复搬运
+        expect(moveBuiltinMaps(store).moved).toBe(false);
+
+        // 删掉其中一张后再启动不会复活
+        store.deleteMap(first.maps[0].id);
+        expect(moveBuiltinMaps(store).moved).toBe(false);
+        expect(store.listMaps()).toHaveLength(BUILTIN_MAP_RECORDS.length - 1);
     });
 });
