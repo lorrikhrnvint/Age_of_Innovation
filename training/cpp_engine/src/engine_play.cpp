@@ -152,7 +152,7 @@ const char* dec_kind_name(DecisionKind dk) {
 
 std::string special_source_string(const FastPlayer& p, uint8_t spec_bit) {
     if (spec_bit == SPEC_FACTION) return "faction";
-    if (spec_bit >= SPEC_BONUS_BASE && spec_bit < SPEC_BONUS_BASE + NUM_BONUSES) {
+    if (spec_bit >= static_cast<int>(SPEC_BONUS_BASE) && spec_bit < static_cast<int>(SPEC_BONUS_BASE) + static_cast<int>(NUM_BONUSES)) {
         return std::string("bonus:") + bonus_name(static_cast<int8_t>(spec_bit - SPEC_BONUS_BASE));
     }
     if (spec_bit == SPEC_PALACE) {
@@ -2962,7 +2962,7 @@ void apply_move_inplace(FastState& s, uint8_t seat, const FastMove& move) {
                     gain_power(p.power, 5);
                     is_free = true;
                 }
-            } else if (sb >= SPEC_BONUS_BASE && sb < SPEC_BONUS_BASE + NUM_BONUSES) {
+            } else if (sb >= static_cast<int>(SPEC_BONUS_BASE) && sb < static_cast<int>(SPEC_BONUS_BASE) + static_cast<int>(NUM_BONUSES)) {
                 int8_t bid = static_cast<int8_t>(sb - SPEC_BONUS_BASE);
                 if (bid == BON_SPADE_ACTION) {
                     FastDecision sd{}; sd.kind = DEC_SPADES; sd.seat = seat; sd.count = 1; sd.dflags = DF_CAN_BUILD;

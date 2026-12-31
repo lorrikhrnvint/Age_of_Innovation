@@ -7,12 +7,11 @@ import {
     applyMove, bridgeOptions, bridgeSpots, clearFactions, factionActions, factionChoices, factionDef, geometryOf, isInReach,
     neighbors, terrainDistance, validateMove, type Decision, type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
+import { registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
 
-const params = (item: string, over: Params): Params => ({ ...defaultParams(CATALOG.find((i) => i.key === item)!), ...over });
 const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
@@ -20,7 +19,11 @@ const blank = (name: string): FactionRecord => ({
 const WATERFOLK: FactionRecord = {
     ...blank("水行族"),
     startScience: { law: 1, medicine: 1 },
-    abilities: [{ item: "waterfolk", params: params("waterfolk", {}) }],
+    abilities: [
+        { item: "bridgeSpadeDiscount", params: {} },
+        { item: "returnBridge", params: {} },
+        { item: "scholarBridge", params: {} },
+    ],
 };
 
 const register = (): FactionId => registerRecord(WATERFOLK);

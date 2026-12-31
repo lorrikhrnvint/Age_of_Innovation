@@ -195,7 +195,7 @@ function partProblems(part: unknown): string[] {
 export function abilityProblems(file: unknown): string[] {
     if (!isObject(file)) return ["export default 的函数要返回一个 { key, label, from, category, params, brick }"];
     const out: string[] = [];
-    const known = ["key", "label", "from", "category", "params", "check", "usesSpecial", "repeat", "groups", "tidy", "legacy", "brick"];
+    const known = ["key", "label", "from", "category", "params", "check", "usesSpecial", "repeat", "groups", "tidy", "brick"];
     for (const key of Object.keys(file)) if (!known.includes(key)) out.push(`不认识“${key}”这一样`);
     if (typeof file.key !== "string" || !KEY.test(file.key)) out.push("名字（key）要用小写字母开头，只用字母和数字，2~40 个字符");
     if (!isText(file.label, 120)) out.push("要写表单里的那句话（label），最多 120 个字");
@@ -214,7 +214,6 @@ export function abilityProblems(file: unknown): string[] {
         paramsOk = found.length === 0;
     }
     for (const fn of ["check", "usesSpecial", "tidy"] as const) if (file[fn] !== undefined && typeof file[fn] !== "function") out.push(`${fn} 要是函数`);
-    if (file.legacy !== undefined && typeof file.legacy !== "boolean") out.push("legacy 要是 true 或 false");
     if (file.repeat !== undefined) {
         const r = file.repeat;
         if (!isObject(r) || !isInt(r.max, 2, 8) || typeof r.sameAs !== "function" || typeof r.order !== "function" || !isText(r.label, 40)) {

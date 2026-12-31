@@ -14,11 +14,15 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 熊猫人：开局 2 本任选颜色的书 + 能力 panda */
+/** 熊猫人：开局 2 本任选颜色的书 + 开局积木与两项原子能力 */
 const PANDA: FactionRecord = {
     ...blank("熊猫人"),
     start: { books: 2 },
-    abilities: [{ item: "panda", params: {} }],
+    abilities: [
+        { item: "startNeutralInnovation", params: {} },
+        { item: "neutralInnovationBonus", params: {} },
+        { item: "passPerNeutralGain", params: {} },
+    ],
 };
 
 /** 带中立建筑的创新板块（不开船扩 / 拆城时的六个） */

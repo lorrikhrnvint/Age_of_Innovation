@@ -71,14 +71,14 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
         if (store.getMeta(builtinMovedKey(from)) !== null) return false;
         return !(hasLegacyFlag && LEGACY_MOVED.has(from));
     });
-    // 已搬过的内置派系若仍在使用已拆分的旧复合积木（legacy: true）且未被玩家认领/修改，启动时无损替换成原子化新版（旧编号保留供历史回放）
+    // 已搬过的内置派系若仍引用已下线的旧复合积木（不在当前清单中）且未被玩家认领/修改，启动时自动替换成原子化新版（旧编号保留）
     const active = store.listFactions();
     const upgrades = BUILTIN_RECORDS.flatMap((entry) => {
         if (pending.some((p) => p.from === entry.from)) return [];
         const existing = active.find((f) => {
             if (f.owner !== "" || f.author !== BUILTIN_AUTHOR) return false;
             const rec = f.record as FactionRecord;
-            return rec.name === entry.record.name && rec.abilities.some((a) => catalogItem(a.item)?.legacy === true);
+            return rec.name === entry.record.name && rec.abilities.some((a) => catalogItem(a.item) === undefined);
         });
         return existing === undefined ? [] : [{ entry, existing }];
     });

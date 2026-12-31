@@ -578,9 +578,8 @@ export function WorkshopPage() {
     };
 
     const usedItems = record.abilities.map((a) => a.item);
-    /** 这一项还能不能再加：老复合兼容项（legacy）不再放进添加清单；一般项只能加一次，可重复项最多加到上限 */
-    const addable = (item: CatalogItem) =>
-        item.legacy !== true && usedItems.filter((k) => k === item.key).length < (item.repeat?.max ?? 1);
+    /** 这一项还能不能再加：一般的项只能加一次；能选好几次的（"第一次达成时"）最多加到它的上限 */
+    const addable = (item: CatalogItem) => usedItems.filter((k) => k === item.key).length < (item.repeat?.max ?? 1);
     const indexedAbilities = record.abilities.map((ability, index) => ({ ability, index }));
     const openingEntries = indexedAbilities.filter(({ ability }) => categoryOf({ key: ability.item }) === "opening");
     const abilityEntries = indexedAbilities.filter(({ ability }) => categoryOf({ key: ability.item }) !== "opening");

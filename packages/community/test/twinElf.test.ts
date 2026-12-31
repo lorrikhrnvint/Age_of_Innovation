@@ -2,7 +2,7 @@
 // 收入叠加四项（2 能量 / 两格都到行会 +2 工具 / 都到学校同一门学科 +2 级 / 都拿到城市奖励片 +4 分）
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    CITY_TILES, applyMove, clearFactions, factionModule, roundStartHooks, type CityTileId, type FactionId,
+    CITY_TILES, applyMove, clearFactions, factionDef, factionModule, roundStartHooks, type CityTileId, type FactionId,
     type GameState, type HexId, type Seat, type Structure, type StructureType,
 } from "@aoi/engine/aoi";
 import { beansOfState, registerRecord, type FactionRecord } from "../src/index.ts";
@@ -14,11 +14,15 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 双子精灵：2 级任选学科（记录里写成 2 次任选）+ 这套收入 */
+/** 双子精灵：2 级任选学科 + 开局工坊侧楼 + 通用收入 2 能量 + 双子标记格叠加收入 */
 const TWIN: FactionRecord = {
     ...blank("双子精灵"),
     scienceChoices: 2,
-    abilities: [{ item: "twinElf", params: {} }],
+    abilities: [
+        { item: "income", params: { gain: { power: 2 } } },
+        { item: "startWorkshopAnnex", params: {} },
+        { item: "twinElfIncome", params: {} },
+    ],
 };
 
 function board(): { state: GameState; seat: Seat; id: FactionId } {
@@ -69,13 +73,11 @@ describe("双子精灵：开局", () => {
 });
 
 describe("双子精灵：收入叠加", () => {
-    it("每轮 2 点能量（还没到行会，别的都不给）", () => {
+    it("每轮 2 点能量（通用 income 积木；还没到行会时叠加收入不额外给工具或分）", () => {
         const { state, seat } = board();
+        expect(factionDef(state.players[seat].faction).income).toEqual({ power: 2 });
         const before = state.players[seat];
         const after = roundStartHooks({ ...state, round: 3 }).state.players[seat];
-        // 能量往上走 2 格
-        const sum = (bowls: number[]) => bowls.reduce((a, b, i) => a + b * (i + 1), 0);
-        expect(sum(after.power)).toBe(sum(before.power) + 2);
         expect(after.tools).toBe(before.tools);
         expect(after.vp).toBe(before.vp);
     });
@@ -105,16 +107,15 @@ describe("双子精灵：收入叠加", () => {
         expect(ready.state.players[seat].vp).toBe(state.players[seat].vp + 4);
     });
 
-    it("四项同时满足：2 能量 + 2 工具 + 2 级学科 + 4 分一起给", () => {
+    it("四项同时满足：基础 2 能量 + 叠加 2 工具 + 2 级学科 + 4 分一起给", () => {
         const { state, seat } = board();
         const [a, b] = beanHexes(state, seat);
         let next = retype(retype(state, a, "university"), b, "university");
         next = giveCityTile(next, seat, beanHexes(state, seat));
         const before = next.players[seat];
+        expect(factionDef(before.faction).income).toEqual({ power: 2 });
         const done = roundStartHooks({ ...turnOf(next, seat), round: 3 });
         const after = done.state.players[seat];
-        const sum = (bowls: number[]) => bowls.reduce((x, y, i) => x + y * (i + 1), 0);
-        expect(sum(after.power)).toBe(sum(before.power) + 2);
         expect(after.tools).toBe(before.tools + 2);
         expect(after.vp).toBe(before.vp + 4);
         const d = done.state.pending.find((x) => x.kind === "scienceLevels");

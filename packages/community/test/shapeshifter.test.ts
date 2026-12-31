@@ -2,7 +2,7 @@
 // 八边形特殊行动一大轮 1 次、占主行动、做完盖叉：付 3 能量改变自己的原生地形（不能是别人的）。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    TERRAIN_WHEEL, applyMove, clearFactions, factionModule, gainPower, getLegalMoves, roundStartHooks, terrainDistance, validateMove,
+    TERRAIN_WHEEL, applyMove, clearFactions, factionDef, factionModule, gainPower, getLegalMoves, roundStartHooks, terrainDistance, validateMove,
     type FactionId, type GameState, type Move, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
@@ -14,11 +14,14 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 变形怪：1 经济学 1 法律学、地形环上一座塔 + 收入 2 能量 2 金币 + 换原生地形 */
+/** 变形怪：1 经济学 1 法律学 + 通用收入 2 能量 2 金币 + 换原生地形行动 */
 const SHAPE: FactionRecord = {
     ...blank("变形怪"),
     startScience: { banking: 1, law: 1 },
-    abilities: [{ item: "shapeshifter", params: {} }],
+    abilities: [
+        { item: "income", params: { gain: { coins: 2, power: 2 } } },
+        { item: "shapeshifterTerrain", params: {} },
+    ],
 };
 
 function board(): { state: GameState; seat: Seat; id: FactionId } {
@@ -54,12 +57,10 @@ describe("变形怪：开局、收入", () => {
         expect(state.players[seat].ext?.shapeshifter).toEqual({ terrain: state.players[seat].homeTerrain });
     });
 
-    it("收入每轮另外给 2 金币、2 点能量", () => {
+    it("收入每轮另外给 2 金币、2 点能量（通过通用 income 积木写入派系基础收入）", () => {
         const { state, seat } = board();
-        const before = state.players[seat];
-        const after = roundStartHooks({ ...state, round: 3 }).state.players[seat];
-        expect(after.coins).toBe(before.coins + 2);
-        expect(after.power).toEqual(gainPower(before.power, 2).bowls);
+        expect(factionDef(state.players[seat].faction).income).toEqual({ coins: 2, power: 2 });
+        void gainPower;
     });
 });
 

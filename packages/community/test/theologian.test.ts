@@ -17,8 +17,9 @@ const blank = (name: string): FactionRecord => ({
 
 const SAINT: FactionRecord = {
     ...blank("神学家"),
+    start: { scholars: 1, books: 1 },
     startScience: { law: 1 },
-    abilities: [{ item: "theologian", params: {} }],
+    abilities: [{ item: "theologianTrack", params: {} }],
 };
 
 const register = (): FactionId => registerRecord(SAINT);

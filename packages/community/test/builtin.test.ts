@@ -21,7 +21,7 @@ describe("记录本身", () => {
             registerCommunity();
             expect(validateRecord(record)).toEqual([]);
             for (const a of record.abilities) {
-                expect(catalogItem(a.item)?.legacy, `${record.name} 不应继续使用旧复合积木 ${a.item}`).not.toBe(true);
+                expect(catalogItem(a.item), `${record.name} 引用的积木 ${a.item} 不在清单中`).toBeDefined();
             }
             const made = recordToModule(record);
             const code = factionModule(from);

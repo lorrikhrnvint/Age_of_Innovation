@@ -1332,7 +1332,7 @@ bool encode_value_512(const FastState& raw_state, uint8_t seat, float* out_512, 
         }
     }
     int chr_left = CHRONO_TOTAL - (my_chr_cnt + opp_chr_cnt);
-    bool has_chr_src = (p.bonus_tile == BON_TIME_TRAVEL) && (((p.specials_used_mask >> (SPEC_BONUS_BASE + BON_TIME_TRAVEL)) & 1u) == 0);
+    bool has_chr_src = (p.bonus_tile == BON_TIME_TRAVEL) && (((p.specials_used_mask >> (static_cast<int>(SPEC_BONUS_BASE) + static_cast<int>(BON_TIME_TRAVEL))) & 1u) == 0);
     bool can_place_chr = (chr_left > 0 && p.scholars_in_supply > 0);
     int sp_rate = tools_per_spade(p);
 

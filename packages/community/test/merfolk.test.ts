@@ -14,11 +14,14 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 人鱼族：2 法律学学科写在记录里；航海科技由能力在开局加 */
+/** 人鱼族：2 法律学学科写在记录里；航海科技由开局积木 startTrack 加，城市片按能量算由 merfolkCity 处理 */
 const MERFOLK: FactionRecord = {
     ...blank("人鱼族"),
     startScience: { law: 2 },
-    abilities: [{ item: "merfolk", params: {} }],
+    abilities: [
+        { item: "startTrack", params: { track: "sailing", steps: 1 } },
+        { item: "merfolkCity", params: {} },
+    ],
 };
 
 /** 对照组：什么能力都没有 */

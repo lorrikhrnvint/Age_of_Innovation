@@ -121,8 +121,6 @@ interface ItemBase {
     groups?: { keys: readonly (readonly string[])[]; shown: number };
     /** 规整记录时把用不着的参数摆成固定的值（比如"两轨都到顶"不看 N），意思一样的两份记录编号就一样 */
     tidy?(params: Params): Params;
-    /** 兼容老存档/历史回放的旧复合积木：照常校验与运行，但不在工坊“添加清单”里展示 */
-    legacy?: boolean;
 }
 
 /** 引擎会处理的一项：对应数值表的一个字段 */

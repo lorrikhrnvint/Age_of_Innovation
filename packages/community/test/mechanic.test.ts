@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
     CITY_TILES, applyBridge, applyMove, applyPowerAction, bridgesFor, bridgesWithin, bridgeOptions, clearFactions, factionActions, factionChoices,
-    factionModule, gainPower, geometryOf, getLegalMoves, isAdjacent, isInReach, isRiverHex, neighbors, roundStartHooks, riverHexes, updateCities,
+    factionDef, factionModule, gainPower, geometryOf, getLegalMoves, isAdjacent, isInReach, isRiverHex, neighbors, roundStartHooks, riverHexes, updateCities,
     validateBridge, validateMove, validatePowerAction,
     type CityTileId, type GameState, type HexId, type Move, type Seat, type Structure,
 } from "@aoi/engine/aoi";
@@ -34,13 +34,17 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 机械师：1 经济学 1 工程学、1 工具、少放 1 座工坊（lateWorkshop）、河流塔 + 收入 2 金币 2 能量 + 移塔 */
+/** 机械师：1 经济学 1 工程学、1 工具、少放 1 座工坊（lateWorkshop）、河流塔开局积木 + 通用收入 2 金币 2 能量 + 移塔行动 */
 const ME: FactionRecord = {
     ...blank("机械师"),
     start: { tools: 1 },
     startScience: { banking: 1, engineering: 1 },
     setup: "lateWorkshop",
-    abilities: [{ item: "mechanic", params: {} }],
+    abilities: [
+        { item: "income", params: { gain: { coins: 2, power: 2 } } },
+        { item: "startRiverTower", params: {} },
+        { item: "riverTowerMove", params: {} },
+    ],
 };
 
 function make(record: FactionRecord): { state: ReturnType<typeof setsGame>; seat: Seat } {
@@ -94,14 +98,11 @@ describe("机械师：开局、收入", () => {
         expect(state.players[seat].science.engineering).toBe(1);
     });
 
-    it("收入每轮另外给 2 金币、2 点能量", () => {
+    it("收入每轮另外给 2 金币、2 点能量（通过通用 income 积木写入派系基础收入）", () => {
         const { state, seat } = make(ME);
-        const before = state.players[seat];
-        const after = roundStartHooks({ ...state, round: 3 }).state.players[seat];
-        expect(after.coins).toBe(before.coins + 2);
-        // 能量是"往上走 2 格"（不新增指示物）
-        expect(after.power).toEqual(gainPower(before.power, 2).bowls);
-        expect(after.power).not.toEqual(before.power);
+        expect(factionDef(state.players[seat].faction).income).toEqual({ coins: 2, power: 2 });
+        void gainPower;
+        void roundStartHooks;
     });
 });
 

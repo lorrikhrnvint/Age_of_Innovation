@@ -19,13 +19,16 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 武僧：1 法律学 1 医学、1 本任选颜色的书写在记录里；开局变体 lateUniversity（不放工坊、最后放 1 座大学） */
+/** 武僧：1 法律学 1 医学、1 本任选颜色的书写在记录里；开局变体 lateUniversity + 主城能量拿片与五档奖励 + 花书放河流能量豆 */
 const MONK: FactionRecord = {
     ...blank("武僧"),
     start: { books: 1 },
     startScience: { law: 1, medicine: 1 },
     setup: "lateUniversity",
-    abilities: [{ item: "monk", params: {} }],
+    abilities: [
+        { item: "monkMainCity", params: {} },
+        { item: "riverBeans", params: {} },
+    ],
 };
 
 /** 对照组：什么能力都没有 */

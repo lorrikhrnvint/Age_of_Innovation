@@ -42,7 +42,7 @@ describe("每一项都拉满的派系", () => {
             // 没选上的每一项都要说得出理由：占“派系特殊行动”的位置（位置已经给了 special），或者这个开局变体下单独选它也不合法（比如缺塔楼）。
             // 原来写死成“至少选上清单总数 − 8 项”，每多一项占八边形的能力（投稿的多半是）就挂一次（12-18 改）
             for (const item of CATALOG) {
-                if (item.legacy === true || record.abilities.some((a) => a.item === item.key)) continue;
+                if (record.abilities.some((a) => a.item === item.key)) continue;
                 const params = rest.abilities.find((a) => a.item === item.key)?.params ?? defaultParams(item);
                 const slot = item.usesSpecial?.(params) === true;
                 const alone = validateRecord({ ...record, abilities: [{ item: item.key, params }] });

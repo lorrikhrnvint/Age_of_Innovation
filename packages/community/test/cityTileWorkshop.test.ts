@@ -7,12 +7,11 @@ import {
     applyMove, clearFactions, factionActions, factionDef, getLegalMoves, isInReach, validateMove,
     type Decision, type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
+import { registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, scene, seatOf, setsGame, turnOf } from "./helpers.ts";
 
 afterAll(() => clearFactions());
 
-const params = (item: string, over: Params): Params => ({ ...defaultParams(CATALOG.find((i) => i.key === item)!), ...over });
 const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
@@ -22,7 +21,10 @@ const RANGER: FactionRecord = {
     startScience: { medicine: 2 },
     // 少放 1 座工坊，所有人放完以后再放
     setup: "lateWorkshop",
-    abilities: [{ item: "cityTileWorkshop", params: params("cityTileWorkshop", { startTile: true }) }],
+    abilities: [
+        { item: "startCityTile", params: {} },
+        { item: "cityTileFreeWorkshop", params: {} },
+    ],
 };
 
 const register = (): FactionId => registerRecord(RANGER);
@@ -39,7 +41,7 @@ const workshops = (state: GameState, seat: Seat): number =>
 
 /** 现在等着的游侠技能决定（拿片那一刻排出来的） */
 const skillDecisions = (state: GameState, seat: Seat) =>
-    state.pending.filter((d): d is Extract<Decision, { kind: "faction" }> => d.kind === "faction" && d.key === "cityTileWorkshop" && d.seat === seat);
+    state.pending.filter((d): d is Extract<Decision, { kind: "faction" }> => d.kind === "faction" && d.key === "cityTileFreeWorkshop" && d.seat === seat);
 
 describe("游侠：开局 2 医学、少放 1 座工坊、开局拿 1 块城市奖励片", () => {
     it("开局只放 1 座工坊，所有人放完以后再放；开局排一次选城市奖励片", () => {
@@ -93,12 +95,12 @@ describe("游侠：拿片这一刻，先放工坊还是先结算片的资源", (
         const later = applyMove(took, seat, { t: "decide", id: decision.id, choice: { kind: "faction", value: { later: true } } }).state;
         expect(later.pending[0].kind).toBe("spades");
         const tail = later.pending[later.pending.length - 1];
-        expect(tail.kind === "faction" && tail.key === "cityTileWorkshop").toBe(true);
+        expect(tail.kind === "faction" && tail.key === "cityTileFreeWorkshop").toBe(true);
         expect(tail.kind === "faction" ? (tail.data as { late?: boolean }).late : undefined).toBe(true);
         // 铲子回应完，就轮到放工坊
         const afterSpades = applyMove(later, seat, { t: "decide", id: later.pending[0].id, choice: { kind: "spades", skip: true } }).state;
         const deferred = afterSpades.pending[0];
-        expect(deferred.kind === "faction" && deferred.key === "cityTileWorkshop").toBe(true);
+        expect(deferred.kind === "faction" && deferred.key === "cityTileFreeWorkshop").toBe(true);
         const { state, hex } = farHome(afterSpades, seat);
         const before = workshops(state, seat);
         const placed = applyMove(state, seat, { t: "decide", id: deferred.id, choice: { kind: "faction", value: { hex } } }).state;

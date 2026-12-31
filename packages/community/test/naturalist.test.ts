@@ -16,11 +16,14 @@ const blank = (name: string): FactionRecord => ({
     v: 1, name, art: null, start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null, abilities: [], template: null,
 });
 
-/** 博物学家：开局两门任意学科各 +1 级（scienceChoices: 2），开局资源留空 */
+/** 博物学家：开局两门任意学科各 +1 级（scienceChoices: 2）+ 开局多拿 1 块回合奖励板 + 科学奖励少算 2 级 */
 const NATURALIST: FactionRecord = {
     ...blank("博物学家"),
     scienceChoices: 2,
-    abilities: [{ item: "naturalist", params: {} }],
+    abilities: [
+        { item: "extraBonusTile", params: {} },
+        { item: "scienceBonusPenalty", params: { levels: 2 } },
+    ],
 };
 
 const register = (): FactionId => registerRecord(NATURALIST);
