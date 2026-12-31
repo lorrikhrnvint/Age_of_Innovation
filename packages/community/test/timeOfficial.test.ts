@@ -7,7 +7,7 @@ import {
     applyMove, clearFactions, factionActions, factionModule, invariantErrors, TERRAIN_WHEEL, validateMove,
     type GameState, type HexId, type Seat, type StructureType, type Terrain,
 } from "@aoi/engine/aoi";
-import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
+import { CATALOG, defaultParams, registerCommunity, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer, withStructure, withoutStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -243,6 +243,48 @@ describe("时序官：地形 / 回合的影响", () => {
         const two = upgradeAt(one, base.seat, base.row[3]);
         expect(two.turn?.mainActionDone).toBe(true);
         expect(invariantErrors(two)).toEqual([]);
+    });
+
+    it("其余玩家都已 pass、自己是本轮最后未 pass 玩家时：endTurn 同样清空连续行动，下回合可再用标记且不跨回合串账", () => {
+        const base = board();
+        const other = base.state.players.find((p) => p.seat !== base.seat)!.seat;
+        const solo = withPlayer(base.state, other, { passed: true });
+        // 第 1 回合花 1 个标记只建 1 座工坊就结束回合（不给 2 金币）
+        const opened = openDouble(solo, base.seat);
+        const built1 = buildAt(opened, base.seat, base.row[1]);
+        const ended = applyMove(built1, base.seat, { t: "endTurn" }).state;
+        expect(ended.turn?.seat).toBe(base.seat); // 轮回自己
+        expect(dataOf(ended, base.seat).double).toBeNull();
+        // 下回合照常可以再花第 2 个时间标记
+        expect(listed(ended, base.seat, "timeOfficialDouble")).toBeDefined();
+        // 不花标记直接建第 2 座工坊，不应跨回合误触发上一回合的「2 工坊得 2 金币」
+        const coinsBefore = ended.players[base.seat].coins;
+        const built2 = buildAt(ended, base.seat, base.row[2]);
+        expect(built2.players[base.seat].coins).toBe(coinsBefore - 2);
+    });
+
+    it("拆城扩书本行动 #21（航行 +1 + 1 铲）经 order -> trackStep 升轨与 advanceTrack 凑满 2 次升轨，给 3 级学科", () => {
+        registerCommunity();
+        const base = board();
+        const withRebuild: GameState = {
+            ...withPlayer(base.state, base.seat, {
+                books: { banking: 4, law: 0, engineering: 0, medicine: 0 },
+                sailing: 0,
+            }),
+            options: { ...base.state.options, rebuild: true, expansion: true, ships: false },
+            board: { ...base.state.board, bookActions: [...base.state.board.bookActions, "rebuildSailingSpade"] },
+        };
+        const before = scienceSum(withRebuild, base.seat);
+        const opened = openDouble(withRebuild, base.seat);
+        const booked = applyMove(opened, base.seat, { t: "bookAction", id: "rebuildSailingSpade", books: { banking: 3 } }).state;
+        const ordered = applyMove(booked, base.seat, { t: "decide", id: booked.pending[0].id, choice: { kind: "order", first: 0 } }).state;
+        const sailed = applyMove(ordered, base.seat, { t: "decide", id: ordered.pending[0].id, choice: { kind: "trackStep" } }).state;
+        const skippedSpade = applyMove(sailed, base.seat, { t: "decide", id: sailed.pending[0].id, choice: { kind: "spades", skip: true } }).state;
+        const tracked2 = trackAt(skippedSpade, base.seat, "terraforming");
+        const asks = tracked2.pending.filter((d) => d.kind === "scienceLevels");
+        expect(asks).toHaveLength(3);
+        const done = answerAll(tracked2).state;
+        expect(scienceSum(done, base.seat)).toBe(before + 3);
     });
 
     it("和别的派系同局：起始学科不串、时间标记只记在自己身上", () => {

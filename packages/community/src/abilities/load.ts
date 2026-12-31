@@ -164,7 +164,7 @@ function partProblems(part: unknown): string[] {
             out.push(`draftExtra 要写成 { 类别: 正整数 }（类别：${categories.join("、")}）`);
         }
     }
-    for (const flag of ["stackedBuild", "stackedUpgrade"] as const) {
+    for (const flag of ["stackedBuild", "stackedUpgrade", "outpostBuild"] as const) {
         if (part[flag] !== undefined && typeof part[flag] !== "boolean") out.push(`${flag} 要是 true 或 false`);
     }
     if (part.spot !== undefined) {

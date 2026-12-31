@@ -464,7 +464,7 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
         }
     }
     // 鼹鼠付工具建桥：能架的每一座（可以跨过陆地格）
-    for (const { a, b } of bridgeOptions(state, seat, true)) moves.push({ t: "toolBridge", a, b });
+    for (const { a, b } of bridgeOptions(state, seat, true, true)) moves.push({ t: "toolBridge", a, b });
     // 放附楼：自己的每座建筑
     for (const hex of landHexes(state)) {
         if (state.hexes[hex].structure?.owner === seat) moves.push({ t: "placeAnnex", hex });

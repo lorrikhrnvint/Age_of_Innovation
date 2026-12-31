@@ -3,7 +3,7 @@
 //  - 清单里 "code" 的项（M7-3 起）：每一项一段代码（下面的 CODE_BRICKS），照参数生成模块的一部分：改数、触发器、能力说明，
 //    几项拼成一个模块（part.ts 的 assemble）
 //  - 开局变体：引擎会处理的写进数值表的 setup；"不放工坊，最后放宫殿"（palaceStart.ts）和 M7-4 的两个（setupPieces.ts）是代码
-import { registerFaction, type Discipline, type FactionDef, type FactionId, type FactionModule } from "@aoi/engine/aoi";
+import { registerFaction, type Discipline, type FactionDef, type FactionId, type FactionModule, type FactionText } from "@aoi/engine/aoi";
 import {
     CATALOG, ENGINE_SETUP_VARIANTS, catalogItem, fromEngineBundle, toEngineBundle, type EngineSetupVariant, type SetupVariant,
 } from "../catalog/index.js";
@@ -63,6 +63,19 @@ export function removeBrick(key: string): void {
 
 const isEngineSetup = (setup: SetupVariant): setup is EngineSetupVariant => (ENGINE_SETUP_VARIANTS as readonly string[]).includes(setup);
 
+/**
+ * 4 个使用通用特殊行动积木（specialPick / specialRefill / scienceSwap / scienceShift）的老民间派系的卡图八边形热区：
+ * 挂在具体派系装配层（不污染通用积木，其他玩家用这 4 项通用积木做新派系时不会误叠错位八边形），
+ * 同时兼容数据库里尚未写 record.spot 的老记录（不改变原有 u- 内容哈希编号）。
+ * 优先级：record.spot > 具体派系表 FACTION_SPOTS > 专属能力文件自带的 spot
+ */
+const FACTION_SPOTS: Readonly<Record<string, NonNullable<FactionText["spot"]>>> = {
+    圣禽族: { x: 0.1225, y: 0.799, d: 0.219 },
+    魔盗者: { x: 0.1225, y: 0.349, d: 0.217 },
+    御灵者: { x: 0.1226, y: 0.366, d: 0.206 },
+    伪装者: { x: 0.1218, y: 0.547, d: 0.222 },
+};
+
 /** 一份合法的记录 → 派系模块。id 不传就按内容算 */
 export function recordToModule(record: FactionRecord, id: FactionId = recordId(record)): FactionModule {
     const def: FactionDef = {
@@ -89,7 +102,10 @@ export function recordToModule(record: FactionRecord, id: FactionId = recordId(r
             parts.push(brick(ability.params));
         }
     }
-    const { lines, decisions, spot, ...hooks } = assemble(parts);
+    const { lines, decisions, spot: partSpot, ...hooks } = assemble(parts);
+    const usesSpecial = record.abilities.some((a) => catalogItem(a.item)?.usesSpecial?.(a.params) === true);
+    const factionSpot = record.spot ?? (usesSpecial ? FACTION_SPOTS[record.name] : undefined);
+    const spot = factionSpot ?? partSpot;
     return {
         def,
         // "def" 项的能力说明由界面照 def 生成；这里只放代码积木自己写的
@@ -97,7 +113,7 @@ export function recordToModule(record: FactionRecord, id: FactionId = recordId(r
             name: record.name, lines,
             ...(Object.keys(decisions).length > 0 ? { decisions } : {}),
             ...(record.art === null ? {} : { avatar: { ...record.art.avatar } }),
-            ...(spot === undefined ? {} : { spot }),
+            ...(spot === undefined ? {} : { spot: { ...spot } }),
         },
         ...hooks,
     };

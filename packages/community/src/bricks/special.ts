@@ -48,8 +48,6 @@ export const specialPick: Brick = (p: Params): ModulePart => {
     const button = `派系特殊行动${pay === "" ? "" : `（付 ${pay}）`}`;
     return {
         lines: [line],
-        // 圣禽族角色卡上的橙色八边形位置（老版 617×413 卡按派系板 900×610 换算）
-        spot: { x: 0.1225, y: 0.799, d: 0.219 },
         ...common,
         actions: {
             specialPick: {
@@ -88,8 +86,6 @@ export const specialRefill: Brick = (p: Params): ModulePart => {
     };
     return {
         lines: [line],
-        // 魔盗者角色卡上的橙色八边形位置（老版 617×413 卡按派系板 900×610 换算）
-        spot: { x: 0.1225, y: 0.349, d: 0.217 },
         ...common,
         actions: {
             specialRefill: {

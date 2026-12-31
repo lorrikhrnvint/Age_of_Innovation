@@ -81,9 +81,9 @@ function anchorsOf(state: GameState, seat: Seat, overLand: boolean, tool: boolea
  * 地形上能架桥，那里还没有桥。
  * overLand 为真时（鼹鼠付工具建的桥、船扩的"4 能量建桥"公共行动）可以跨过陆地格
  */
-export function bridgeOptions(state: GameState, seat: Seat, overLand = false): { a: HexId; b: HexId }[] {
+export function bridgeOptions(state: GameState, seat: Seat, overLand = false, tool = false): { a: HexId; b: HexId }[] {
     const geo = geometryOf(state);
-    const own = anchorsOf(state, seat, overLand, false); // 自己的建筑、时间旅行板块，还有派系钩子给的桥头
+    const own = anchorsOf(state, seat, overLand, tool); // 自己的建筑、时间旅行板块，还有派系钩子给的桥头
     const result: { a: HexId; b: HexId }[] = [];
     for (const a of own) {
         for (const b of bridgeSpots(geo, a, overLand)) {

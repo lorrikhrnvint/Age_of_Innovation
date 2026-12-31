@@ -37,6 +37,6 @@ export function checkFreeConversion(state: GameState, seat: Seat): RuleError | n
 export function checkMainAction(state: GameState, seat: Seat): RuleError | null {
     const error = checkFreeAction(state, seat);
     if (error !== null) return error;
-    if (state.turn!.mainActionDone) return "main-action-done";
+    if (state.turn!.mainActionDone || state.turn!.shipMoveActive === true) return "main-action-done";
     return null;
 }

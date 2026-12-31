@@ -322,4 +322,14 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
             template: null,
         },
     },
+    {
+        from: "c-time-official",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "时序官", art: null,
+            start: {}, startScience: { banking: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "timeOfficial", params: {} }],
+            template: null,
+        },
+    },
 ];

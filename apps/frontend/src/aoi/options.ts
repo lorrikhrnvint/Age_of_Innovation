@@ -338,7 +338,7 @@ function tunnelChoices(state: GameState, seat: Seat, hex: HexId, base: Choice[])
 /** 鼹鼠：主行动"付 1 工具建桥"，hex 是桥的一头（桥可以跨过陆地格）。不是鼹鼠的返回空 */
 function toolBridgeChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: HexId) => string): Choice[] {
     if (factionOf(state, seat).toolBridge !== true) return [];
-    return bridgeOptions(state, seat, true)
+    return bridgeOptions(state, seat, true, true)
         .filter((o) => o.a === hex || o.b === hex)
         .map((o) => choice(state, seat, `付 1 工具，和 ${hexName(o.a === hex ? o.b : o.a)} 之间建桥`, { t: "toolBridge", a: o.a, b: o.b }, { tools: 1 }));
 }

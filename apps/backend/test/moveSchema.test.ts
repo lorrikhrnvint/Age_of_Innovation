@@ -379,6 +379,12 @@ describe("MoveSchema：指令的格式检查", () => {
         for (const move of bad) expect(MoveSchema.safeParse(move).success, JSON.stringify(move).slice(0, 80)).toBe(false);
     });
 
+    it("探险家外派工坊（terraformAndBuild.outpost）原样保留且非法值被拒绝", () => {
+        const good: Move = { t: "terraformAndBuild", hex: "E5", spades: 0, build: true, outpost: true };
+        expect(MoveSchema.parse(good)).toEqual(good);
+        expect(MoveSchema.safeParse({ t: "terraformAndBuild", hex: "E5", spades: 0, build: true, outpost: false }).success).toBe(false);
+    });
+
     it("多出来的字段会被去掉", () => {
 
         expect(MoveSchema.parse({ t: "endTurn", cheat: 999 })).toEqual({ t: "endTurn" });

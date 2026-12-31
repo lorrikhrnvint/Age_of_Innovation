@@ -57,6 +57,7 @@ export function recordChanges(before: FactionRecord, after: FactionRecord): stri
         if (before.art.board !== after.art.board) out.push("换了派系板图");
         else if (!same(before.art.avatar, after.art.avatar)) out.push("挪了头像的位置");
     }
+    if (!same(before.spot, after.spot)) out.push("改了特殊行动热区位置");
 
     for (const k of BUNDLE_KEYS) {
         const a = before.start[k] ?? 0;

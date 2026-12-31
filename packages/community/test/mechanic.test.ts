@@ -405,6 +405,14 @@ describe("机械师：河流塔也能当桥的一头（4 能量建桥 / 拆城�
         expect(bridgeOptions(opened, seat, true).some((o) => near.includes(o.a) || near.includes(o.b))).toBe(true);
     });
 
+    it("付工具建桥（tool = true）不吃河流塔旁边的额外桥头，与 validateToolBridge 口径一致", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const next = towerOnlyTurn(state, seat, river);
+        expect(bridgeOptions(next, seat, true, false).length).toBeGreaterThan(0);
+        expect(bridgeOptions(next, seat, true, true)).toEqual([]);
+    });
+
     it("塔自己那一格（河流格）当不了桥的一头", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);

@@ -228,6 +228,32 @@ describe("探险家：外派工坊之后", () => {
         expect(invariantErrors(done)).toEqual([]);
     });
 
+    it("外派工坊顶到主座后不能从它接力再建外派工坊；对手的桥也不算自己的外派相邻", () => {
+        const base = board();
+        const { seat, other, row } = base;
+        // 把 row[0] 换成外派工坊顶上主座：它不算可达起点，也不能接力在相邻的 row[1] 建外派工坊
+        let onlyOutpost: GameState = {
+            ...base.state,
+            hexes: {
+                ...base.state.hexes,
+                [row[0]]: {
+                    ...base.state.hexes[row[0]],
+                    structure: { owner: seat, type: "workshop", neutral: false, annex: false, city: null, outpost: true },
+                },
+            },
+        };
+        onlyOutpost = turnOf(onlyOutpost, seat);
+        expect(validateMove(onlyOutpost, seat, outpost(row[1]))).toBe("bad-move");
+        // 对手在 row[0] 与不相邻格 far 之间架桥：对手的桥不算自己的外派相邻
+        const geo = geometryOf(base.state);
+        const near0 = new Set([row[0], ...neighbors(geo, row[0])]);
+        const far = Object.keys(base.state.hexes).find((h) => !near0.has(h) && base.state.hexes[h].structure === null)!;
+        let withFoeBridge = withStructure(base.state, far, other, "guild");
+        withFoeBridge = { ...withFoeBridge, bridges: [...withFoeBridge.bridges, { owner: other, a: row[0], b: far }] };
+        withFoeBridge = turnOf(withFoeBridge, seat);
+        expect(validateMove(withFoeBridge, seat, outpost(far))).toBe("bad-move");
+    });
+
     it("外派工坊顶到主建筑位置以后（别人那座被收走）自己也不能升级它", () => {
         const base = board();
         let state = turnOf(base.state, base.seat);

@@ -110,6 +110,7 @@ export function reachRange(p: PlayerState): number {
 interface ReachEntry {
     bridges: GameState["bridges"];
     beans: GameState["beans"];
+    towers: GameState["towers"];
     ext: PlayerState["ext"];
     reach: ReadonlySet<HexId>;
 }
@@ -126,12 +127,12 @@ export function reachSet(state: GameState, seat: Seat, extra = 0): ReadonlySet<H
     }
     const ext = state.players[seat].ext;
     const hit = byKey.get(key);
-    if (hit !== undefined && hit.bridges === state.bridges && hit.beans === state.beans && hit.ext === ext) return hit.reach;
+    if (hit !== undefined && hit.bridges === state.bridges && hit.beans === state.beans && hit.towers === state.towers && hit.ext === ext) return hit.reach;
     const geo = geometryOf(state);
     // 武僧的豆连出来的虚拟桥以及派系 virtualBridges 也算
     const ownBridges = bridgesFor(state, seat, geo);
     const reach = new Set(hexesInReach(geo, reachOrigins(state, seat), range, ownBridges));
-    byKey.set(key, { bridges: state.bridges, beans: state.beans, ext, reach });
+    byKey.set(key, { bridges: state.bridges, beans: state.beans, towers: state.towers, ext, reach });
     return reach;
 }
 

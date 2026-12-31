@@ -99,9 +99,10 @@ export default function ability(kit) {
         const scholars = mine.filter((e) => e.type === "scholarSent").length;
         const move = step.move.t;
         const bookPower = move === "bookAction" || move === "powerAction" ? 1 : 0;
-        // 升轨：自己动手升（advanceTrack）才算；书本 / 能量行动里顺带升的也算（复合行动）
+        // 升轨：自己动手升（advanceTrack）才算；书本 / 能量行动里顺带升的（含拆城扩 #21 经 trackStep 决策执行的升轨）也算（复合行动）
         const directTrack = move === "advanceTrack" ? 1 : 0;
-        const trackEvents = bookPower > 0 ? mine.filter((e) => e.type === "track").length : 0;
+        const trackDecision = move === "decide" && step.move.choice.kind === "trackStep";
+        const trackEvents = (bookPower > 0 || trackDecision) ? mine.filter((e) => e.type === "track").length : 0;
         return { workshops, upgrades, scholars, bookPower, tracks: directTrack + trackEvents };
     }
 
@@ -254,8 +255,8 @@ export default function ability(kit) {
                     if (p === undefined) return { state, events: [] };
                     const now = dataOf(p);
                     const d = now.double;
-                    // 回合已经交出去了：没用掉的连续行动作废（时间标记已经花掉了）
-                    if (d !== null && (state.turn === null || state.turn.seat !== seat)) {
+                    // 回合已经交出去了（含其余玩家均已 pass、endTurn 后下一回合仍轮到自己时）：没用掉的连续行动作废（时间标记已经花掉了）
+                    if (d !== null && ((step.actor === seat && step.move.t === "endTurn") || state.turn === null || state.turn.seat !== seat)) {
                         return { state: withData(state, seat, now.tokens, null), events: [] };
                     }
                     if (d === null) return { state, events: [] };

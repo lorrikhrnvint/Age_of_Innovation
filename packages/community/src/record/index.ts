@@ -1,7 +1,7 @@
 // 派系记录（M7-2）：派系工坊里做出来的一个派系，就是一段普通数据。
 // 这里管三件事：记录长什么样、合不合法（校验）、编号怎么算。
 // 服务器和浏览器用的是同一份代码：浏览器里先查一遍给人看，服务器收到以后自己再查一遍，不信任前端。
-import { DISCIPLINES, type Discipline, type FactionId } from "@aoi/engine/aoi";
+import { DISCIPLINES, type Discipline, type FactionId, type FactionText } from "@aoi/engine/aoi";
 import {
     BUNDLE_KEYS, BUNDLE_LABEL, CATALOG, OPENING_LIMITS, SETUP_VARIANTS, START_MAX, catalogItem,
     type BundleLimits, type CatalogItem, type ParamSpec, type Params, type RecordBundle, type SetupVariant,
@@ -40,6 +40,8 @@ export interface FactionRecord {
     abilities: RecordAbility[];
     /** 留给第 2 档派系的"照着改数值"（M7-5 才用），现在只能是 null */
     template: null;
+    /** 派系特殊行动八边形在角色卡上的位置（可选，挂在具体派系层；未填时不污染通用积木） */
+    spot?: FactionText["spot"];
 }
 
 export const RECORD_VERSION = 1;
@@ -138,7 +140,7 @@ function abilityErrors(value: unknown, setup: string | null): { errors: string[]
  */
 export function validateRecord(input: unknown): string[] {
     if (!isObject(input)) return ["记录的格式不对"];
-    const errors: string[] = extraKeys(input, ["v", "name", "art", "start", "startScience", "scienceChoices", "startAnnexes", "setup", "abilities", "template"])
+    const errors: string[] = extraKeys(input, ["v", "name", "art", "start", "startScience", "scienceChoices", "startAnnexes", "setup", "abilities", "template", "spot"])
         .map((k) => `多了一项 ${k}`);
     if (input.v !== RECORD_VERSION) errors.push(`格式版本号要是 ${RECORD_VERSION}`);
 
@@ -174,6 +176,17 @@ export function validateRecord(input: unknown): string[] {
     if (!setupOk) errors.push("开局变体：没有这一种");
 
     if (input.template !== null) errors.push("模板：这一版还不能用");
+
+    if (input.spot !== undefined) {
+        const s = input.spot;
+        const unit = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+        const pos = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
+        const ok = isObject(s) && extraKeys(s, ["x", "y", "d", "aspect", "hot"]).length === 0
+            && unit(s.x) && unit(s.y) && pos(s.d)
+            && (s.aspect === undefined || pos(s.aspect))
+            && (s.hot === undefined || pos(s.hot));
+        if (!ok) errors.push("特殊行动热区（spot）：格式不对");
+    }
 
     const abilities = input.abilities;
     if (!Array.isArray(abilities)) errors.push("能力：格式不对");
@@ -243,6 +256,14 @@ export function normalizeRecord(record: FactionRecord): FactionRecord {
             return { item: ability.item, params: item.tidy?.(params) ?? params };
         });
     const round = (n: number) => Math.round(n * 1000) / 1000;
+    const round4 = (n: number) => Math.round(n * 10000) / 10000;
+    const spot = record.spot === undefined ? undefined : {
+        x: round4(record.spot.x),
+        y: round4(record.spot.y),
+        d: round4(record.spot.d),
+        ...(record.spot.aspect === undefined ? {} : { aspect: round4(record.spot.aspect) }),
+        ...(record.spot.hot === undefined ? {} : { hot: round4(record.spot.hot) }),
+    };
     return {
         v: 1,
         name: record.name,
@@ -254,6 +275,7 @@ export function normalizeRecord(record: FactionRecord): FactionRecord {
         setup: record.setup,
         abilities,
         template: null,
+        ...(spot === undefined ? {} : { spot }),
     };
 }
 

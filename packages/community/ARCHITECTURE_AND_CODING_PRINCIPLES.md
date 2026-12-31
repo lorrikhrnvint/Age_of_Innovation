@@ -78,7 +78,7 @@ packages/community/
 
 - **ID 规范**：所有新民间派系一律通过派系工坊记录（`BUILTIN_RECORDS`）管理，ID 由记录内容哈希自动生成 `u-<16位十六进制>`；禁止向 `src/factions/` 新增硬编码的 `c-*` 派系。
 - **唯一状态容器（`kit.ext`）**：派系自定义运行时状态一律存入 `player.ext[key]`（通过 `kit.ext.get` / `kit.ext.set` 读写），禁止在引擎 `GameState` / `PlayerState` / `HexState` 上新增单派系顶层字段。
-- **唯一八边形状态源（`kit.special`）**：派系特殊行动八边形是否已用统一通过 `kit.special.isUsed` / `kit.special.markUsed`（底层写入 `player.specialsUsed`）管理，自动兼容「过去与未来」扩展的解锁（Lock Breaker）与每轮清叉。
+- **唯一八边形状态源（`kit.special`）与热区归属**：派系特殊行动八边形是否已用统一通过 `kit.special.isUsed` / `kit.special.markUsed`（底层写入 `player.specialsUsed`）管理，自动兼容「过去与未来」扩展的解锁（Lock Breaker）与每轮清叉。八边形卡图热区（`spot`）挂在具体派系层（`FactionRecord.spot` / 派系装配层或单派系专属能力文件），**禁止**把某个具体派系的卡图坐标硬编码进通用可复用积木（如 `specialPick`、`specialRefill`、`scienceSwap`、`scienceShift`）。
 - **纯函数与沙箱限制**：能力 `.js` 文件必须通过 `abilityCheck`（`src/abilities/load.ts`）静态检查：
   - 禁止修改入参、使用全局变量/闭包可变状态、`Date`、`Math.random`、`eval` / `Function`、网络/存储 API。
   - 随机抽取只能使用 `kit.engine.randomInt(state.rng, n)` 并写回新 `rng`。

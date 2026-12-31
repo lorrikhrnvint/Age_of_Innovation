@@ -58,10 +58,19 @@ describe("3 份记录", () => {
             "派系特殊行动（每轮一次）：金币不多于 3 时得 3 金币；工具不多于 1 时得 1 工具；书（各色加起来）不多于 1 时得 1 本任选颜色的书（对得上几样给几样，一样都对不上也能做）",
         ]);
     });
-    it("圣禽族、魔盗者的橙色八边形位置挂在 FactionModule.text.spot（前端照样点得着、用完盖叉）", () => {
+    it("圣禽族、魔盗者的橙色八边形位置挂在派系层 FactionModule.text.spot（其他通用派系不被污染，显式 record.spot 可覆盖）", () => {
         // 老版 617×413 角色卡按派系板 900×610 换算量出来的位置
         expect(recordToModule(HOLY_BIRD).text.spot).toEqual({ x: 0.1225, y: 0.799, d: 0.219 });
         expect(recordToModule(THIEF).text.spot).toEqual({ x: 0.1225, y: 0.349, d: 0.217 });
+        // 其他自定义派系使用同一通用积木时不会继承圣禽族/魔盗者的卡图坐标
+        const customPick: FactionRecord = { ...HOLY_BIRD, name: "星辰学者" };
+        const customRefill: FactionRecord = { ...THIEF, name: "补给工匠" };
+        expect(recordToModule(customPick).text.spot).toBeUndefined();
+        expect(recordToModule(customRefill).text.spot).toBeUndefined();
+        // 派系记录显式声明 spot 时直接生效，且通过合法性校验
+        const withSpot: FactionRecord = { ...customPick, spot: { x: 0.2, y: 0.7, d: 0.18 } };
+        expect(validateRecord(withSpot)).toEqual([]);
+        expect(recordToModule(withSpot).text.spot).toEqual({ x: 0.2, y: 0.7, d: 0.18 });
     });
     it("两项特殊行动和别的占八边形的项只能选一样", () => {
         const both = { ...HOLY_BIRD, abilities: [...HOLY_BIRD.abilities, THIEF.abilities[0]] };

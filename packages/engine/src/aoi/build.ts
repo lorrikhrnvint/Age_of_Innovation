@@ -1,8 +1,9 @@
 // 主行动"改造并建造"：把一格的地形朝自己的家园地形改造，改成家园地形后可以建工坊。
+import { bridgesFor } from "./bridge.js";
 import { BUILD_WORKSHOP_COST, FREE_TRACKS_TERRAFORMING, TOOLS_PER_SPADE } from "./constants.js";
 import { competencyDef } from "./content/competencies.js";
 import { occupiedError } from "./chrono.js";
-import { factionModule, modified } from "./extension.js";
+import { factionModule, isHexLocked, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { palaceModified } from "./palaceExtension.js";
@@ -107,13 +108,18 @@ function workshopCostOf(build: boolean, double: boolean, shipPay: boolean, shipP
 export function outpostSpotOk(state: GameState, seat: Seat, hex: HexId): boolean {
     const h = state.hexes[hex];
     if (h === undefined || h.structure === null) return false;
+    if (isHexLocked(state, hex)) return false;
     // 自己的建筑（含自己摆的白色建筑）那一格不行；别人的建筑、别人摆的白色建筑都可以
     if (h.structure.owner === seat) return false;
     if (h.second !== undefined) return false;
+    const p = state.players[seat];
+    if (!canBuildHere(state, p, hex, "workshop")) return false;
     const geo = geometryOf(state);
+    // 仅认自己这一方的桥与虚拟桥，且不从外派工坊接力起算
+    const bridges = bridgesFor(state, seat, geo);
     return Object.keys(state.hexes).some((id) => {
         const other = state.hexes[id].structure;
-        return other !== null && other !== undefined && other.owner === seat && isAdjacent(geo, state.bridges, hex, id);
+        return other !== null && other !== undefined && other.owner === seat && other.outpost !== true && isAdjacent(geo, bridges, hex, id);
     });
 }
 
