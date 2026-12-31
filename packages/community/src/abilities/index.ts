@@ -4,6 +4,7 @@ import { KIT, type AbilityFile, type Kit } from "./kit.js";
 import { registerAbility } from "./register.js";
 import bookColorGain from "./bookColorGain.js";
 import bountyHunter from "./bountyHunter.js";
+import butterflyElf from "./butterflyElf.js";
 import cityTileWorkshop from "./cityTileWorkshop.js";
 import divinerSeer from "./divinerSeer.js";
 import doubleBuilder from "./doubleBuilder.js";
@@ -18,6 +19,7 @@ import gojoRed from "./gojoRed.js";
 import gojoSixEyes from "./gojoSixEyes.js";
 import houseOfWisdom from "./houseOfWisdom.js";
 import magicianIncome from "./magicianIncome.js";
+import magicianLevel from "./magicianLevel.js";
 import mechanic from "./mechanic.js";
 import merfolk from "./merfolk.js";
 import monk from "./monk.js";
@@ -57,7 +59,7 @@ import witchBoard from "./witchBoard.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, bountyHunter, cityTileWorkshop, divinerSeer, doubleBuilder, empress, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, mechanic, merfolk, monk, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, naturalist, octopus, panda, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, bountyHunter, butterflyElf, cityTileWorkshop, divinerSeer, doubleBuilder, empress, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, magicianLevel, mechanic, merfolk, monk, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, naturalist, octopus, panda, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, treasureVault, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));

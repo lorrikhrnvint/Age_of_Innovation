@@ -20,6 +20,15 @@ export const guildSwap = (): ModulePart => ({
     setup: { main: ["workshop", "guild"] },
 });
 
+/**
+ * guildStart（蝶精灵）：开局两次都放行会（规划板上的工坊留着）
+ * 放置时机和开局放工坊那两圈完全一样，只是把工坊换成了行会
+ */
+export const guildStart = (): ModulePart => ({
+    lines: ["开局：不放工坊，两座放的都换成行会（放置时机和放工坊那两圈一样，规划板上的工坊留着）"],
+    setup: { main: ["guild", "guild"] },
+});
+
 export const stackedWorkshop = (): ModulePart => ({
     lines: ["开局：蛇形顺序里放 2 座工坊（少放 1 座），所有人放完以后再挑 1 格原生地形格放 2 座工坊"],
     setup: { main: ["workshop", "workshop"] },
