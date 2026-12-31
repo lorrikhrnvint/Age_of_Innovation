@@ -1,7 +1,7 @@
 import { BUILDINGS_TOTAL, DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL } from "./constants.js";
 import { chronoDecision } from "./chrono.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { factionDef } from "./content/factions.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef, palaceTileIncome } from "./content/palaceTiles.js";
@@ -57,7 +57,7 @@ export function incomeOf(
     for (const d of DISCIPLINES) {
         if (p.science[d] >= SCIENCE_INCOME_LEVEL) total = addBundles(total, SCIENCE_INCOME[d]);
     }
-    for (const c of p.competencies) total = addBundles(total, COMPETENCIES[c].income ?? {});
+    for (const c of p.competencies) total = addBundles(total, competencyDef(c)?.income ?? {});
     for (const i of p.innovations) total = addBundles(total, innovationDef(i, options).income ?? {});
     const faction = factionDef(p.faction, options);
     total = addBundles(total, faction.income ?? {});
@@ -122,7 +122,7 @@ export function collectIncome(state: GameState): GameState {
             pending.push(chronoDecision(`income-${state.round}-${p.seat}-chrono-${i}`, p.seat));
         }
         for (const c of p.competencies) {
-            for (let i = 0; i < (COMPETENCIES[c].incomeLevels ?? 0); i++) {
+            for (let i = 0; i < (competencyDef(c)?.incomeLevels ?? 0); i++) {
                 pending.push({ id: `income-${state.round}-${p.seat}-${c}-${i}`, seat: p.seat, kind: "scienceLevels", levels: 1 });
             }
         }

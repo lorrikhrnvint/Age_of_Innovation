@@ -1,41 +1,22 @@
-// 拆城与重建扩展第二批（自制，85 版）里需要一点新机制的那几块：
-//  - 回合奖励板块 23 航行等级得分、25 聚落得分（pass 时结算，和别的板块的 pass 奖励一起写在这里）
-//  - 能力板块 27 与公共区交换回合奖励板块、28 额外得分、29 附近得分、30 / 31 跳过条件得分
-//  - 书行动 14 免费工坊（能补铲）、16 桥 + 铲、20 三门不同学科、21 航行 + 铲：两件事的顺序自己定
-// 别的（21 / 22 的特殊行动、24 起城得分、26 公共行动得豆、27 创新板块少书、13 / 15 / 17 / 18 / 19 书行动、
-// 3 个公共行动）都挂在既有机制上，见 content/ 里那几张表和各自的处理文件。
-import { BRIDGES_TOTAL, DISCIPLINES, SCIENCE_MAX } from "./constants.js";
-import { bridgesFor } from "./bridge.js";
+// 通用板块决策原语与回合奖励结算（供官方、扩展与已登记的板块模块共用）：
+//  - 回合奖励板块的 pass 奖励汇总（含 BonusTileModule.onPass 钩子）与立即收入发放
+//  - 与公共区交换回合奖励板块（bonusSwap）
+//  - 两件事先做哪一件自选（order）与轨道单步推进（trackStep）
+//  - 若干门各不相同的学科各前进 1 级（scienceThree）
+//  - 免费工坊补铲决策构造（freeWorkshopSpadesDecision）
+import { DISCIPLINES } from "./constants.js";
 import { chronoDecision } from "./chrono.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
-import { competencyPassConditions } from "./content/competencies.js";
 import { gainResources } from "./resources.js";
-import { geometryOf, sailingLevel } from "./reach.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions } from "./shipSkills.js";
 import { structuresOn } from "./stack.js";
+import { bonusTileModule } from "./tileExtension.js";
 import { advanceTrackFree, type Track } from "./tracks.js";
 import type { Applied } from "./turn.js";
 import type {
-    BonusTileId, Decision, Discipline, GameEvent, GameState, HexId, OrderStep, PlayerState, RuleError, Seat, StructureType,
+    BonusTileId, Decision, Discipline, GameEvent, GameState, OrderStep, PlayerState, RuleError, Seat, StructureType,
 } from "./types.js";
-import { groupHexes, isAdjacent, neighbors } from "./map.js";
-
-// ---------- 版图上的数量：聚落、跳过条件的 5 条 ----------
-
-/**
- * 版图上自己的建筑分成几个聚落：直接相邻或由自己的桥（含虚拟桥）相连的格子连成一堆，每堆算 1 个聚落。
- * 中立建筑（白色的）与探险家外派工坊均属于该玩家，照常计入
- */
-export function settlementsOf(state: GameState, seat: Seat): number {
-    const geo = geometryOf(state);
-    const own = Object.entries(state.hexes)
-        .filter(([, h]) => structuresOn(h).some((s) => s.owner === seat))
-        .map(([hex]) => hex);
-    if (own.length === 0) return 0;
-    const bridges = bridgesFor(state, seat, geo);
-    return groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).length;
-}
 
 /** 版图上自己某种建筑有几座（白色的也算，拆过的格子两座都算） */
 function countStructures(state: GameState, seat: Seat, types: StructureType[]): number {
@@ -43,92 +24,12 @@ function countStructures(state: GameState, seat: Seat, types: StructureType[]): 
         .filter((s) => s.owner === seat && types.includes(s.type)).length;
 }
 
-/** 版图上自己有几种「学院」（学校 + 大学，白色的也算） */
-const SCHOOLS: StructureType[] = ["school", "university"];
-
-/**
- * 能力板块 30「铲跳过得分」的 5 个条件：满足几个就几分（每满足 1 个 2 分）
- *  - 大建筑（要塞 / 大学 / 船厂，含白色的）≥ 2
- *  - 行会（含白色的）≥ 3
- *  - 学科版图上的常驻学者 ≥ 4
- *  - 创新板块 ≥ 2
- *  - 改造等级 ≥ 2
- */
-export function spadeSkipConditions(state: GameState, seat: Seat): number {
-    const p = state.players[seat];
-    let met = 0;
-    if (countStructures(state, seat, ["palace", "university", "shipyard"]) >= 2) met++;
-    if (countStructures(state, seat, ["guild"]) >= 3) met++;
-    if (residentScholarsOf(state, seat) >= 4) met++;
-    if (p.innovations.length >= 2) met++;
-    if (p.terraforming >= 2) met++;
-    return met;
-}
-
-/**
- * 能力板块 31「航跳过得分」的 5 个条件：满足几个就几分（每满足 1 个 2 分）
- *  - 学院（学校 / 大学，含白色的）≥ 3
- *  - 工坊（含白色的）≥ 7
- *  - 有一门学科到 12 级
- *  - 桥（含白色的）≥ 3
- *  - 航行等级 ≥ 3（只算航行轨本身）
- */
-export function sailingSkipConditions(state: GameState, seat: Seat): number {
-    const p = state.players[seat];
-    let met = 0;
-    if (countStructures(state, seat, SCHOOLS) >= 3) met++;
-    if (countStructures(state, seat, ["workshop"]) >= 7) met++;
-    if (DISCIPLINES.some((d) => p.science[d] >= SCIENCE_MAX)) met++;
-    if (state.bridges.filter((b) => b.owner === seat).length >= BRIDGES_TOTAL) met++;
-    if (sailingLevel(p) >= 3) met++;
-    return met;
-}
-
-/** 学科版图上压着这位玩家的学者有几个（常驻学者） */
-function residentScholarsOf(state: GameState, seat: Seat): number {
-    return DISCIPLINES.reduce(
-        (sum, d) => sum + (state.board.scholarSpaces[d] ?? []).filter((o) => o === seat).length, 0,
-    );
-}
-
-/** 手里所有跳过条件板块一共几分（30 铲、31 航各算各的，满足几个条件就几个 2 分） */
-export function competencySkipConditionsVp(state: GameState, seat: Seat): number {
-    const kinds = competencyPassConditions(state.players[seat]);
-    let vp = 0;
-    for (const kind of kinds) {
-        vp += 2 * (kind === "spade" ? spadeSkipConditions(state, seat) : sailingSkipConditions(state, seat));
-    }
-    return vp;
-}
-
-/**
- * 能力板块 29「附近得分」：在这格建 / 升级建筑时，直接相邻（含桥连接）或同格客居的不同其他玩家数
- * （按玩家数算，不按建筑数；自己的不算；白色的中立建筑属于它压着的那位玩家）
- */
-export function nearbyPlayerCount(state: GameState, seat: Seat, hex: HexId): number {
-    const geo = geometryOf(state);
-    const others = new Set<Seat>();
-    const nearHexes = new Set<HexId>([hex, ...neighbors(geo, hex)]);
-    for (const br of state.bridges) {
-        if (br.a === hex) nearHexes.add(br.b);
-        else if (br.b === hex) nearHexes.add(br.a);
-    }
-    for (const next of nearHexes) {
-        const h = state.hexes[next];
-        if (h === undefined) continue;
-        for (const s of structuresOn(h)) {
-            if (s.owner !== seat) others.add(s.owner);
-        }
-    }
-    return others.size;
-}
-
-// ---------- 回合奖励板块的 pass 奖励（21~27 里新增的两种） ----------
+// ---------- 回合奖励板块的 pass 奖励 ----------
 
 /**
  * 一块回合奖励板块在 pass 时给的东西：按建筑数得分 / 学科前进、每座桥几分、
- * 每几个贸易标记前进几级（参数由调用方先算成个数）、每 1 点航行等级几分、每个聚落几分。
- * pass 换板块和"与公共区交换"（能力板块 27）都用这一份
+ * 每几个贸易标记前进几级，以及已登记扩展板块的 onPass 钩子。
+ * pass 换板块和"与公共区交换"（bonusSwap）都用这一份
  */
 export function bonusTilePassRewards(
     state: GameState, seat: Seat, tile: BonusTileId | null, idPrefix: string,
@@ -159,22 +60,6 @@ export function bonusTilePassRewards(
             events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
         }
     }
-    // 23 航行等级得分：只算航行轨本身的等级（能力板块 / 派系给的 +1、河边工坊的 +1 都不算）
-    if (def.passSailingVp !== undefined) {
-        const vp = def.passSailingVp * sailingLevel(p);
-        if (vp > 0) {
-            player = { ...player, vp: player.vp + vp };
-            events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
-        }
-    }
-    // 25 聚落得分：每个聚落 1 分
-    if (def.passSettlementVp !== undefined) {
-        const vp = def.passSettlementVp * settlementsOf(state, seat);
-        if (vp > 0) {
-            player = { ...player, vp: player.vp + vp };
-            events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
-        }
-    }
     // 船扩「跳过信仰+船」：版图上自己每 per 个贸易标记，任选学科前进 levels 级
     if (def.passTradeMarks !== undefined) {
         const marks = Object.values(state.hexes).reduce((sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0);
@@ -182,6 +67,14 @@ export function bonusTilePassRewards(
         for (let i = 0; i < levels; i++) {
             decisions.push({ id: `${idPrefix}-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
         }
+    }
+    const modPass = bonusTileModule(tile)?.onPass;
+    if (modPass !== undefined) {
+        const current: GameState = { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)) };
+        const extra = modPass(current, seat, idPrefix);
+        player = extra.player;
+        events.push(...extra.events);
+        decisions.push(...extra.decisions);
     }
     return { player, events, decisions };
 }

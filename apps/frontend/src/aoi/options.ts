@@ -2,9 +2,9 @@
 // 前端自己不写任何规则：费用用引擎的函数算，能不能做由 validateMove 说了算。
 // 引擎还没实现的指令，validateMove 会返回 "bad-move"，界面上就显示"引擎还没实现"。
 import {
-    BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
+    BUILD_WORKSHOP_COST, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
-    activePalace, activePalaceModule, addBundles, bonusTileDef, bonusTilesOf, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
+    activePalace, activePalaceModule, addBundles, bonusTileDef, bonusTilesOf, bookActionCost, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, registeredPowerActions, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel, factionModule, isStacked, stackedUpgradeTargets, shipsNextTo, scaleBundle,
     rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
@@ -12,8 +12,7 @@ import {
     type Move, type PlayerState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
 import {
-    POWER_ACTION_LABEL, competencyLabel,
-    SPECIAL_ACTION_LABEL, STRUCTURE_NAME, TERRAIN_NAME, bonusTileLabel, bookActionLabel, innovationLabel, palaceEffect, palaceName,
+    STRUCTURE_NAME, TERRAIN_NAME, bonusSpecialLabel, bonusTileLabel, bookActionLabel, competencyLabel, innovationLabel, palaceEffect, palaceName, powerActionLabel,
 } from "./labels.ts";
 import { describeBundle } from "./describe.ts";
 
@@ -520,12 +519,9 @@ export const POWER_ACTIONS: PowerActionId[] = ["bridge", "scholar", "tools2", "c
  */
 export const EXTRA_POWER_ACTIONS: PowerActionId[] = ["bridge4", "ship4", "shipMove4"];
 
-/** 拆城与重建的 3 个公共行动（同样画在版图外面、单独一排；和船扩互斥，所以不会同时出现） */
-export const REBUILD_POWER_ACTION_LIST: PowerActionId[] = ["rebuildBridge4", "rebuildSailing6", "rebuildCompetency6"];
-
-/** 这一局版图外面那一排公共行动是哪 3 个：开拆城就是拆城那 3 个，否则船扩那 3 个（都没有就空） */
+/** 这一局版图外面那一排公共行动是哪 3 个：开拆城就是拆城池已登记的那 3 个，否则船扩那 3 个（都没有就空） */
 export function extraPowerActions(state: Pick<GameState, "options" | "contractVersion">): PowerActionId[] {
-    if (rebuildOf(state)) return REBUILD_POWER_ACTION_LIST;
+    if (rebuildOf(state)) return registeredPowerActions("rebuild");
     return shipsOf(state) ? EXTRA_POWER_ACTIONS : [];
 }
 
@@ -543,9 +539,9 @@ export function powerActionChoices(state: GameState, seat: Seat): Choice[] {
     };
     for (const id of [...POWER_ACTIONS, ...extraPowerActions(state)]) {
         const power = powerActionCost(state, seat, id).power;
-        add(POWER_ACTION_LABEL[id], { t: "powerAction", id }, power);
+        add(powerActionLabel(id), { t: "powerAction", id }, power);
         if (hasOccupiedSpecial(state, seat, "power") && state.board.powerActionsUsed.includes(id)) {
-            add(`${POWER_ACTION_LABEL[id]}（派系特殊行动：已经有人做过也能做）`, { t: "powerAction", id, occupied: true }, power);
+            add(`${powerActionLabel(id)}（派系特殊行动：已经有人做过也能做）`, { t: "powerAction", id, occupied: true }, power);
         }
     }
     return result;
@@ -628,7 +624,7 @@ export function autoBooks(p: PlayerState, n: number): BookPayment | null {
 export function bookActionChoices(state: GameState, seat: Seat): Choice[] {
     const p = state.players[seat];
     return state.board.bookActions.map((id: BookActionId) => {
-        const cost = BOOK_ACTION_COST[id];
+        const cost = bookActionCost(id) ?? 0;
         const books = autoBooks(p, cost) ?? { banking: cost };
         const occupied = bookOccupied(state, seat, id);
         const label = `${bookActionLabel(id, state.options)}${occupied ? "（派系特殊行动：已经有人做过也能做）" : ""}`;
@@ -664,9 +660,9 @@ export function specialActionChoices(state: GameState, seat: Seat): Choice[] {
         }
     }
     for (const tile of new Set(bonusTilesOf(p))) {
-        const special = bonusTileDef(tile, state.options).special;
-        if (special !== undefined) {
-            result.push(choice(state, seat, SPECIAL_ACTION_LABEL[special], { t: "specialAction", source: `bonus:${tile}` }));
+        const label = bonusSpecialLabel(tile, state.options);
+        if (label !== undefined) {
+            result.push(choice(state, seat, label, { t: "specialAction", source: `bonus:${tile}` }));
         }
     }
     for (const c of p.competencies) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
-    BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, innovationBookDiscountOf, innovationCost, innovationSpace,
+    DISCIPLINES, LAST_ROUND, PLANNING_DISPLAYS, SCHOLAR_SPACE_LEVELS, bookActionCost, innovationBookDiscountOf, innovationCost, innovationSpace,
     powerActionCost, shipReach, terrainDistance, validateMove,
     type BookActionId, type Discipline, type GameState, type HexId, type InnovationId, type Move, type Seat,
 } from "@aoi/engine/aoi";
@@ -11,7 +11,7 @@ import {
 } from "./actionMenu.ts";
 import { actionSpaceName, describeBundle, innovationBooksText, innovationCostText, innovationTitle } from "./describe.ts";
 import {
-    DISCIPLINE_NAME, POWER_ACTION_LABEL, STRUCTURE_NAME, TERRAIN_NAME, bookActionLabel, innovationLabel,
+    DISCIPLINE_NAME, STRUCTURE_NAME, TERRAIN_NAME, bookActionLabel, innovationLabel, powerActionLabel,
     reasonText,
 } from "./labels.ts";
 import { bookOccupied, factionActionChoices, hexChoices, myShips, palaceActionChoices, passChoices, powerPayText, powerPlans, sacrificeText, shipMoveChoices, specialActionChoices, type Choice } from "./options.ts";
@@ -428,7 +428,7 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                     {powerPlans(state, me).map(({ move: m, plan, times }) => (
                         <button key={`${m.id}${m.occupied ? "-occupied" : ""}${m.pay ? `-${m.pay}` : ""}`} type="button" className="btn btn-small" onClick={() => sendSeq(plan)}
                             title={[m.occupied ? "派系特殊行动（每轮一次）：这一格这轮已经有人做过，照样能做" : "", m.pay === "coins" ? "派系能力：改用金币付，能量碗不动" : "", times > 0 ? `碗 III 不够：点了${sacrificeText(times)}，再做这个行动` : ""].filter(Boolean).join("；") || undefined}>
-                            {POWER_ACTION_LABEL[m.id]}{m.occupied ? "（已有人做过）" : ""}
+                            {powerActionLabel(m.id)}{m.occupied ? "（已有人做过）" : ""}
                             <small>{powerPayText(powerActionCost(state, me, m.id).power, m.pay, times)}</small>
                         </button>
                     ))}
@@ -442,13 +442,13 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                     {powerPlans(state, me).filter((x) => x.move.occupied === true).map(({ move: m, plan, times }) => (
                         <button key={`power-${m.id}${m.pay ? `-${m.pay}` : ""}`} type="button" className="btn btn-small" onClick={() => sendSeq(plan)}
                             title={times > 0 ? `碗 III 不够：点了${sacrificeText(times)}，再做这个行动` : undefined}>
-                            能量行动：{POWER_ACTION_LABEL[m.id]}
+                            能量行动：{powerActionLabel(m.id)}
                             <small>{powerPayText(powerActionCost(state, me, m.id).power, m.pay, times)}</small>
                         </button>
                     ))}
                     {books.map((id) => (
                         <button key={`book-${id}`} type="button" className="btn btn-small" onClick={() => onMenu({ ...NO_MENU, kind: "book", book: id })}>
-                            书本行动：{bookActionLabel(id, state.options)}<small>付 {BOOK_ACTION_COST[id]} 本书</small>
+                            书本行动：{bookActionLabel(id, state.options)}<small>付 {bookActionCost(id)} 本书</small>
                         </button>
                     ))}
                 </>
@@ -461,7 +461,7 @@ function KindOptions({ state, me, hexName, send, sendSeq, legal, kind, onMenu }:
                     {ids.map((id) => (
                         <button key={id} type="button" className="btn btn-small" onClick={() => onMenu({ ...NO_MENU, kind, book: id })}
                             title={state.board.bookActionsUsed.includes(id) ? "派系特殊行动（每轮一次）：这一格这轮已经有人做过，照样能做" : undefined}>
-                            {bookActionLabel(id, state.options)}{state.board.bookActionsUsed.includes(id) ? "（已有人做过）" : ""}<small>付 {BOOK_ACTION_COST[id]} 本书</small>
+                            {bookActionLabel(id, state.options)}{state.board.bookActionsUsed.includes(id) ? "（已有人做过）" : ""}<small>付 {bookActionCost(id)} 本书</small>
                         </button>
                     ))}
                 </>

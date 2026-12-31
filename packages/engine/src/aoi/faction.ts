@@ -7,7 +7,7 @@
 import { bonusTileBook, competencyOptions, competencyPosition } from "./competency.js";
 import { chronoDecision } from "./chrono.js";
 import { BUILDINGS_TOTAL } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { innovationDef } from "./content/innovations.js";
 import { LIBELLAS_TILES, factionDef, type FactionDef } from "./content/factions.js";
 import { modified } from "./extension.js";
@@ -171,7 +171,7 @@ export function factionCityRewards(state: GameState, seat: Seat, cityId: number,
     const decisions: Decision[] = [];
     // 能力板块"建城"（过去与未来扩展）：每组成一座城市 4 分、1 本任选颜色的书
     for (const c of player.competencies) {
-        const reward = COMPETENCIES[c].city;
+        const reward = competencyDef(c)?.city;
         if (reward === undefined) continue;
         const gained = gainResources(player, reward);
         player = gained.player;

@@ -1,6 +1,6 @@
 // 主行动"改造并建造"：把一格的地形朝自己的家园地形改造，改成家园地形后可以建工坊。
 import { BUILD_WORKSHOP_COST, FREE_TRACKS_TERRAFORMING, TOOLS_PER_SPADE } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { occupiedError } from "./chrono.js";
 import { factionModule, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
@@ -187,7 +187,7 @@ export function applyShipPayWorkshop(
         nextPending = [{ id: `shipPay-${state.version}${tag}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...nextPending];
     }
     // 船扩能力板块「殖民得分」：每用 1 艘船代替付掉 1 个工坊的建造费用，得 3 分
-    const coloniseVp = p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].shipPayVp ?? 0), 0);
+    const coloniseVp = p.competencies.reduce((sum, id) => sum + (competencyDef(id)?.shipPayVp ?? 0), 0);
     if (coloniseVp > 0) {
         nextPlayer = { ...nextPlayer, vp: nextPlayer.vp + coloniseVp };
         events.push({ type: "resources", seat, delta: { vp: coloniseVp }, reason: "competency" });

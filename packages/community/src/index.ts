@@ -1,17 +1,20 @@
-// 民间派系与 DIY 宫殿包的入口。引擎不认识这个包；用它的地方（后端、前端、测试）启动时调一次 registerCommunity()。
+// 民间派系、DIY 宫殿与社区板块扩展的入口。引擎不认识这个包；用它的地方（后端、前端、测试）启动时调一次 registerCommunity()。
 // 这个包只从 @aoi/engine/aoi 这一个入口引用引擎的东西。
 import { registerFaction, registerPalace } from "@aoi/engine/aoi";
 import { COMMUNITY_FACTIONS } from "./factions/index.js";
 import { COMMUNITY_PALACES } from "./palaces/index.js";
+import { registerRebuildTiles } from "./tiles/index.js";
 
-/** 把这个包里的民间派系和 DIY 宫殿都登记进引擎。可以重复调 */
+/** 把这个包里的民间派系、DIY 宫殿和社区板块扩展都登记进引擎。可以重复调 */
 export function registerCommunity(): void {
     for (const module of COMMUNITY_FACTIONS) registerFaction(module.def.id, module);
     for (const module of COMMUNITY_PALACES) registerPalace(module.id, module);
+    registerRebuildTiles();
 }
 
 export { COMMUNITY_FACTIONS, COMMUNITY_PALACES };
 export * from "./palaces/index.js";
+export * from "./tiles/index.js";
 export * from "./accept/index.js";
 // 派系工坊（M7-2）：派系记录、能力清单、解释器
 export * from "./catalog/index.js";

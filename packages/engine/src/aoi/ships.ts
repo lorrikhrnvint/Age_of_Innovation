@@ -17,7 +17,7 @@
 //  - 建工坊的时候，如果这一格旁边（相邻 6 格）有自己的帆船，可以把那一艘退回供应堆，
 //    换掉工坊的 1 工具、2 金币（改造要的铲子工具照付）：terraformAndBuild 的 shipPay（shipNextTo 找那艘船）。
 import { BOX_MAX, MARKS_TOTAL, SHIPS_TOTAL } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { settleLeeches } from "./leech.js";
 import { geometryOf, reachRange, sailingLevel } from "./reach.js";
 import { spendPower } from "./power.js";
@@ -489,7 +489,7 @@ export function applyShipMoveEnd(state: GameState, seat: Seat): Applied {
         vp += bonus.vp;
         // 船扩能力板块「贸易得分」：在大建筑上放贸易标记 2 分、小建筑 1 分（另算，和上面的贸易奖励叠加）
         const markVp = p.competencies.reduce((sum, c) => {
-            const table = COMPETENCIES[c].tradeMarkVp;
+            const table = competencyDef(c)?.tradeMarkVp;
             if (table === undefined) return sum;
             return sum + (BIG_STRUCTURES.includes(structure) ? table.big : table.small);
         }, 0);

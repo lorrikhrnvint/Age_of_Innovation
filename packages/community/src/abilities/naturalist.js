@@ -113,7 +113,7 @@ export default function ability(kit) {
         const pool = [...kit.engine.BONUS_TILE_IDS];
         if (kit.engine.expansionOf(state)) pool.push(...kit.engine.EXPANSION_BONUS_TILE_IDS);
         if (kit.engine.shipsOf(state)) pool.push(...kit.engine.SHIP_BONUS_TILE_IDS);
-        if (kit.engine.rebuildEnabled(state.options)) pool.push(...kit.engine.REBUILD_BONUS_TILE_IDS);
+        if (kit.engine.rebuildEnabled(state.options)) pool.push(...kit.engine.registeredBonusTiles("rebuild"));
         return pool;
     };
 

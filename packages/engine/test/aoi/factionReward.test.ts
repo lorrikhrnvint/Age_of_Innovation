@@ -5,7 +5,7 @@
 //     × 队列里有没有"选城市板块" × 有没有城市，返回的局面和事件一模一样
 import { describe, it, expect } from "vitest";
 import {
-    ALL_FACTION_IDS, COMPETENCIES, diyFactionsOf, factionCityRewards, factionOf, factionReward, gainResources, innovationDef,
+    ALL_FACTION_IDS, competencyDef, diyFactionsOf, factionCityRewards, factionOf, factionReward, gainResources, innovationDef,
     type Applied, type Decision, type FactionReward, type GameEvent, type GameState, type PlayerState, type SetupOptions, type Seat,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, withPlayer } from "./fixtures.ts";
@@ -23,7 +23,7 @@ function oldFactionCityRewards(state: GameState, seat: Seat, cityId: number, id:
     const events: GameEvent[] = [];
     const decisions: Decision[] = [];
     for (const c of player.competencies) {
-        const reward = COMPETENCIES[c].city;
+        const reward = competencyDef(c)?.city;
         if (reward === undefined) continue;
         const gained = gainResources(player, reward);
         player = gained.player;

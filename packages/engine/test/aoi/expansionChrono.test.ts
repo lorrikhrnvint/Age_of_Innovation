@@ -1,7 +1,7 @@
 // 过去与未来扩展 M6-2：时间旅行（Chrono Projection）
 import { describe, it, expect } from "vitest";
 import {
-    ALL_BONUS_TILE_IDS, BONUS_TILE_IDS, CHRONO_TOTAL, EXPANSION_BONUS_TILE_IDS, REBUILD_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS,
+    ALL_BONUS_TILE_IDS, BONUS_TILE_IDS, CHRONO_TOTAL, EXPANSION_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS,
     applyCompetency, applyMove, bridgeOptions, chronoLeft, chronoOptions, createGame, finalScores, geometryOf,
     getLegalMoves, isInReach, largestArea, neighbors, terrainDistance, validateMove,
     type Decision, type GameState, type HexId, type Move, type Seat,
@@ -61,7 +61,7 @@ describe("开局：扩展的回合奖励板块", () => {
     it("开了扩展、全摆轮抽：扩展的回合奖励板块也摆出来", () => {
         const g = createGame(opts(true, { kind: "draft", order: "snake", all: true }), "m62");
         // 拆城与重建那 7 块要另开"拆城与重建"开关才进来（和船扩互斥），这套只是开过去与未来
-        expect(g.board.draft!.bonusTile).toEqual(ALL_BONUS_TILE_IDS.filter((id) => !REBUILD_BONUS_TILE_IDS.includes(id)));
+        expect(g.board.draft!.bonusTile).toEqual(ALL_BONUS_TILE_IDS);
         expect(g.board.draft!.bonusTile).toContain("timeTravelAction");
     });
     it("开了扩展、固定组合：7 组各 1 块，场上还是 3 块；有时能抽到时间旅行", () => {

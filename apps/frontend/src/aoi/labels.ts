@@ -2,10 +2,15 @@
 // 派系、地形的中文名照中文版配件；学科的中文名还是暂定译名。
 import type {
     BonusTileId, BookActionId, BookColor, BuildingType, CityTileId, CompetencyId, ConversionId, Discipline, DraftCategory,
-    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId, OfficialFactionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SecondFinalScoreId, SetupOptions,
+    FactionId, FinalRoundScoreId, FuturistIncomeId, FuturistProfit30, FuturistProfit40, InnovationId, LibellasTileId,
+    OfficialBonusTileId, OfficialBookActionId, OfficialCompetencyId, OfficialFactionId, OfficialInnovationId,
+    OfficialPowerActionId, PalaceTileId, Phase, PowerActionId, RewardPackage, RuleError, SecondFinalScoreId, SetupOptions,
     StructureType, Terrain,
 } from "@aoi/engine/aoi";
-import { factionModule, palaceModule } from "@aoi/engine/aoi";
+import {
+    bonusTileDef, bonusTileModule, bookActionModule, competencyModule, factionModule, innovationModule, palaceModule,
+    powerActionModule,
+} from "@aoi/engine/aoi";
 
 export const TERRAIN_NAME: Record<Terrain, string> = {
     desert: "沙漠", plains: "平原", swamp: "沼泽", lake: "湖泊",
@@ -32,7 +37,7 @@ export const BUILDING_TOTAL: Record<BuildingType, number> = {
     workshop: 9, guild: 4, school: 3, university: 1, palace: 1, shipyard: 1,
 };
 
-export const POWER_ACTION_LABEL: Record<PowerActionId, string> = {
+export const POWER_ACTION_LABEL: Record<OfficialPowerActionId, string> = {
     bridge: "建一座桥",
     scholar: "获得 1 学者",
     tools2: "获得 2 工具",
@@ -43,13 +48,14 @@ export const POWER_ACTION_LABEL: Record<PowerActionId, string> = {
     bridge4: "建一座桥（可以架在陆地上）",
     ship4: "获得 1 艘帆船",
     shipMove4: "船只移动",
-    // 拆城与重建扩展第二批
-    rebuildBridge4: "建一座桥（可以架在陆地上）",
-    rebuildSailing6: "航行轨前进 1 级（照常拿这一格的奖励）",
-    rebuildCompetency6: "退还 1 学者，免费拿 1 块能力板块（不领左边的学科和书）",
 };
 
-export const BOOK_ACTION_LABEL: Record<BookActionId, string> = {
+/** 能量行动说明：优先查已登记扩展板块，再查官方与船扩表 */
+export function powerActionLabel(id: PowerActionId): string {
+    return powerActionModule(id)?.text?.label ?? POWER_ACTION_LABEL[id as OfficialPowerActionId] ?? id;
+}
+
+export const BOOK_ACTION_LABEL: Record<OfficialBookActionId, string> = {
     power5: "获得 5 能量",
     levels2: "一门学科前进 2 级",
     coins6: "获得 6 金币",
@@ -64,30 +70,24 @@ export const BOOK_ACTION_LABEL: Record<BookActionId, string> = {
     shipMove2: "版图上自己的每艘帆船各走最多 2 步（不看航行等级，不能付能量多走）",
     tradeMarkVp: "版图上自己的每个贸易标记 1 分",
     shipPlusAnnex: "获得 1 艘帆船和 1 个附楼",
-    // 拆城与重建扩展第二批
-    rebuildScholarVp: "科学版图上每名常驻学者 1 分",
-    rebuildFreeWorkshop: "免费建 1 座工坊，缺的铲子按改造等级付工具补",
-    rebuildTrackVp: "每 1 级航海等级、每 1 级改造等级各 1 分、1 金币",
-    rebuildBridgeSpade: "1 座桥和 1 把免费铲子，先做哪件自己定",
-    rebuildTravelPower: "1 个时间旅行板块（需放 1 名学者）、4 能量",
-    rebuildCoinAnnex: "1 金币和 1 个侧楼",
-    rebuildCityCopy: "选 1 张自己的城市板块，领上面的分数减 2 和它的资源（不拿钥匙）",
-    rebuildToolThree: "1 工具，3 门各不相同的学科各前进 1 级",
-    rebuildSailingSpade: "航行轨前进 1 级（照常拿奖励）和 1 把免费铲子，先做哪件自己定",
 };
 
 /**
  * 书本行动开了"DIY 平衡"（diyTiles）以后不一样的（照开局工具）。
  * 只写引擎里已经按 DIY 版算的（引擎的 DIY_BOOK_ACTIONS），说明和引擎一致
  */
-export const BOOK_ACTION_LABEL_DIY: Partial<Record<BookActionId, string>> = {
+export const BOOK_ACTION_LABEL_DIY: Partial<Record<OfficialBookActionId, string>> = {
     coins6: "获得 7 金币",
     guildVp: "得 1 分，每个行会再得 2 分",
 };
 
-/** 书本行动的说明：开了"DIY 平衡"或船扩时用新版说明，没开用官方基础版 */
+/** 书本行动的说明：优先查已登记扩展；官方板块按"DIY 平衡"或船扩开关挑版本 */
 export function bookActionLabel(id: BookActionId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): string {
-    return (options.diyTiles === true || options.ships === true ? BOOK_ACTION_LABEL_DIY[id] : undefined) ?? BOOK_ACTION_LABEL[id];
+    const reg = bookActionModule(id)?.text?.label;
+    if (reg !== undefined) return reg;
+    const key = id as OfficialBookActionId;
+    return (options.diyTiles === true || options.ships === true ? BOOK_ACTION_LABEL_DIY[key] : undefined)
+        ?? BOOK_ACTION_LABEL[key] ?? id;
 }
 
 export const PHASE_NAME: Record<Phase, string> = {
@@ -185,7 +185,7 @@ export function reasonText(e: RuleError): string {
  * 12 种能力板块：short 是放在小格子里的短名字（自己起的，不是官方译名），text 是效果。
  * 效果在 M3 实现，现在只是给人看的说明
  */
-export const COMPETENCY_LABEL: Record<CompetencyId, { short: string; text: string }> = {
+export const COMPETENCY_LABEL: Record<OfficialCompetencyId, { short: string; text: string }> = {
     incomeBookPower: { short: "书和能量", text: "收入：1 本任选颜色的书、1 能量" },
     bonusToolVpCoins: { short: "工具、分、金币", text: "立即：1 工具、5 分、2 金币" },
     passLowestScience: { short: "最低学科", text: "pass 时：最低的那门学科有几级就得几分" },
@@ -212,40 +212,20 @@ export const COMPETENCY_LABEL: Record<CompetencyId, { short: string; text: strin
     shipPublicCoins: { short: "公共行动金币", text: "每做一次公共行动（书本行动、能量行动、船扩的 3 个 4 能量行动），得 2 金币" },
     shipTradeScore: { short: "贸易得分", text: "在别人的大学 / 宫殿 / 船厂 / 纪念碑上放贸易标记得 2 分，在工坊 / 行会 / 学院 / 塔上放得 1 分" },
     shipPassTrade: { short: "贸易跳过分", text: "pass 时：1 分，再按版图上自己的贸易标记每 3 个得 2 分" },
-    // 拆城与重建扩展第二批
-    rebuildButtonSpade: { short: "按钮铲", text: "特殊行动：获得 1 把铲子（改造并建造）" },
-    rebuildFaith4: { short: "+4 信仰", text: "每大轮的科学奖励阶段，你的学科等级视为多 4 级（照此拿学科奖励）" },
-    rebuildBonusSwap: {
-        short: "换板块",
-        text: "拿到时一次性：把手上这块回合奖励板块与公共区的 1 块交换。旧板块的跳过奖励照整份结算；新板块的立即收入当场领、"
-            + "“持有期间”的能力立刻生效，本大轮的跳过阶段也按新板块算",
-    },
-    rebuildExtraRoundScore: {
-        short: "额外得分",
-        text: "每次按回合计分板块得分时，再额外得“该分数减 1”分（第 6 轮的计分板也算）；"
-            + "计分板是“每推进 1 级学科得 1 分”那种时不给额外分",
-    },
-    rebuildNearbyScore: { short: "附近得分", text: "在与其他玩家直接相邻的地形格上建造或升级建筑时，相邻几名不同玩家就得几分" },
-    rebuildSpadeSkip: {
-        short: "铲跳过得分",
-        text: "pass 时逐条检查，每条满足得 2 分：大建筑（要塞 / 大学 / 船厂，含白色的）2 座以上、行会（含白色的）3 座以上、"
-            + "常驻学者 4 名以上、创新板块 2 块以上、改造等级 2 级以上",
-    },
-    rebuildSailingSkip: {
-        short: "航跳过得分",
-        text: "pass 时逐条检查，每条满足得 2 分：学院（学校 / 大学，含白色的）3 座以上、工坊（含白色的）7 座以上、"
-            + "某门学科到 12 级、桥（含白色的）3 座以上、航行等级 3 级以上",
-    },
 };
 
 /** 能力板块开了"DIY 平衡"（diyTiles）以后不一样的（引擎的 DIY_COMPETENCIES） */
-export const COMPETENCY_LABEL_DIY: Partial<Record<CompetencyId, { short: string; text: string }>> = {
+export const COMPETENCY_LABEL_DIY: Partial<Record<OfficialCompetencyId, { short: string; text: string }>> = {
     actionPower4: { short: "6 能量", text: "特殊行动：获得 6 能量，不算主行动（做完还能做主行动）" },
 };
 
-/** 能力板块的短名字和说明：开了"DIY 平衡"用 DIY 版，没开用官方的 */
+/** 能力板块的短名字和说明：优先查已登记扩展板块；官方板块按"DIY 平衡"开关挑版本 */
 export function competencyLabel(id: CompetencyId, options: Pick<SetupOptions, "diyTiles"> = {}): { short: string; text: string } {
-    return (options.diyTiles === true ? COMPETENCY_LABEL_DIY[id] : undefined) ?? COMPETENCY_LABEL[id];
+    const reg = competencyModule(id)?.text;
+    if (reg !== undefined) return reg;
+    const key = id as OfficialCompetencyId;
+    return (options.diyTiles === true ? COMPETENCY_LABEL_DIY[key] : undefined)
+        ?? COMPETENCY_LABEL[key] ?? { short: id, text: id };
 }
 
 /** 17 个宫殿板块的效果（收入另外从引擎的 PALACE_TILE_INCOME 算）。宫殿建好以后才生效 */
@@ -346,7 +326,7 @@ export function palaceEffect(id: PalaceTileId, options: Pick<SetupOptions, "diyT
  * 18 种创新板块（DIY 版，开了"DIY 平衡"时用）：name 照 DIY 版板块的中文名，text 是效果。
  * 基础版和它不一样的写在 INNOVATION_LABEL_BASE 里；要按开关取用 innovationLabel
  */
-export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string }> = {
+export const INNOVATION_LABEL: Record<OfficialInnovationId, { name: string; text: string }> = {
     palace: { name: "宫殿", text: "立即：放一座中立宫殿（不拿宫殿板块），碗 III 里加 3 个能量指示物；收入 6 能量" },
     colleges: { name: "高等学院", text: "立即：每座学校 6 分" },
     workshop: { name: "工坊", text: "立即：放一座中立工坊，1 工具；收入 3 工具" },
@@ -380,15 +360,10 @@ export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string
     scienceExchange: { name: "科学交流", text: "立即：把两门不到 12 级的学科等级对调；pass 时：学科板上的常驻学者每名 1 分" },
     lighthouse: { name: "灯塔", text: "立即：在任意一格自己的家园地形上免费放一座白色灯塔，再做一次改造并建造（带 3 把免费铲子，可以分到几格用，盖工坊只能在第一铲那格选）；收入 2 能量、2 金币" },
     relocation: { name: "迁都", text: "持有者：自己要塞（含白色要塞）所在的城市只要 3 个地形格（魔力还是 7），拿城市板块时额外 +2 分；特殊行动：把自己的一座要塞和一座工坊换个位置（不触发别人蹭魔力）" },
-    // 拆城与重建扩展（自制，编号 27 ~ 35）新增的 4 块
-    tradeCooperation: { name: "经贸合作", text: "立即：自己的宫殿、大学每座 6 分，行会每座 3 分" },
-    threeLine: { name: "三线建设", text: "立即：自己的不临河建筑 4 / 5 / 6 座以上，得 12 / 18 / 24 分" },
-    cityBuild: { name: "城市建设", text: "立即：1 个附楼、免费建 2 座桥（用自己的桥）；再挑一张自己已经拿到的城市板块，领它的分数和资源（不拿钥匙，也不触发任何关于建立城市的计分）" },
-    timeTravel: { name: "时间旅行", text: "特殊行动：拿 1 个时间旅行板块并放下（放 1 个学者上去）；以后在自己的任意时间旅行板块上建工坊（含白色工坊）时，额外得 1 分和 1 本任选颜色的书" },
 };
 
 /** 基础版（没开"DIY 平衡"时用）和 DIY 版不一样的：名字照基础版扫描图上印的，效果照引擎的 INNOVATIONS_BASE */
-export const INNOVATION_LABEL_BASE: Partial<Record<InnovationId, { name: string; text: string }>> = {
+export const INNOVATION_LABEL_BASE: Partial<Record<OfficialInnovationId, { name: string; text: string }>> = {
     palace: { name: "宫殿", text: "立即：放一座中立宫殿（不拿宫殿板块），碗 III 里加 2 个能量指示物；收入 4 能量" },
     colleges: { name: "学院", text: "立即：每座学校 5 分" },
     workshop: { name: "车间", text: "立即：放一座中立工坊；收入 3 工具" },
@@ -402,12 +377,15 @@ export const INNOVATION_LABEL_BASE: Partial<Record<InnovationId, { name: string;
     census: { name: "人口普查", text: "立即：建筑一共 7~8 / 9~10 / 11 座以上，得 8 / 12 / 18 分" },
 };
 
-/** 创新板块的名字和效果：开了"DIY 平衡"用 DIY 版，没开用基础版 */
-export function innovationLabel(id: InnovationId, options: Pick<SetupOptions, "diyBalance" | "diyFactions">): { name: string; text: string } {
-    if (options.diyBalance === true) return INNOVATION_LABEL[id];
-    const base = INNOVATION_LABEL_BASE[id] ?? INNOVATION_LABEL[id];
+/** 创新板块的名字和效果：优先查已登记扩展板块；官方板块按"DIY 平衡"开关挑版本 */
+export function innovationLabel(id: InnovationId, options: Pick<SetupOptions, "diyBalance" | "diyFactions"> = {}): { name: string; text: string } {
+    const reg = innovationModule(id)?.text;
+    if (reg !== undefined) return reg;
+    const key = id as OfficialInnovationId;
+    if (options.diyBalance === true) return INNOVATION_LABEL[key] ?? { name: id, text: id };
+    const base = INNOVATION_LABEL_BASE[key] ?? INNOVATION_LABEL[key] ?? { name: id, text: id };
     // 学院：只要碰过任何一个 DIY 包（含只开 DIY@pyc）就是每座学校 6 分；名字照基础版那块（图没换）
-    if (id === "colleges" && options.diyFactions !== undefined) return { name: base.name, text: INNOVATION_LABEL[id].text };
+    if (id === "colleges" && options.diyFactions !== undefined) return { name: base.name, text: INNOVATION_LABEL.colleges.text };
     return base;
 }
 
@@ -419,7 +397,7 @@ export const REWARD_PACKAGE_LABEL: Record<RewardPackage, string> = {
 };
 
 /** 10 个回合奖励板块：short 是短名字（自己起的），text 是板块上印的内容 */
-export const BONUS_TILE_LABEL: Record<BonusTileId, { short: string; text: string }> = {
+export const BONUS_TILE_LABEL: Record<OfficialBonusTileId, { short: string; text: string }> = {
     riverWorkshop: { short: "河边工坊", text: "在河边建工坊得 2 分；航行范围与移动帆船步数 +1" },
     scholarSend: { short: "派学者", text: "派学者得 2 分；收入 1 学者" },
     guildBuild: { short: "建行会", text: "建行会得 3 分；收入 3 能量" },
@@ -442,30 +420,26 @@ export const BONUS_TILE_LABEL: Record<BonusTileId, { short: string; text: string
     coloniseScore: { short: "殖民得分", text: "用帆船代替支付工坊的建造费用时额外得 3 分；收入 4 能量" },
     cityShip: { short: "城市得船", text: "组成城市时得 2 分和 1 艘帆船；收入 2 金币" },
     shipMoveBonus: { short: "船只+移动", text: "特殊行动：船只移动一次（单独一个叉）；收入 1 艘帆船" },
-    // 拆城与重建扩展第二批
-    rebuildGuildScore: { short: "行会得分", text: "特殊行动：版图上每座自己的行会 1 分、1 金币；收入 1 工具" },
-    rebuildBigBooks: { short: "大建得书", text: "特殊行动：版图上每座自己的宫殿、大学各 1 本任选颜色的书；收入 3 金币" },
-    rebuildSailingPass: { short: "航行等级分", text: "pass 时每 1 级航行等级 3 分；收入 2 金币" },
-    rebuildCityScore: { short: "建城得分", text: "组成城市时 4 分，再选 1 门学科前进 2 级；收入 3 能量" },
-    rebuildSettlementPass: { short: "聚落得分", text: "pass 时每个聚落 1 分；特殊行动：1 把能多伸 1 格的铲子（改造并建造）" },
-    rebuildPublicBean: { short: "公共行动得豆", text: "每做一次公共行动（书本行动、能量行动）1 金币、1 颗能量豆（直接进碗 III）；收入 1 工具" },
-    rebuildInnovationDiscount: { short: "创新少书", text: "研发创新板块时少付 1 本任选颜色的书；收入 1 本任选颜色的书" },
 };
 
 /** 回合奖励板块开了"DIY 平衡"（diyTiles）以后不一样的（引擎的 DIY_BONUS_TILES） */
-export const BONUS_TILE_LABEL_DIY: Partial<Record<BonusTileId, { short: string; text: string }>> = {
+export const BONUS_TILE_LABEL_DIY: Partial<Record<OfficialBonusTileId, { short: string; text: string }>> = {
     power4coins2: { short: "能量和金币", text: "收入 4 能量、3 金币" },
 };
 
 /** 回合奖励板块开了船扩（ships）以后替换牌面的说明（大建筑含船厂） */
-export const BONUS_TILE_LABEL_SHIP: Partial<Record<BonusTileId, { short: string; text: string }>> = {
+export const BONUS_TILE_LABEL_SHIP: Partial<Record<OfficialBonusTileId, { short: string; text: string }>> = {
     bigBuildingsPass: { short: "大建筑", text: "pass 时每座大学、宫殿、船厂（含白色船厂）得 4 分；收入 1 工具" },
 };
 
-/** 回合奖励板块的名字和说明：开了船扩时大建筑用船扩替换版，开了"DIY 平衡"用 DIY 版，没开用官方的 */
+/** 回合奖励板块的名字和说明：优先查已登记扩展板块；官方板块按船扩与 DIY 平衡开关挑版本 */
 export function bonusTileLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles" | "ships"> = {}): { short: string; text: string } {
-    if (options.ships === true && BONUS_TILE_LABEL_SHIP[id] !== undefined) return BONUS_TILE_LABEL_SHIP[id]!;
-    return (options.diyTiles === true ? BONUS_TILE_LABEL_DIY[id] : undefined) ?? BONUS_TILE_LABEL[id];
+    const reg = bonusTileModule(id)?.text;
+    if (reg !== undefined) return reg;
+    const key = id as OfficialBonusTileId;
+    if (options.ships === true && BONUS_TILE_LABEL_SHIP[key] !== undefined) return BONUS_TILE_LABEL_SHIP[key]!;
+    return (options.diyTiles === true ? BONUS_TILE_LABEL_DIY[key] : undefined)
+        ?? BONUS_TILE_LABEL[key] ?? { short: id, text: id };
 }
 
 /**
@@ -485,8 +459,9 @@ export function shipMoveXLabel(source: string, options: Pick<SetupOptions, "diyB
     return source;
 }
 
-/** 回合奖励板块上的特殊行动（橙色八边形）做什么 */export const SPECIAL_ACTION_LABEL: Record<
-    "spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove" | "guildScore" | "bigBooks" | "settlementSpade",
+/** 回合奖励板块上的特殊行动（橙色八边形）做什么 */
+export const SPECIAL_ACTION_LABEL: Record<
+    "spade" | "bridge" | "level" | "chrono" | "guildTools" | "ship1" | "shipMove",
     string
 > = {
     spade: "免费 1 铲改造并建造",
@@ -496,10 +471,15 @@ export function shipMoveXLabel(source: string, options: Pick<SetupOptions, "diyB
     guildTools: "每座行会得 1 工具",
     ship1: "得 1 艘帆船",
     shipMove: "船只移动",
-    guildScore: "每座行会 1 分、1 金币",
-    bigBooks: "每座宫殿、大学 1 本任选颜色的书",
-    settlementSpade: "1 把多伸 1 格的铲子，改造并建造",
 };
+
+/** 查一块回合奖励板块的特殊行动中文说明（同时支持官方 def.special 与已登记扩展的 onSpecial）；无特殊行动返回 undefined */
+export function bonusSpecialLabel(id: BonusTileId, options: Pick<SetupOptions, "diyTiles"> = {}): string | undefined {
+    const mod = bonusTileModule(id);
+    if (mod?.onSpecial !== undefined) return mod.text?.specialLabel ?? mod.text?.short ?? id;
+    const special = bonusTileDef(id, options)?.special;
+    return special === undefined ? undefined : SPECIAL_ACTION_LABEL[special];
+}
 
 /** 7 种资源转换 */
 export const CONVERSION_LABEL: Record<ConversionId, string> = {

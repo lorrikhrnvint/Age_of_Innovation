@@ -9,7 +9,7 @@ import {
 } from "@aoi/engine/aoi";
 import {
     BONUS_TILE_LABEL, BOOK_NAME, bonusTileLabel, bookActionLabel, competencyLabel, palaceEffect, palaceName, CITY_TILE_LABEL, COMPETENCY_LABEL, CONVERSION_LABEL, DISCIPLINE_NAME,
-    DRAFT_CATEGORY_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, INNOVATION_LABEL, LIBELLAS_TILE_LABEL, PHASE_NAME, POWER_ACTION_LABEL,
+    DRAFT_CATEGORY_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, INNOVATION_LABEL, LIBELLAS_TILE_LABEL, PHASE_NAME, powerActionLabel,
     STRUCTURE_NAME, TERRAIN_NAME, factionName, innovationLabel, shipMoveXLabel,
 } from "./labels.ts";
 import { boardLabels, mapGeometry } from "./mapView.ts";
@@ -113,7 +113,7 @@ const REASON: Record<string, string> = {
 /** 解锁拿掉叉的那一格写成人看的名字 */
 export function actionSpaceName(space: ActionSpace, diy: boolean, tiles = false, ships = false): string {
     switch (space.kind) {
-        case "power": return `能量行动「${POWER_ACTION_LABEL[space.id]}」`;
+        case "power": return `能量行动「${powerActionLabel(space.id)}」`;
         case "book": return `书本行动「${bookActionLabel(space.id, { diyTiles: tiles, ships })}」`;
         case "special": return `特殊行动：${specialSourceName(space.source, diy, tiles)}`;
     }
@@ -122,10 +122,10 @@ export function actionSpaceName(space: ActionSpace, diy: boolean, tiles = false,
 /** 特殊行动的来源 "bonus:板块编号"、"competency:板块编号" 写成人看的名字；以后别的来源在这里加 */
 function specialSourceName(source: string, diy: boolean, tiles = false): string {
     const [kind, id] = source.split(":");
-    if (kind === "bonus" && id in BONUS_TILE_LABEL) return `回合奖励板块「${bonusTileLabel(id as BonusTileId, { diyTiles: tiles }).short}」`;
-    if (kind === "competency" && id in COMPETENCY_LABEL) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles }).short}」`;
+    if (kind === "bonus" && (id in BONUS_TILE_LABEL || bonusTileLabel(id).short !== id)) return `回合奖励板块「${bonusTileLabel(id as BonusTileId, { diyTiles: tiles }).short}」`;
+    if (kind === "competency" && (id in COMPETENCY_LABEL || competencyLabel(id).short !== id)) return `能力板块「${competencyLabel(id as CompetencyId, { diyTiles: tiles }).short}」`;
     if (kind === "palace") return palaceName(Number(id));
-    if (kind === "innovation" && id in INNOVATION_LABEL) return `创新板块「${innovationLabel(id as InnovationId, { diyBalance: diy }).name}」`;
+    if (kind === "innovation" && (id in INNOVATION_LABEL || innovationLabel(id).name !== id)) return `创新板块「${innovationLabel(id as InnovationId, { diyBalance: diy }).name}」`;
     if (kind === "faction") return "派系板";
     if (source === "shipyard") return "船厂面板下方的船只移动";
     if (source === "shipSkill") return "船厂技能板块";
@@ -167,7 +167,7 @@ function draftItemName(item: DraftItem): string {
     switch (item.category) {
         case "planning": return `${TERRAIN_NAME[item.id]}规划板`;
         case "faction": return factionName(item.id);
-        case "bonusTile": return `回合奖励板块「${BONUS_TILE_LABEL[item.id].short}」`;
+        case "bonusTile": return `回合奖励板块「${bonusTileLabel(item.id).short}」`;
         case "palaceTile": return palaceName(item.id);
         // 船扩：牌上不印名字，日志里也只写编号（外面已经有"船厂技能板块"几个字）
         case "shipSkill": return `${item.id} 号`;
@@ -319,7 +319,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 ? `派学者：${DISCIPLINE_NAME[m.discipline]}，学者退回供应区`
                 : `派学者：${DISCIPLINE_NAME[m.discipline]}第 ${m.space + 1} 格`;
         case "developInnovation": return `研发创新板块「${innovationLabel(m.tile, { diyBalance: n.diy }).name}」${paid(m.books)}`;
-        case "powerAction": return `能量行动：${POWER_ACTION_LABEL[m.id]}${m.occupied ? "（派系特殊行动：这一格已经有人做过）" : ""}${m.pay === "coins" ? "（用金币付）" : ""}`;
+        case "powerAction": return `能量行动：${powerActionLabel(m.id)}${m.occupied ? "（派系特殊行动：这一格已经有人做过）" : ""}${m.pay === "coins" ? "（用金币付）" : ""}`;
         case "toolBridge": return `付 1 工具，在 ${n.hex(m.a)} 和 ${n.hex(m.b)} 之间建桥`;
         case "bookAction": {
             const guild = m.id !== "freeGuild" ? "" : m.hex ? `（${n.hex(m.hex)}）` : "（放弃升级）";
@@ -328,7 +328,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         }
         case "specialAction": return `特殊行动：${specialSourceName(m.source, n.diy === true, n.tiles === true)}${m.hex === undefined ? "" : `（${n.hex(m.hex)}）`}${m.round === undefined ? "" : `（拿第 ${m.round} 轮的学科奖励）`}`;
         case "placeAnnex": return `在 ${n.hex(m.hex)} 放附楼`;
-        case "pass": return m.bonusTile ? `pass，拿回合奖励板块「${BONUS_TILE_LABEL[m.bonusTile].short}」` : "pass（最后一轮，碗 II 的能量自动牺牲）";
+        case "pass": return m.bonusTile ? `pass，拿回合奖励板块「${bonusTileLabel(m.bonusTile).short}」` : "pass（最后一轮，碗 II 的能量自动牺牲）";
         case "endTurn": return "结束回合";
         case "factionAction": return "做派系行动"; // 民间派系的专属行动：做了什么，看下面模块自己写的那一行
         case "palaceAction": return "做宫殿行动"; // DIY 宫殿的专属行动：做了什么，看下面模块自己写的那一行
@@ -336,7 +336,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
             const c = m.choice;
             switch (c.kind) {
                 case "customSetup": return "完成自主开局设置（回合计分板、创新板块、能力板块、书本行动）";
-                case "customBonusTiles": return `自主设置场上剩余回合奖励板块：${c.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
+                case "customBonusTiles": return `自主设置场上剩余回合奖励板块：${c.bonusTiles.map((id) => `「${bonusTileLabel(id).short}」`).join("、")}`;
                 case "pickSet": return `选了第 ${c.set + 1} 组`;
                 case "draftPick": return `轮抽拿了${DRAFT_CATEGORY_NAME[c.item.category]}：${draftItemName(c.item)}`;
 
@@ -459,7 +459,7 @@ function factionRewardText(r: FactionReward, orInstead?: string): string {
 export function describeEvent(e: GameEvent, n: Namer): string {
     switch (e.type) {
         case "customSetupApplied": return `${n.name(e.seat)}完成了自主开局设置`;
-        case "customBonusTilesApplied": return `${n.name(e.seat)}设置了场上剩余回合奖励板块：${e.bonusTiles.map((id) => `「${BONUS_TILE_LABEL[id].short}」`).join("、")}`;
+        case "customBonusTilesApplied": return `${n.name(e.seat)}设置了场上剩余回合奖励板块：${e.bonusTiles.map((id) => `「${bonusTileLabel(id).short}」`).join("、")}`;
         case "phase": return `第 ${e.round} 轮：${PHASE_NAME[e.phase]}`;
         case "areaTileRevealed": return `翻开区域计分板块：中立派系的最大区域算 ${e.area} 座`;
         case "unlockUsed": return `${n.name(e.seat)}用解锁拿掉了${actionSpaceName(e.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
@@ -498,17 +498,17 @@ export function describeEvent(e: GameEvent, n: Namer): string {
                 ? `${n.name(e.seat)}的学者退回供应区（${DISCIPLINE_NAME[e.discipline]}）`
                 : `${n.name(e.seat)}派学者到${DISCIPLINE_NAME[e.discipline]}第 ${e.space + 1} 格`;
         case "tileTaken": {
-            const tile = e.kind === "competency" && e.tile in COMPETENCY_LABEL
+            const tile = e.kind === "competency" && (e.tile in COMPETENCY_LABEL || competencyLabel(e.tile).short !== e.tile)
                 ? `「${competencyLabel(e.tile as CompetencyId, { diyTiles: n.tiles }).short}」`
-                : e.kind === "bonus" && e.tile in BONUS_TILE_LABEL
-                    ? `「${BONUS_TILE_LABEL[e.tile as BonusTileId].short}」`
+                : e.kind === "bonus" && (e.tile in BONUS_TILE_LABEL || bonusTileLabel(e.tile).short !== e.tile)
+                    ? `「${bonusTileLabel(e.tile as BonusTileId).short}」`
                     : e.kind === "city" && e.tile in CITY_TILE_LABEL
                         ? `「${CITY_TILE_LABEL[e.tile]}」`
                         : e.kind === "libellas" && e.tile in LIBELLAS_TILE_LABEL
                             ? `「${LIBELLAS_TILE_LABEL[e.tile as LibellasTileId].short}」`
-                            : e.kind === "innovation" && e.tile in INNOVATION_LABEL
-                            ? `「${innovationLabel(e.tile as InnovationId, { diyBalance: n.diy }).name}」`
-                            : e.tile;
+                            : e.kind === "innovation" && (e.tile in INNOVATION_LABEL || innovationLabel(e.tile).name !== e.tile)
+                                ? `「${innovationLabel(e.tile as InnovationId, { diyBalance: n.diy }).name}」`
+                                : e.tile;
             return `${n.name(e.seat)}拿了${TILE_KIND[e.kind]}${tile.startsWith("「") ? "" : " "}${tile}`;
         }
         case "passed": return `${n.name(e.seat)}结束本轮`;

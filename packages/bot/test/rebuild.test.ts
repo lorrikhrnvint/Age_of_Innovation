@@ -1,6 +1,7 @@
 // 电脑遇到「拆城与重建」扩展（27~35）时：这 9 块板块的编号不被当成官方基础 18 块、
 // 两个新决策（放时间旅行标记、领一张城市板块）能列出候选也能编码，不会卡住
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
+import { registerCommunity } from "@aoi/community";
 import {
     applyMove, applySpecialAction, createGame, getLegalMoves, pickRandomMove, validateMove,
     type GameState, type Seat, type SetupOptions,
@@ -8,6 +9,10 @@ import {
 import { canEncodeAoiValue, toAoiValueBoard } from "../src/aoiValue/adapter.ts";
 import { extractCommonFeatures, isOfficialUnmodifiedInnovation } from "../src/features/commonFeatures.ts";
 import { streamFor } from "../src/index.ts";
+
+beforeAll(() => {
+    registerCommunity();
+});
 
 const options: SetupOptions = { playerCount: 3, mapId: "aoi-base", setupMode: { kind: "sets" }, rebuild: true };
 

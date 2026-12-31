@@ -8,6 +8,7 @@
 //  - 可达范围、建桥、终局区域计分都把它当起点 / 连接点；终局每个还在版图上的扣 5 分
 // 版图上一个能放的格子都没有（或者没有学者、板块用完了）时，可以跳过不放。
 import { CHRONO_PENALTY, CHRONO_TOTAL } from "./constants.js";
+import { innovationDef } from "./content/innovations.js";
 import { isHexLocked } from "./extension.js";
 import { chronoHexesOf, isInReach } from "./reach.js";
 import { gainResources } from "./resources.js";
@@ -108,15 +109,18 @@ export function resolveChronos(before: GameState, after: GameState): Applied {
         hexes = { ...hexes, [hex]: rest };
         players = players.map((p) => (p.seat === owner ? { ...p, scholars: p.scholars + 1 } : p));
         events.push({ type: "chronoResolved", seat: owner, hex });
-        // 拆城扩 35「时间旅行」被动：在自己的时间旅行板块格上建工坊（含白色工坊）时，额外得 1 分 + 1 本任选颜色的书
-        if (v106 && players[owner].innovations.includes("timeTravel")
-            && structuresOn(now).some((s) => s.type === "workshop" && s.owner === owner)) {
-            const gained = gainResources(players[owner], { vp: 1, books: { gray: 1 } });
-            players = players.map((p) => (p.seat === owner ? gained.player : p));
-            if (gained.bookChoices > 0) {
-                pending.push({ id: `timeTravel-${hex}-${after.version}`, seat: owner, kind: "bookColor", count: gained.bookChoices });
+        // 创新板块的「时间旅行格建工坊奖励」（如时间旅行创新板块：额外得 1 分 + 1 本任选颜色的书）
+        if (v106 && structuresOn(now).some((s) => s.type === "workshop" && s.owner === owner)) {
+            for (const inn of players[owner].innovations) {
+                const bonus = innovationDef(inn, after.options)?.chronoWorkshopBonus;
+                if (bonus === undefined) continue;
+                const gained = gainResources(players[owner], bonus);
+                players = players.map((p) => (p.seat === owner ? gained.player : p));
+                if (gained.bookChoices > 0) {
+                    pending.push({ id: `timeTravel-${hex}-${after.version}`, seat: owner, kind: "bookColor", count: gained.bookChoices });
+                }
+                events.push({ type: "resources", seat: owner, delta: bonus, reason: "timeTravel" });
             }
-            events.push({ type: "resources", seat: owner, delta: { vp: 1, books: { gray: 1 } }, reason: "timeTravel" });
         }
     }
     if (events.length === 0) return { state: after, events };

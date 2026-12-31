@@ -1,8 +1,9 @@
 // 规则常量。每个数字后面注明来源，方便以后核对规则书。
 
+import { bookActionModule, powerActionModule, registeredPowerActions } from "./tileExtension.js";
 import type {
-    BookActionId, BuildingType, Discipline, DraftCategory, PowerActionId, PowerBowls, ResourceBundle,
-    StructureType, Terrain, TerrainCode,
+    BookActionId, BuildingType, Discipline, DraftCategory, OfficialBookActionId, OfficialPowerActionId,
+    PowerActionId, PowerBowls, ResourceBundle, StructureType, Terrain, TerrainCode,
 } from "./types.js";
 
 /** 地形轮（terraforming circle）顺序，首尾相连。来源：规则书"改造"一节 */
@@ -33,29 +34,41 @@ export const UPGRADE_COST: Record<"guild" | "guildWithNeighbor" | "palace" | "sc
     shipyard: { tools: 4, coins: 6 },
 };
 
-/** 能量行动、书本行动的花费。来源：规则书 Phase II。后 3 个是船扩加在主版图下面的公共行动，最后 3 个是拆城扩的 */
-export const POWER_ACTION_COST: Record<PowerActionId, number> = {
+/** 官方与船扩的能量行动花费。扩展能量行动通过 tileExtension.ts 登记，查费用统一用 powerActionBaseCost */
+export const POWER_ACTION_COST: Record<OfficialPowerActionId, number> = {
     bridge: 3, scholar: 3, tools2: 4, coins7: 4, spade1: 4, spade2: 6,
     bridge4: 4, ship4: 4, shipMove4: 4,
-    rebuildBridge4: 4, rebuildSailing6: 6, rebuildCompetency6: 6,
 };
 
 /** 船扩加在主版图下面的 3 个公共行动：没开船扩（options.ships 写了 false）的局这三格不存在 */
-export const SHIP_POWER_ACTIONS: readonly PowerActionId[] = ["bridge4", "ship4", "shipMove4"];
+export const SHIP_POWER_ACTIONS: readonly OfficialPowerActionId[] = ["bridge4", "ship4", "shipMove4"];
 
-/** 拆城与重建扩展加在主版图下面的 3 个公共行动：没开这一项（options.rebuild 不写）的局这三格不存在 */
-export const REBUILD_POWER_ACTIONS: readonly PowerActionId[] = [
-    "rebuildBridge4", "rebuildSailing6", "rebuildCompetency6",
-];
+/** 查一个能量行动（官方 / 船扩 / 已登记扩展）的基础能量花费；不认识返回 undefined */
+export function powerActionBaseCost(id: PowerActionId): number | undefined {
+    const mod = powerActionModule(id);
+    if (mod !== undefined) return mod.cost;
+    return Object.hasOwn(POWER_ACTION_COST, id) ? POWER_ACTION_COST[id as OfficialPowerActionId] : undefined;
+}
 
-export const BOOK_ACTION_COST: Record<BookActionId, number> = {
+/** 全部能量行动编号（官方 + 船扩 + 已登记扩展） */
+export function allPowerActionIds(): PowerActionId[] {
+    const base = Object.keys(POWER_ACTION_COST) as PowerActionId[];
+    return [...base, ...registeredPowerActions().filter((id) => !Object.hasOwn(POWER_ACTION_COST, id))];
+}
+
+/** 官方与船扩的书本行动花费。扩展书本行动通过 tileExtension.ts 登记，查费用统一用 bookActionCost */
+export const BOOK_ACTION_COST: Record<OfficialBookActionId, number> = {
     power5: 1, levels2: 1, coins6: 2, freeGuild: 2, guildVp: 2, spade3: 3,
     scholar1: 1, workshopVp: 2, freeWorkshop: 2, // 过去与未来扩展
     shipMove2: 1, tradeMarkVp: 2, shipPlusAnnex: 3, // 船扩
-    // 拆城与重建扩展（13 ~ 21）
-    rebuildScholarVp: 1, rebuildFreeWorkshop: 1, rebuildTrackVp: 2, rebuildBridgeSpade: 2, rebuildTravelPower: 2,
-    rebuildCoinAnnex: 2, rebuildCityCopy: 3, rebuildToolThree: 2, rebuildSailingSpade: 3,
 };
+
+/** 查一个书本行动（官方 / 船扩 / 已登记扩展）的付书数量；不认识返回 undefined */
+export function bookActionCost(id: BookActionId): number | undefined {
+    const mod = bookActionModule(id);
+    if (mod !== undefined) return mod.cost;
+    return Object.hasOwn(BOOK_ACTION_COST, id) ? BOOK_ACTION_COST[id as OfficialBookActionId] : undefined;
+}
 
 /** 开局能量分布：默认 5/7/0，沼泽 3/9/0，森林 4/8/0。来源：规则书"玩家设置" */
 export const STARTING_POWER: Record<Terrain, PowerBowls> = {

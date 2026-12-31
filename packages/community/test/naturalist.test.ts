@@ -1,14 +1,15 @@
 // 博物学家（DIY）：开局 1 门 +1 级、另 1 门 +1 级；开局多拿 1 块本局没出现的回合奖励板块；
 // 每轮 pass 时手上 2 块板块 2 换 2，两块的 pass 奖励都结算；结算科学奖励时对应学科少 2 级。
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
     applyMove, BONUS_TILE_IDS, bonusTilesOf, clearFactions, collectIncome, createGame, factionModule, getLegalMoves, incomeOf,
     innovationBookDiscountOf, invariantErrors, publicActionBonusOf, reachRange, ROUND_SCORE_TILES, scienceBonusOf,
     type BonusTileId, type Decision, type FactionId, type GameState, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { registerRebuildTiles, registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, draftGame, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
+beforeAll(() => registerRebuildTiles());
 afterAll(() => clearFactions());
 
 const blank = (name: string): FactionRecord => ({

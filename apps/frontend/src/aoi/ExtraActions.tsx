@@ -1,9 +1,9 @@
 import {
-    canGetShip, dockRiverHexes, POWER_ACTION_COST, powerActionCost, shipSlots, validateMove,
+    canGetShip, dockRiverHexes, powerActionBaseCost, powerActionCost, shipSlots, validateMove,
     type GameState, type Move, type PowerActionId, type Seat,
 } from "@aoi/engine/aoi";
 import type { CSSProperties } from "react";
-import { POWER_ACTION_LABEL } from "./labels.ts";
+import { powerActionLabel } from "./labels.ts";
 import { extraPowerActions, powerPlans } from "./options.ts";
 import { Art } from "./pieces.tsx";
 
@@ -64,7 +64,7 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
         ?? plans.find((p) => p.move.id === id && p.move.pay === "coins" && p.move.occupied !== true)
         ?? plans.find((p) => p.move.id === id && p.move.pay === "coins");
     /** 花几个能量（魔术师少 1 个） */
-    const cost = (id: PowerActionId) => (actor === null ? POWER_ACTION_COST[id] : powerActionCost(state, actor, id).power);
+    const cost = (id: PowerActionId) => (actor === null ? (powerActionBaseCost(id) ?? 0) : powerActionCost(state, actor, id).power);
     /**
      * 4 能量那一格现在真的能把船放下吗：要有码头（或临河船厂）、码头旁边有河格、供应堆里有船、还有空船位。
      * 放不下也允许做（能量照花、船拿不到），所以只用来在悬停提示里提醒一句，不影响按钮能不能点
@@ -81,7 +81,7 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
      */
     const hint = (id: PowerActionId) => {
         const costNow = cost(id);
-        if (id === "shipMove4") return `${costNow} 能量：${POWER_ACTION_LABEL[id]}`;
+        if (id === "shipMove4") return `${costNow} 能量：${powerActionLabel(id)}`;
         const p = plan(id);
         const times = p?.times ?? 0;
         // 第一行：花费 + 牺牲。能算清牺牲几次就说清楚；做不了就说做不了
@@ -95,7 +95,7 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                         ? `要花 ${costNow} 点能量：碗 III 不够，要从碗 II 牺牲 ${times * 2} 点能量（${times} 次，每次碗 II 拿 2 点、1 点进碗 III、1 点移出游戏）`
                         : `要花 ${costNow} 点能量（碗 III 里的够，不用牺牲碗 II）`;
         // 第二行：这个行动是什么（牺牲的事第一行已经说清楚了，这里不重复）
-        const whatLine = POWER_ACTION_LABEL[id];
+        const whatLine = powerActionLabel(id);
         // 4 能量拿船：现在一艘也放不下时提醒一句——照样能点，只是白花这 4 点能量
         const noShip = id === "ship4" && actor !== null && !canSailNow(actor)
             ? "\n现在放不下船（没有码头 / 码头旁边没有空的河格 / 供应堆里没船 / 船位满了）：照样能点，只是这 4 点能量白花，船拿不到"
@@ -123,11 +123,11 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                     const times = p?.times ?? 0;
                     const slot = EXTRA_SLOT[id];
                     const title = canUnlock
-                        ? `${POWER_ACTION_LABEL[id]}（本轮已用：点一下花 1 个解锁拿掉叉）`
+                        ? `${powerActionLabel(id)}（本轮已用：点一下花 1 个解锁拿掉叉）`
                         : p?.move.occupied === true
                             ? `${hint(id)}\n（派系特殊行动：这一格已经有人做过也能做）`
                             : p?.move.pay === "coins"
-                                ? `付 ${cost(id)} 金币：${POWER_ACTION_LABEL[id]}`
+                                ? `付 ${cost(id)} 金币：${powerActionLabel(id)}`
                                 : hint(id);
                     return (
                         <button
@@ -135,7 +135,7 @@ export function ExtraActions({ state, actor, send, sendSeq }: Props) {
                             type="button"
                             className={"extra-slot" + (ok ? " extra-ready" : "")}
                             disabled={!ok}
-                            aria-label={POWER_ACTION_LABEL[id]}
+                            aria-label={powerActionLabel(id)}
                             title={title}
                             style={{ left: `${slot.left}%`, width: `${slot.width}%`, "--x": `${slot.x}%` } as CSSProperties}
                             onClick={() => {

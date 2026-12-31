@@ -171,6 +171,11 @@ export function riverGroup(
     return groups.length < 2 ? null : groups.flat().sort();
 }
 
+/** 持有带迁都效果（bonusExtra === "relocateCapital"）的创新板块 */
+function hasRelocateCapital(p: PlayerState, options: GameState["options"]): boolean {
+    return p.innovations.some((i) => innovationDef(i, options)?.bonusExtra === "relocateCapital");
+}
+
 /**
  * seat 现在可以无视哪些河流格组成城市：无视这一格以后连成的一组满足组城条件。
  * 要有这个能力（宫殿板块 14）、在行动阶段；已经被一座城市用过的河流格不能再用
@@ -194,7 +199,7 @@ export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
                     view, group, cityMinPower(state, p), bridges, cityBridgePower(state, seat), cityMinBuildings(state, p),
                     {
                         state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(p),
-                        capital: p.innovations.includes("relocation"),
+                        capital: hasRelocateCapital(p, state.options),
                     },
                 );
         });
@@ -304,7 +309,7 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const bridgePower = cityBridgePower(state, seat);
     const ext: CityExt = {
         state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(state.players[seat]),
-        capital: state.players[seat].innovations.includes("relocation"),
+        capital: hasRelocateCapital(state.players[seat], state.options),
     };
     let group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     while (group !== null) {
@@ -378,7 +383,7 @@ export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): A
     const d = state.pending[0];
     if (d.kind !== "cityTile") throw new Error("队列第一个不是选城市板块");
     // 船扩创新板块 30 迁都：拿城市板块时额外 +2 分
-    const capitalVp = state.players[seat].innovations.includes("relocation") ? 2 : 0;
+    const capitalVp = hasRelocateCapital(state.players[seat], state.options) ? 2 : 0;
     const p = state.players[seat];
     // 先加钥匙和 cityTiles，这样随后四门学科前进（def.levels）就能立刻用上这把新钥匙
     const updatedPlayer: PlayerState = {

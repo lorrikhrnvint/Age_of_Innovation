@@ -2,12 +2,12 @@
 // 不在每个行动里各写一遍，而是看这一步发生了哪些事件：建了工坊、升了行会、学科前进了几级……
 // 每种事件算成"做了几次哪种行动"，再按板块加分。
 import { bonusTileDef } from "./content/bonusTiles.js";
-import { COMPETENCIES, hasExtraRoundScore, hasNearbyScore } from "./content/competencies.js";
-import { nearbyPlayerCount } from "./rebuildExtra.js";
+import { competencyDef, hasExtraRoundScore } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { bonusTilesOf } from "./extension.js";
 import { palaceTilesOf } from "./palace.js";
 import { activePalaceModules } from "./palaceExtension.js";
+import { competencyModule } from "./tileExtension.js";
 import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./content/roundScores.js";
 import { LAST_ROUND } from "./constants.js";
 import { neighbors } from "./map.js";
@@ -130,14 +130,6 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
                 }
             }
         }
-        // 拆城扩 29 附近得分：紧邻其他玩家的格子上建 / 升级（含学校降成行会）建筑，按相邻的不同玩家数得分（和计分板无关）
-        if (hasNearbyScore(players[e.seat]) && (e.type === "built" || e.type === "upgraded" || (e.type === "downgraded" && e.to === "guild"))) {
-            const near = nearbyPlayerCount(state, e.seat, e.hex);
-            if (near > 0) {
-                players = addVp(players, e.seat, near);
-                scored.push({ type: "resources", seat: e.seat, delta: { vp: near }, reason: "competencyAction" });
-            }
-        }
         const fromFinal = final === null ? 0 : (done[final.action] ?? 0) * final.vp;
         if (fromFinal > 0) {
             players = addVp(players, e.seat, fromFinal);
@@ -178,8 +170,9 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromPalaceExtra }, reason: "palaceAction" });
         }
         for (const c of players[e.seat].competencies) {
-            const action = COMPETENCIES[c].action;
-            const fromCompetency = action === undefined ? 0 : (done[action.action] ?? 0) * action.vp;
+            const action = competencyDef(c)?.action;
+            const fromCompetency = (action === undefined ? 0 : (done[action.action] ?? 0) * action.vp)
+                + (competencyModule(c)?.actionVp?.(state, e.seat, e) ?? 0);
             if (fromCompetency > 0) {
                 players = addVp(players, e.seat, fromCompetency);
                 scored.push({ type: "resources", seat: e.seat, delta: { vp: fromCompetency }, reason: "competencyAction" });

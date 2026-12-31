@@ -10,12 +10,29 @@ import {
     EVERY_COMPETENCY_IDS, FINAL_ROUND_SCORE_IDS,
     FUTURIST_INCOME_IDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, LIBELLAS_TILE_IDS,
     ALL_INNOVATION_IDS, POWER_ACTION_COST, ROUND_SCORE_IDS, SECOND_FINAL_SCORE_IDS, TERRAIN_WHEEL, UPGRADE_FROM,
-    type ConversionId, type FactionId, type Json, type Move, type PowerActionId,
+    bonusTileModule, bookActionModule, competencyModule, innovationModule, powerActionModule,
+    type BonusTileId, type BookActionId, type CompetencyId, type ConversionId, type FactionId, type InnovationId,
+    type Json, type Move, type PowerActionId,
 } from "@aoi/engine/aoi";
 
 const CONVERSION_IDS = Object.keys(CONVERSIONS) as ConversionId[];
-const POWER_ACTION_IDS = Object.keys(POWER_ACTION_COST) as PowerActionId[];
 const UPGRADE_TO = Object.keys(UPGRADE_FROM) as (keyof typeof UPGRADE_FROM)[];
+
+const KnownInnovationId = z.custom<InnovationId>(
+    (v) => typeof v === "string" && ((ALL_INNOVATION_IDS as readonly string[]).includes(v) || innovationModule(v) !== undefined),
+);
+const KnownCompetencyId = z.custom<CompetencyId>(
+    (v) => typeof v === "string" && ((EVERY_COMPETENCY_IDS as readonly string[]).includes(v) || competencyModule(v) !== undefined),
+);
+const KnownBonusTileId = z.custom<BonusTileId>(
+    (v) => typeof v === "string" && ((ALL_BONUS_TILE_IDS as readonly string[]).includes(v) || bonusTileModule(v) !== undefined),
+);
+const KnownBookActionId = z.custom<BookActionId>(
+    (v) => typeof v === "string" && ((ALL_BOOK_ACTION_IDS as readonly string[]).includes(v) || bookActionModule(v) !== undefined),
+);
+const KnownPowerActionId = z.custom<PowerActionId>(
+    (v) => typeof v === "string" && (Object.hasOwn(POWER_ACTION_COST, v) || powerActionModule(v) !== undefined),
+);
 
 const Discipline = z.enum(DISCIPLINES);
 /** 格子编号：一个大写字母 + 1~2 位数字，比如 "E7"、"C12" */
@@ -36,7 +53,7 @@ const SmallJson = JsonValue.refine((v) => JSON.stringify(v).length <= 2000);
 const DraftItem = z.discriminatedUnion("category", [
     z.object({ category: z.literal("planning"), id: z.enum(TERRAIN_WHEEL) }),
     z.object({ category: z.literal("faction"), id: z.union([z.enum(ALL_FACTION_IDS), CommunityFactionId]) }),
-    z.object({ category: z.literal("bonusTile"), id: z.enum(ALL_BONUS_TILE_IDS) }),
+    z.object({ category: z.literal("bonusTile"), id: KnownBonusTileId }),
     z.object({ category: z.literal("palaceTile"), id: z.number().int() }),
     // 船扩：船厂技能板块也占一类轮抽项
     z.object({ category: z.literal("shipSkill"), id: z.enum(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]) }),
@@ -52,14 +69,14 @@ const DecisionChoice = z.union([
         roundScores: z.array(z.enum(ROUND_SCORE_IDS)).length(6),
         finalRoundScore: z.enum(FINAL_ROUND_SCORE_IDS),
         secondFinalScore: z.enum(SECOND_FINAL_SCORE_IDS).nullable().optional(),
-        innovations: z.array(z.enum(ALL_INNOVATION_IDS)).min(6).max(12),
-        competencies: z.array(z.enum(EVERY_COMPETENCY_IDS)).length(12),
-        extraCompetencies: z.array(z.enum(EVERY_COMPETENCY_IDS)).max(4).optional(),
-        bookActions: z.array(z.enum(ALL_BOOK_ACTION_IDS)).length(3),
+        innovations: z.array(KnownInnovationId).min(6).max(12),
+        competencies: z.array(KnownCompetencyId).length(12),
+        extraCompetencies: z.array(KnownCompetencyId).max(4).optional(),
+        bookActions: z.array(KnownBookActionId).length(3),
     }),
     z.object({
         kind: z.literal("customBonusTiles"),
-        bonusTiles: z.array(z.enum(ALL_BONUS_TILE_IDS)).length(3),
+        bonusTiles: z.array(KnownBonusTileId).length(3),
     }),
     z.object({ kind: z.literal("pickSet"), set: z.number().int() }),
     // structure（M7-4）：这次放哪种（奥马尔的中立塔写 "tower"；圣禽族挑工坊还是行会）。tower 是老写法
@@ -96,7 +113,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("draftPick"), item: DraftItem }),
     // 船扩：选船厂技能板块（01 ~ 10，台账见引擎的 shipSkills.ts）
     z.object({ kind: z.literal("shipSkill"), tile: z.enum(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]) }),
-    z.object({ kind: z.literal("competency"), tile: z.enum(EVERY_COMPETENCY_IDS) }),
+    z.object({ kind: z.literal("competency"), tile: KnownCompetencyId }),
     z.object({ kind: z.literal("palaceTile"), tile: z.number().int() }),
     z.object({ kind: z.literal("cityTile"), tile: z.enum(ALL_CITY_TILE_IDS) }),
     z.object({ kind: z.literal("neutralBuilding"), hex: HexId, flight: z.boolean().optional(), tunnel: z.boolean().optional() }),
@@ -122,7 +139,7 @@ const DecisionChoice = z.union([
     z.object({ kind: z.literal("travelMark"), skip: z.literal(true) }),
     z.object({ kind: z.literal("cityTileCopy"), tile: z.enum(ALL_CITY_TILE_IDS) }),
     // 拆城与重建扩展第二批：回合奖励板块交换、两件事先做哪件、只确认的轨道前进、三门学科各进一步
-    z.object({ kind: z.literal("bonusSwap"), tile: z.enum(ALL_BONUS_TILE_IDS) }),
+    z.object({ kind: z.literal("bonusSwap"), tile: KnownBonusTileId }),
     z.object({ kind: z.literal("order"), first: z.number().int().min(0).max(1) }),
     z.object({ kind: z.literal("trackStep") }),
     z.object({ kind: z.literal("scienceThree"), disciplines: z.tuple([Discipline, Discipline, Discipline]) }),
@@ -136,8 +153,8 @@ const DecisionChoice = z.union([
 
 /** 解锁能拿掉叉的行动格（过去与未来扩展） */
 const ActionSpace = z.discriminatedUnion("kind", [
-    z.object({ kind: z.literal("power"), id: z.enum(POWER_ACTION_IDS) }),
-    z.object({ kind: z.literal("book"), id: z.enum(ALL_BOOK_ACTION_IDS) }),
+    z.object({ kind: z.literal("power"), id: KnownPowerActionId }),
+    z.object({ kind: z.literal("book"), id: KnownBookActionId }),
     z.object({ kind: z.literal("special"), source: z.string().max(40) }),
 ]);
 
@@ -166,10 +183,10 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO), second: z.enum(["guild", "school", "palace"]).optional() }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),
     z.object({ t: z.literal("sendScholar"), discipline: Discipline, space: z.union([z.number().int().min(0).max(3), z.literal("return")]) }),
-    z.object({ t: z.literal("developInnovation"), tile: z.enum(ALL_INNOVATION_IDS), books: Books }),
+    z.object({ t: z.literal("developInnovation"), tile: KnownInnovationId, books: Books }),
     // pay："coins" 是改用金币付（通灵者 pyc）；不写就是付能量
-    z.object({ t: z.literal("powerAction"), id: z.enum(POWER_ACTION_IDS), occupied: z.boolean().optional(), pay: z.literal("coins").optional() }),
-    z.object({ t: z.literal("bookAction"), id: z.enum(ALL_BOOK_ACTION_IDS), books: Books, hex: HexId.optional(), occupied: z.boolean().optional() }), // occupied：机械人（DIY）
+    z.object({ t: z.literal("powerAction"), id: KnownPowerActionId, occupied: z.boolean().optional(), pay: z.literal("coins").optional() }),
+    z.object({ t: z.literal("bookAction"), id: KnownBookActionId, books: Books, hex: HexId.optional(), occupied: z.boolean().optional() }), // occupied：机械人（DIY）
     z.object({
         t: z.literal("specialAction"), source: z.string().max(40), hex: HexId.optional(),
         pick: z.enum(["spades", "sailing"]).optional(), // 二选一的特殊行动（宫殿板块 2 的 DIY 版）
@@ -177,7 +194,7 @@ export const MoveSchema = z.discriminatedUnion("t", [
     }),
     z.object({ t: z.literal("placeAnnex"), hex: HexId }),
     z.object({ t: z.literal("toolBridge"), a: HexId, b: HexId }),
-    z.object({ t: z.literal("pass"), bonusTile: z.enum(ALL_BONUS_TILE_IDS).nullable() }),
+    z.object({ t: z.literal("pass"), bonusTile: KnownBonusTileId.nullable() }),
     z.object({ t: z.literal("endTurn") }),
     z.object({ t: z.literal("factionAction"), action: z.string().max(40), args: SmallJson.optional() }),
     z.object({ t: z.literal("palaceAction"), action: z.string().max(40), args: SmallJson.optional() }),

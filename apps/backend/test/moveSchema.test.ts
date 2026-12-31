@@ -1,6 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, it, expect } from "vitest";
+import { registerCommunity } from "@aoi/community";
 import { applyMove, createGame, getLegalMoves, type GameState, type Move, type SetupMode } from "@aoi/engine/aoi";
 import { MoveSchema } from "../src/rooms/moveSchema.js";
+
+beforeAll(() => {
+    registerCommunity();
+});
 
 /** 测试用的随机数：同一个种子每次挑的都一样 */
 function randomFrom(seed: number): () => number {

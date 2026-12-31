@@ -111,8 +111,8 @@ export interface FuturistState {
 /** 规划板：7 块，每块对应一种家园地形，所以直接用地形当编号 */
 export type PlanningId = Terrain;
 export type PalaceTileId = number; // 宫殿板块 1~17（过去与未来扩展再加 18~20），效果见 content/palaceTiles.ts
-/** 18 种创新板块。效果见 content/innovations.ts。顺序和图片编号 85~102 一样 */
-export type InnovationId =
+/** 官方与船扩的创新板块（含 79 版及更早船扩老存档重放用的 5 块）。扩展板块通过 tileExtension.ts 登记 */
+export type OfficialInnovationId =
     | "palace"         // 宫殿：放一座中立宫殿，碗 III 加 3 个能量指示物；收入 6 能量
     | "colleges"       // 高等学院：每座学校 6 分（DIY 版；基础版 5 分）
     | "workshop"       // 工坊：放一座中立工坊，1 工具；收入 3 工具
@@ -141,18 +141,17 @@ export type InnovationId =
     | "tradeLeague"     // 24 贸易联盟：贸易标记 6~8 / 9~11 / 12~15 个得 12 / 18 / 24 分
     | "tradeFleet"      // 25 贸易船队：航行 +1、2 艘自己的帆船（上限 +2）、1 个码头标记；特殊行动：船只移动
     | "smallExemption"  // 26 小额豁免：拿到时自己压在别人的工坊 / 行会 / 塔楼 / 学校上的贸易标记，每个 3 分
-    // ---- 拆城与重建扩展（DIY，编号 27 ~ 35）。前 5 块是原来船扩删掉的 26~30，80 版起挪到这个扩展里 ----
-    | "outpost"         // 27 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
-    | "waterTransport"  // 28 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
-    | "scienceExchange" // 29 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
-    | "lighthouse"      // 30 灯塔：免费放一座白色灯塔，一次带 3 把免费铲子的改造并建造；收入 2 能量、2 金币
-    | "relocation"      // 31 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
-    | "tradeCooperation" // 32 经贸合作：自己的宫殿、大学每座 6 分，行会每座 3 分
-    | "threeLine"       // 33 三线建设：内陆（不沿海）的建筑 4 / 5 / 6+ 座得 12 / 18 / 24 分
-    | "cityBuild"       // 34 城市建设：1 个附楼、免费建 2 座桥（用自己的桥），再领一张自己城市板块的分数和资源（不拿钥匙、不算建城）
-    | "timeTravel";     // 35 时间旅行：特殊行动得 1 个时间旅行标记；在那格建工坊时 1 金币 + 1 本任选颜色的书
-/** 12 种能力板块（每种 4 张）。效果见 content/competencies.ts。顺序和图片编号 #1~#12 一样 */
-export type CompetencyId =
+    // ---- 79 版及更早船扩老存档兼容的 5 块（82 版起由社区扩展按拆城池登记）----
+    | "outpost"         // 前哨：版图边缘的建筑 3~4 / 5~6 / 7+ 座得 12 / 18 / 24 分
+    | "waterTransport"  // 水路运输：自己最远的两座建筑 8~9 / 10~11 / 12+ 格得 12 / 18 / 24 分
+    | "scienceExchange" // 科学交流：交换两门不到 12 级的学科；pass 时每名常驻学者 1 分
+    | "lighthouse"      // 灯塔：免费放一座白色灯塔，一次带 3 把免费铲子的改造并建造；收入 2 能量、2 金币
+    | "relocation";     // 迁都：有要塞（含白色要塞）的城市只要 3 格 / 7 魔力；拿城市板块 +2 分；特殊行动：要塞和工坊换位
+/** 创新板块编号：官方 / 船扩，加上通过 tileExtension.ts 登记的扩展板块 */
+export type InnovationId = OfficialInnovationId | (string & {});
+
+/** 官方与船扩的能力板块（12 基础 + 5 过去与未来 + 7 船扩）。扩展板块通过 tileExtension.ts 登记 */
+export type OfficialCompetencyId =
     | "incomeBookPower"   // #1 收入：1 本任选颜色的书、1 能量
     | "bonusToolVpCoins"  // #2 立即：1 工具、5 分、2 金币
     | "passLowestScience" // #3 pass 时：最低的那门学科有几级就得几分
@@ -178,15 +177,9 @@ export type CompetencyId =
     | "shipGoodsPort"    // 拿牌时：3 箱、1 艘帆船、1 个码头标记
     | "shipPublicCoins"  // 每做一次公共行动（书本行动、能量行动）得 2 金币
     | "shipTradeScore"   // 在别人建筑上放贸易标记时：大建筑 2 分、小建筑 1 分
-    | "shipPassTrade"    // pass 时：1 分，再每 3 个贸易标记 2 分
-    // ---- 拆城与重建扩展（DIY，编号 25 ~ 31）----
-    | "rebuildButtonSpade"       // 25 按钮铲：特殊行动得 1 把铲子
-    | "rebuildFaith4"            // 26 +4 信仰奖励：每大轮学科奖励阶段学科等级视为 +4
-    | "rebuildBonusSwap"         // 27 回合奖励板块：一次性与公共区 1 块回合奖励板块交换
-    | "rebuildExtraRoundScore"   // 28 额外得分：按回合计分板得分时再得「该分数 -1」
-    | "rebuildNearbyScore"       // 29 附近得分：紧邻其他玩家的格子上建 / 升级建筑，按不同玩家数得分
-    | "rebuildSpadeSkip"         // 30 铲跳过得分：pass 时 5 个条件各 2 分
-    | "rebuildSailingSkip";      // 31 航跳过得分：pass 时 5 个条件各 2 分
+    | "shipPassTrade";   // pass 时：1 分，再每 3 个贸易标记 2 分
+/** 能力板块编号：官方 / 船扩，加上通过 tileExtension.ts 登记的扩展板块 */
+export type CompetencyId = OfficialCompetencyId | (string & {});
 /** 9 种城市板块（每种 3 张）。每张都给 1 把钥匙，再加上这里写的分数和奖励 */
 export type CityTileId =
     | "tools"    // 4 分、3 工具
@@ -201,8 +194,8 @@ export type CityTileId =
     | "sailing"  // 5 分、航行轨前进 1 格（照常拿这一格的奖励；已经到顶就只拿前两样）
     // ---- 过去与未来扩展 ----
     | "unlock";  // 6 分、1 解锁
-/** 10 个回合奖励板块（船扩再加 7 个、过去与未来扩展再加 3 个） */
-export type BonusTileId =
+/** 官方与船扩的回合奖励板块（10 基础 + 3 过去与未来 + 7 船扩）。扩展板块通过 tileExtension.ts 登记 */
+export type OfficialBonusTileId =
     | "riverWorkshop"    // 行动：在河边建工坊得 2 分；航行范围 +1
     | "scholarSend"      // 行动：派学者得 2 分；收入 1 学者
     | "guildBuild"       // 行动：建行会得 3 分；收入 3 能量
@@ -224,15 +217,9 @@ export type BonusTileId =
     | "tradeMarkScore"    // 放置贸易标记 1 分（拿着这块的时候）；特殊行动：拿 1 艘帆船
     | "coloniseScore"     // 用帆船抵掉工坊建造费用 3 分（拿着这块的时候）；收入 4 能量
     | "cityShip"          // 组成城市 2 分 + 1 艘帆船；收入 2 金币
-    | "shipMoveBonus"    // 特殊行动：做一次船只移动（另盖一个叉）；收入 1 艘帆船
-    // ---- 拆城与重建扩展（DIY，编号 21 ~ 27）----
-    | "rebuildGuildScore"        // 21 行会得分：特殊行动每座自己的行会 1 分 1 金币；收入 1 工具
-    | "rebuildBigBooks"          // 22 大建得书：特殊行动自己的宫殿、大学每座 1 本任选颜色的书；收入 3 金币
-    | "rebuildSailingPass"       // 23 航行等级得分：pass 时每 1 点航行等级（只算航行轨）3 分；收入 2 金币
-    | "rebuildCityScore"         // 24 起城得分：拿着时每组成一座城市 4 分 + 任选学科前进 2 级；收入 3 能量
-    | "rebuildSettlementPass"    // 25 聚落得分：pass 时每个聚落 1 分；特殊行动 1 把能多伸 1 格的铲子
-    | "rebuildPublicBean"        // 26 公共行动得豆：拿着时每做一次公共行动 1 金币 + 1 颗能量豆进碗 III；收入 1 工具
-    | "rebuildInnovationDiscount"; // 27 创新板块少书：拿着时拿创新板块少付 1 本任选颜色的书；收入 1 本任选颜色的书
+    | "shipMoveBonus";    // 特殊行动：做一次船只移动（另盖一个叉）；收入 1 艘帆船
+/** 回合奖励板块编号：官方 / 船扩，加上通过 tileExtension.ts 登记的扩展板块 */
+export type BonusTileId = OfficialBonusTileId | (string & {});
 /**
  * 12 个回合计分板块。名字 = 左半边（这一轮做什么行动得分）+ 右半边（轮末按哪门学科给科学奖励）。
  * 具体分数和奖励见 content/roundScores.ts
@@ -276,8 +263,8 @@ export type FinalRoundScoreId =
 /** 开局时一组"派系 + 规划板 + 回合奖励板块"的编号 */
 export type SetupSetId = number;
 
-/** 6 个能量行动（固定）＋船扩的 3 个公共行动（画在主版图下方，也是"每格每轮一次、用过的盖 X"） */
-export type PowerActionId =
+/** 官方与船扩的能量行动（6 基础 + 3 船扩）。扩展能量行动通过 tileExtension.ts 登记 */
+export type OfficialPowerActionId =
     | "bridge"   // 3 能量：建一座桥
     | "scholar"  // 3 能量：1 学者
     | "tools2"   // 4 能量：2 工具
@@ -287,14 +274,12 @@ export type PowerActionId =
     // ---- 船扩：主版图下面新增的 3 块公共行动 ----
     | "bridge4"  // 4 能量：建一座桥，这种桥可以跨过陆地格（"陆地桥"）
     | "ship4"    // 4 能量：获得 1 艘帆船（和码头下水、船上建筑上一样走"获得船只"的流程）
-    | "shipMove4" // 4 能量：做一次船只移动（和船厂面板最下面那块、八边形特殊行动一样）
-    // ---- 拆城与重建扩展：主版图下面新增的 3 块公共行动 ----
-    | "rebuildBridge4"   // 4 能量：建一座桥，可以跨过陆地格
-    | "rebuildSailing6"  // 6 能量：航行轨前进 1 级（照常拿这一格的奖励）
-    | "rebuildCompetency6"; // 6 能量 + 退还 1 名学者到供应堆：拿 1 块能力板块（不拿那格的学科和书）
+    | "shipMove4"; // 4 能量：做一次船只移动（和船厂面板最下面那块、八边形特殊行动一样）
+/** 能量行动编号：官方 / 船扩，加上通过 tileExtension.ts 登记的扩展能量行动 */
+export type PowerActionId = OfficialPowerActionId | (string & {});
 
-/** 6 个书本行动（每局翻开 3 个） */
-export type BookActionId =
+/** 官方与船扩的书本行动（6 基础 + 3 过去与未来 + 3 船扩）。扩展书本行动通过 tileExtension.ts 登记 */
+export type OfficialBookActionId =
     | "power5"   // 1 书：5 能量
     | "levels2"  // 1 书：某学科前进 2 级
     | "coins6"   // 2 书：6 金币
@@ -308,17 +293,9 @@ export type BookActionId =
     // ---- 船扩（和别的书本行动一起洗，每局照常翻开 3 个）----
     | "shipMove2"    // 1 书：版图上自己的每艘帆船各走最多 2 步（固定 2 步，不看航行等级，不能付能量多走）
     | "tradeMarkVp"  // 2 书：版图上自己的每个贸易标记 1 分
-    | "shipPlusAnnex" // 3 书：1 艘帆船 + 1 个附楼
-    // ---- 拆城与重建扩展（13 ~ 21）----
-    | "rebuildScholarVp"      // 13 1 书：常驻学者每名 1 分
-    | "rebuildFreeWorkshop"   // 14 1 书：免费建 1 座工坊，缺的铲子按改造等级用工具补
-    | "rebuildTrackVp"        // 15 2 书：航海等级、改造等级每级各 1 分 1 金币
-    | "rebuildBridgeSpade"    // 16 2 书：1 座桥 + 1 把免费铲，顺序自选
-    | "rebuildTravelPower"    // 17 2 书：1 个时间旅行标记 + 4 能量
-    | "rebuildCoinAnnex"      // 18 2 书：1 金币 + 1 个附楼
-    | "rebuildCityCopy"       // 19 3 书：挑一张自己已有的城市板块，领「分数 -2」和它的资源
-    | "rebuildToolThree"      // 20 2 书：1 工具 + 3 门各不相同的学科各前进 1 级
-    | "rebuildSailingSpade";  // 21 3 书：航行轨前进 1 级（照常拿奖励）+ 1 把免费铲，顺序自选
+    | "shipPlusAnnex"; // 3 书：1 艘帆船 + 1 个附楼
+/** 书本行动编号：官方 / 船扩，加上通过 tileExtension.ts 登记的扩展书本行动 */
+export type BookActionId = OfficialBookActionId | (string & {});
 
 /** 资源转换（free action） */
 export type ConversionId =

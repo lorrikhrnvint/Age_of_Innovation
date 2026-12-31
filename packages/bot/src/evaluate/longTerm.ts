@@ -1,6 +1,6 @@
 // 评估的第二段：每轮都会再来的（长期）。每一样都是"每轮的量 × 还剩几次 × 权重"。
 import {
-    COMPETENCIES, LAST_ROUND, bonusTileDef, bonusTilesOf, competencyHasSpecial, competencyPassVp, factionOf,
+    LAST_ROUND, bonusTileDef, bonusTilesOf, competencyDef, competencyHasSpecial, competencyPassVp, factionOf,
     incomeOf, innovationDef, innovationPassVp, palaceIncomeLevels, palacePassVp, palaceTileDef, palaceTilesOf, scienceBonusOf,
     type GameState, type Seat,
 } from "@aoi/engine/aoi";
@@ -66,7 +66,7 @@ export function longTermParts(state: GameState, seat: Seat, w: PhaseWeights): Lo
         scienceBonus += valueOf(gain, v) + spades * v.spades;
     }
 
-    const levelsPerRound = p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].incomeLevels ?? 0), 0)
+    const levelsPerRound = p.competencies.reduce((sum, c) => sum + (competencyDef(c)?.incomeLevels ?? 0), 0)
         + palaceIncomeLevels(p, state.options);
     const incomeLevel = levelsPerRound * incomes;
 

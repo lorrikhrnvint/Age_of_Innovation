@@ -1,19 +1,37 @@
 // 「拆城与重建」第二批：7 块回合奖励板块（21~27）、7 块能力板块（25~31）、9 个书本行动（13~21）、
 // 3 个公共行动，以及 85 版起的两条开关规则（和船扩互斥、强制带上过去与未来）。
 // 第一批（创新板块 27~35）见 rebuild.test.ts。
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
-    ALL_BONUS_TILE_IDS, COMPETENCIES, EVERY_COMPETENCY_IDS, POWER_ACTION_COST, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS,
-    REBUILD_COMPETENCY_IDS, REBUILD_POWER_ACTIONS, SHIP_BONUS_TILE_IDS, SHIP_COMPETENCY_IDS,
-    applyBookAction, applyBonusSwap, applyCityTileCopy, applyCompetency, applyMove, applyPowerAction, bonusTileDef, bonusTilePassRewards,
-    createGame, expansionEnabled, geometryOf, neighbors, sailingSkipConditions, shipsEnabled, spadeSkipConditions,
+    SHIP_BONUS_TILE_IDS, SHIP_COMPETENCY_IDS, allBonusTileIds, allCompetencyIds,
+    applyBookAction, applyBonusSwap, applyCityTileCopy, applyPowerAction, bonusTileDef, bonusTilePassRewards,
+    competencyDef, createGame, expansionEnabled, geometryOf, neighbors, powerActionBaseCost, shipsEnabled,
     validateBonusSwap, validateBookAction, validateMove,
     type GameState,
-} from "../../src/aoi/index.ts";
-import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
+} from "@aoi/engine/aoi";
+import {
+    REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_POWER_ACTIONS,
+    registerCommunity, sailingSkipConditions, spadeSkipConditions,
+} from "../src/index.js";
+import { answerAll, draftGame, placeAll, turnOf, withPlayer, withStructure } from "./helpers.js";
 
-const base = readyGame();
-const plains = seatOf(base, "plains");
+beforeAll(() => {
+    registerCommunity();
+});
+
+const base = (() => {
+    registerCommunity();
+    return answerAll(placeAll(draftGame(
+        [
+            { faction: "philosophers", planning: "plains" },
+            { faction: "navigators", planning: "swamp" },
+            { faction: "blessed", planning: "forest" },
+        ],
+        { rebuild: true },
+        "rebuild-extra-base",
+    )).state).state;
+})();
+const plains = 0;
 
 /** 清空版图、清空决策队列，轮到平原那位，并且把扩展开关写成拆城 */
 function blank(overrides: Partial<GameState["options"]> = {}): GameState {
@@ -54,25 +72,27 @@ describe("内容池：只有开了拆城才进来", () => {
             "rebuildSettlementPass", "rebuildPublicBean", "rebuildInnovationDiscount",
         ]);
         for (const id of REBUILD_BONUS_TILE_IDS) expect((SHIP_BONUS_TILE_IDS as readonly string[])).not.toContain(id);
-        expect(new Set(ALL_BONUS_TILE_IDS).size).toBe(ALL_BONUS_TILE_IDS.length);
+        const all = allBonusTileIds();
+        expect(new Set(all).size).toBe(all.length);
     });
-    it("7 块能力板块连号 25~31，都在 COMPETENCIES 里，也不撞船扩那 7 块", () => {
+    it("7 块能力板块连号 25~31，都已登记进引擎，也不撞船扩那 7 块", () => {
         expect([...REBUILD_COMPETENCY_IDS]).toEqual([
             "rebuildButtonSpade", "rebuildFaith4", "rebuildBonusSwap", "rebuildExtraRoundScore",
             "rebuildNearbyScore", "rebuildSpadeSkip", "rebuildSailingSkip",
         ]);
+        const all = allCompetencyIds();
         for (const id of REBUILD_COMPETENCY_IDS) {
-            expect(COMPETENCIES[id].id).toBe(id);
+            expect(competencyDef(id).id).toBe(id);
             expect((SHIP_COMPETENCY_IDS as readonly string[])).not.toContain(id);
-            expect(EVERY_COMPETENCY_IDS.filter((x) => x === id)).toHaveLength(1);
+            expect(all.filter((x) => x === id)).toHaveLength(1);
         }
     });
     it("9 个书本行动、3 个公共行动都在，费用照牌面", () => {
         expect([...REBUILD_BOOK_ACTION_IDS]).toHaveLength(9);
         expect([...REBUILD_POWER_ACTIONS]).toEqual(["rebuildBridge4", "rebuildSailing6", "rebuildCompetency6"]);
-        expect(POWER_ACTION_COST.rebuildBridge4).toBe(4);
-        expect(POWER_ACTION_COST.rebuildSailing6).toBe(6);
-        expect(POWER_ACTION_COST.rebuildCompetency6).toBe(6);
+        expect(powerActionBaseCost("rebuildBridge4")).toBe(4);
+        expect(powerActionBaseCost("rebuildSailing6")).toBe(6);
+        expect(powerActionBaseCost("rebuildCompetency6")).toBe(6);
     });
     it("不写 rebuild 时这 7 块回合奖励板块洗不进这一局，写了才进", () => {
         const off = createGame({ playerCount: 5, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: true } }, "rb2-off");
@@ -112,7 +132,6 @@ describe("书本行动", () => {
         if (d.kind !== "cityTileCopy") return;
         expect(d.minus).toBe(2);
         const { state: after } = applyCityTileCopy(state, plains, "coins");
-        // 城市板块 coins 是 7 金币；分数部分照 -2 算（这条用例只验证不拿钥匙、片源不动）
         expect(after.players[plains].cityTiles).toEqual(["coins"]);
         expect(after.players[plains].keys ?? 0).toBe(s.players[plains].keys ?? 0);
     });
@@ -125,7 +144,6 @@ describe("书本行动", () => {
         const d = state.pending[0];
         expect(d.kind).toBe("scienceThree");
         const dup = validateMove(state, plains, { t: "decide", id: d.id, choice: { kind: "scienceThree", disciplines: ["banking", "banking", "law"] as never } });
-        // 两门一样的不是合法选择
         expect(dup).toBe("invalid-choice");
         const ok = validateMove(state, plains, { t: "decide", id: d.id, choice: { kind: "scienceThree", disciplines: ["banking", "law", "medicine"] } });
         expect(ok).toBeNull();
@@ -142,7 +160,6 @@ describe("回合奖励板块与能力板块", () => {
     });
     it("25 号：每个聚落 1 分（自己的建筑连成的群，中立也算）", () => {
         const s0 = blank();
-        // 在版图内部找两格不相邻的空地，各放一座自己的工坊 → 两个聚落
         const hexes = Object.keys(s0.hexes).filter((h) => s0.hexes[h].terrain !== "lake");
         const a = hexes[0];
         const far = hexes.find((h) => h !== a && !isNeighbor(s0, a, h))!;
@@ -164,7 +181,6 @@ describe("回合奖励板块与能力板块", () => {
         };
         expect(validateBonusSwap(s1, plains, "coins6")).toBeNull();
         const { state } = applyBonusSwap(s1, plains, "coins6");
-        // 旧板块（航行等级分 3 分/级，1 级）结算 3 分；新板块 coins6 收入 6 金币
         expect(state.players[plains].vp).toBe(3);
         expect(state.players[plains].coins).toBe(6);
         expect(state.players[plains].bonusTile).toBe("coins6");
@@ -172,15 +188,13 @@ describe("回合奖励板块与能力板块", () => {
     });
     it("30 / 31 号：跳过时每条条件 2 分", () => {
         const s0 = blank();
-        // 30 号五条件：大建筑 ≥2（这里放 2 座大学）、行会 ≥3、常驻学者 ≥4、创新板块 ≥2、改造 ≥2
         const hexes = Object.keys(s0.hexes).filter((h) => s0.hexes[h].terrain !== "lake").slice(0, 3);
         let s = withStructure(withStructure(s0, hexes[0], plains, "university"), hexes[1], plains, "university");
         s = withStructure(s, hexes[2], plains, "school");
         s = withPlayer(s, plains, { terraforming: 2, innovations: ["colleges", "census"] });
         s = { ...s, board: { ...s.board, scholarSpaces: { ...s.board.scholarSpaces, banking: [plains, plains, plains, plains, null, null] } } };
-        expect(spadeSkipConditions(s, plains)).toBe(4); // 大建筑 2、学者 4、创新 2、改造 2 满足；行会 0 不满足
-        // 31 号：学院（学校 / 大学）≥3、工坊 ≥7、某学科 12 级、桥 ≥3、航行 ≥3
-        expect(sailingSkipConditions(s, plains)).toBe(1); // 学院 3 座满足，其余都不满足
+        expect(spadeSkipConditions(s, plains)).toBe(4);
+        expect(sailingSkipConditions(s, plains)).toBe(1);
     });
 });
 
@@ -203,7 +217,6 @@ describe("公共行动", () => {
     });
 });
 
-/** 两格是不是直接相邻（用引擎的邻居表查，测试里不需要几何细节） */
 function isNeighbor(s: GameState, a: string, b: string): boolean {
     return neighbors(geometryOf(s), a as never).includes(b as never);
 }

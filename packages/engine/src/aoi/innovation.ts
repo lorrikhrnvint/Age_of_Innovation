@@ -18,8 +18,9 @@ import { isRiverside } from "./roundScore.js";
 import { advanceScience } from "./science.js";
 import { shipSlots } from "./ships.js";
 import { advanceTrackFree } from "./tracks.js";
-import { allOwnStructures, canSingleUpgradeHex, ownBuildingCount, structuresOn } from "./stack.js";
+import { allOwnStructures, canSingleUpgradeHex, ownBuildingCount } from "./stack.js";
 import { tradeStructureOf } from "./ships.js";
+import { innovationModule } from "./tileExtension.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
     CONTRACT_VERSION,
@@ -251,7 +252,8 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
     const next: Decision[] = [];
 
     const vp = (def.points === undefined ? 0 : innovationPoints(state, seat, def.points))
-        + (def.pointsByStructure === undefined ? 0 : structurePoints(state, seat, def.pointsByStructure));
+        + (def.pointsByStructure === undefined ? 0 : structurePoints(state, seat, def.pointsByStructure))
+        + (innovationModule(tile)?.bonusVp?.(state, seat) ?? 0);
     const gain = addBundles(def.bonus ?? {}, { vp }); // 加起来是 0 的项会去掉
     if (Object.keys(gain).length > 0) {
         const gained = gainResources(player, gain);
@@ -341,6 +343,11 @@ export function innovationBonus(state: GameState, seat: Seat, tile: InnovationId
         const result = advanceTrackFree(after, seat, track, 1, `${id}-${track}`);
         after = result.state;
         events.push(...result.events);
+    }
+    const extraBonus = innovationModule(tile)?.onBonus?.(after, seat, id);
+    if (extraBonus !== undefined) {
+        after = extraBonus.state;
+        events.push(...extraBonus.events);
     }
     return { state: after, events };
 }
@@ -453,10 +460,13 @@ export function innovationPassVp(state: GameState, seat: Seat): number {
             vp += residentScholars(state, seat) * def.passScholars;
         }
         const pass = def.pass;
-        if (pass === undefined) continue;
-        const count = allOwnStructures(state, seat)
-            .filter(({ structure }) => structure.type === pass.building).length;
-        vp += pass.each !== undefined ? count * pass.each : (pass.tiers!.find(([min]) => count >= min)?.[1] ?? 0);
+        if (pass !== undefined) {
+            const count = allOwnStructures(state, seat)
+                .filter(({ structure }) => structure.type === pass.building).length;
+            vp += pass.each !== undefined ? count * pass.each : (pass.tiers!.find(([min]) => count >= min)?.[1] ?? 0);
+        }
+        const modVp = innovationModule(tile)?.passVp?.(state, seat);
+        if (modVp !== undefined && modVp > 0) vp += modVp;
     }
     return vp;
 }

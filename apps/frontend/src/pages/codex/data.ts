@@ -5,9 +5,10 @@
 import {
     BOOK_ACTION_COST, BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DIY_EXPANSION_FACTIONS, FACTION_IDS, FINAL_ROUND_SCORE_IDS,
     FINAL_ROUND_SCORE_IDS_SHIP, INNOVATION_IDS, PALACE_TILE_IDS, PLANNING_DISPLAYS, PLANNING_IDS, POWER_ACTION_COST, PYC_FACTIONS,
-    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_BOOK_ACTION_IDS, REBUILD_COMPETENCY_IDS, REBUILD_INNOVATION_IDS, REBUILD_POWER_ACTIONS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
-    SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, diyFactionsOf, palaceModule, palaceTileIncome, registeredPalaces,
-    type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type PalaceTileId, type PlanningId, type PowerActionId,
+    ROUND_SCORE_IDS, ROUND_SCORE_IDS_SHIP, SECOND_FINAL_SCORE_IDS, SHIP_BONUS_TILE_IDS, SHIP_BOOK_ACTION_IDS, SHIP_CITY_TILE_IDS, SHIP_COMPETENCY_IDS,
+    SHIP_INNOVATION_IDS, SHIP_POWER_ACTIONS, SHIP_SKILLS, SHIP_SKILL_IDS, bookActionCost, diyFactionsOf, palaceModule, palaceTileIncome,
+    registeredBonusTiles, registeredBookActions, registeredCompetencies, registeredInnovations, registeredPalaces, registeredPowerActions,
+    type BookActionId, type FactionId, type FactionRules, type OfficialFactionId, type OfficialPowerActionId, type PalaceTileId, type PlanningId,
 } from "@aoi/engine/aoi";
 import { assetUrl, bonusArt, bookActionArt, competencyArt, factionArt, palaceArt, roundScoreAssetId } from "../../aoi/assets.ts";
 import { TERRAIN_COLOR } from "../../aoi/colors.ts";
@@ -264,7 +265,7 @@ const cities: CodexItem[] = CITY_TILES_IN_ORDER.map((id) => ({
     img: assetUrl("cityTile", id),
 }));
 
-const POWER_ACTION_IDS = Object.keys(POWER_ACTION_LABEL) as PowerActionId[];
+const POWER_ACTION_IDS = Object.keys(POWER_ACTION_LABEL) as OfficialPowerActionId[];
 
 const powerActions: CodexItem[] = POWER_ACTION_IDS.map((id) => ({
     id, name: POWER_ACTION_LABEL[id], note: `花 ${POWER_ACTION_COST[id]} 能量`, img: assetUrl("powerAction", id),
@@ -272,7 +273,7 @@ const powerActions: CodexItem[] = POWER_ACTION_IDS.map((id) => ({
 }));
 
 const bookActionLines = (id: BookActionId, diyTiles: boolean) =>
-    [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles })}`, "每局摆出 3 个，每轮每个只能用一次"];
+    [`付 ${bookActionCost(id)} 本任意颜色的书：${bookActionLabel(id, { diyTiles })}`, "每局摆出 3 个，每轮每个只能用一次"];
 
 const bookActions: CodexItem[] = BOOK_ACTION_IDS.map((id) => ({
     id, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`, img: assetUrl("bookAction", id),
@@ -303,7 +304,7 @@ const shipInnovations: CodexItem[] = SHIP_INNOVATION_IDS.map((id) => {
 });
 
 /** 拆城与重建的 9 块创新板块（编号 27~35）：只有 DIY 版一张图，放 innovationDiy */
-const rebuildInnovations: CodexItem[] = REBUILD_INNOVATION_IDS.map((id) => {
+const rebuildInnovations: CodexItem[] = registeredInnovations("rebuild").map((id) => {
     const label = innovationLabel(id, { diyBalance: false });
     return {
         id: `innovation-${id}`, name: label.name, note: label.text, lines: label.text.split("；"),
@@ -312,21 +313,31 @@ const rebuildInnovations: CodexItem[] = REBUILD_INNOVATION_IDS.map((id) => {
 });
 
 /** 拆城与重建第二批：7 块回合奖励板块、7 块能力板块、9 个书本行动、3 个公共行动（各用原图，比例照原图量） */
-const rebuildBonusItems: CodexItem[] = REBUILD_BONUS_TILE_IDS.map((id) => ({
-    id: `bonus-${id}`, name: BONUS_TILE_LABEL[id].short, note: BONUS_TILE_LABEL[id].text,
-    lines: BONUS_TILE_LABEL[id].text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
-}));
+const rebuildBonusItems: CodexItem[] = registeredBonusTiles("rebuild").map((id) => {
+    const label = bonusTileLabel(id);
+    return {
+        id: `bonus-${id}`, name: label.short, note: label.text,
+        lines: label.text.split("；"), img: assetUrl("bonus", id), ratio: 331 / 1039,
+    };
+});
 
-const rebuildCompetencies: CodexItem[] = REBUILD_COMPETENCY_IDS.map((id) => ({
-    id: `competency-${id}`, name: COMPETENCY_LABEL[id].short, note: COMPETENCY_LABEL[id].text,
-    lines: COMPETENCY_LABEL[id].text.split("；"), img: assetUrl("competency", id), ratio: 354 / 354,
-}));
+const rebuildCompetencies: CodexItem[] = registeredCompetencies("rebuild").map((id) => {
+    const label = competencyLabel(id);
+    return {
+        id: `competency-${id}`, name: label.short, note: label.text,
+        lines: label.text.split("；"), img: assetUrl("competency", id), ratio: 354 / 354,
+    };
+});
 
-const rebuildBookActions: CodexItem[] = REBUILD_BOOK_ACTION_IDS.map((id) => ({
-    id: `book-${id}`, name: BOOK_ACTION_LABEL[id], note: `付 ${BOOK_ACTION_COST[id]} 本任意颜色的书`,
-    lines: [`付 ${BOOK_ACTION_COST[id]} 本任意颜色的书：${bookActionLabel(id, { diyTiles: false })}`, "每局摆出 3 个，每轮每个只能用一次"],
-    img: assetUrl("bookAction", id), ratio: 619 / 307,
-}));
+const rebuildBookActions: CodexItem[] = registeredBookActions("rebuild").map((id) => {
+    const label = bookActionLabel(id, { diyTiles: false });
+    const cost = bookActionCost(id);
+    return {
+        id: `book-${id}`, name: label, note: `付 ${cost} 本任意颜色的书`,
+        lines: [`付 ${cost} 本任意颜色的书：${label}`, "每局摆出 3 个，每轮每个只能用一次"],
+        img: assetUrl("bookAction", id), ratio: 619 / 307,
+    };
+});
 
 /** 拆城与重建那一条板件（一张图里 3 个公共行动，原图是一整条，不切开），只放一张卡 */
 const rebuildPowerStrip: CodexItem[] = [{
@@ -472,7 +483,7 @@ export const CATEGORIES: CodexCategory[] = [
     {
         id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
-            { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...REBUILD_POWER_ACTIONS]) },
+            { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...registeredPowerActions("rebuild")]) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
             { title: "书本行动 · 过去与未来", items: EXPANSION_BOOK_ACTIONS, editions: EXP },
         ],

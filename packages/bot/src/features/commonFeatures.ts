@@ -5,11 +5,11 @@
 //  3. 已 pass 座位的活跃手牌资源显式解耦（乘 0），根治"揣满手资源提前 pass"的离线估值盲区
 //  4. 置信度门控系数 confidenceAlpha(state) 与零和中心化基线 evaluateRelativeAll(state, weights)
 import {
-    BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCIES, COMPETENCY_IDS, DISCIPLINES,
+    BOOK_ACTION_IDS, BONUS_TILE_IDS, COMPETENCY_IDS, DISCIPLINES,
     DIY_BOOK_ACTIONS, DIY_BONUS_TILES, DIY_COMPETENCIES, DIY_FACTIONS, DIY_PALACE_TILES,
     DIY_PALACE_TILE_INCOME, FACTION_IDS, FINAL_ROUND_SCORE_IDS_BASE, INNOVATIONS_BASE, INNOVATION_IDS,
     LAST_ROUND, PALACE_TILE_IDS, PLANNING_IDS, ROUND_SCORE_TILES, SCIENCE_KEY_THRESHOLD,
-    activePalace, bonusTileDef, expansionOf, geometryOf, incomeOf, isAdjacent, largestArea, reachRange,
+    activePalace, bonusTileDef, bonusTileModule, competencyDef, expansionOf, geometryOf, incomeOf, isAdjacent, largestArea, reachRange,
     resourceValue, scienceBonusOf, shipsOf, toolsPerSpade,
     type BookActionId, type BonusTileId, type CityTileId, type CompetencyId, type FactionId, type GameState,
     type HexId, type InnovationId, type OfficialFactionId, type PalaceTileId, type PowerActionId,
@@ -459,13 +459,15 @@ function extractCommonWithContext(
     put(me.incBooks / 3);
     put(me.incTotal / 20);
     put((me.incTotal * roundsLeft) / 60);
-    const compIncLv = p.competencies.reduce((s, c) => s + (COMPETENCIES[c]?.incomeLevels ?? 0), 0);
+    const compIncLv = p.competencies.reduce((s, c) => s + (competencyDef(c)?.incomeLevels ?? 0), 0);
     put(compIncLv / 2);
 
     // 本轮尚未使用的特殊行动数 (2)
     const usedSpec = new Set(p.specialsUsed);
     const remSpecs = roundSpecialSources(state, seat).filter((s) => !usedSpec.has(s)).length;
-    const bonusHasAct = p.bonusTile !== null && bonusTileDef(p.bonusTile, state.options).special !== undefined && !usedSpec.has(`bonus:${p.bonusTile}`) ? 1 : 0;
+    const bonusHasAct = p.bonusTile !== null
+        && (bonusTileDef(p.bonusTile, state.options)?.special !== undefined || bonusTileModule(p.bonusTile)?.onSpecial !== undefined)
+        && !usedSpec.has(`bonus:${p.bonusTile}`) ? 1 : 0;
     put(((remSpecs + bonusHasAct) / 3) * active);
     put(roundSpecialSources(state, seat).length / 3);
 

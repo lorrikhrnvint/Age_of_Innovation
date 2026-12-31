@@ -6,10 +6,10 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { bonusTilesOf } from "./extension.js";
 import { chronoDecision } from "./chrono.js";
 import { COMPETENCY_ROW_REWARD, DISCIPLINES, EXTRA_COMPETENCY_REWARD } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { dockHexes, dockOptions } from "./docks.js";
 import { palaceModified } from "./palaceExtension.js";
-import { bonusSwapDecision } from "./rebuildExtra.js";
+import { competencyModule } from "./tileExtension.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions } from "./shipSkills.js";
@@ -107,19 +107,9 @@ export function applyCompetency(state: GameState, seat: Seat, tile: CompetencyId
     const bonus = competencyBonus(result.state, seat, tile);
     const extraBook = bonusTileBook(bonus.state, seat, `${tile}-${state.version}-bonusBook`);
     const city = cityRewardForPendingCities(extraBook.state, seat, tile);
-    // 拆城扩 27「回合奖励板块」：拿到这块板块的那一瞬间，把自己的回合奖励板块与公共区的一块交换
-    const swapped = competencyBonusSwap(city.state, seat, tile, `${tile}-${state.version}-swap`);
-    return { state: swapped.state, events: [...events, ...result.events, ...bonus.events, ...city.events, ...swapped.events] };
-}
-
-/**
- * 能力板块里的"拿到时与公共区交换回合奖励板块"（拆城扩 27）：排一个挑公共区哪一块的决策，
- * 具体结算见 rebuildExtra.ts 的 applyBonusSwap
- */
-function competencyBonusSwap(state: GameState, seat: Seat, tile: CompetencyId, id: string): Applied {
-    if (COMPETENCIES[tile].bonusSwap !== true) return { state, events: [] };
-    const decision = bonusSwapDecision(state, seat, id);
-    return decision === null ? { state, events: [] } : { state: { ...state, pending: [decision, ...state.pending] }, events: [] };
+    const onTaken = competencyModule(tile)?.onTaken?.(city.state, seat, `${tile}-${state.version}`)
+        ?? { state: city.state, events: [] };
+    return { state: onTaken.state, events: [...events, ...result.events, ...bonus.events, ...city.events, ...onTaken.events] };
 }
 
 /**
@@ -142,7 +132,7 @@ export function bonusTileBook(state: GameState, seat: Seat, id: string): Applied
  * 宫殿板块 11 直接给的城市板块（cityId -1）也算组了一座城市，一样
  */
 function cityRewardForPendingCities(state: GameState, seat: Seat, tile: CompetencyId): Applied {
-    const reward = COMPETENCIES[tile].city;
+    const reward = competencyDef(tile)?.city;
     if (reward === undefined) return { state, events: [] };
     const cities = state.pending.filter((d) => d.kind === "cityTile" && d.seat === seat);
     if (cities.length === 0) return { state, events: [] };
@@ -168,7 +158,7 @@ function cityRewardForPendingCities(state: GameState, seat: Seat, tile: Competen
  *  - 中立附楼放到手上，以后用主行动放
  */
 function competencyBonus(state: GameState, seat: Seat, tile: CompetencyId): Applied {
-    const def = COMPETENCIES[tile];
+    const def = competencyDef(tile);
     const { spades, ...gain } = def.bonus ?? {};
     let player = state.players[seat];
     const events: GameEvent[] = [];

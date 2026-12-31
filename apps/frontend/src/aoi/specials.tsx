@@ -3,7 +3,10 @@
 // 每轮开始清空。下面是每张图上八边形的中心和大小（占图的宽度、高度的比例），在图上量的：
 // 用过了在这里盖叉；轮到自己、现在能做时，八边形上亮一圈亮边，直接点就做（SpecialHot）。
 import { createContext, useContext } from "react";
-import { PALACE_TILES, factionModule, palaceModule, type BookActionId, type FactionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat } from "@aoi/engine/aoi";
+import {
+    PALACE_TILES, bonusTileModule, competencyModule, factionModule, innovationModule, palaceModule,
+    type BookActionId, type FactionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat,
+} from "@aoi/engine/aoi";
 import { assetUrl, type AssetKind } from "./assets.ts";
 import type { PowerPlan } from "./options.ts";
 
@@ -62,18 +65,11 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         guildTools: { x: 0.533, y: 0.254, d: 0.73, aspect: 331 / 1039 },
         tradeMarkScore: { x: 0.505, y: 0.748, d: 0.73, aspect: 331 / 1039 },
         shipMoveBonus: { x: 0.505, y: 0.258, d: 0.34, hot: 0.86, aspect: 331 / 1039 },
-        // 拆城与重建第二批（331 × 1039 的原图，位置是在原图上量的橙色八边形）：
-        // 21 行会得分（版图上每座行会 1 分 1 金币）、22 大建得书（每座宫殿/大学 1 本书）、25 聚落得分（1 把能多伸 1 格的铲子）
-        rebuildGuildScore: { x: 0.532, y: 0.254, d: 0.707, aspect: 331 / 1039 },
-        rebuildBigBooks: { x: 0.535, y: 0.254, d: 0.701, aspect: 331 / 1039 },
-        rebuildSettlementPass: { x: 0.5, y: 0.746, d: 0.698, aspect: 331 / 1039 },
     },
     competency: {
         actionPower4: { x: 0.5, y: 0.49, d: 0.65 },
         actionGuildVpCoins: { x: 0.52, y: 0.53, d: 0.75 }, // 过去与未来扩展：行会得分
         shipSpecial: { x: 0.492, y: 0.5, d: 0.68 }, // 船扩：帆船（免费获得 1 艘帆船）
-        // 拆城与重建 25 按钮铲（354 × 354 的原图，八边形在正中）
-        rebuildButtonSpade: { x: 0.501, y: 0.499, d: 0.726, aspect: 1 },
     },
     // "DIY 平衡"版的「6 能量」（开局工具里的图）
     competencyDiy: { actionPower4: { x: 0.487, y: 0.492, d: 0.66 } },
@@ -107,8 +103,6 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
         dockyard: { x: 0.697, y: 0.453, d: 0.36 },
         tradeFleet: { x: 0.682, y: 0.506, d: 0.34 },
         relocation: { x: 0.263, y: 0.427, d: 0.36 },
-        // 拆城与重建 35：时间旅行板块左边那个大橙色八边形（特殊行动：拿 1 个时间旅行标记）
-        timeTravel: { x: 0.273, y: 0.448, d: 0.38, aspect: 660 / 402 },
     },
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
@@ -171,10 +165,14 @@ export interface PlayCtx {
 export type BookMove = Extract<Move, { t: "bookAction" }>;
 export const PlayContext = createContext<PlayCtx>({ seat: null, legal: [], pickSpecialHex: () => {}, occupiedPower: [], bookPick: null, setBookPick: () => {} });
 
-/** 查这张图上的八边形位置：民间派系读 FactionModule.text.spot，宫殿最后查登记的 DIY 宫殿模块 */
+/** 查这张图上的八边形位置：民间派系、DIY 宫殿与社区扩展板块由各自模块的 text.spot 提供（数据驱动） */
 function spotOf(kind: AssetKind, id: string | number): Spot | undefined {
-    if (kind === "factionCommunity") return factionModule(String(id) as FactionId)?.text.spot;
-    return SPOTS[kind]?.[String(id)] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
+    const key = String(id);
+    if (kind === "factionCommunity") return factionModule(key as FactionId)?.text.spot;
+    if (kind === "bonus" || kind === "bonusDiy") return bonusTileModule(key)?.text?.spot ?? SPOTS[kind]?.[key];
+    if (kind === "competency" || kind === "competencyDiy") return competencyModule(key)?.text?.spot ?? SPOTS[kind]?.[key];
+    if (kind === "innovation" || kind === "innovationDiy") return innovationModule(key)?.text?.spot ?? SPOTS[kind]?.[key];
+    return SPOTS[kind]?.[key] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
 }
 
 /** 这张图上的特殊行动现在能不能点：能的话返回点了以后做什么、鼠标停上去的说明 */

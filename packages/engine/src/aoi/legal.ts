@@ -3,7 +3,7 @@
 //  - 有人在等决定时，只有那个人能回应；同一个人连在一起的几个决定并列，每一个的选项都列（decide.ts 的 decisionGroup）
 //  - 自由行动（转换、牺牲能量）只列"做 1 次"的；隔河组城每格能用的河一条
 //  - 书本行动、研发创新、选书的颜色列出所有付法 / 分法
-import { BOOK_ACTION_COST, DISCIPLINES, LAST_ROUND, POWER_ACTION_COST, UPGRADE_FROM } from "./constants.js";
+import { DISCIPLINES, LAST_ROUND, UPGRADE_FROM, allPowerActionIds, bookActionCost } from "./constants.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
@@ -36,7 +36,6 @@ import {
 } from "./types.js";
 
 const UPGRADE_TO = Object.keys(UPGRADE_FROM) as (keyof typeof UPGRADE_FROM)[];
-const POWER_ACTION_IDS = Object.keys(POWER_ACTION_COST) as PowerActionId[];
 const CONVERSION_IDS = Object.keys(CONVERSIONS) as ConversionId[];
 /** 这两种转换要说明书的颜色 */
 const NEEDS_COLOR: ConversionId[] = ["power5ToBook", "bookToCoin"];
@@ -373,7 +372,7 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     }
     // 能量行动改用金币付（通灵者 pyc）：有这个能力的派系才多列这两条，别的派系列出来的和以前一样
     const payCoins = factionOf(state, seat).powerActionCoins === true;
-    for (const id of POWER_ACTION_IDS) {
+    for (const id of allPowerActionIds()) {
         moves.push({ t: "powerAction", id });
         moves.push({ t: "powerAction", id, occupied: true }); // 魔术师、机械人（DIY）的特殊行动
         if (payCoins) moves.push({ t: "powerAction", id, pay: "coins" }, { t: "powerAction", id, occupied: true, pay: "coins" });
@@ -392,7 +391,9 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     // 这轮已经有人做过的：机械人（DIY）的派系特殊行动照样能做（occupied）
     for (const id of state.board.bookActions) {
         const occupied = state.board.bookActionsUsed.includes(id) ? { occupied: true } : {};
-        for (const books of splits(BOOK_ACTION_COST[id])) {
+        const cost = bookActionCost(id);
+        if (cost === undefined) continue;
+        for (const books of splits(cost)) {
             moves.push({ t: "bookAction", id, books, ...occupied });
             if (id === "freeGuild") for (const hex of workshops) moves.push({ t: "bookAction", id, books, hex, ...occupied });
         }

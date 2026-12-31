@@ -8,8 +8,8 @@
 
 ```
 packages/
-├── engine/      (@aoi/engine)     纯规则引擎与官方扩展核心（零外部业务依赖）
-├── community/   (@aoi/community)  民间派系、能力清单/积木/能力文件、DIY 宫殿、前端只读投影
+├── engine/      (@aoi/engine)     纯规则引擎与官方/船扩核心（零外部业务依赖）
+├── community/   (@aoi/community)  民间派系、能力清单/积木/能力文件、DIY 宫殿、社区扩展板块（按类别分目录）、前端只读投影
 └── bot/         (@aoi/bot)        AI 决策策略（random / ai / plus / nn / nnExp 等）
 ```
 
@@ -26,7 +26,8 @@ packages/
 1. **禁止在引擎顶层新增单派系专属字段或文件**
    - 引擎只维护通用概念（地形、建筑、桥、城市、学科、轨道、板块、时间旅行板块 `chrono`、通用 `ext` 等）。
    - 单个民间派系的状态一律存放在 `player.ext[key]`（通过 `kit.ext.get` / `kit.ext.set` 读写），不得新增类似 `state.beans`、`state.towers`、`player.stashed`、`player.lockedScholars`、`player.secondPalaceTile`、`hex.seer` 的顶层字段（既有旧字段仅作为 `@deprecated legacy <= 105` 只读回放兼容保留）。
-   - 如确需引擎支持新的通用机制，必须抽象为**可复用的通用钩子**（如 `Modifiers`、`FactionModule`、`PalaceModule`）：
+   - 如确需引擎支持新的通用机制，必须抽象为**可复用的通用钩子**（如 `Modifiers`、`FactionModule`、`PalaceModule`、以及 5 类板块注册表 `tileExtension.ts`）：
+     - 5 类板块与公共行动注册表（`tileExtension.ts`）：`InnovationModule`（`registerInnovation`）、`CompetencyModule`（`registerCompetency`）、`BonusTileModule`（`registerBonusTile`）、`BookActionModule`（`registerBookAction`）、`PowerActionModule`（`registerPowerAction`），统一按 `pool`（`"rebuild"` / `"custom"`）注入开局池与规则派发，同时支持声明式字段（`def`）与行为钩子（`onBonus` / `onTaken` / `onSpecial` / `onPass` / `passVp` / `actionVp` / `validate` / `apply`）与数据驱动文案/热区（`text` / `spot`）。
      - 额外持有板块：`extraBonusTiles`、`extraPalaceTiles`、`draftExtra`
      - 拓扑与城市视图扩展：`virtualBridges`、`virtualCityHexes`
      - 守恒校验扩展：`extraBuildings`、`extraScholars`
@@ -35,7 +36,7 @@ packages/
 
 2. **单一事实源（Single Source of Truth）**
    - 派系特殊行动八边形是否已用，以 `player.specialsUsed` 中的 `"faction"` 为唯一事实源（社区能力统一用 `kit.special`），确保解锁（Lock Breaker）与轮末清叉自动兼容。
-   - 派系八边形位置配置通过 `FactionModule.text.spot`（宫殿通过 `PalaceModule.text.spot` / `actionSpot`）数据驱动声明，不在前端按中文名硬编码坐标。
+   - 派系八边形位置配置通过 `FactionModule.text.spot`（宫殿通过 `PalaceModule.text.spot` / `actionSpot`，扩展板块通过 `InnovationModule` / `CompetencyModule` / `BonusTileModule` 的 `text.spot`）数据驱动声明，不在前端按 ID 或中文名硬编码坐标与文案。
    - 城市板块奖励结算统一走 `grantCityTileRewards`；回合奖励板块 pass 与收入统一走 `bonusTilePassRewards` 与 `grantBonusTileIncome`。
 
 3. **禁止绕开标准规则管道**
@@ -62,10 +63,15 @@ packages/
    - 移除建筑（如回收边缘工坊）时，必须检查 `h.second`（避免丢失第二座建筑）与 `scholarAnnex === true`（将永久学者附楼退回 `scholarsInSupply`）。
    - 移塔、拆桥、搬建筑、回收建筑导致已拿片城市拆簇时，统一复用 `kit.city`（`clusters` / `unmark` / `syncStacked` / `detach` / `settleDecision`）。
 
-3. **只读前端投影（`packages/community/src/overlays.ts`）**
+3. **社区扩展板块按类别组织（`packages/community/src/tiles/`）**
+   - 拆城与重建（及后续社区板块扩展）按板块类别拆分为 `innovations.ts`、`competencies.ts`、`bonusTiles.ts`、`bookActions.ts`、`powerActions.ts` 并在 `tiles/index.ts` 中由 `registerCommunity()` 统一登记。
+   - **登记顺序即洗牌池顺序**：同一 `pool` 内板块的登记顺序必须保持稳定，以保证同种子对局与历史存档重放 100% 确定性一致。
+   - 引擎与前端查询扩展板块定义、费用、文案与热区时，一律通过 `innovationDef` / `competencyDef` / `bonusTileDef` / `bookActionDef` / `bookActionCost` / `powerActionBaseCost` 与前端 `innovationLabel` / `competencyLabel` / `bonusTileLabel` / `bookActionLabel` / `powerActionLabel` / `bonusSpecialLabel` / `spotOf` 统一读取，禁止直接用扩展 ID 索引静态官方表（如 `COMPETENCIES[id]`、`POWER_ACTION_COST[id]`）。
+
+4. **只读前端投影（`packages/community/src/overlays.ts`）**
    - 前端地图与玩家板展示民间派系专有视觉元素（如能量豆、河流塔、占卜师学者、女巫角色板暂存建筑）时，统一调用 `@aoi/community` 导出的只读投影函数（`beansOfState`、`towersOfState`、`towerHexOfState`、`seerOfHex`、`seerHexesOf`、`stashedBuildingsOf`），同时自动兼容 `<= 105` 旧存档顶层字段。
 
-4. **派系身份与 ID 规范**
+5. **派系身份与 ID 规范**
    - 所有通过派系工坊创作/收录的民间派系一律使用内容哈希 `u-<16位十六进制>` ID，通过 `BUILTIN_RECORDS` 与 `packages/community/src/abilities/` 管理；不再向 `COMMUNITY_FACTIONS` 新增 `c-` 硬编码派系。
 
 ---

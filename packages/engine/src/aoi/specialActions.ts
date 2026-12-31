@@ -10,13 +10,14 @@
 // 特殊行动随时能做（每轮一次），排出来的铲子、建桥、学科前进的决策都可以选放弃。
 import { chronoDecision } from "./chrono.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
-import { COMPETENCIES, competencyDef } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { innovationDef, type InnovationDef } from "./content/innovations.js";
 import { palaceTileDef, type PalaceSpecial } from "./content/palaceTiles.js";
 import { bonusTilesOf, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { palaceTilesOf } from "./palace.js";
 import { palaceModule, type PalaceModuleSpecial } from "./palaceExtension.js";
+import { bonusTileModule, competencyModule, innovationModule } from "./tileExtension.js";
 import { LAST_ROUND } from "./constants.js";
 import { scienceBonusOf } from "./round.js";
 import { gainResources, scaleBundle } from "./resources.js";
@@ -28,7 +29,8 @@ import { swapBuildingOptions } from "./innovation.js";
 import { travelMarkDecision } from "./rebuild.js";
 import {
     CONTRACT_VERSION,
-    type BonusTileId, type CompetencyId, type Decision, type GameEvent, type GameState, type HexId, type HexState, type PlayerState, type RuleError, type Seat, type SpecialPick, type StructureType,
+    type BonusTileId, type CompetencyId, type Decision, type GameEvent, type GameState, type HexId, type HexState,
+    type InnovationId, type PlayerState, type RuleError, type Seat, type SpecialPick,
 } from "./types.js";
 
 /** source 是 "bonus:板块编号"，而且正是这位玩家手上的某块（博物学家两块板都算）：返回板块编号，否则返回 null */
@@ -53,10 +55,15 @@ function palaceModuleSpecialOf(state: GameState, seat: Seat, source: string): Pa
     return tile === undefined ? undefined : palaceModule(tile)?.special;
 }
 
+/** source 是 "innovation:板块编号"，而且这位玩家有这块：返回板块编号，否则返回 null */
+function innovationTileOf(state: GameState, seat: Seat, source: string): InnovationId | null {
+    return state.players[seat].innovations.find((i) => source === `innovation:${i}`) ?? null;
+}
+
 /** source 是 "innovation:板块编号"，而且这位玩家有这块：返回这块板块的特殊行动，否则返回 undefined */
 function innovationSpecialOf(state: GameState, seat: Seat, source: string): InnovationDef["special"] {
-    const tile = state.players[seat].innovations.find((i) => source === `innovation:${i}`);
-    return tile === undefined ? undefined : innovationDef(tile, state.options).special;
+    const tile = innovationTileOf(state, seat, source);
+    return tile === null ? undefined : innovationDef(tile, state.options)?.special;
 }
 
 /** source 是 "faction"：返回这位玩家派系的特殊行动；没有返回 undefined */
@@ -64,10 +71,13 @@ function factionSpecialOf(state: GameState, seat: Seat, source: string) {
     return source === "faction" ? factionOf(state, seat).special : undefined;
 }
 
-/** 能力板块上有没有特殊行动："4 能量"，过去与未来扩展的"每座行会 1 分 1 金币"，船扩的"获得 1 艘帆船" */
+/** 能力板块上有没有特殊行动："4 能量"，过去与未来扩展的"每座行会 1 分 1 金币"，船扩的"获得 1 艘帆船"，或已登记扩展板块的特殊行动 */
 export function competencyHasSpecial(c: CompetencyId): boolean {
-    return COMPETENCIES[c].special !== undefined || COMPETENCIES[c].specialPerGuild !== undefined
-        || COMPETENCIES[c].specialShips !== undefined || COMPETENCIES[c].specialSpades !== undefined;
+    if (competencyModule(c)?.onSpecial !== undefined) return true;
+    const def = competencyDef(c);
+    if (def === undefined) return false;
+    return def.special !== undefined || def.specialPerGuild !== undefined
+        || def.specialShips !== undefined || def.specialSpades !== undefined;
 }
 
 /** source 是 "faction"、派系有"立刻拿学科奖励"的特殊行动（圣者 pyc）：返回它；没有返回 undefined */
@@ -80,18 +90,14 @@ function hasSpecial(state: GameState, seat: Seat, source: string): boolean {
     if (factionSpecialOf(state, seat, source) !== undefined) return true;
     if (scienceBonusActionOf(state, seat, source) !== undefined) return true;
     const tile = bonusTileOf(state, seat, source);
-    if (tile !== null) return bonusTileDef(tile, state.options).special !== undefined;
+    if (tile !== null) return bonusTileDef(tile, state.options)?.special !== undefined || bonusTileModule(tile)?.onSpecial !== undefined;
     const competency = competencyOf(state, seat, source);
     if (competency !== null) return competencyHasSpecial(competency);
     if (palaceSpecialOf(state, seat, source) !== undefined) return true;
     if (palaceModuleSpecialOf(state, seat, source) !== undefined) return true;
+    const innTile = innovationTileOf(state, seat, source);
+    if (innTile !== null && innovationModule(innTile)?.onSpecial !== undefined) return true;
     return innovationSpecialOf(state, seat, source) !== undefined;
-}
-
-/** 版图上自己的建筑：中立的也算（它们也属于这位玩家），拆过的格子两座都算 */
-function countOwnStructures(state: GameState, seat: Seat, types: StructureType[]): number {
-    return Object.values(state.hexes).flatMap((h) => structuresOn(h))
-        .filter((s) => s.owner === seat && types.includes(s.type)).length;
 }
 
 /**
@@ -150,10 +156,10 @@ export function validateSpecialAction(
     if (state.players[seat].specialsUsed.includes(source)) return "action-taken";
     // 船扩创新板块 22 船坞：特殊行动拿 1 艘帆船。和能力板块「帆船」一个口径——没有码头（或临河船厂）、
     // 码头旁没有空河格、供应堆里没船、船位满了，都允许点下去，只是这一次一艘船也拿不到（用户的口径：一起放开）
+    const innTile = innovationTileOf(state, seat, source);
+    const innMod = innTile === null ? undefined : innovationModule(innTile);
+    if (innMod?.canUseSpecial !== undefined && !innMod.canUseSpecial(state, seat)) return "insufficient-resources";
     const innovation = innovationSpecialOf(state, seat, source);
-    // 船扩创新板块 25 贸易船队：特殊行动是"做一次船只移动"。它和船厂面板最下面那块八边形、
-    // 额外公共行动条上 4 能量的那一格是三个不同的按钮：各盖各的叉，谁做过谁才做了，互不阻挡；
-    // 版图上一艘船都没有也照样能点（点完直接"结束船只移动"）
     // 船扩创新板块 30 迁都：要塞、工坊两样都得有才能换
     if (innovation?.swapBuilding === true && swapBuildingOptions(state, seat).length === 0) return "insufficient-resources";
     // 船扩能力板块「帆船」：特殊行动免费拿 1 艘帆船。船只能摆在码头标记相邻的河流格上，
@@ -228,6 +234,15 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
             pending.push(...shipDecisions(state, seat, ships, `${id}-ship`));
         }
     } else if (tile !== null) {
+        const tileMod = bonusTileModule(tile);
+        if (tileMod?.onSpecial !== undefined) {
+            const marked: GameState = {
+                ...state,
+                players: state.players.map((p) => (p.seat === seat ? player : p)),
+                turn: { ...state.turn!, mainActionDone: !specialIsFree(state, seat, source), builtHexes },
+            };
+            return tileMod.onSpecial(marked, seat, id);
+        }
         const special = bonusTileDef(tile, state.options).special;
         if (special === "spade") pending.push({ id, seat, kind: "spades", spades: 1, canBuild: true });
         if (special === "bridge") pending.push({ id, seat, kind: "bridge" });
@@ -242,26 +257,23 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         }
         // 船扩"贸易标记得分"：拿 1 艘帆船，照通常规则摆到码头旁边的河流格（放不下就一艘也拿不到，但照样算用过）
         if (special === "ship1") pending.push(...shipDecisions(state, seat, 1, `${id}-ship`));
-        // 拆城扩 21 行会得分：版图上自己每座行会（中立的也算，拆过的格子两座都算）1 分 + 1 金币
-        if (special === "guildScore") {
-            const guilds = countOwnStructures(state, seat, ["guild"]);
-            if (guilds > 0) gain({ vp: guilds, coins: guilds });
-        }
-        // 拆城扩 22 大建得书：自己的宫殿、大学每座 1 本任选颜色的书（中立的也算）
-        if (special === "bigBooks") {
-            const big = countOwnStructures(state, seat, ["palace", "university"]);
-            if (big > 0) pending.push({ id: `${id}-books`, seat, kind: "bookColor", count: big });
-        }
-        // 拆城扩 25 聚落得分：1 把能多伸 1 格的铲子（等同临时 +1 航行等级），改造完可就地建工坊
-        if (special === "settlementSpade") pending.push({ id, seat, kind: "spades", spades: 1, canBuild: true, reach: 1 });
     } else if (competency !== null) {
+        const compMod = competencyModule(competency);
+        if (compMod?.onSpecial !== undefined) {
+            const marked: GameState = {
+                ...state,
+                players: state.players.map((p) => (p.seat === seat ? player : p)),
+                turn: { ...state.turn!, mainActionDone: !specialIsFree(state, seat, source), builtHexes },
+            };
+            return compMod.onSpecial(marked, seat, id);
+        }
         const def = competencyDef(competency, state.options);
         if (def.special !== undefined) gain(def.special);
         // 船扩「帆船」：免费拿 1 艘，照常摆到码头旁边的河流格（排一个下水决策）
         if (def.specialShips !== undefined) {
             pending.push(...shipDecisions(state, seat, def.specialShips, `${id}-ship`));
         }
-        // 拆城扩 25 按钮铲：特殊行动得 1 把铲子
+        // 按钮铲等：特殊行动得若干免费铲子
         if (def.specialSpades !== undefined) pending.push({ id, seat, kind: "spades", spades: def.specialSpades, canBuild: true });
         if (def.specialPerGuild !== undefined) {
             // 行会收入（过去与未来扩展）：自己每座行会（中立的也算），拆过的格子两座都算
@@ -293,21 +305,31 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
             hexes = { ...hexes, [hex]: toGuild(hex) };
             events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
         }
-    } else if (innovation !== undefined) {
-        if (innovation.gain !== undefined) gain(innovation.gain);
-        if (innovation.spades !== undefined) pending.push({ id, seat, kind: "spades", spades: innovation.spades, canBuild: true });
-        // 船扩创新板块 22 船坞：拿 1 艘帆船（放到码头旁边的河流格，一艘一个决策）
-        if (innovation.ships !== undefined) pending.push(...shipDecisions(state, seat, innovation.ships, `${id}-ship`));
-        // 船扩创新板块 30 迁都：拿自己的要塞和自己的工坊换个位置
-        if (innovation.swapBuilding === true) {
-            pending.push({ id, seat, kind: "swapBuilding", options: swapBuildingOptions(state, seat) });
+    } else {
+        const innTile = innovationTileOf(state, seat, source);
+        const innMod = innTile === null ? undefined : innovationModule(innTile);
+        if (innMod?.onSpecial !== undefined) {
+            const marked: GameState = {
+                ...state,
+                players: state.players.map((p) => (p.seat === seat ? player : p)),
+                turn: { ...state.turn!, mainActionDone: !specialIsFree(state, seat, source), builtHexes },
+            };
+            return innMod.onSpecial(marked, seat, id);
         }
-        // 拆城扩创新板块 35 时间旅行：106 版起走标准 chrono 时间旅行板块（<= 105 老存档兼容旧 travelMark）
-        if (innovation.travelMark === true) {
-            pending.push((state.contractVersion ?? CONTRACT_VERSION) >= 106 ? chronoDecision(id, seat) : travelMarkDecision(id, seat));
+        if (innovation !== undefined) {
+            if (innovation.gain !== undefined) gain(innovation.gain);
+            if (innovation.spades !== undefined) pending.push({ id, seat, kind: "spades", spades: innovation.spades, canBuild: true });
+            // 船扩创新板块 22 船坞：拿 1 艘帆船（放到码头旁边的河流格，一艘一个决策）
+            if (innovation.ships !== undefined) pending.push(...shipDecisions(state, seat, innovation.ships, `${id}-ship`));
+            // 船扩创新板块 30 迁都：拿自己的要塞和自己的工坊换个位置
+            if (innovation.swapBuilding === true) {
+                pending.push({ id, seat, kind: "swapBuilding", options: swapBuildingOptions(state, seat) });
+            }
+            // 时间旅行特殊行动：106 版起走标准 chrono 时间旅行板块（<= 105 老存档兼容旧 travelMark）
+            if (innovation.travelMark === true) {
+                pending.push((state.contractVersion ?? CONTRACT_VERSION) >= 106 ? chronoDecision(id, seat) : travelMarkDecision(id, seat));
+            }
         }
-        // 船扩创新板块 25 贸易船队：特殊行动＝做一次船只移动。它只盖自己的叉（innovation:tradeFleet），
-        // 不再往 specialsUsed 里塞船厂那块八边形的 "shipyard"——三处船只移动是三个按钮，互不阻挡（用户的口径）
     }
     const after: GameState = {
         ...state,

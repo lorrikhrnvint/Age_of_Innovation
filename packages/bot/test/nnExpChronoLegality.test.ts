@@ -1,13 +1,14 @@
 // 验证 nnExp 电脑（含民间派系与拆城扩 35 时间旅行）永远不会在对手的时间旅行板块（chrono）上改造或建造
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
     applyMove, applySpecialAction, clearFactions, createGame, getLegalMoves, isInReach, neighbors,
     pickRandomMove, validateMove,
     type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "@aoi/community";
+import { registerRebuildTiles, registerRecord, type FactionRecord } from "@aoi/community";
 import { nnExpV1, streamFor } from "../src/index.ts";
 
+beforeAll(() => registerRebuildTiles());
 afterAll(() => clearFactions());
 
 const COMMUNITY_TEST: FactionRecord = {

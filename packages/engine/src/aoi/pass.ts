@@ -5,17 +5,17 @@
 //  3. 旧的板块放回场上，正面朝上，上面没有金币
 //  4. 下一轮的行动顺序按 pass 的先后排
 import { DISCIPLINES, LAST_ROUND } from "./constants.js";
-import { bonusTileDef } from "./content/bonusTiles.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { factionOf } from "./faction.js";
 import { innovationPassVp } from "./innovation.js";
 import { palacePassVp } from "./palace.js";
 import { sacrificePower } from "./power.js";
-import { bonusTilePassRewards, competencySkipConditionsVp } from "./rebuildExtra.js";
+import { bonusTilePassRewards } from "./rebuildExtra.js";
 import { isCoastal } from "./ships.js";
 import { structuresOn } from "./stack.js";
+import { competencyModule } from "./tileExtension.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { BonusTileId, BuildingType, Decision, GameEvent, GameState, PlayerState, RuleError, Seat, StructureType } from "./types.js";
+import type { BonusTileId, Decision, GameEvent, GameState, RuleError, Seat, StructureType } from "./types.js";
 
 export function validatePass(state: GameState, seat: Seat, bonusTile: BonusTileId | null): RuleError | null {
     const error = checkMainAction(state, seat);
@@ -57,11 +57,13 @@ export function competencyPassVp(state: GameState, seat: Seat): number {
     const p = state.players[seat];
     let vp = 0;
     for (const c of p.competencies) {
-        const pass = COMPETENCIES[c].pass;
+        const pass = competencyDef(c)?.pass;
         if (pass === "lowestScience") vp += Math.min(...DISCIPLINES.map((d) => p.science[d]));
         if (pass === "cityTiles") vp += 2 * p.cityTiles.length;
         if (pass === "bigBuildings") vp += 2 * coastalBigBuildings(state, seat);
         if (pass === "tradeMarks") vp += 1 + 2 * Math.floor(tradeMarksOnBoard(state, seat) / 3);
+        const modVp = competencyModule(c)?.passVp?.(state, seat);
+        if (modVp !== undefined && modVp > 0) vp += modVp;
     }
     return vp;
 }
@@ -79,7 +81,7 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
     player = settled.player;
     events.push(...settled.events);
     pending.push(...settled.decisions);
-    const fromCompetencies = competencyPassVp(state, seat) + competencySkipConditionsVp(state, seat);
+    const fromCompetencies = competencyPassVp(state, seat);
     if (fromCompetencies > 0) {
         player = { ...player, vp: player.vp + fromCompetencies };
         events.push({ type: "resources", seat, delta: { vp: fromCompetencies }, reason: "competencyPass" });

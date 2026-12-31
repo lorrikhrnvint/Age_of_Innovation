@@ -1,6 +1,6 @@
 // 和"某位玩家在地图上能够到哪里"有关的小工具。规则本身都在 map.ts 里，这里只是把 GameState 接上去。
 import { FREE_TRACKS_SAILING } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { MAPS } from "./content/maps.js";
 import { bridgesFor } from "./bridge.js";
 import { bonusTilesOf, modified } from "./extension.js";
@@ -59,7 +59,7 @@ export function sailingLevel(p: PlayerState): number {
  * 再加上派系一直有的 +N（玩家身上的 sailingBonus，僧侣 pyc；别的派系没有这一项，加的是 0）。终局区域计分也用这个
  */
 export function sailingValue(p: PlayerState): number {
-    const base = sailingLevel(p) + p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].sailingBonus ?? 0), 0) + (p.sailingBonus ?? 0);
+    const base = sailingLevel(p) + p.competencies.reduce((sum, c) => sum + (competencyDef(c)?.sailingBonus ?? 0), 0) + (p.sailingBonus ?? 0);
     return modified("sailingValue", p, base, { player: p }); // 登记的派系（M7-1）可以改
 }
 

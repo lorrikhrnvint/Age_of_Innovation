@@ -2,7 +2,7 @@
 // 所有玩家都能研发）；研发带中立建筑的创新板块不付 5 金币、另得 2 铲 1 书；每次 pass 每座中立建筑 1 分 + 1 次任选学科前进 1 级。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    INNOVATIONS, LAST_ROUND, applyMove, clearFactions, factionModule, innovationCost, innovationSpace, validateMove,
+    LAST_ROUND, applyMove, clearFactions, factionModule, innovationCost, innovationDef, innovationSpace, validateMove,
     type GameState, type HexId, type InnovationId, type Seat,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
@@ -61,7 +61,7 @@ describe("熊猫人：开局", () => {
         // 其余格子都不是 extra，而且额外那块不在原来的展示区里
         const normal = state.board.innovationDisplay.filter((s) => s.extra !== true);
         expect(normal.some((s) => s.tile === extra!.tile)).toBe(false);
-        expect(INNOVATIONS[extra!.tile].neutral).toBeDefined();
+        expect(innovationDef(extra!.tile).neutral).toBeDefined();
     });
 
     it("同一种子重开，抽到的还是同一块", () => {
@@ -131,7 +131,7 @@ describe("熊猫人：研发带中立建筑的创新板块", () => {
 
     it("研发别的（不带中立建筑）创新板块：不触发 2 铲 1 书，也不免 5 金币", () => {
         const { state, seat } = make(PANDA);
-        const plain = state.board.innovationDisplay.find((s) => INNOVATIONS[s.tile].neutral === undefined && s.takenBy === null)!;
+        const plain = state.board.innovationDisplay.find((s) => innovationDef(s.tile).neutral === undefined && s.takenBy === null)!;
         const ready = turnOf(withPlayer(state, seat, {
             books: { law: 9, banking: 9, engineering: 9, medicine: 9 },
             coins: state.players[seat].coins + 10,

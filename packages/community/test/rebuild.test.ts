@@ -1,19 +1,40 @@
 // 自制的「拆城与重建」扩展（编号 27~35，CONTRACT_VERSION 82 起，options.rebuild 打开才进局）。
 // 9 块：27 前哨、28 水路运输、29 科学交流、30 灯塔（新版 3 把铲子）、31 迁都、
 // 32 经贸合作、33 三线建设、34 城市建设、35 时间旅行。
-// 前 5 块和船扩老版同一套机制（见 shipInnovations.test.ts 里的旧断言），这里测的是新版灯塔和新增的 4 块。
-import { describe, it, expect } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
-    CITY_TILES, INNOVATIONS, INNOVATION_IDS, REBUILD_INNOVATION_IDS,
+    CITY_TILES, INNOVATION_IDS,
     applyCityTileCopy, applyEndTurn, applyMove, applySpecialAction, applyTravelMark, createGame,
-    innovationBonus, innovationDef, isRiverside, nearbyPlayerCount, neighbors, geometryOf, rebuildEnabled, resolveTravelMarks,
-    settlementsOf, travelMarkOptions, validateCityTileCopy, validateTravelMark,
+    geometryOf, innovationBonus, innovationDef, innovationModule, isRiverside, neighbors, rebuildEnabled,
+    resolveTravelMarks, travelMarkOptions, validateCityTileCopy, validateTravelMark,
     type GameState, type HexId,
-} from "../../src/aoi/index.ts";
-import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
+} from "@aoi/engine/aoi";
+import { REBUILD_INNOVATION_IDS, nearbyPlayerCount, registerCommunity, settlementsOf } from "../src/index.js";
+import { answerAll, draftGame, placeAll, turnOf, withPlayer, withStructure } from "./helpers.js";
 
-const base = readyGame();
-const plains = seatOf(base, "plains");
+beforeAll(() => {
+    registerCommunity();
+});
+
+function readyRebuildGame(): GameState {
+    const started = draftGame(
+        [
+            { faction: "philosophers", planning: "plains" },
+            { faction: "navigators", planning: "swamp" },
+            { faction: "blessed", planning: "forest" },
+        ],
+        { rebuild: true },
+        "rebuild-base",
+    );
+    return answerAll(placeAll(started).state).state;
+}
+
+const base = (() => {
+    registerCommunity();
+    return readyRebuildGame();
+})();
+const plains = 0;
+const swamp = 1;
 const geo = geometryOf(base);
 
 /** 清掉版图上的建筑和标记、清空决策队列，轮到平原那位 */
@@ -31,13 +52,13 @@ const bonusVp = (s: GameState, id: (typeof REBUILD_INNOVATION_IDS)[number]): num
     innovationBonus(s, plains, id).state.players[plains].vp - s.players[plains].vp;
 
 describe("9 块板块的数据与开关", () => {
-    it("编号 27~35 连号，都在 INNOVATIONS 里，且不在基础 18 块里", () => {
+    it("编号 27~35 连号，都已登记进引擎，且不在基础 18 块里", () => {
         expect([...REBUILD_INNOVATION_IDS]).toEqual([
             "outpost", "waterTransport", "scienceExchange", "lighthouse", "relocation",
             "tradeCooperation", "threeLine", "cityBuild", "timeTravel",
         ]);
         for (const id of REBUILD_INNOVATION_IDS) {
-            expect(INNOVATIONS[id].id).toBe(id);
+            expect(innovationModule(id)?.def.id).toBe(id);
             expect(innovationDef(id, { diyBalance: true }).id).toBe(id);
             expect((INNOVATION_IDS as readonly string[])).not.toContain(id);
         }
@@ -216,7 +237,6 @@ describe("拆城与重建回归：城市板块复制特殊奖励、过桥聚落�
     });
 
     it("settlementsOf 与 nearbyPlayerCount 正确计入跨桥连通与同格对手外派工坊", () => {
-        const swamp = seatOf(base, "swamp");
         const river = geo.hexes.find((h) => h.river && neighbors(geo, h.id).filter((n) => base.hexes[n] !== undefined).length >= 2)!;
         const lands = neighbors(geo, river.id).filter((n) => base.hexes[n] !== undefined);
         const [a, b] = lands;
@@ -243,7 +263,6 @@ describe("拆城与重建回归：城市板块复制特殊奖励、过桥聚落�
     });
 
     it("builtBridgeSnapshots：建造瞬间过桥相邻的对手，即使桥在回合中途被移除，回合结束仍可吸能", () => {
-        const swamp = seatOf(base, "swamp");
         const river = geo.hexes.find((h) => h.river && neighbors(geo, h.id).filter((n) => base.hexes[n] !== undefined).length >= 2)!;
         const [a, b] = neighbors(geo, river.id).filter((n) => base.hexes[n] !== undefined);
         let s = withStructure(blank(), a, plains, "workshop");

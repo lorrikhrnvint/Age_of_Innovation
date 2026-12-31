@@ -4,25 +4,28 @@ import {
     SHIPS_TOTAL, STARTING_POWER,
     STARTING_VP, competencyCopies,
 } from "./constants.js";
-import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, REBUILD_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
+import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
 import { EXPANSION_FACTION_IDS, FACTION_IDS, LIBELLAS_TILE_IDS, diyFactionsError, factionDef, type FactionRules } from "./content/factions.js";
 import { MAPS } from "./content/maps.js";
 import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "./content/palaceTiles.js";
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
-import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, REBUILD_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
+import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
 import {
     FINAL_ROUND_SCORE_CONFLICTS, FINAL_ROUND_SCORE_IDS_BASE, FINAL_ROUND_SCORE_IDS_SHIP, FINAL_ROUND_SCORE_IDS_SHIP_LEGACY,
     ROUND_SCORE_IDS_BASE, ROUND_SCORE_IDS_SHIP, ROUND_SCORE_IDS_SHIP_V84, ROUND_SCORE_TILES,
     SECOND_FINAL_SCORE_IDS, isValidRoundScores, pickFinalRoundScore, pickRoundScores,
 } from "./content/roundScores.js";
 import { ALL_CITY_TILE_IDS, CITY_TILE_COPIES, CITY_TILE_IDS, SHIP_CITY_TILE_IDS } from "./content/cityTiles.js";
-import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, REBUILD_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
-import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, REBUILD_INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, innovationCosts, layInnovations } from "./content/innovations.js";
+import { COMPETENCY_IDS, EXPANSION_COMPETENCY_IDS, SHIP_COMPETENCY_IDS, layCompetencies, layExtraCompetencies } from "./content/competencies.js";
+import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, SHIP_INNOVATION_IDS, SHIP_INNOVATION_IDS_LEGACY, innovationCosts, layInnovations } from "./content/innovations.js";
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { setupDockDecisions } from "./docks.js";
 import { factionModule, setupBeforeHooks, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
 import { palaceModule } from "./palaceExtension.js";
+import {
+    registeredBonusTiles, registeredBookActions, registeredCompetencies, registeredInnovations,
+} from "./tileExtension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
 import { initialHexes, parseMap } from "./map.js";
@@ -111,8 +114,8 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 77 版起船扩的 7 块也一起洗；76 版及更早的存档没有这 7 块（重放老存档时洗出来的板块不变）。
     // 79 版起没开船扩的局也没有这 7 块
     const shipBonus = contractVersion >= 78 && ships ? SHIP_BONUS_TILE_IDS : [];
-    // 90 版起开了拆城与重建（DIY）的局再并进 21~27 这 7 块；没开的局和以前一模一样
-    const rebuildBonus = contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_BONUS_TILE_IDS : [];
+    // 90 版起开了拆城与重建（DIY）的局再并进拆城池已登记的回合奖励板块；没开的局和以前一模一样
+    const rebuildBonus = contractVersion >= 90 && rebuildEnabled(options) ? registeredBonusTiles("rebuild") : [];
     const bonusPool = [
         ...BONUS_TILE_IDS,
         ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
@@ -183,7 +186,7 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             ...BOOK_ACTION_IDS,
             ...(expansion ? EXPANSION_BOOK_ACTION_IDS : []),
             ...(ships ? SHIP_BOOK_ACTION_IDS : []),
-            ...(contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_BOOK_ACTION_IDS : []),
+            ...(contractVersion >= 90 && rebuildEnabled(options) ? registeredBookActions("rebuild") : []),
         ], seedFromString(`${seed}#book`))[0]
         : legacyBookPool;
     // 顺着洗好的顺序往桌上摆，遇到和已经摆下的互斥的（tradeMarkVp 与 guildVp / workshopVp）就跳过这一块
@@ -224,7 +227,7 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
             ...COMPETENCY_IDS,
             ...(expansion ? EXPANSION_COMPETENCY_IDS : []),
             ...(ships ? SHIP_COMPETENCY_IDS : []),
-            ...(contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_COMPETENCY_IDS : []),
+            ...(contractVersion >= 90 && rebuildEnabled(options) ? registeredCompetencies("rebuild") : []),
         ], seedFromString(`${seed}#competency`))[0]
         : legacyCompetencyPool;
     const competencyGrid = layCompetencies(competencyOrder);
@@ -251,7 +254,7 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
     // 没开的时候池子和以前一模一样（take 的取值不变，同一个种子开出来的局不会变）
     const pooled = contractVersion >= 68 && ships ? [...innovationPool, ...shipInnovationPool] : innovationPool;
     const innovationDisplay = layInnovations(
-        take(rebuildEnabled(options) ? [...pooled, ...REBUILD_INNOVATION_IDS] : pooled), n,
+        take(rebuildEnabled(options) ? [...pooled, ...registeredInnovations("rebuild")] : pooled), n,
     );
     // 双人局再抽一块区域计分板块，摆好中立派系（twoPlayer.ts）。放在最后抽，3~5 人局开出来的和以前一样
     const neutral = n === 2 ? neutralFaction(take(AREA_SCORE_TILES)[0], roundScores) : null;
@@ -329,7 +332,7 @@ export function availableBonusTiles(options: Pick<SetupOptions, "expansion" | "s
         ...BONUS_TILE_IDS,
         ...(expansion ? EXPANSION_BONUS_TILE_IDS : []),
         ...(contractVersion >= 78 && ships ? SHIP_BONUS_TILE_IDS : []),
-        ...(contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_BONUS_TILE_IDS : []),
+        ...(contractVersion >= 90 && rebuildEnabled(options) ? registeredBonusTiles("rebuild") : []),
     ];
 }
 
@@ -394,7 +397,7 @@ export function availableInnovations(options: Pick<SetupOptions, "expansion" | "
         ...INNOVATION_IDS,
         ...(expansion ? EXPANSION_INNOVATION_IDS : []),
         ...(contractVersion >= 68 && ships ? shipPool : []),
-        ...(rebuildEnabled(options) ? REBUILD_INNOVATION_IDS : []),
+        ...(rebuildEnabled(options) ? registeredInnovations("rebuild") : []),
     ];
 }
 
@@ -406,7 +409,7 @@ export function availableCompetencies(options: Pick<SetupOptions, "expansion" | 
         ...COMPETENCY_IDS,
         ...(expansion ? EXPANSION_COMPETENCY_IDS : []),
         ...(contractVersion >= 71 && ships ? SHIP_COMPETENCY_IDS : []),
-        ...(contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_COMPETENCY_IDS : []),
+        ...(contractVersion >= 90 && rebuildEnabled(options) ? registeredCompetencies("rebuild") : []),
     ];
 }
 
@@ -418,7 +421,7 @@ export function availableBookActions(options: Pick<SetupOptions, "expansion" | "
         ...BOOK_ACTION_IDS,
         ...(expansion ? EXPANSION_BOOK_ACTION_IDS : []),
         ...(contractVersion >= 70 && ships ? SHIP_BOOK_ACTION_IDS : []),
-        ...(contractVersion >= 90 && rebuildEnabled(options) ? REBUILD_BOOK_ACTION_IDS : []),
+        ...(contractVersion >= 90 && rebuildEnabled(options) ? registeredBookActions("rebuild") : []),
     ];
 }
 

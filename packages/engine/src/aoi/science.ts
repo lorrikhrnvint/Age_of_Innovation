@@ -5,7 +5,7 @@
 //  - 9 级及以上每轮收入阶段有额外收入（income.ts）；收入阶段里才前进到 9 级的，当场补上这一笔
 // 超过上限的等级作废。
 import { DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX, SCIENCE_POWER } from "./constants.js";
-import { COMPETENCIES } from "./content/competencies.js";
+import { competencyDef } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
 import { gainPower } from "./power.js";
@@ -123,7 +123,7 @@ function lowestScience(p: PlayerState): number {
 function withPassLowestScienceBonus(beforeState: GameState, seat: Seat, advanced: Applied): Applied {
     const before = beforeState.players[seat];
     const after = advanced.state.players[seat];
-    const tiles = after.competencies.filter((c) => COMPETENCIES[c].pass === "lowestScience").length;
+    const tiles = after.competencies.filter((c) => competencyDef(c)?.pass === "lowestScience").length;
     const vp = tiles * (lowestScience(after) - lowestScience(before));
     if (vp <= 0) return advanced;
     return {

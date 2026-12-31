@@ -1,10 +1,10 @@
 import { useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
-    BOOK_ACTION_COST, DISCIPLINES, POWER_ACTION_COST, powerActionCost, validateMove,
+    DISCIPLINES, bookActionCost, powerActionBaseCost, powerActionCost, validateMove,
     type ActionSpace, type BookActionId, type Discipline, type GameState, type HexId, type Move, type PowerActionId, type Seat,
 } from "@aoi/engine/aoi";
 import { bookActionArt } from "./assets.ts";
-import { BOOK_NAME, POWER_ACTION_LABEL, bookActionLabel, reasonText } from "./labels.ts";
+import { BOOK_NAME, bookActionLabel, powerActionLabel, reasonText } from "./labels.ts";
 import {
     POWER_ACTIONS, autoBooks, bookActionChoices, bookOccupied, canPayPowerActionWithCoins, powerActionChoices, sacrificeText, withSacrifice, type Choice,
 } from "./options.ts";
@@ -57,7 +57,7 @@ export function ActionRow({ state, actor, hexName, send, sendSeq }: Props) {
     /** 正在问"付能量还是付金币"的那一格 */
     const [payingPower, setPayingPower] = useState<PowerActionId | null>(null);
     /** 花几个能量：能操作的人是魔术师的话少 1 个 */
-    const cost = (id: PowerActionId) => (actor === null ? POWER_ACTION_COST[id] : powerActionCost(state, actor, id).power);
+    const cost = (id: PowerActionId) => (actor === null ? (powerActionBaseCost(id) ?? 0) : powerActionCost(state, actor, id).power);
     const bookChoices = actor !== null ? bookActionChoices(state, actor) : [];
     const [paying, setPaying] = useState<BookActionId | null>(null);
     useEffect(() => { setPaying(null); setPayingPower(null); }, [state.version]);
@@ -78,11 +78,11 @@ export function ActionRow({ state, actor, hexName, send, sendSeq }: Props) {
                         <Slot
                             key={id}
                             box={boardBox(BOOK_SLOT_X[i], SLOT_Y, SLOT_W, SLOT_H)}
-                            art={<Art kind={bookActionArt(state.options, id)} id={id} alt={`${BOOK_ACTION_COST[id]} 本书：${bookActionLabel(id, state.options)}`} />}
+                            art={<Art kind={bookActionArt(state.options, id)} id={id} alt={`${bookActionCost(id)} 本书：${bookActionLabel(id, state.options)}`} />}
                             used={board.bookActionsUsed.includes(id)}
                             choice={bookChoices[i]}
                             picked={paying === id}
-                            hint={`付 ${BOOK_ACTION_COST[id]} 本书：${bookActionLabel(id, state.options)}${occupied ? "（派系特殊行动：已经有人做过也能做）" : ""}（点了以后选付哪几本）`}
+                            hint={`付 ${bookActionCost(id)} 本书：${bookActionLabel(id, state.options)}${occupied ? "（派系特殊行动：已经有人做过也能做）" : ""}（点了以后选付哪几本）`}
                             onClick={() => { setPayingPower(null); setPaying(paying === id ? null : id); }}
                             unlock={occupied ? undefined : unlockOf({ kind: "book", id })}
                         />
@@ -96,7 +96,7 @@ export function ActionRow({ state, actor, hexName, send, sendSeq }: Props) {
                     // 能量不够时：看看先牺牲几次能量够不够
                     const plan = c !== undefined && c.error !== null && actor !== null ? withSacrifice(state, actor, c.move) : null;
                     const times = plan !== null && plan[0].t === "sacrificePower" ? plan[0].times : 0;
-                    const hint = `花 ${cost(id)} 能量：${POWER_ACTION_LABEL[id]}${occupied}`;
+                    const hint = `花 ${cost(id)} 能量：${powerActionLabel(id)}${occupied}`;
                     // 魔术师、机械人（DIY）的派系特殊行动能做时，点格子就是做它（不花解锁）
                     const special = occupied !== "" && (c!.error === null || times > 0);
                     if (payCoins && c !== undefined) {
@@ -107,11 +107,11 @@ export function ActionRow({ state, actor, hexName, send, sendSeq }: Props) {
                             <Slot
                                 key={id}
                                 box={boardBox(POWER_SLOT_X[i], SLOT_Y, SLOT_W, SLOT_H)}
-                                label={`花 ${cost(id)} 能量或 ${cost(id)} 金币：${POWER_ACTION_LABEL[id]}`}
+                                label={`花 ${cost(id)} 能量或 ${cost(id)} 金币：${powerActionLabel(id)}`}
                                 used={board.powerActionsUsed.includes(id)}
                                 choice={ready ? { ...c, error: null } : c}
                                 picked={payingPower === id}
-                                hint={`花 ${cost(id)} 能量，或者付 ${cost(id)} 金币：${POWER_ACTION_LABEL[id]}${occupied}（点了以后选怎么付）`}
+                                hint={`花 ${cost(id)} 能量，或者付 ${cost(id)} 金币：${powerActionLabel(id)}${occupied}（点了以后选怎么付）`}
                                 onClick={() => { setPaying(null); setPayingPower(payingPower === id ? null : id); }}
                                 unlock={occupied !== "" && ready ? undefined : unlockOf({ kind: "power", id })}
                             />
@@ -121,7 +121,7 @@ export function ActionRow({ state, actor, hexName, send, sendSeq }: Props) {
                         <Slot
                             key={id}
                             box={boardBox(POWER_SLOT_X[i], SLOT_Y, SLOT_W, SLOT_H)}
-                            label={`花 ${cost(id)} 能量：${POWER_ACTION_LABEL[id]}`}
+                            label={`花 ${cost(id)} 能量：${powerActionLabel(id)}`}
                             used={board.powerActionsUsed.includes(id)}
                             choice={times > 0 ? { ...c!, error: null } : c}
                             hint={times > 0
@@ -227,7 +227,7 @@ function PowerPayForm({ state, seat, power, coins, send, sendSeq, onCancel }: Po
     const cost = powerActionCost(state, seat, id).power;
     const plan = power.error === null ? [power.move] : withSacrifice(state, seat, power.move);
     const times = plan !== null && plan[0].t === "sacrificePower" ? plan[0].times : 0;
-    const label = `${POWER_ACTION_LABEL[id]}${power.move.occupied === true ? "（派系特殊行动：已经有人做过也能做）" : ""}`;
+    const label = `${powerActionLabel(id)}${power.move.occupied === true ? "（派系特殊行动：已经有人做过也能做）" : ""}`;
     return (
         <div className="popover bookform" role="dialog" aria-label={`${label}：付能量还是付金币`}>
             <p className="popover-title">{label}：怎么付？</p>
@@ -264,7 +264,7 @@ interface BookActionFormProps {
  */
 export function BookActionForm({ state, seat, id, send, onCancel }: BookActionFormProps) {
     const p = state.players[seat];
-    const cost = BOOK_ACTION_COST[id];
+    const cost = bookActionCost(id) ?? 0;
     const label = bookActionLabel(id, state.options);
     const start = autoBooks(p, cost) ?? {};
     const [books, setBooks] = useState<Record<Discipline, number>>(

@@ -1,20 +1,18 @@
 // 主行动"书本行动"：付书，做本局翻开的 3 个书本行动之一。和能量行动一样，每一格每轮只能用一次。
 // 付书时颜色随意，只要总数对。只要付得起就能做，拿到的效果可以放弃（免费升行会不填 hex，学科前进、铲子的决策选放弃）。
 // 机械人（DIY）的派系特殊行动：occupied 为真时做一个这轮已经有人做过的书本行动（书照付，每轮一次，和能量行动合起来算）。
-import { BOOK_ACTION_COST, DISCIPLINES } from "./constants.js";
-import { chronoDecision } from "./chrono.js";
-import { bonusTileDef, publicActionBonusOf } from "./content/bonusTiles.js";
+import { DISCIPLINES, bookActionCost } from "./constants.js";
+import { publicActionBonusOf } from "./content/bonusTiles.js";
 import { publicActionCoins } from "./content/competencies.js";
 import { bookActionDef } from "./content/tiles.js";
 import { residentScholars } from "./innovation.js";
-import { travelMarkDecision } from "./rebuild.js";
-import { freeWorkshopSpadesDecision } from "./rebuildExtra.js";
-import { sailingLevel, structuresOf } from "./reach.js";
+import { sailingLevel } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { occupiedSpecialError } from "./powerActions.js";
 import { shipDecisions } from "./shipSkills.js";
 import { allOwnStructures, canSingleUpgradeHex, isStacked } from "./stack.js";
 import { factionModule, modified } from "./extension.js";
+import { bookActionModule } from "./tileExtension.js";
 import { upgradeCost } from "./upgrade.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
@@ -68,13 +66,15 @@ export function validateBookAction(
     } else if (taken) {
         return "action-taken";
     }
-    if (!isValidPayment(books, BOOK_ACTION_COST[id])) return "bad-move";
+    const cost = bookActionCost(id);
+    if (cost === undefined || !isValidPayment(books, cost)) return "bad-move";
     if (payResources(state.players[seat], { books }) === null) return "insufficient-resources";
     if (id === "freeGuild") return validateFreeGuild(state, seat, hex);
-    // 拆城扩 19：手上连一张城市板块都没有，就没东西可领（付 3 本书白花，所以直接不让做）
-    if (id === "rebuildCityCopy" && state.players[seat].cityTiles.length === 0) return "limit-reached";
-    // 船扩 1 书（shipMove2）：版图上一艘帆船都没有也允许做——1 本书白花，进"船只移动"以后直接"结束船只移动"
-    // 就完（用户的口径：和"放不下也能点"一起放开，别因为没船就点不动）
+    const mod = bookActionModule(id);
+    if (mod?.validate !== undefined) {
+        const modErr = mod.validate(state, seat, hex);
+        if (modErr !== null) return modErr;
+    }
     if (hex !== undefined) return "bad-move"; // 别的书本行动不用填 hex
     return null;
 }
@@ -138,28 +138,6 @@ export function applyBookAction(
             pending.push({ id: `workshop-${state.version}`, seat, kind: "placeBuilding", structure: "workshop" });
         }
     }
-    // 拆城扩 14：免费建 1 座工坊，缺的铲子按改造等级付工具补（工坊本身不要钱，等于 0 把免费铲的"改造并建造"）
-    if (id === "rebuildFreeWorkshop") pending.push(freeWorkshopSpadesDecision(`workshop-${state.version}`, seat));
-    // 拆城扩 16：1 座桥 + 1 把免费铲，先做哪件自己定
-    if (id === "rebuildBridgeSpade") {
-        pending.push({ id: `order-${state.version}`, seat, kind: "order", steps: ["bridge", { spade: 1 }] });
-    }
-    // 拆城扩 17：1 个标准时间旅行板块（chrono，4 能量在 gain 里给；<= 105 老存档兼容旧 travelMark）
-    if (id === "rebuildTravelPower") {
-        pending.push((state.contractVersion ?? CONTRACT_VERSION) >= 106
-            ? chronoDecision(`chrono-${state.version}`, seat)
-            : travelMarkDecision(`travel-${state.version}`, seat));
-    }
-    // 拆城扩 19：挑一张自己已经拿到的城市板块，领「牌面分数 -2」和它的资源（不拿钥匙、不触发建城计分）
-    if (id === "rebuildCityCopy") {
-        pending.push({ id: `cityCopy-${state.version}`, seat, kind: "cityTileCopy", options: [...player.cityTiles], minus: 2 });
-    }
-    // 拆城扩 20：1 工具（在 gain 里）+ 3 门各不相同的学科各前进 1 级
-    if (id === "rebuildToolThree") pending.push({ id: `three-${state.version}`, seat, kind: "scienceThree", levels: 3 });
-    // 拆城扩 21：航行轨前进 1 级（照常拿这一格的奖励）+ 1 把免费铲，先做哪件自己定
-    if (id === "rebuildSailingSpade") {
-        pending.push({ id: `order-${state.version}`, seat, kind: "order", steps: [{ sailing: 1 }, { spade: 1 }] });
-    }
     if (id === "freeGuild" && hex !== undefined) {
         // 和升级一样：行会从规划板上拿走，工坊放回去；算作建造，回合结束时邻居可以吸能
         const h = state.hexes[hex];
@@ -213,15 +191,18 @@ export function applyBookAction(
         shipMoveActive: true as const, shipMoveSteps: steps, shipWalk: {}, shipPower: [], shipDone: [],
     };
 
-    return {
-        state: {
-            ...state,
-            hexes,
-            players: state.players.map((q) => (q.seat === seat ? player : q)),
-            board: { ...state.board, bookActionsUsed: occupied ? state.board.bookActionsUsed : [...state.board.bookActionsUsed, id] },
-            pending,
-            turn: { ...turn, mainActionDone: true, builtHexes, ...moveTurn },
-        },
-        events,
+    const after: GameState = {
+        ...state,
+        hexes,
+        players: state.players.map((q) => (q.seat === seat ? player : q)),
+        board: { ...state.board, bookActionsUsed: occupied ? state.board.bookActionsUsed : [...state.board.bookActionsUsed, id] },
+        pending,
+        turn: { ...turn, mainActionDone: true, builtHexes, ...moveTurn },
     };
+    const mod = bookActionModule(id);
+    if (mod?.apply !== undefined) {
+        const extra = mod.apply(after, seat, `book-${state.version}`);
+        return { state: extra.state, events: [...events, ...extra.events] };
+    }
+    return { state: after, events };
 }

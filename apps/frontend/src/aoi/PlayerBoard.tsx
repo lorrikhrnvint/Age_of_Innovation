@@ -1,5 +1,5 @@
 import {
-    BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, bonusTileDef, bonusTilesOf, extraPalaceTilesOf, palaceIncomeLevels,
+    BUILDINGS_TOTAL, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, bonusTileDef, bonusTilesOf, competencyDef, extraPalaceTilesOf, palaceIncomeLevels,
     type BuildingType, type CompetencyId, type Discipline, type Move, type PlayerState, type ResourceBundle, type SetupOptions, type Terrain,
 } from "@aoi/engine/aoi";
 import { stashedBuildingsOf } from "@aoi/community";
@@ -543,7 +543,7 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
     const books = DISCIPLINES.filter((d) => (income.books?.[d] ?? 0) > 0);
     const anyBooks = income.books?.gray ?? 0;
     // 能力板块、回合奖励板块"工坊"（过去与未来扩展）"收入时任选学科前进 1 级"：不在资源里，单独数；第 6 轮没有下一轮收入
-    const levels = lastRound ? 0 : p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].incomeLevels ?? 0), 0)
+    const levels = lastRound ? 0 : p.competencies.reduce((sum, c) => sum + (competencyDef(c)?.incomeLevels ?? 0), 0)
         + bonusTilesOf(p).reduce((sum, t) => sum + (bonusTileDef(t, options).incomeLevels ?? 0), 0);
     // 宫殿板块 11 的 DIY 版：收入时一门学科前进 2 级（同一门）；第 6 轮没有下一轮收入
     const palaceLevels = lastRound ? 0 : palaceIncomeLevels(p, options);

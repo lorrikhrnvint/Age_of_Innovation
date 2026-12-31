@@ -100,9 +100,9 @@ export function invariantErrors(state: GameState): string[] {
     // 船扩关着的局（options.ships 写了 false）：任何一处船扩内容都不该出现
     if (!shipsOf(state)) {
         check((state.board.shipSkills ?? []).length === 0, "没开船扩却翻开了船厂技能板块");
-        check(!state.board.innovationDisplay.some((s) => SHIP_INNOVATION_IDS.includes(s.tile)), "没开船扩却摆出了船扩的创新板块");
-        check(!state.board.bonusTiles.some((t) => SHIP_BONUS_TILE_IDS.includes(t.id)), "没开船扩却摆出了船扩的回合奖励板块");
-        check(!state.board.bookActions.some((id) => SHIP_BOOK_ACTION_IDS.includes(id)), "没开船扩却摆出了船扩的书本行动");
+        check(!state.board.innovationDisplay.some((s) => (SHIP_INNOVATION_IDS as readonly string[]).includes(s.tile)), "没开船扩却摆出了船扩的创新板块");
+        check(!state.board.bonusTiles.some((t) => (SHIP_BONUS_TILE_IDS as readonly string[]).includes(t.id)), "没开船扩却摆出了船扩的回合奖励板块");
+        check(!state.board.bookActions.some((id) => (SHIP_BOOK_ACTION_IDS as readonly string[]).includes(id)), "没开船扩却摆出了船扩的书本行动");
         check(!state.board.roundScores.some((id) => ROUND_SCORE_IDS_SHIP_V84.includes(id)), "没开船扩却摆出了船扩的回合计分板块");
         check(!FINAL_ROUND_SCORE_IDS_SHIP_LEGACY.includes(state.board.finalRoundScore), "没开船扩却摆出了船扩的终局板块");
         if (!rebuildOf(state)) {
@@ -112,7 +112,7 @@ export function invariantErrors(state: GameState): string[] {
         }
         check((state.board.extraCompetencySlots ?? []).length === 0, "没开船扩却有额外能力底版");
         check(
-            DISCIPLINES.every((d) => state.board.competencyGrid[d].every((id) => !SHIP_COMPETENCY_IDS.includes(id))),
+            DISCIPLINES.every((d) => state.board.competencyGrid[d].every((id) => !(SHIP_COMPETENCY_IDS as readonly string[]).includes(id))),
             "没开船扩却摆出了船扩的能力板块",
         );
         check(
