@@ -276,8 +276,12 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
                 );
             }
             if (d.spades === 0) {
-                // 蜥蜴组成城市以后的免费工坊：铲子用掉或者放弃了
-                return <span className="prompt-buttons">{hint(d.anyHome === true ? "在地图上点任意一个亮框的家园地形格子，放一座工坊（不花钱，不用在范围内）" : "在地图上点一个亮框的家园地形格子，免费建工坊")}{option("skip", { kind: "spades", skip: true }, "不建工坊")}</span>;
+                // 拆城扩 14（topUp）：0 把免费铲但可用工具补铲并免费建工坊；蜥蜴组成城市以后的免费工坊只能建家园地形
+                return <span className="prompt-buttons">{hint(d.topUp === true
+                    ? "在地图上点一个亮框格子，免费建工坊（非家园地形会按改造等级用工具补铲）"
+                    : d.anyHome === true
+                        ? "在地图上点任意一个亮框的家园地形格子，放一座工坊（不花钱，不用在范围内）"
+                        : "在地图上点一个亮框的家园地形格子，免费建工坊")}{option("skip", { kind: "spades", skip: true }, "不建工坊")}</span>;
             }
             if (d.anyHome === true && d.canBuild) {
                 // 蜥蜴（DIY@洛瑞）组成城市：二选一

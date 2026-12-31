@@ -452,10 +452,7 @@ export const CATEGORIES: CodexCategory[] = [
     { id: "planning", name: "规划板", note: "规划板决定家园地形", cols: 3, shape: { kind: "contain", ratio: 1400 / 734 }, groups: one(planning) },
     {
         id: "palace", name: "宫殿板块", note: "#17 是固定组合开局时每局都在的那块", cols: 4, shape: { kind: "contain", ratio: 400 / 195 },
-        groups: [
-            ...withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
-            { title: "DIY 宫殿（202612）", items: [], editions: ["pyc"] },
-        ],
+        groups: withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
     },
     {
         id: "innovation", name: "创新板块", note: "每局摆出一部分，付书研发", cols: 4, shape: { kind: "contain", ratio: 663 / 404 },
@@ -516,6 +513,14 @@ export const CATEGORIES: CodexCategory[] = [
         ],
     },
     {
+        // DIY 宫殿（《DIY宫殿能力板等202612》第 1 页的 21 块）单独一类：从 DIY@pyc 挪出来独立成一个版本页签
+        id: "diyPalaces", name: "DIY 宫殿", note: "出自《DIY宫殿能力板等202612》第 1 页的 21 块 DIY 宫殿板块：开局设置里开了「DIY 宫殿」并勾选后加入本局宫殿随机池", cols: 4,
+        shape: { kind: "contain", ratio: 400 / 195 }, editions: ["diyPalaces"],
+        groups: [
+            { title: null, items: [], editions: ["diyPalaces"] },
+        ],
+    },
+    {
         // 拆城与重建（自制纸质扩展）单独一类：夹在官方扩展、船扩和民间之间
         id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 4,
         shape: { kind: "contain", ratio: 663 / 404 }, editions: ["rebuild"],
@@ -570,10 +575,10 @@ export function withCustomFactions(entries: readonly FactionEntry[]): CodexCateg
                 groups: c.groups.map((g) => (g.items !== communityFactions ? g : { ...g, items: [...g.items, ...adopted] })),
             };
         }
-        if (c.id === "palace") {
+        if (c.id === "diyPalaces") {
             return {
                 ...c,
-                groups: c.groups.map((g) => (g.editions?.includes("pyc") ? { ...g, items: diyPalaceItems } : g)),
+                groups: c.groups.map((g) => (g.editions?.includes("diyPalaces") ? { ...g, items: diyPalaceItems } : g)),
             };
         }
         return c;
@@ -585,6 +590,8 @@ const OWN_ONLY: CodexEdition[] = ["community"];
 
 /** 这一套里有的分类（一组都不剩的分类不出现）。all：所有分类，默认是固定的那些（加上自制派系的见 withCustomFactions） */
 export function categoriesOf(edition: CodexEdition, all: readonly CodexCategory[] = CATEGORIES): CodexCategory[] {
+    // DIY 宫殿单独一套：点进去只看 21 块 DIY 宫殿，不把基础/官方扩展那些分类一起列出来
+    if (edition === "diyPalaces") return all.filter((c) => c.id === "diyPalaces");
     // 船扩不是官方扩展：它在"版本"那一排里自己占一条（官方扩展和民间之间），点进去只看船扩的全部配件
     if (edition === "ships") return all.filter((c) => c.id === "ships");
     // 拆城与重建也是单独一套：点进去只看本扩展的配件，不把基础/官方扩展那些分类一起列出来

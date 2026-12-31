@@ -428,7 +428,9 @@ function spadesText(d: Extract<Decision, { kind: "spades" }>): string {
         if (d.spades === 0) return "把一座工坊放到任意一个空的家园地形格上（不用在范围内，不花钱）";
         return `二选一：使用 ${d.spades} 把免费铲子，可以顺带建工坊（工坊不花钱）；或者不用铲子，把一座工坊放到任意一个空的家园地形格上（不用在范围内，不能改造）`;
     }
-    if (d.spades === 0) return "免费建一座工坊（建在可达范围内的家园地形上，不花钱）";
+    if (d.spades === 0) return d.topUp === true
+        ? "免费建一座工坊（可达范围内，非家园地形按改造等级付工具补铲）"
+        : "免费建一座工坊（建在可达范围内的家园地形上，不花钱）";
     return `使用 ${d.spades} 把免费铲子${d.canBuild ? (d.freeWorkshop === true ? "，可以顺带建工坊（工坊不花钱）" : "，可以顺带建工坊") : ""}`;
 }
 

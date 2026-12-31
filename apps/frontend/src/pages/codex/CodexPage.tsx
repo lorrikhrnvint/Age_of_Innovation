@@ -25,7 +25,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     const swapped = useMissingAssets((s) => s.swapped);
     const all = useMemo(() => (swapped >= 0 ? withCustomFactions(entries) : []), [entries, swapped]);
     const categories = categoriesOf(edition, all);
-    // 直接点开 #/codex/rebuild（或 #/codex/ships）时，版本也跟到那一套：
+    // 直接点开 #/codex/rebuild（或 #/codex/ships、#/codex/diyPalaces）时，版本也跟到那一套：
     // 不然浏览器里存的还是上次那套（比如"官方基础"），地址写着拆城与重建，列出来的却是基础的那一堆
     useEffect(() => {
         if (category === null) return;
@@ -33,6 +33,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
         if (only === undefined || only.includes(edition)) return;
         if (only.includes("rebuild")) setCodexEdition("rebuild");
         else if (only.includes("ships")) setCodexEdition("ships");
+        else if (only.includes("diyPalaces")) setCodexEdition("diyPalaces");
     }, [category, edition]);
     const current = categories.find((c) => c.id === category) ?? categories[0];
     const [query, setQuery] = useState("");
@@ -56,12 +57,13 @@ export function CodexPage({ category, item }: { category: string | null; item: s
     }, [q, edition, all]);
 
     const open = (c: CodexCategory, i: CodexItem) => navigate({ name: "codex", category: c.id, item: i.id });
-    // 换成"船扩"或"拆城与重建"那一套时网址也跟到对应分类：不然地址栏还写着上一类，刷新或互切回来对不上
+    // 换成"船扩""拆城与重建"或"DIY 宫殿"那一套时网址也跟到对应分类：不然地址栏还写着上一类，刷新或互切回来对不上
     const pickEdition = (e: CodexEdition) => {
         setCodexEdition(e);
         if (e === "ships") navigate({ name: "codex", category: "ships", item: null }, true);
         else if (e === "rebuild") navigate({ name: "codex", category: "rebuild", item: null }, true);
-        else if (category === "ships" || category === "rebuild") navigate({ name: "codex", category: null, item: null }, true);
+        else if (e === "diyPalaces") navigate({ name: "codex", category: "diyPalaces", item: null }, true);
+        else if (category === "ships" || category === "rebuild" || category === "diyPalaces") navigate({ name: "codex", category: null, item: null }, true);
     };
     // 大图：在整类里找（包括这一套里看不到的扩展组件），分享出去的链接换了一套也能打开
     const openCategory = item === null ? null : current;

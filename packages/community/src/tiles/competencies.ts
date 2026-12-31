@@ -58,6 +58,7 @@ export function sailingSkipConditions(state: GameState, seat: Seat): number {
  */
 export function nearbyPlayerCount(state: GameState, seat: Seat, hex: HexId): number {
     const geo = geometryOf(state);
+    if (!(hex in geo.byId)) return 0;
     const others = new Set<Seat>();
     const nearHexes = new Set<HexId>([hex, ...neighbors(geo, hex)]);
     for (const br of state.bridges) {

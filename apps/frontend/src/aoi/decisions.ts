@@ -1,6 +1,6 @@
 // 同一个人的几个待决定并列（引擎的 decisionRun / decisionGroup）：界面上并排几个按钮，点哪个先做哪个。
 // 这里管三件事：按钮上写什么（来源：做什么）、哪几个决定合成一个按钮、记住操作的人选了哪个。
-import { ALL_COMPETENCY_IDS, decisionBusy, decisionGroup, focusDecision, type Decision, type GameState } from "@aoi/engine/aoi";
+import { allCompetencyIds, decisionBusy, decisionGroup, focusDecision, type Decision, type GameState } from "@aoi/engine/aoi";
 import { DISCIPLINE_NAME, REWARD_PACKAGE_LABEL, STRUCTURE_NAME } from "./labels.ts";
 
 /**
@@ -20,7 +20,7 @@ export function decisionSource(d: Decision): string | null {
     if (id.startsWith("faction-") || id.startsWith("futurist-") || id.startsWith("swapTower-")) return "派系能力";
     if (id.startsWith("science-")) return "学科奖励";
     if (id.startsWith("income-")) return "收入";
-    if (ALL_COMPETENCY_IDS.some((c) => id.startsWith(`${c}-`))) return "能力板块";
+    if (allCompetencyIds().some((c) => id.startsWith(`${c}-`))) return "能力板块";
     return null;
 }
 
@@ -30,7 +30,7 @@ function what(d: Decision): string {
         case "spades":
             // 第一格已经改成家园地形了：多的铲子用在别的格子；都用完了，只剩要不要在第一格建工坊
             if (d.firstHex !== undefined) return d.spades === 0 ? "第一格建不建工坊" : `多的 ${d.spades} 把铲子`;
-            if (d.spades === 0) return "免费建工坊";
+            if (d.spades === 0) return d.topUp === true ? "免费建工坊（可用工具补铲）" : "免费建工坊";
             // 二选一（蜥蜴 DIY@洛瑞 组成城市）：也可以不用铲子，把工坊放到任意一个空的家园地形格上
             if (d.anyHome === true && d.canBuild) return `${d.spades} 把免费铲子 + 免费工坊，或任意家园地形放工坊`;
             return `${d.spades} 把免费铲子${d.freeWorkshop === true ? " + 免费工坊" : ""}`;

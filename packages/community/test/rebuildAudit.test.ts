@@ -7,11 +7,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
     CITY_TILES,
-    actionPoints, applyBonusSwap, applyBookAction, applyCityTileCopy, applyDevelopInnovation, applyOrder, applyPowerAction,
+    actionPoints, applyBonusSwap, applyBookAction, applyCityTileCopy, applyDevelopInnovation, applyMove, applyOrder, applyPowerAction,
     applySpecialAction, applyTrackStep, bonusTileDef, bonusTileModule, bonusTilePassRewards, competencyDef, competencyModule,
     competencyScienceBonusLevels, geometryOf, innovationCost, innovationCostVariants, innovationDef, innovationSpace,
-    neighbors, powerActionBaseCost, scienceBonusOf,
-    validateBookAction, validateOrder, validatePowerAction, validateSpecialAction,
+    neighbors, powerActionBaseCost, scienceBonusOf, terrainDistance,
+    validateBookAction, validateMove, validateOrder, validatePowerAction, validateSpecialAction,
     type GameState, type HexId, type Seat, type StructureType,
 } from "@aoi/engine/aoi";
 import {
@@ -115,15 +115,41 @@ describe("2. 九个书本行动：每一个都能按下、扣对应的书、有�
             expect(reacted, id).toBe(true);
         }
     });
-    it("14 免费工坊：排的是「改造并建造」，工坊不要钱、缺的铲子按改造等级用工具补", () => {
-        const s = withPlayer(blank(), plains, { books: booksOf(1) });
-        const { state } = applyBookAction(s, plains, "rebuildFreeWorkshop", booksOf(1));
-        const d = state.pending[0];
+    it("14 免费工坊：非家园地形格可用工具按改造等级补铲并免费建工坊；拒绝只铲不建与工具不足", () => {
+        const s0 = blank();
+        const geo = geometryOf(s0);
+        // 找一对相邻陆地格：origin 放自己工坊，target 是距家园地形（plains）恰差 1 铲的非家园地形格
+        let origin: HexId | null = null;
+        let target: HexId | null = null;
+        for (const h of Object.keys(s0.hexes) as HexId[]) {
+            const nb = neighbors(geo, h).find((n) => s0.hexes[n] !== undefined && terrainDistance(s0.hexes[n].terrain, "plains") === 1);
+            if (nb !== undefined) { origin = h; target = nb; break; }
+        }
+        expect(origin).not.toBeNull();
+        expect(target).not.toBeNull();
+        let s = withStructure(s0, origin!, plains, "workshop");
+        s = withPlayer(s, plains, { books: booksOf(1), tools: 3, coins: 0, terraforming: 0 });
+        const afterBook = applyMove(s, plains, { t: "bookAction", id: "rebuildFreeWorkshop", books: booksOf(1) }).state;
+        const d = afterBook.pending[0];
         expect(d.kind).toBe("spades");
         if (d.kind !== "spades") return;
         expect(d.spades).toBe(0);
         expect(d.freeWorkshop).toBe(true);
         expect(d.topUp).toBe(true);
+        // 必须建造工坊：不允许空转或只改造不建
+        expect(validateMove(afterBook, plains, { t: "decide", id: d.id, choice: { kind: "spades", hex: target!, build: false } })).toBe("invalid-choice");
+        expect(validateMove(afterBook, plains, { t: "decide", id: d.id, choice: { kind: "spades", hex: target!, build: false, toHome: true } })).toBe("invalid-choice");
+        // 工具不够 1 铲（改造 0 级需 3 工具）时拒绝
+        const lowTools = withPlayer(afterBook, plains, { tools: 2 });
+        expect(validateMove(lowTools, plains, { t: "decide", id: d.id, choice: { kind: "spades", hex: target!, build: true } })).toBe("insufficient-resources");
+        // 3 工具 0 金币合法：补 1 铲改造为 plains 并免费建造工坊
+        expect(validateMove(afterBook, plains, { t: "decide", id: d.id, choice: { kind: "spades", hex: target!, build: true } })).toBeNull();
+        const built = applyMove(afterBook, plains, { t: "decide", id: d.id, choice: { kind: "spades", hex: target!, build: true } }).state;
+        expect(built.hexes[target!].terrain).toBe("plains");
+        expect(built.hexes[target!].structure?.owner).toBe(plains);
+        expect(built.hexes[target!].structure?.type).toBe("workshop");
+        expect(built.players[plains].tools).toBe(0);
+        expect(built.players[plains].coins).toBe(0);
     });
     it("16 桥 + 1 铲：先做哪件自己定，先做桥就排桥、后做铲", () => {
         const s = withPlayer(blank(), plains, { books: booksOf(2) });
@@ -235,6 +261,45 @@ describe("3. 能力板块 25~31", () => {
         const v0 = s.players[plains].vp;
         const built = actionPoints(s, [{ type: "built", seat: plains, hex: center, structure: "workshop" }]);
         expect(built.state.players[plains].vp - v0).toBe(1);
+    });
+    it("29 附近得分：拿取后在河边格执行 terraformAndBuild 建工坊端到端不报错并正确计分", () => {
+        const s0 = blank();
+        const geo = geometryOf(s0);
+        // 找一格真实河边陆地格（邻居里既有不在 state.hexes 中的河道格，又有至少两格陆地格）
+        let riverTarget: HexId | null = null;
+        let allyOrigin: HexId | null = null;
+        let foeHex: HexId | null = null;
+        for (const h of Object.keys(s0.hexes) as HexId[]) {
+            const around = neighbors(geo, h);
+            const hasRiver = around.some((n) => s0.hexes[n] === undefined);
+            const lands = around.filter((n) => s0.hexes[n] !== undefined);
+            if (hasRiver && lands.length >= 2) {
+                riverTarget = h;
+                allyOrigin = lands[0];
+                foeHex = lands[1];
+                break;
+            }
+        }
+        expect(riverTarget).not.toBeNull();
+        let s: GameState = {
+            ...s0,
+            hexes: { ...s0.hexes, [riverTarget!]: { ...s0.hexes[riverTarget!], terrain: "plains" } },
+        };
+        s = withStructure(s, allyOrigin!, plains, "workshop");
+        s = withStructure(s, foeHex!, swamp, "workshop");
+        s = withPlayer(s, plains, { competencies: ["rebuildNearbyScore"], tools: 5, coins: 5, vp: 0 });
+        expect(validateMove(s, plains, { t: "terraformAndBuild", hex: riverTarget!, spades: 0, build: true })).toBeNull();
+        const built = applyMove(s, plains, { t: "terraformAndBuild", hex: riverTarget!, spades: 0, build: true }).state;
+        expect(built.hexes[riverTarget!].structure?.owner).toBe(plains);
+        expect(built.hexes[riverTarget!].structure?.type).toBe("workshop");
+        expect(built.players[plains].vp).toBe(1);
+
+        // 无相邻对手建筑的河边格建工坊同样正常完成（0 附近分）
+        const sNoFoe: GameState = { ...s, hexes: { ...s.hexes, [foeHex!]: { ...s.hexes[foeHex!], structure: null } } };
+        expect(validateMove(sNoFoe, plains, { t: "terraformAndBuild", hex: riverTarget!, spades: 0, build: true })).toBeNull();
+        const builtNoFoe = applyMove(sNoFoe, plains, { t: "terraformAndBuild", hex: riverTarget!, spades: 0, build: true }).state;
+        expect(builtNoFoe.hexes[riverTarget!].structure?.owner).toBe(plains);
+        expect(builtNoFoe.players[plains].vp).toBe(0);
     });
     it("30 / 31 跳过条件：五条全满足时各 5 条都算（每块 10 分）", () => {
         const s0 = blank();

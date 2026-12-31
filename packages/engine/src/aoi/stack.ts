@@ -4,9 +4,9 @@
 // 平常没有第二座，这些函数返回的东西和一个建筑的单格完全一样。
 import type { GameState, HexState, Seat, Structure } from "./types.js";
 
-/** 这一格上的所有建筑：平常 1 座（或者 0 座），拆过的 2 座。前面的永远是 structure */
-export function structuresOn(h: HexState): Structure[] {
-    if (h.structure === null) return [];
+/** 这一格上的所有建筑：平常 1 座（或者 0 座），拆过的 2 座；河格/缺失格安全返回空数组。前面的永远是 structure */
+export function structuresOn(h: HexState | undefined): Structure[] {
+    if (h === undefined || h.structure === null) return [];
     return h.second === undefined ? [h.structure] : [h.structure, h.second];
 }
 

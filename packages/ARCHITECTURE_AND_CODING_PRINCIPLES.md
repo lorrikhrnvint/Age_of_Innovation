@@ -15,7 +15,7 @@ packages/
 
 **严格单向依赖：**
 - `packages/engine` **不得**引用 `packages/community`、`packages/bot`、`apps/frontend` 或 `apps/backend`。
-- `packages/community` **仅**从 `@aoi/engine/aoi` 统一入口引用引擎公开 API，不跨模块深层引用引擎私有实现。
+- `packages/community` **仅**从 `@aoi/engine/aoi` 统一入口引用引擎公开 API，不跨模块深层引用引擎私有实现。本包自身的目录职责、注册生命周期与编写细则详见 [`packages/community/ARCHITECTURE_AND_CODING_PRINCIPLES.md`](./community/ARCHITECTURE_AND_CODING_PRINCIPLES.md)。
 - `packages/bot` 通过引擎的 `getLegalMoves` / `validateMove` 保证所有 AI 走法 100% 合规，必要时结合 `@aoi/community` 注册自定义派系与宫殿。
 - `apps/frontend` / `apps/backend` 通过 `@aoi/engine/aoi` + `@aoi/community`（含 `overlays.ts` 投影函数）读取展示数据，不在前端直接硬编码单个派系的专有引擎字段。
 
@@ -43,7 +43,8 @@ packages/
    - **时间旅行**：凡规则书意义上的「时间旅行板块」，一律走标准 `chrono` 管道（`chronoDecision` / `occupiedError` / `resolveChronos` / `reachOrigins` / 终局 `-5` 分），绝不再发明旁路标记字段。
    - **占格与建造校验**：落建筑或标记前必须走 `occupiedError(state, seat, hex)`、`canBuildHere(state, player, hex, type)`、`isHexLocked(state, hex)`；涉及可达性时同时考虑 `isInReach(state, seat, hex)` 与船扩 `shipReachSet(state, seat)`；涉及工具买铲时检查 `toolSpadesAllowed(state, player)`。
    - **单座升级/降级校验**：判断某格主建筑能否单座升级/降级必须用 `canSingleUpgradeHex(hexState)`（放行带探险家外派工坊 `outpost` 的单主建筑，禁止拆城两座与外派工坊自身），同时调用 `modified("canUpgrade", ...)`。
-   - **多建筑与外派工坊兼容**：统计建筑或邻接关系时使用 `structuresOn(hexState)`；涉及码头、附楼、可达起点、终局连片、搬建筑时按规则排除 `s.outpost === true`。
+   - **多建筑与外派工坊兼容**：统计建筑或邻接关系时使用空安全的 `structuresOn(hexState)`（传入河道格或 `undefined` 时返回空数组 `[]`，不抛异常）；涉及码头、附楼、可达起点、终局连片、搬建筑时按规则排除 `s.outpost === true`。
+   - **铲子决策（`spades`）与补铲语义（`topUp`）**：当 `spades === 0` 且 `topUp === true`（如拆城扩 1 书免费工坊 `rebuildFreeWorkshop`）时，允许玩家对非家园地形按改造等级用工具补铲并免费建造工坊，但必须建造（禁止 `{ build: false }` 空转或只改造不建）；前端生成候选动作与高亮目标格时不得用 `spades === 0` 短路屏蔽 `topUp` 决策。
    - **多宫殿/多回合奖励板块兼容**：凡读取玩家当前生效的宫殿板块或回合奖励板块，一律用 `palaceTilesOf(player)` / `extraPalaceTilesOf(player)` 与 `bonusTilesOf(player)`，不直接只读 `player.palaceTile` 或 `player.bonusTile`。
    - **宫殿一次性奖励（`1x`）**：通过 `player.palaceBonusClaimed` 保证每块宫殿板块的建宫一次性奖励每局最多领取一次，防止拆宫重建（如改造家）重复刷奖励。
    - **跨桥与中立建筑**：连通与聚落计算使用 `bridgesFor(state, seat, geo)`；回合内建过建筑后的跨桥吸能以建造瞬间的 `turn.builtBridgeSnapshots` 快照为准，防止同回合拆桥导致吸能丢失。
