@@ -11,6 +11,7 @@
 import { BOX_MAX } from "./constants.js";
 import { competencyOptions } from "./competency.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
+import { bonusTilesOf } from "./extension.js";
 import { innovationDef } from "./content/innovations.js";
 import { canGetShip, dockRiverHexes } from "./docks.js";
 import { gainPower } from "./power.js";
@@ -62,9 +63,11 @@ export function shipMoveXSources(state: GameState, seat: Seat): string[] {
     }
     const sources: string[] = [];
     if (p.specialsUsed.includes(SHIP_MOVE_SOURCE)) sources.push(SHIP_MOVE_SOURCE);
-    const tile = p.bonusTile;
-    if (tile !== null && bonusTileDef(tile, state.options).special === "shipMove"
-        && p.specialsUsed.includes(`bonus:${tile}`)) sources.push(`bonus:${tile}`);
+    for (const tile of new Set(bonusTilesOf(p))) {
+        if (bonusTileDef(tile, state.options).special === "shipMove" && p.specialsUsed.includes(`bonus:${tile}`)) {
+            sources.push(`bonus:${tile}`);
+        }
+    }
     for (const i of p.innovations) {
         if (innovationDef(i, state.options).special?.shipMove === true && p.specialsUsed.includes(`innovation:${i}`)) {
             sources.push(`innovation:${i}`);

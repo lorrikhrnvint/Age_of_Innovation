@@ -171,10 +171,17 @@ export default function ability(kit) {
                     const [index, rng] = kit.engine.randomInt(state.rng, pool.length);
                     return setRaw({ ...state, rng }, seat, { tile: pool[index], held: state.players[seat].bonusTile, blocked: [] });
                 },
-                // pass 以后补上另一半：结算角色板旁边那块板块的 pass 奖励、放回场上，再挑 1 块新的
+                // pass 以后补上另一半：结算角色板旁边那块板块的 pass 奖励、放回场上，再挑 1 块新的；
+                // 若轮中通过能力板块 27（bonusSwap）更换了主板块，同步更新 held 以便 pass 时禁选两块旧板
                 afterMove(state, seat, step) {
                     if (step.actor !== seat) return { state, events: [] };
-                    if (!step.events.some((e) => e.type === "passed" && e.seat === seat)) return { state, events: [] };
+                    const passed = step.events.some((e) => e.type === "passed" && e.seat === seat);
+                    if (!passed) {
+                        const swapped = step.events.some((e) => e.type === "tileTaken" && e.seat === seat && e.kind === "bonus")
+                            && state.players[seat].bonusTile !== heldOf(state.players[seat]);
+                        if (swapped) return { state: setRaw(state, seat, { held: state.players[seat].bonusTile }), events: [] };
+                        return { state, events: [] };
+                    }
                     const extra = extraOf(state.players[seat]);
                     if (extra === null) return { state, events: [] };
                     /** @type {GameEvent[]} */
@@ -227,8 +234,13 @@ export default function ability(kit) {
                     events.push({ type: "faction", seat, text: "博物学家：两块旧板放回场上，再从场上换 1 块" });
                     return { state: { ...next, pending: [...next.pending, ...pending] }, events };
                 },
+                // 角色板旁边那块回合奖励板块完整生效（收入、特殊行动、航行、行动得分、能力得书、创新少书等）；
                 // 轮末科学奖励：这门学科少 2 级算
                 modify: {
+                    extraBonusTiles(base, { player }) {
+                        const tile = extraOf(player);
+                        return tile === null ? base : [...base, tile];
+                    },
                     scienceBonusLevels(base) {
                         return base - 2;
                     },

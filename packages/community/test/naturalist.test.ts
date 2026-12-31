@@ -2,8 +2,9 @@
 // 每轮 pass 时手上 2 块板块 2 换 2，两块的 pass 奖励都结算；结算科学奖励时对应学科少 2 级。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, BONUS_TILE_IDS, clearFactions, createGame, factionModule, invariantErrors, ROUND_SCORE_TILES, scienceBonusOf,
-    type Decision, type FactionId, type GameState, type Seat,
+    applyMove, BONUS_TILE_IDS, bonusTilesOf, clearFactions, collectIncome, createGame, factionModule, getLegalMoves, incomeOf,
+    innovationBookDiscountOf, invariantErrors, publicActionBonusOf, reachRange, ROUND_SCORE_TILES, scienceBonusOf,
+    type BonusTileId, type Decision, type FactionId, type GameState, type Seat,
 } from "@aoi/engine/aoi";
 import { registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, draftGame, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
@@ -269,5 +270,65 @@ describe("博物学家：科学奖励少 2 级", () => {
         const theirs = scienceBonusOf(s, other.seat, round);
         expect(mine.gain).toEqual({});
         expect(Object.keys(theirs.gain).length).toBeGreaterThan(0);
+    });
+});
+
+describe("博物学家：两块回合奖励板块同时完整生效", () => {
+    const withPair = (state: GameState, seat: Seat, main: BonusTileId, extra: BonusTileId): GameState =>
+        withPlayer(state, seat, { bonusTile: main, ext: { ...state.players[seat].ext, naturalist: { tile: extra, held: main, blocked: [] } } });
+
+    it("bonusTilesOf 返回两块板块；两块的固定收入与收入学科前进同时生效", () => {
+        const { state, seat } = game();
+        const sRes = withPair(state, seat, "coins6", "power4coins2");
+        expect(bonusTilesOf(sRes.players[seat])).toEqual(["coins6", "power4coins2"]);
+        const baseIncome = incomeOf(withPlayer(sRes, seat, { bonusTile: null, ext: {} }).players[seat], sRes.options, sRes.bridges, sRes.hexes);
+        const bothIncome = incomeOf(sRes.players[seat], sRes.options, sRes.bridges, sRes.hexes);
+        // coins6 (+6 金币) + power4coins2 (+4 能量 +2 金币) 同时叠加
+        expect((bothIncome.coins ?? 0) - (baseIncome.coins ?? 0)).toBe(8);
+        expect((bothIncome.power ?? 0) - (baseIncome.power ?? 0)).toBe(4);
+        // workshopPass 的 incomeLevels（收入时任选学科前进 1 级）在 collectIncome 中生效
+        const sLv = withPair(state, seat, "coins6", "workshopPass");
+        const collected = collectIncome({ ...sLv, round: 2, pending: [] });
+        expect(collected.pending.some((d) => d.seat === seat && d.kind === "scienceLevels" && d.id.includes("-bonus-"))).toBe(true);
+    });
+
+    it("角色板旁边那块是河边工坊时：航行范围 +1，且建行会/派学者等行动得分照常生效", () => {
+        const { state, seat } = game();
+        const baseReach = reachRange(withPair(state, seat, "coins6", "schoolsPass").players[seat]);
+        const withRiver = withPair(state, seat, "coins6", "riverWorkshop");
+        expect(reachRange(withRiver.players[seat])).toBe(baseReach + 1);
+        // pass 以后不再享受本轮河边工坊的 +1 航行
+        expect(reachRange(withPlayer(withRiver, seat, { passed: true }).players[seat])).toBe(baseReach);
+        // 行动得分：角色板旁边那块是 scholarSend，派学者到学科板时得 2 分
+        const ready = turnOf(withPlayer(withPair(state, seat, "coins6", "scholarSend"), seat, { scholars: 1 }), seat);
+        const vpBefore = ready.players[seat].vp;
+        const sent = applyMove(ready, seat, { t: "sendScholar", discipline: "banking", space: 0 });
+        expect(sent.events.some((e) => e.type === "resources" && e.seat === seat && e.reason === "bonusTileAction" && e.delta.vp === 2)).toBe(true);
+        expect(sent.state.players[seat].vp).toBeGreaterThanOrEqual(vpBefore + 2);
+    });
+
+    it("两块板块各自的特殊行动都能做、各自记叉，且都能用解锁（Lock Breaker）重开", () => {
+        const { state, seat } = game();
+        const ready = turnOf(withPlayer(withPair(state, seat, "levelAction", "spadeAction"), seat, { unlocks: 1 }), seat);
+        const legal = getLegalMoves(ready, seat);
+        expect(legal).toContainEqual({ t: "specialAction", source: "bonus:levelAction" });
+        expect(legal).toContainEqual({ t: "specialAction", source: "bonus:spadeAction" });
+        // 先用角色板旁边那块（spadeAction）的特殊行动
+        const used = applyMove(ready, seat, { t: "specialAction", source: "bonus:spadeAction" }).state;
+        expect(used.players[seat].specialsUsed).toContain("bonus:spadeAction");
+        expect(used.pending[0]?.kind).toBe("spades");
+        // 解锁拿掉 bonus:spadeAction 上的叉
+        const nextTurn = turnOf({ ...used, pending: [] }, seat);
+        const unlocked = applyMove(nextTurn, seat, { t: "unlock", space: { kind: "special", source: "bonus:spadeAction" } }).state;
+        expect(unlocked.players[seat].specialsUsed).not.toContain("bonus:spadeAction");
+        expect(getLegalMoves(unlocked, seat)).toContainEqual({ t: "specialAction", source: "bonus:spadeAction" });
+    });
+
+    it("角色板旁边那块的创新少书（拆城扩 27）与公共行动得豆（拆城扩 26）同样生效", () => {
+        const { state, seat } = game();
+        const disc = withPair(state, seat, "coins6", "rebuildInnovationDiscount");
+        expect(innovationBookDiscountOf(disc.players[seat], disc.options)).toBe(1);
+        const pub = withPair(state, seat, "coins6", "rebuildPublicBean");
+        expect(publicActionBonusOf(pub.players[seat], pub.options)).toEqual({ coins: 1, beans: 1 });
     });
 });

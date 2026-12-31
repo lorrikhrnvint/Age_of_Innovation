@@ -2,6 +2,7 @@
 // 每个板块的完整效果写在 types.ts 的 BonusTileId 注释里。
 // BONUS_TILES 是官方规则书的版本；开了"DIY 平衡"（SetupOptions.diyTiles）时 DIY_BONUS_TILES 里写了的项盖掉官方的。
 // 引擎里用 bonusTileDef 拿这局实际用的那一份。
+import { bonusTilesOf } from "../extension.js";
 import type { BonusTileId, BuildingType, PlayerState, ResourceBundle } from "../types.js";
 import type { ScoreAction } from "./roundScores.js";
 import type { TileRules } from "./tiles.js";
@@ -152,13 +153,18 @@ export const ALL_BONUS_TILE_IDS: readonly BonusTileId[] = [
  * 金币直接加，能量豆直接进碗 III
  */
 export function publicActionBonusOf(p: PlayerState, rules: TileRules = {}): { coins: number; beans: number } {
-    const tile = p.bonusTile;
-    const def = tile === null ? undefined : bonusTileDef(tile, rules).publicActionBonus;
-    return { coins: def?.coins ?? 0, beans: def?.beans ?? 0 };
+    let coins = 0;
+    let beans = 0;
+    for (const tile of bonusTilesOf(p)) {
+        const def = bonusTileDef(tile, rules).publicActionBonus;
+        if (def === undefined) continue;
+        coins += def.coins ?? 0;
+        beans += def.beans ?? 0;
+    }
+    return { coins, beans };
 }
 
-/** 手上的回合奖励板块让拿创新板块少付几本任选颜色的书（拆城扩 27） */
+/** 手上的回合奖励板块让拿创新板块少付几本任选颜色的书（拆城扩 27；博物学家两块板都算） */
 export function innovationBookDiscountOf(p: PlayerState, rules: TileRules = {}): number {
-    const tile = p.bonusTile;
-    return tile === null ? 0 : bonusTileDef(tile, rules).innovationBookDiscount ?? 0;
+    return bonusTilesOf(p).reduce((sum, tile) => sum + (bonusTileDef(tile, rules).innovationBookDiscount ?? 0), 0);
 }

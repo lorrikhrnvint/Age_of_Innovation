@@ -8,6 +8,7 @@ import { palaceTileDef, palaceTileIncome } from "./content/palaceTiles.js";
 import { palaceModule, palaceAfterIncomeHooks } from "./palaceExtension.js";
 import { palaceTilesOf } from "./palace.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
+import { bonusTilesOf } from "./extension.js";
 import { discardFuturistIncome, futuristIncome } from "./futurist.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
 import { structuresOn } from "./stack.js";
@@ -35,7 +36,7 @@ const BUILDING_TYPES: readonly BuildingType[] = ["workshop", "guild", "school", 
  */
 export function incomeOf(
     p: PlayerState, options: Pick<SetupOptions, "enhanced" | "diyBalance" | "diyTiles" | "diyFactions"> = {}, bridges: readonly Bridge[] = [],
-    hexes: GameState["hexes"] = {},
+    hexes: GameState["hexes"] = {}, includeBonusTiles = true,
 ): ResourceBundle {
     const display = PLANNING_DISPLAYS[p.planning];
     let total = display.baseIncome;
@@ -50,7 +51,9 @@ export function incomeOf(
         const extra = palaceModule(tile)?.extraIncome?.(p, options, bridges, hexes);
         if (extra !== undefined) total = addBundles(total, extra);
     }
-    if (p.bonusTile !== null) total = addBundles(total, bonusTileDef(p.bonusTile, options).income);
+    if (includeBonusTiles) {
+        for (const tile of bonusTilesOf(p)) total = addBundles(total, bonusTileDef(tile, options).income);
+    }
     for (const d of DISCIPLINES) {
         if (p.science[d] >= SCIENCE_INCOME_LEVEL) total = addBundles(total, SCIENCE_INCOME[d]);
     }
@@ -123,8 +126,8 @@ export function collectIncome(state: GameState): GameState {
                 pending.push({ id: `income-${state.round}-${p.seat}-${c}-${i}`, seat: p.seat, kind: "scienceLevels", levels: 1 });
             }
         }
-        // 回合奖励板块"工坊"（过去与未来扩展）：收入任选学科前进 1 级
-        const bonusLevels = p.bonusTile === null ? 0 : bonusTileDef(p.bonusTile, state.options).incomeLevels ?? 0;
+        // 回合奖励板块"工坊"（过去与未来扩展）：收入任选学科前进 1 级（博物学家两块板都算）
+        const bonusLevels = bonusTilesOf(p).reduce((sum, tile) => sum + (bonusTileDef(tile, state.options).incomeLevels ?? 0), 0);
         for (let i = 0; i < bonusLevels; i++) {
             pending.push({ id: `income-${state.round}-${p.seat}-bonus-${i}`, seat: p.seat, kind: "scienceLevels", levels: 1 });
         }
@@ -141,8 +144,8 @@ export function collectIncome(state: GameState): GameState {
         if (palaceLevels > 0) {
             pending.push({ id: `income-${state.round}-${p.seat}-palace`, seat: p.seat, kind: "scienceLevels", levels: palaceLevels });
         }
-        // 船扩的回合奖励板块（跳过信仰+船、船只+移动）：收入 1 艘帆船，照通常规则下水
-        const bonusShips = p.bonusTile === null ? 0 : bonusTileDef(p.bonusTile, state.options).incomeShips ?? 0;
+        // 船扩的回合奖励板块（跳过信仰+船、船只+移动）：收入 1 艘帆船，照通常规则下水（博物学家两块板都算）
+        const bonusShips = bonusTilesOf(p).reduce((sum, tile) => sum + (bonusTileDef(tile, state.options).incomeShips ?? 0), 0);
         if (bonusShips > 0) {
             pending.push(...shipDecisions({ ...state, players }, p.seat, bonusShips, `income-${state.round}-${p.seat}-bonusShip`));
         }

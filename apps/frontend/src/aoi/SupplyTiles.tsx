@@ -1,5 +1,5 @@
 import {
-    ALL_BONUS_TILE_IDS,
+    ALL_BONUS_TILE_IDS, bonusTilesOf,
     type BonusTileId, type CityTileId, type GameState, type Move, type PalaceTileId, type Seat,
 } from "@aoi/engine/aoi";
 import { bonusArt, palaceArt } from "./assets.ts";
@@ -28,7 +28,7 @@ interface BonusProps {
  */
 export function BonusTiles({ state, name, passing, send }: BonusProps) {
     const available = state.board.bonusTiles;
-    const holder = (id: BonusTileId) => state.players.find((p) => p !== undefined && p.bonusTile === id);
+    const holder = (id: BonusTileId) => state.players.find((p) => p !== undefined && bonusTilesOf(p).includes(id));
     // 扩展的回合奖励板块也在里面（过去与未来扩展）
     const inPlay = ALL_BONUS_TILE_IDS.filter((id) => available.some((t) => t.id === id) || holder(id) !== undefined);
 
@@ -39,7 +39,8 @@ export function BonusTiles({ state, name, passing, send }: BonusProps) {
                 {inPlay.map((id) => {
                     const label = bonusTileLabel(id, state.options);
                     const art = bonusArt(state.options, id);
-                    const owner = holder(id);
+                    const index = available.findIndex((t) => t.id === id);
+                    const owner = index >= 0 ? undefined : holder(id);
                     if (owner !== undefined) {
                         const color = TERRAIN_COLOR[owner.homeTerrain];
                         const next = owner.passed ? state.nextTurnOrder.indexOf(owner.seat) : -1;
@@ -59,7 +60,6 @@ export function BonusTiles({ state, name, passing, send }: BonusProps) {
                             </li>
                         );
                     }
-                    const index = available.findIndex((t) => t.id === id);
                     const coins = available[index].coins;
                     const lockers = state.players.filter((q) => {
                         const raw = q.ext?.bonusLock as { tile?: unknown; untilRound?: unknown } | undefined;

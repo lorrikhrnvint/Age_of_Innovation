@@ -89,7 +89,7 @@ export function recordToModule(record: FactionRecord, id: FactionId = recordId(r
             parts.push(brick(ability.params));
         }
     }
-    const { lines, decisions, ...hooks } = assemble(parts);
+    const { lines, decisions, spot, ...hooks } = assemble(parts);
     return {
         def,
         // "def" 项的能力说明由界面照 def 生成；这里只放代码积木自己写的
@@ -97,6 +97,7 @@ export function recordToModule(record: FactionRecord, id: FactionId = recordId(r
             name: record.name, lines,
             ...(Object.keys(decisions).length > 0 ? { decisions } : {}),
             ...(record.art === null ? {} : { avatar: { ...record.art.avatar } }),
+            ...(spot === undefined ? {} : { spot }),
         },
         ...hooks,
     };

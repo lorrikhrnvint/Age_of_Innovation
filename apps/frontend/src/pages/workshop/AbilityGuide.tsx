@@ -32,10 +32,17 @@ const KIT_EFFECT: Record<keyof Kit["effect"], string> = {
     gainMax: "gainMax：“得到一份资源”每样最多几个",
 };
 const KIT_SPECIAL: Record<keyof Kit["special"], string> = {
-    used: "used(player)：派系特殊行动这一轮做过了没有",
+    used: "used(player)：派系特殊行动这一轮做过了没有（以 specialsUsed 的 \"faction\" 为唯一事实源）",
     mark: "mark(state, seat, true / false)：记上、清掉“这一轮做过了”",
     common: "common：每轮开始清掉“做过了”、玩家卡片上的那一行。占八边形的能力把它展开放进 brick 返回的东西里（...kit.special.common）",
     head: "head(是不是主行动)：能力说明的开头“派系特殊行动（每轮一次）”，不算主行动的会写明",
+};
+const KIT_CITY: Record<keyof Kit["city"], string> = {
+    clusters: "clusters(state, seat, hexes, river?)：按当前桥、虚拟桥与隔河格把一组城市格子拆成连通簇",
+    unmark: "unmark(state, ids)：清掉若干格子上的城市标记（建筑保留，自动跳过探险家外派工坊）",
+    syncStacked: "syncStacked(state, seat)：一格两座（非外派工坊）时对齐两座建筑的城市编号",
+    detach: "detach(state, seat, city, rest, opts)：从城市移除部分格子，若已拿片且分成 2 簇以上则返回拆簇决策",
+    settleDecision: "settleDecision(key, prefix?)：生成标准的“挑一簇算在这座城的范围里，其余脱开城市并重整”专属决策处理器",
 };
 const KIT_EXT: Record<keyof Kit["ext"], string> = {
     get: "get(player, 名字)：读这项能力自己记在玩家身上的数据",
@@ -185,6 +192,8 @@ function GuideReference({ sample }: { sample: string }) {
                 <Calls of={KIT_EFFECT} />
                 <p><code>kit.special</code>　派系特殊行动（派系板上的八边形，每轮一次）：</p>
                 <Calls of={KIT_SPECIAL} />
+                <p><code>kit.city</code>　城市拆簇与重整（第 3 版加的，移塔、拆桥、搬建筑、收工坊共用）：</p>
+                <Calls of={KIT_CITY} />
                 <p><code>kit.ext</code>　在玩家身上记自己的数据：</p>
                 <Calls of={KIT_EXT} />
             </section>

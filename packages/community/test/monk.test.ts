@@ -261,19 +261,26 @@ describe("武僧：特殊行动放能量豆", () => {
         return { state: turnOf(withPlayer(state, made.seat, { books: { law: 2, medicine: 0, banking: 0, engineering: 0 } }), made.seat), seat: made.seat, id: made.id, river };
     }
 
-    it("花 1 本书放 1 颗豆：书少 1 本、豆在河上、占掉主行动、这一轮不能再做", () => {
+    it("花 1 本书放 1 颗豆：书少 1 本、豆在河上、占掉主行动、以 specialsUsed(\"faction\") 记录已用且可被解锁重置", () => {
         const { state, seat, river } = beanScene();
         const before = state.players[seat];
         const after = applyMove(state, seat, { t: "factionAction", action: "monkBean", args: { hex: river, count: 1 } });
         expect(beanHexes(after.state, seat)).toContain(river);
         expect((after.state.players[seat].books.law ?? 0)).toBe((before.books.law ?? 0) - 1);
         expect(after.state.turn?.mainActionDone).toBe(true);
-        expect(after.state.players[seat].ext?.specialUsed).toBe(true);
+        expect(after.state.players[seat].specialsUsed).toContain("faction");
         expect(factionActions(after.state, seat).map((a) => a.action)).not.toContain("monkBean");
+        // 解锁（Lock Breaker）拿掉 "faction" 叉后，本轮可再次使用
+        const withUnlock = turnOf(withPlayer(after.state, seat, { unlocks: 1 }), seat);
+        const unlocked = applyMove(withUnlock, seat, { t: "unlock", space: { kind: "special", source: "faction" } }).state;
+        expect(unlocked.players[seat].specialsUsed).not.toContain("faction");
+        expect(factionActions(unlocked, seat).map((a) => a.action)).toContain("monkBean");
         // 换到自己下一个回合（新的大轮开始清掉"这一轮用过了"）还能再放
         const cleared = factionModule(state.players[seat].faction)!.roundStart!({ ...after.state, pending: [] }, seat).state;
         const again = turnOf(cleared, seat);
         expect(factionActions(again, seat).map((a) => a.action)).toContain("monkBean");
+        // 派系八边形坐标挂在 FactionModule.text.spot（改名也不受影响）
+        expect(factionModule(state.players[seat].faction)?.text.spot).toEqual({ x: 0.126, y: 0.829, d: 0.195 });
     });
 
     it("花 2 本书：第 2 颗豆接着挑，两颗都落在河上", () => {

@@ -4,6 +4,7 @@
 //  - 移塔不算建造：不发 built 事件、别人不会因为移塔吸到能量
 //  - 塔四周的陆地格和它相邻（河流格和陆地格本来就相邻），所以塔能把两岸的建筑连进同一座城市
 import { STRUCTURE_POWER } from "./constants.js";
+import { modified } from "./extension.js";
 import { groupHexes, neighbors } from "./map.js";
 import { bridgesFor } from "./beans.js";
 import { geometryOf } from "./reach.js";
@@ -76,15 +77,17 @@ export function towerMoveSpots(state: GameState, seat: Seat, steps = 3): HexId[]
 export function towerView(
     state: GameState, seat: Seat, hexes: Record<HexId, HexState> = state.hexes, cities = state.cities,
 ): Record<HexId, HexState> {
+    let view = hexes;
     const hex = towerHexOf(state, seat);
-    if (hex === undefined || hexes[hex] !== undefined) return hexes;
-    if (!isRiverHex(state, hex)) return hexes;
-    const city = cities.find((c) => c.owner === seat && c.hexes.includes(hex));
-    const structure: Structure = {
-        owner: seat, type: "tower", neutral: false, annex: false, city: city === undefined ? null : city.id,
-    };
-    // 地形只是占位：算城市只看结构（不看地形），而且这份 hexes 不会写回局面
-    return { ...hexes, [hex]: { terrain: state.players[seat].homeTerrain, structure } };
+    if (hex !== undefined && view[hex] === undefined && isRiverHex(state, hex)) {
+        const city = cities.find((c) => c.owner === seat && c.hexes.includes(hex));
+        const structure: Structure = {
+            owner: seat, type: "tower", neutral: false, annex: false, city: city === undefined ? null : city.id,
+        };
+        // 地形只是占位：算城市只看结构（不看地形），而且这份 hexes 不会写回局面
+        view = { ...view, [hex]: { terrain: state.players[seat].homeTerrain, structure } };
+    }
+    return modified("virtualCityHexes", state.players[seat], view, { state, seat, cities });
 }
 
 /** 塔算几点能量值（和别的塔一样：2） */

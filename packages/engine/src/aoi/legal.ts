@@ -19,7 +19,7 @@ import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { travelMarkOptions } from "./rebuild.js";
 import { decisionGroup, focusDecision } from "./decide.js";
-import { factionActions, factionChoices, factionModule } from "./extension.js";
+import { bonusTilesOf, factionActions, factionChoices, factionModule } from "./extension.js";
 import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
 import { innovationCost, innovationCostVariants } from "./innovation.js";
@@ -418,7 +418,7 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
             for (const books of bookSplits(n, p.books)) moves.push({ t: "developInnovation", tile: space.tile, books });
         }
     }
-    if (p.bonusTile !== null) moves.push({ t: "specialAction", source: `bonus:${p.bonusTile}` });
+    for (const tile of new Set(bonusTilesOf(p))) moves.push({ t: "specialAction", source: `bonus:${tile}` });
     moves.push({ t: "specialAction", source: "faction" });
     // 圣者 pyc 第 6 轮：拿第 1~5 轮里哪一轮的学科奖励，各列一条（没有这项能力的派系不多列）
     if (state.round === LAST_ROUND && factionOf(state, seat).scienceBonusAction !== undefined) {

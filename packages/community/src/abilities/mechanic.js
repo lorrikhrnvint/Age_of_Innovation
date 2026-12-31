@@ -19,8 +19,6 @@ const STEPS = 3;
 const TOWER = "mechanicTower";
 /** 移塔以后"挑一个聚落移出城市"的专属决策 */
 const SETTLE = "mechanicSettle";
-/** 引擎用 player.specialsUsed 记这一轮用过的特殊行动；来源写 "faction" 就是派系板上的八边形。每轮结束引擎会自动清空它 */
-const SOURCE = "faction";
 
 /**
  * @param {import("./kit.js").Kit} kit
@@ -28,22 +26,6 @@ const SOURCE = "faction";
  */
 export default function ability(kit) {
     const engine = kit.engine;
-
-    /**
-     * 这一轮的特殊行动用过了没有（引擎每轮结束清空 specialsUsed）
-     * @param {import("@aoi/engine/aoi").PlayerState} player
-     */
-    const isUsed = (player) => (player.specialsUsed ?? []).includes(SOURCE);
-    /**
-     * 记上：这一轮的特殊行动用过了
-     * @param {GameState} state
-     * @param {Seat} seat
-     * @returns {GameState}
-     */
-    const markUsed = (state, seat) => ({
-        ...state,
-        players: state.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] } : p)),
-    });
 
     /**
      * 把塔从原来的河流格挪到 to：城市那边照规则处理，然后照常整理这座城市
@@ -59,44 +41,25 @@ export default function ability(kit) {
         const towers = (state.towers ?? []).map((t) => (t.seat === seat ? { ...t, hex: to } : t));
         // 塔原来在那座城（自己的、编号记在 cities[].hexes 里）：先把它从城里拿出来
         const city = state.cities.find((c) => c.owner === seat && c.hexes.includes(from));
-        let cities = state.cities;
-        let hexes = state.hexes;
+        /** @type {GameState} */
+        let next = { ...state, towers };
         /** @type {GameEvent[]} */
         const events = [
             /** @type {GameEvent} */
             ({ type: "faction", seat, text: `机械师：把河流塔从 ${from} 移到 ${to}` }),
         ];
-        /** @type {{ id: string; seat: Seat; kind: "faction"; key: string; data: import("@aoi/engine/aoi").Json } | null} */
-        let ask = null;
         if (city !== undefined) {
             const rest = city.hexes.filter((id) => id !== from);
-            if (rest.length === 0) {
-                cities = cities.filter((c) => c.id !== city.id);
-            } else if (city.tile !== null) {
-                // 已经拿过城市奖励片的城：塔一走，城里可能分成好几块
-                const clusters = engine.splitLandGroups({ ...state, towers, hexes, cities }, seat, rest);
-                cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
-                if (clusters.length > 1) {
-                    // 分成 2 块以上：挑一簇算在这座城的范围里，其余的脱开城市（以后可以自己重新建城）
-                    ask = {
-                        id: `mechanic-settle-${seat}-${state.version}`, seat, kind: "faction", key: SETTLE,
-                        data: { cityId: city.id, clusters },
-                    };
-                } else {
-                    // 只剩一簇：无事发生，这座城照旧留着这块城市奖励片
-                    events.push(
-                        /** @type {GameEvent} */
-                        ({ type: "faction", seat, text: `机械师：${rest.join("、")} 还是连在一起的一簇，${city.id} 号城照旧` }),
-                    );
-                }
-            } else {
-                cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
+            const detached = kit.city.detach(next, seat, city, rest, {
+                decisionKey: SETTLE, decisionId: `mechanic-settle-${seat}-${state.version}`, prefix: "机械师：",
+            });
+            next = detached.state;
+            events.push(...detached.events);
+            if (detached.ask !== null) {
+                return { state: { ...next, pending: [detached.ask, ...next.pending] }, events };
             }
         }
-        if (ask !== null) {
-            return { state: { ...state, towers, hexes, cities, pending: [ask, ...state.pending] }, events };
-        }
-        const settled = engine.updateCities({ ...state, towers, hexes, cities }, seat);
+        const settled = engine.updateCities(next, seat);
         events.push(...settled.events);
         return { state: settled.state, events };
     }
@@ -118,6 +81,9 @@ export default function ability(kit) {
                     "塔算城市建设里的一格建筑、2 点能量值（所以塔也算组城要求的那 4 座之一）",
                     "从已经拿过城市奖励片的城市把塔移走时：剩下的还是连在一起的一簇就无事发生，这座城照旧留着那块城市奖励片；剩下的分成 2 簇以上时，挑一簇算在这座城的范围里，其余的聚落脱开城市、以后可以自己重新建城",
                 ],
+                ...kit.special.common,
+                // 派系板左下角橙色八边形（750 × 508 角色卡上量得）
+                spot: { x: 0.128, y: 0.776, d: 0.194 },
                 // 开局摆放结束：挑一格河流格放塔（排一个专属决策，回应完才开始第 1 轮收入）
                 setupDone(state, seat) {
                     if (engine.riverHexes(state).length === 0) return state;
@@ -130,12 +96,10 @@ export default function ability(kit) {
                         ],
                     };
                 },
-                // 收入：2 金币 2 能量（每轮发收入之前给）
+                // 收入：2 金币 2 能量（每轮发收入之前给；同时清掉派系特殊行动标记，兼容直接调 roundStart 的测试）
                 roundStart(state, seat) {
-                    return kit.give(state, seat, { coins: 2, power: 2 }, `brick-${state.version}-${seat}-mechanic-income`);
-                },
-                status(player) {
-                    return [{ label: "派系特殊行动", value: isUsed(player) ? "这一轮用过了" : "这一轮还能用" }];
+                    const cleared = kit.special.used(state.players[seat]) ? kit.special.mark(state, seat, false) : state;
+                    return kit.give(cleared, seat, { coins: 2, power: 2 }, `brick-${state.version}-${seat}-mechanic-income`);
                 },
                 decisions: {
                     // 开局：挑一格河流格放塔
@@ -168,55 +132,13 @@ export default function ability(kit) {
                         },
                     },
                     // 移塔以后：挑一簇算在这座城的范围里（其余的脱开城市，可以重新建城）
-                    [SETTLE]: {
-                        title: "机械师：挑一簇算在这座城的范围里（其余的脱开城市，以后可以重新建城）",
-                        choices(state, seat, decision) {
-                            if (decision.key !== SETTLE) return [];
-                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
-                            const clusters = data.clusters || [];
-                            if (clusters.length < 2) return [];
-                            return clusters.map((c, i) => ({
-                                value: { cluster: i },
-                                label: `${c.join("、")}：算作 ${data.cityId} 号城的范围（其余移出，可以重新建城）`,
-                            }));
-                        },
-                        apply(state, seat, decision, value) {
-                            if (decision.key !== SETTLE) return { state, events: [] };
-                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
-                            const clusters = data.clusters || [];
-                            const pick = /** @type {{ cluster?: number }} */ (value || {}).cluster;
-                            const keep = typeof pick === "number" ? clusters[pick] : undefined;
-                            if (keep === undefined) return { state, events: [] };
-                            const out = clusters.filter((_, i) => i !== pick).flat();
-                            const hexes = { ...state.hexes };
-                            for (const hex of out) {
-                                const h = hexes[hex];
-                                if (h === undefined) continue;
-                                hexes[hex] = {
-                                    ...h,
-                                    structure: h.structure === null ? null : { ...h.structure, city: null },
-                                    ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
-                                };
-                            }
-                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: [...keep] } : c));
-                            // 脱开的部分照常整理城市：够组城条件的话，当场就能拿新的城市奖励片
-                            const settled = engine.updateCities({ ...state, hexes, cities }, seat);
-                            return {
-                                state: settled.state,
-                                events: [
-                                    /** @type {GameEvent} */
-                                    ({ type: "faction", seat, text: `机械师：${keep.join("、")} 算作 ${data.cityId} 号城的范围，${out.join("、")} 脱开城市` }),
-                                    ...settled.events,
-                                ],
-                            };
-                        },
-                    },
+                    [SETTLE]: kit.city.settleDecision(SETTLE, "机械师："),
                 },
                 // 特殊行动（派系板上的橙色八边形：一大轮 1 次、占一次主行动、做完盖叉）：移动河流格上的塔至多 3 格（不做建造、不吸能、过不了运河）
                 actions: {
                     mechanicTowerMove: {
                         list(state, seat) {
-                            if (isUsed(state.players[seat])) return null;
+                            if (kit.special.used(state.players[seat])) return null;
                             const spots = engine.towerMoveSpots(state, seat, STEPS);
                             if (spots.length === 0) return null;
                             return {
@@ -226,11 +148,11 @@ export default function ability(kit) {
                             };
                         },
                         apply(state, seat, args) {
-                            if (isUsed(state.players[seat])) return { state, events: [] };
+                            if (kit.special.used(state.players[seat])) return { state, events: [] };
                             const hex = String((/** @type {{ hex?: unknown }} */ (args || {})).hex ?? "");
                             const spots = engine.towerMoveSpots(state, seat, STEPS);
                             if (!spots.includes(hex)) return { state, events: [] };
-                            return moveTower(markUsed(state, seat), seat, hex);
+                            return moveTower(kit.special.mark(state, seat, true), seat, hex);
                         },
                     },
                 },

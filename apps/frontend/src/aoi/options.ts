@@ -4,7 +4,7 @@
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
-    activePalace, activePalaceModule, addBundles, bonusTileDef, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
+    activePalace, activePalaceModule, addBundles, bonusTileDef, bonusTilesOf, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel, factionModule, isStacked, stackedUpgradeTargets, shipsNextTo, scaleBundle,
     rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
@@ -663,9 +663,11 @@ export function specialActionChoices(state: GameState, seat: Seat): Choice[] {
             result.push(choice(state, seat, `派系板：拿第 ${round} 轮的学科奖励（${what}）`, move));
         }
     }
-    const special = p.bonusTile === null ? undefined : bonusTileDef(p.bonusTile, state.options).special;
-    if (p.bonusTile !== null && special !== undefined) {
-        result.push(choice(state, seat, SPECIAL_ACTION_LABEL[special], { t: "specialAction", source: `bonus:${p.bonusTile}` }));
+    for (const tile of new Set(bonusTilesOf(p))) {
+        const special = bonusTileDef(tile, state.options).special;
+        if (special !== undefined) {
+            result.push(choice(state, seat, SPECIAL_ACTION_LABEL[special], { t: "specialAction", source: `bonus:${tile}` }));
+        }
     }
     for (const c of p.competencies) {
         if (!competencyHasSpecial(c)) continue;

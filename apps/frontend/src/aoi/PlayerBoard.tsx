@@ -1,6 +1,6 @@
 import {
-    BONUS_TILES, BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, palaceIncomeLevels,
-    type BuildingType, type BonusTileId, type CompetencyId, type Discipline, type Move, type PlayerState, type ResourceBundle, type SetupOptions, type Terrain,
+    BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, bonusTileDef, bonusTilesOf, palaceIncomeLevels,
+    type BuildingType, type CompetencyId, type Discipline, type Move, type PlayerState, type ResourceBundle, type SetupOptions, type Terrain,
 } from "@aoi/engine/aoi";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatedNumber, usePrevious } from "./anim.tsx";
@@ -199,13 +199,6 @@ function shapeshifterTerrain(p: PlayerState): Terrain | null {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
     const terrain = (raw as Record<string, unknown>).terrain;
     return typeof terrain === "string" && (TERRAIN_WHEEL as readonly string[]).includes(terrain) ? terrain as Terrain : null;
-}
-/** 博物学家（DIY）：开局额外抽到、摆在角色板旁边的那一块回合奖励板块（记在 ext.naturalist.tile 里） */
-function naturalistTile(p: PlayerState): BonusTileId | null {
-    const raw = p.ext?.naturalist;
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-    const tile = (raw as Record<string, unknown>).tile;
-    return typeof tile === "string" ? tile as BonusTileId : null;
 }
 
 /** 地质学家（DIY）：地形环上摆了 X 片的那几种地形（记在 ext.geologist.ring 里）。不是地质学家就是空 */
@@ -547,7 +540,7 @@ function Income({ p, color, base, note, bonus, options, round, ships }: {
     const anyBooks = income.books?.gray ?? 0;
     // 能力板块、回合奖励板块"工坊"（过去与未来扩展）"收入时任选学科前进 1 级"：不在资源里，单独数；第 6 轮没有下一轮收入
     const levels = lastRound ? 0 : p.competencies.reduce((sum, c) => sum + (COMPETENCIES[c].incomeLevels ?? 0), 0)
-        + (p.bonusTile === null ? 0 : BONUS_TILES[p.bonusTile].incomeLevels ?? 0);
+        + bonusTilesOf(p).reduce((sum, t) => sum + (bonusTileDef(t, options).incomeLevels ?? 0), 0);
     // 宫殿板块 11 的 DIY 版：收入时一门学科前进 2 级（同一门）；第 6 轮没有下一轮收入
     const palaceLevels = lastRound ? 0 : palaceIncomeLevels(p, options);
     const hasExtra = (income.vp ?? 0) > 0 || levels > 0 || palaceLevels > 0 || (income.spades ?? 0) > 0 || ships > 0;
@@ -601,13 +594,17 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
         <div className="pboard-zone pboard-owned" aria-label="当前拥有">
             <h4 className="pboard-zone-title">当前拥有</h4>
             <div className="owned-top">
-                {p.bonusTile !== null && (
-                    <span className="special-host owned-bonus" title={`回合奖励板块：${bonusTileLabel(p.bonusTile, options).text}`}>
-                        <Art kind={bonusArt(options, p.bonusTile)} id={p.bonusTile} alt={`回合奖励板块：${bonusTileLabel(p.bonusTile, options).text}`} />
-                        {specialUsed(p, bonusArt(options, p.bonusTile), p.bonusTile) && <UsedX kind={bonusArt(options, p.bonusTile)} id={p.bonusTile} />}
-                        <SpecialHot p={p} kind={bonusArt(options, p.bonusTile)} id={p.bonusTile} />
+                {bonusTilesOf(p).map((tile, idx) => (
+                    <span
+                        key={`${tile}-${idx}`}
+                        className="special-host owned-bonus"
+                        title={`回合奖励板块${idx > 0 ? "（额外）" : ""}：${bonusTileLabel(tile, options).text}`}
+                    >
+                        <Art kind={bonusArt(options, tile)} id={tile} alt={`回合奖励板块：${bonusTileLabel(tile, options).text}`} />
+                        {specialUsed(p, bonusArt(options, tile), tile) && <UsedX kind={bonusArt(options, tile)} id={tile} />}
+                        <SpecialHot p={p} kind={bonusArt(options, tile)} id={tile} />
                     </span>
-                )}
+                ))}
                 <div className="owned-res">
                     <span className="owned-power" title={`能量碗 I / II / III：${p.power.join(" / ")}（碗 III 里的能量可以用）`}>
                         <PowerIcon size={20} />
@@ -634,19 +631,8 @@ function Owned({ p, color, options }: { p: PlayerState; color: string; options: 
                     ))}
                 </div>
             </div>
-            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0 || naturalistTile(p) !== null) && (
+            {(p.competencies.length > 0 || (Array.isArray(p.ext?.coveredCompetencies) && p.ext.coveredCompetencies.length > 0) || p.cityTiles.length > 0 || p.annexes > 0 || p.unlocks > 0) && (
                 <ul className="owned-tiles" aria-label="能力板块、城市板块和附楼">
-                    {/* 博物学家（DIY）：开局多抽的、摆在角色板旁边的那一块（pass 时先结算它） */}
-                    {(() => {
-                        const tile = naturalistTile(p);
-                        if (tile === null) return null;
-                        const label = bonusTileLabel(tile, options);
-                        return (
-                            <li key={`naturalist-${tile}`} className="owned-comp" title={`博物学家角色板旁边的回合奖励板块：${label.text}。pass 时先结算这一块，再放回场上`}>
-                                <Art kind={bonusArt(options, tile)} id={tile} alt={`角色板旁边的回合奖励板块：${label.short}`} />
-                            </li>
-                        );
-                    })()}
                     {p.competencies.map((c) => (
                         <li key={c} className="special-host owned-comp">
                             <Art kind={competencyArt(options, c)} id={c} alt={`能力板块：${competencyLabel(c, options).text}`} />

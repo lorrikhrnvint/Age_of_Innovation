@@ -310,6 +310,8 @@ export default function ability(kit) {
                     "有豆的河流格让它四周的陆地格对自己“视为直接相邻”，豆连起来的区域算 1 片城市区域；豆不算建筑、不算能量值，终局可达范围计分还是从建筑出发。",
                 ],
                 ...kit.special.common,
+                // 派系板左下角橙色八边形（750 × 508 角色卡上量得）
+                spot: { x: 0.126, y: 0.829, d: 0.195 },
                 // 组成城市不给城市奖励片（改成按这片城市的能量和给）
                 modify: {
                     cityTileOnCity() {
@@ -418,7 +420,7 @@ export default function ability(kit) {
                             const hex = typeof asked.hex === "string" ? asked.hex : "";
                             const count = asked.count === 2 ? 2 : 1;
                             const p = state.players[seat];
-                            if ((p.specialsUsed ?? []).includes("faction") || kit.special.used(p)) return { state, events: [] };
+                            if (kit.special.used(p)) return { state, events: [] };
                             if (!canPlaceBean(state, seat, hex)) return { state, events: [] };
                             if (count === 2 && spotsAfterFirst(state, seat, hex).length === 0) return { state, events: [] };
                             const paid = payBooks(state, seat, count);
@@ -426,13 +428,6 @@ export default function ability(kit) {
                             /** @type {GameEvent[]} */
                             const events = [...paid.applied.events];
                             let next = kit.special.mark(paid.applied.state, seat, true);
-                            // 同步记入 specialsUsed("faction")，以便界面在角色卡八边形盖叉并支持解锁
-                            next = {
-                                ...next,
-                                players: next.players.map((q) => (q.seat === seat
-                                    ? { ...q, specialsUsed: (q.specialsUsed ?? []).includes("faction") ? q.specialsUsed : [...(q.specialsUsed ?? []), "faction"] }
-                                    : q)),
-                            };
                             const first = putBean(next, seat, hex, paid.colors[0]);
                             next = first.state;
                             events.push(...first.events);

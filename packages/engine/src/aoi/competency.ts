@@ -3,6 +3,7 @@
 // 板块本身的效果见 content/competencies.ts。这里处理"拿到时立刻生效"的那些（M3-1）；
 // 收入、pass、行动得分、特殊行动分别在 income.ts、pass.ts、roundScore.ts、specialActions.ts。
 import { bonusTileDef } from "./content/bonusTiles.js";
+import { bonusTilesOf } from "./extension.js";
 import { chronoDecision } from "./chrono.js";
 import { COMPETENCY_ROW_REWARD, DISCIPLINES, EXTRA_COMPETENCY_REWARD } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
@@ -126,8 +127,7 @@ function competencyBonusSwap(state: GameState, seat: Seat, tile: CompetencyId, i
  * 蜻蜓人那种专属能力板块也算）额外 1 本任选颜色的书，排一个选颜色的决策放在队列最前面
  */
 export function bonusTileBook(state: GameState, seat: Seat, id: string): Applied {
-    const tile = state.players[seat].bonusTile;
-    const count = tile === null ? 0 : bonusTileDef(tile, state.options).competencyBook ?? 0;
+    const count = bonusTilesOf(state.players[seat]).reduce((sum, tile) => sum + (bonusTileDef(tile, state.options).competencyBook ?? 0), 0);
     if (count <= 0) return { state, events: [] };
     return {
         state: { ...state, pending: [{ id, seat, kind: "bookColor", count }, ...state.pending] },

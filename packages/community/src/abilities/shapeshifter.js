@@ -13,8 +13,6 @@
 
 /** 改一次原生地形要付几点能量 */
 const COST = 3;
-/** 八边形在引擎 specialsUsed 里记的来源：写 "faction" 引擎的界面才认这个叉 */
-const SOURCE = "faction";
 /** 记在玩家 ext 里：自己现在的原生地形（前端照这个在地形环上画塔） */
 const MARK = "shapeshifter";
 
@@ -28,10 +26,6 @@ const TERRAIN_NAME = /** @type {Record<Terrain, string>} */ ({
  * @returns {import("./kit.js").AbilityFile}
  */
 export default function ability(kit) {
-    /** 这一轮的八边形用过了没有（引擎每轮结束会清空 specialsUsed）
-     * @param {PlayerState} p */
-    const isUsed = (p) => (p.specialsUsed ?? []).includes(SOURCE);
-
     /** 能改成哪几种原生地形：除了自己现在这种，也不能是别的玩家已经在用的
      * @param {GameState} state
      * @param {Seat} seat
@@ -57,13 +51,17 @@ export default function ability(kit) {
                     `${kit.special.head(true)}：付 ${COST} 能量改变自己的原生地形。新的原生地形不能是别的玩家已经在用的原生地形。`,
                     "地形环上的塔跟着挪到新的原生地形那一格；以后的建造、改造都按新的原生地形算。",
                 ],
+                ...kit.special.common,
+                // 派系板左下角橙色八边形（750 × 508 角色卡上量得）
+                spot: { x: 0.125, y: 0.760, d: 0.196 },
                 // 开局摆放结束：记上现在的原生地形（前端照这个在地形环上画塔）
                 setupDone(state, seat) {
                     return kit.ext.set(state, seat, MARK, { terrain: state.players[seat].homeTerrain });
                 },
-                // 收入：2 点能量、2 金币
+                // 收入：2 点能量、2 金币（同时清掉派系特殊行动标记，兼容直接调 roundStart 的测试）
                 roundStart(state, seat) {
-                    return kit.give(state, seat, { coins: 2, power: 2 }, `brick-${state.version}-shapeshifter-income`);
+                    const cleared = kit.special.used(state.players[seat]) ? kit.special.mark(state, seat, false) : state;
+                    return kit.give(cleared, seat, { coins: 2, power: 2 }, `brick-${state.version}-shapeshifter-income`);
                 },
                 status(player) {
                     const stored = kit.ext.get(player, MARK);
@@ -71,7 +69,7 @@ export default function ability(kit) {
                         ? /** @type {{ terrain?: unknown }} */ (stored).terrain : undefined;
                     const terrain = typeof raw === "string" ? /** @type {Terrain} */ (raw) : player.homeTerrain;
                     return [
-                        { label: "派系特殊行动", value: isUsed(player) ? "这一轮用过了" : "这一轮还能用" },
+                        { label: "派系特殊行动", value: kit.special.used(player) ? "这一轮用过了" : "这一轮还能用" },
                         { label: "原生地形", value: TERRAIN_NAME[terrain] ?? terrain },
                     ];
                 },
@@ -79,7 +77,7 @@ export default function ability(kit) {
                     // 八边形（一大轮 1 次、占主行动、做完盖叉）：付 3 能量换一种原生地形
                     shapeshifterTerrain: {
                         list(state, seat) {
-                            if (isUsed(state.players[seat])) return null;
+                            if (kit.special.used(state.players[seat])) return null;
                             const options = optionsOf(state, seat);
                             if (options.length === 0) return null;
                             if (kit.engine.payResources(state.players[seat], { power: COST }) === null) return null;
@@ -91,20 +89,18 @@ export default function ability(kit) {
                             };
                         },
                         apply(state, seat, args) {
-                            if (isUsed(state.players[seat])) return { state, events: [] };
+                            if (kit.special.used(state.players[seat])) return { state, events: [] };
                             const asked = /** @type {{ terrain?: unknown }} */ (args || {});
                             const terrain = typeof asked.terrain === "string" ? /** @type {Terrain} */ (asked.terrain) : null;
                             if (terrain === null || !optionsOf(state, seat).includes(terrain)) return { state, events: [] };
                             const paid = kit.pay(state, seat, { power: COST });
                             if (paid === null) return { state, events: [] };
                             const before = paid.state.players[seat].homeTerrain;
-                            const next = {
+                            const changed = {
                                 ...paid.state,
-                                players: paid.state.players.map((p) => (p.seat === seat
-                                    ? { ...p, homeTerrain: terrain, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] }
-                                    : p)),
+                                players: paid.state.players.map((p) => (p.seat === seat ? { ...p, homeTerrain: terrain } : p)),
                             };
-                            const marked = kit.ext.set(next, seat, MARK, { terrain });
+                            const marked = kit.ext.set(kit.special.mark(changed, seat, true), seat, MARK, { terrain });
                             return {
                                 state: marked,
                                 events: [

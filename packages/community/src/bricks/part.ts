@@ -1,7 +1,7 @@
 // 代码积木的公共部分（M7-3）：一块积木照填的参数生成派系模块的"一部分"（ModulePart），
 // 一个派系选了好几块，这里把它们拼成一个模块要的那几样（assemble）。
 import type {
-    Applied, Decision, FactionAction, FactionChoice, FactionDecision, FactionModule, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
+    Applied, Decision, FactionAction, FactionChoice, FactionDecision, FactionModule, FactionText, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
 } from "@aoi/engine/aoi";
 import type { Params } from "../catalog/index.js";
 
@@ -41,6 +41,8 @@ export interface ModulePart {
     actions?: Record<string, PartAction>;
     /** 玩家卡片上显示的几行（M7-4） */
     status?(player: PlayerState): { label: string; value: string }[];
+    /** 派系特殊行动八边形在角色卡上的位置（数据驱动，挂到 FactionModule.text.spot） */
+    spot?: FactionText["spot"];
 }
 
 /** 一个专属行动（引擎的 factionAction 指令）：名字是 actions 的 key */
@@ -58,6 +60,7 @@ export type Brick = (params: Params) => ModulePart;
 export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
     lines: string[];
     decisions: Record<string, string>;
+    spot?: FactionText["spot"];
 };
 
 /** 几个返回 Applied 的函数按顺序接起来：后一个拿前一个的局面，事件都收起来 */
@@ -128,10 +131,12 @@ export function assemble(parts: ModulePart[]): Assembled {
         }
     }
     const statuses = parts.map((p) => p.status).filter((f) => f !== undefined);
+    const spot = parts.find((p) => p.spot !== undefined)?.spot;
 
     return {
         lines,
         decisions: Object.fromEntries(Object.entries(handlers).map(([key, d]) => [key, d.title])),
+        ...(spot === undefined ? {} : { spot: { ...spot } }),
         ...(keys.size > 0 ? { modify: modify as Partial<Modifiers> } : {}),
         ...(setups.length === 1 ? { setup: setups[0] } : {}),
         ...(after.length > 0 ? { afterMove: after.length === 1 ? after[0] : chain(after) } : {}),

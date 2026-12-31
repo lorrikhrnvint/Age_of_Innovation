@@ -1,5 +1,5 @@
 // 两个派系特殊行动（M7-4 清单 v2 第 1、2 项；圣禽族、魔盗者）。
-//  - 每轮一次：做过以后记在玩家的 ext 里（specialUsed），每轮开始清掉；玩家卡片上显示
+//  - 每轮一次：统一以玩家身上的 specialsUsed（"faction"）为唯一事实源，每轮开始自动清空，并直接支持解锁（Lock Breaker）和八边形盖叉
 //  - 默认算主行动（派系板上的八边形）；勾了"不算主行动"的是自由行动
 //  - 一个派系只有一个八边形：和清单里别的"派系特殊行动"只能选一项（record 校验管）
 import { negateBundle, payResources, type Applied, type GameState, type Json, type PlayerState, type Seat } from "@aoi/engine/aoi";
@@ -7,14 +7,23 @@ import { PICK_OPTIONS, REFILL_KEYS, toEngineBundle, type Params, type RecordBund
 import { describeEffect2, describeGain, effect2Of, giveEffect, giveEffect2, isEmptyEffect2, type Effect2 } from "./effects.js";
 import type { Brick, ModulePart } from "./part.js";
 
-/** 记在玩家的 ext 里：这一轮做过派系特殊行动了 */
-const USED = "specialUsed";
+/** 引擎用 player.specialsUsed 记这一轮用过的特殊行动；"faction" 就是派系板上的八边形 */
+const SOURCE = "faction";
 
 /** 这一轮做过派系特殊行动了没有（M7-5 起能力文件也用，从工具箱 kit.special 拿） */
-export const used = (p: PlayerState): boolean => p.ext?.[USED] === true;
-/** 记上（或清掉）"这一轮做过了" */
-export const markUsed = (state: GameState, seat: Seat, value: boolean): GameState =>
-    ({ ...state, players: state.players.map((q) => (q.seat === seat ? { ...q, ext: { ...q.ext, [USED]: value } } : q)) });
+export const used = (p: PlayerState): boolean => (p.specialsUsed ?? []).includes(SOURCE);
+/** 记上（true）或清掉（false）"这一轮做过了" */
+export const markUsed = (state: GameState, seat: Seat, value: boolean): GameState => ({
+    ...state,
+    players: state.players.map((q) => {
+        if (q.seat !== seat) return q;
+        const list = q.specialsUsed ?? [];
+        const specialsUsed = value
+            ? (list.includes(SOURCE) ? list : [...list, SOURCE])
+            : list.filter((s) => s !== SOURCE);
+        return { ...q, specialsUsed };
+    }),
+});
 
 /** 占八边形的项共用：每轮开始清掉"用过了"、玩家卡片上的一行 */
 export const common: Pick<ModulePart, "roundStart" | "status"> = {

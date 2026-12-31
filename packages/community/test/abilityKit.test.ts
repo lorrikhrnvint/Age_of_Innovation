@@ -13,13 +13,14 @@ const QUICK: AbilityCheckOptions = {
     light: { playerCounts: [2], modes: [{ kind: "sets" }], openings: false },
 };
 
-describe("工具箱第 2 版", () => {
-    it("版本是 2；give、pay 在最外面一层；原来的几样都还在（只加不改）", () => {
-        expect(KIT_VERSION).toBe(2);
-        expect(KIT.version).toBe(2);
+describe("工具箱第 3 版", () => {
+    it("版本是 3；give、pay、city 在最外面一层；原来的几样都还在（只加不改）", () => {
+        expect(KIT_VERSION).toBe(3);
+        expect(KIT.version).toBe(3);
         expect(typeof KIT.give).toBe("function");
         expect(typeof KIT.pay).toBe("function");
-        expect(Object.keys(KIT).sort()).toEqual(["effect", "engine", "ext", "give", "pay", "science", "special", "version"]);
+        expect(Object.keys(KIT).sort()).toEqual(["city", "effect", "engine", "ext", "give", "pay", "science", "special", "version"]);
+        expect(Object.keys(KIT.city).sort()).toEqual(["clusters", "detach", "settleDecision", "syncStacked", "unmark"]);
         expect(Object.keys(KIT.effect).sort()).toEqual(["describe", "describeGain", "gainMax", "give", "isEmpty", "isEmptyParams", "of", "params", "toEngineBundle"]);
         expect(Object.keys(KIT.special).sort()).toEqual(["common", "head", "mark", "used"]);
         expect(Object.keys(KIT.science).sort()).toEqual(["canRise", "crossedDown", "label", "lower"]);

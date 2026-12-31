@@ -13,6 +13,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES, competencyDef } from "./content/competencies.js";
 import { innovationDef, type InnovationDef } from "./content/innovations.js";
 import { palaceTileDef, type PalaceSpecial } from "./content/palaceTiles.js";
+import { bonusTilesOf } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { palaceTilesOf } from "./palace.js";
 import { palaceModule, type PalaceModuleSpecial } from "./palaceExtension.js";
@@ -29,10 +30,9 @@ import type {
     BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick, StructureType,
 } from "./types.js";
 
-/** source 是 "bonus:板块编号"，而且正是这位玩家手上那块：返回板块编号，否则返回 null */
+/** source 是 "bonus:板块编号"，而且正是这位玩家手上的某块（博物学家两块板都算）：返回板块编号，否则返回 null */
 function bonusTileOf(state: GameState, seat: Seat, source: string): BonusTileId | null {
-    const tile = state.players[seat].bonusTile;
-    return tile !== null && source === `bonus:${tile}` ? tile : null;
+    return bonusTilesOf(state.players[seat]).find((t) => source === `bonus:${t}`) ?? null;
 }
 
 /** source 是 "competency:板块编号"，而且这位玩家有这块：返回板块编号，否则返回 null */

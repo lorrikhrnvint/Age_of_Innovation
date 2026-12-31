@@ -3,7 +3,7 @@ import { FREE_TRACKS_SAILING } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { MAPS } from "./content/maps.js";
 import { bridgesFor } from "./beans.js";
-import { modified } from "./extension.js";
+import { bonusTilesOf, modified } from "./extension.js";
 import { hexesInReach, parseMap } from "./map.js";
 import type { GameState, HexId, MapGeometry, PlayerState, Seat } from "./types.js";
 
@@ -58,7 +58,8 @@ export function sailingValue(p: PlayerState): number {
  * 轮末学科奖励的铲子用不上它。passed 在下一轮开始时（nextRound）清掉，从收入阶段起就加上了
  */
 export function reachRange(p: PlayerState): number {
-    return sailingValue(p) + (p.bonusTile === "riverWorkshop" && !p.passed ? 1 : 0);
+    const bonus = p.passed ? 0 : bonusTilesOf(p).filter((t) => t === "riverWorkshop").length;
+    return sailingValue(p) + bonus;
 }
 
 // ---------- 够得着的格子记下来（M9-5 提速） ----------
@@ -77,6 +78,7 @@ export function reachRange(p: PlayerState): number {
 interface ReachEntry {
     bridges: GameState["bridges"];
     beans: GameState["beans"];
+    ext: PlayerState["ext"];
     reach: ReadonlySet<HexId>;
 }
 const reachCache = new WeakMap<GameState["hexes"], Map<string, ReachEntry>>();
@@ -90,13 +92,14 @@ export function reachSet(state: GameState, seat: Seat, extra = 0): ReadonlySet<H
         byKey = new Map();
         reachCache.set(state.hexes, byKey);
     }
+    const ext = state.players[seat].ext;
     const hit = byKey.get(key);
-    if (hit !== undefined && hit.bridges === state.bridges && hit.beans === state.beans) return hit.reach;
+    if (hit !== undefined && hit.bridges === state.bridges && hit.beans === state.beans && hit.ext === ext) return hit.reach;
     const geo = geometryOf(state);
-    // 武僧的豆连出来的虚拟桥也算：有豆的河流格四周的地形格视为直接相邻
+    // 武僧的豆连出来的虚拟桥以及派系 virtualBridges 也算
     const ownBridges = bridgesFor(state, seat, geo);
     const reach = new Set(hexesInReach(geo, reachOrigins(state, seat), range, ownBridges));
-    byKey.set(key, { bridges: state.bridges, beans: state.beans, reach });
+    byKey.set(key, { bridges: state.bridges, beans: state.beans, ext, reach });
     return reach;
 }
 

@@ -121,31 +121,18 @@ export default function ability(kit) {
         const notes = [];
         /** @type {import("@aoi/engine/aoi").Decision[]} */
         const asks = [];
-        let cities = state.cities;
+        /** @type {GameState} */
+        let next = { ...state, hexes };
         for (const c of state.cities) {
             if (c.owner !== seat || !c.hexes.some((id) => leftCity.includes(id))) continue;
             const rest = c.hexes.filter((id) => !leftCity.includes(id));
-            if (rest.length === 0) {
-                cities = cities.filter((x) => x.id !== c.id);
-                continue;
-            }
-            cities = cities.map((x) => (x.id === c.id ? { ...x, hexes: rest } : x));
-            // 没拿过城市奖励片的城：剩下的仍算这座城；拿过片的城要看剩下的是不是还连在一起
-            if (c.tile === null) continue;
-            const clusters = engine.splitLandGroups({ ...state, hexes }, seat, rest);
-            if (clusters.length > 1) {
-                // 分成 2 簇以上：挑一簇算在这座城的范围里，其余的脱开城市（以后可以自己重新建城）
-                asks.push({
-                    id: `brick-${state.version}-${seat}-ghost-settle-${c.id}`, seat, kind: "faction", key: SETTLE,
-                    data: { cityId: c.id, clusters },
-                });
-            } else {
-                // 只剩一簇：无事发生，这座城照旧留着那块城市奖励片
-                notes.push({ type: "faction", seat, text: `幽灵族：${rest.join("、")} 还是连在一起的一簇，${c.id} 号城照旧` });
-            }
+            const detached = kit.city.detach(next, seat, c, rest, {
+                decisionKey: SETTLE, decisionId: `brick-${state.version}-${seat}-ghost-settle-${c.id}`, prefix: "幽灵族：",
+            });
+            next = detached.state;
+            notes.push(...detached.events);
+            if (detached.ask !== null) asks.push(detached.ask);
         }
-        /** @type {GameState} */
-        let next = { ...state, hexes, cities };
         next = {
             ...next,
             players: next.players.map((p) => (p.seat === seat
@@ -162,32 +149,13 @@ export default function ability(kit) {
             ...notes,
         ];
         if (asks.length > 0) {
-            const final = syncStackedCities(next, seat);
+            const final = kit.city.syncStacked(next, seat);
             return { state: { ...final, pending: [...asks, ...final.pending] }, events, hexes: gone, asks };
         }
         const settled = engine.updateCities(next, seat);
         events.push(...settled.events);
-        const final = syncStackedCities(settled.state, seat);
+        const final = kit.city.syncStacked(settled.state, seat);
         return { state: final, events, hexes: gone, asks };
-    }
-
-    /**
-     * 一格两座的格子上（排除外派工坊），两座建筑的城市编号必须一样（引擎的检查项）；收走工坊、重新整理城市以后可能对不上，这里对齐一下
-     * @param {GameState} state
-     * @param {Seat} seat
-     * @returns {GameState} */
-    function syncStackedCities(state, seat) {
-        /** @type {Record<HexId, import("@aoi/engine/aoi").HexState> | null} */
-        let hexes = null;
-        for (const [id, h] of Object.entries(state.hexes)) {
-            if (h.second === undefined || h.structure === null || h.structure === undefined) continue;
-            if (h.second.outpost === true || h.structure.owner !== seat || h.second.owner !== seat) continue;
-            if (h.second.city === h.structure.city) continue;
-            const city = h.structure.city ?? h.second.city;
-            if (hexes === null) hexes = { ...state.hexes };
-            hexes[id] = { ...h, structure: { ...h.structure, city }, second: { ...h.second, city } };
-        }
-        return hexes === null ? state : { ...state, hexes };
     }
 
     return {
@@ -207,51 +175,7 @@ export default function ability(kit) {
                 ],
                 // 收走工坊把拿过片的城打散成 2 簇以上：挑一簇留在这座城里，其余脱开城市（以后可以重新建城）
                 decisions: {
-                    [SETTLE]: {
-                        title: "幽灵族：挑一簇算在这座城的范围里（其余脱开城市，以后可以重新建城）",
-                        choices(state, seat, decision) {
-                            if (decision.key !== SETTLE) return [];
-                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
-                            const clusters = data.clusters || [];
-                            if (clusters.length < 2) return [];
-                            return clusters.map((c, i) => ({
-                                value: { cluster: i },
-                                label: `${c.join("、")}：算作 ${data.cityId} 号城的范围（其余移出，可以重新建城）`,
-                            }));
-                        },
-                        apply(state, seat, decision, value) {
-                            if (decision.key !== SETTLE) return { state, events: [] };
-                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
-                            const clusters = data.clusters || [];
-                            const pick = /** @type {{ cluster?: number }} */ (value || {}).cluster;
-                            const keep = typeof pick === "number" ? clusters[pick] : undefined;
-                            if (keep === undefined) return { state, events: [] };
-                            const out = clusters.filter((_, i) => i !== pick).flat();
-                            const hexes = { ...state.hexes };
-                            for (const hex of out) {
-                                const h = hexes[hex];
-                                if (h === undefined) continue;
-                                hexes[hex] = {
-                                    ...h,
-                                    structure: h.structure === null ? null : { ...h.structure, city: null },
-                                    ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
-                                };
-                            }
-                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: [...keep] } : c));
-                            // 脱开的部分照常整理城市（如果本座位还有别的 ghostSettle 等着选，等全部选完再统一重整）
-                            const more = state.pending.some((d) => d.kind === "faction" && d.key === SETTLE && d.seat === seat);
-                            const base = { ...state, hexes, cities };
-                            const settled = more ? { state: base, events: [] } : engine.updateCities(base, seat);
-                            return {
-                                state: syncStackedCities(settled.state, seat),
-                                events: [
-                                    /** @type {GameEvent} */
-                                    ({ type: "faction", seat, text: `幽灵族：${keep.join("、")} 算作 ${data.cityId} 号城的范围，${out.join("、")} 脱开城市` }),
-                                    ...settled.events,
-                                ],
-                            };
-                        },
-                    },
+                    [SETTLE]: kit.city.settleDecision(SETTLE, "幽灵族："),
                 },
                 // 技能 A 的两条：边缘地形格建工坊免铲子、边缘地形格上的自家工坊不能升行会
                 modify: {

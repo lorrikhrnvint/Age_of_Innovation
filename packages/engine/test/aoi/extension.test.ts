@@ -4,9 +4,9 @@
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import {
     DISCIPLINES, FACTION_IDS, POWER_ACTION_COST,
-    advance, advanceScience, applyMove, applyPickSet, canPlaceSetupWorkshop, clearFactions, createGame, factionActions, factionDef, factionModule,
-    gainResources, geometryOf, getLegalMoves, initialWorkshopOrder, innovationCost, invariantErrors, leechAmounts, neighbors,
-    pickRandomMove, powerActionCost, reachRange, registerFaction, registeredFactions, sailingValue, setupPlacementOrder, trackCost,
+    advance, advanceScience, applyMove, applyPickSet, bonusTilesOf, bridgesFor, canPlaceSetupWorkshop, clearFactions, createGame, factionActions, factionDef, factionModule,
+    gainResources, geometryOf, getLegalMoves, incomeOf, initialWorkshopOrder, innovationCost, invariantErrors, leechAmounts, neighbors,
+    pickRandomMove, powerActionCost, reachRange, reachSet, registerFaction, registeredFactions, sailingValue, setupPlacementOrder, towerView, trackCost,
     updateCities, upgradeCost, validateMove,
     type BuildingType, type Decision, type Discipline, type FactionDef, type FactionId, type FactionModule, type GameEvent,
     type GameState, type HexId, type Json, type Move, type PlayerState, type Seat, type SetupMode,
@@ -863,5 +863,73 @@ describe("整局：假派系打随机对局", () => {
         const after = playOut(3, 7, undefined, false);
         expect(after.steps).toBe(before.steps);
         expect(after.state).toEqual(before.state);
+    });
+});
+
+describe("通用引擎钩子：extraBonusTiles、virtualBridges、virtualCityHexes、extraBuildings、extraScholars", () => {
+    it("extraBonusTiles 接入收入、航行范围与特殊行动", () => {
+        registerFaction("c-dual-bonus", mod("c-dual-bonus", {
+            modify: {
+                extraBonusTiles: (base) => [...base, "riverWorkshop", "levelAction"],
+            },
+        }));
+        const state = placeAll(picked(["c-dual-bonus", "goblins", "moles"])).state;
+        const seat = seatWith(state, "c-dual-bonus");
+        const p = withPlayer(state, seat, { bonusTile: "coins6" }).players[seat];
+        expect(bonusTilesOf(p)).toEqual(["coins6", "riverWorkshop", "levelAction"]);
+        expect(reachRange(p)).toBe(sailingValue(p) + 1);
+        const withBonus = incomeOf(p, state.options, state.bridges, state.hexes, true);
+        const withoutBonus = incomeOf(p, state.options, state.bridges, state.hexes, false);
+        // coins6 (+6 金币) + riverWorkshop (+0 或 +1 工具) + levelAction (+2 工具? 以 bonusTileDef 为准汇总)
+        expect((withBonus.coins ?? 0) - (withoutBonus.coins ?? 0)).toBe(6);
+        expect((withBonus.tools ?? 0) - (withoutBonus.tools ?? 0)).toBe(2);
+    });
+
+    it("virtualBridges 接入 bridgesFor 与 reachSet 且跟随 player.ext 刷新缓存", () => {
+        registerFaction("c-vbridge", mod("c-vbridge", {
+            modify: {
+                virtualBridges: (base, { state, seat }) => {
+                    const pair = state.players[seat].ext?.link as [HexId, HexId] | undefined;
+                    return pair === undefined ? base : [...base, { owner: seat, a: pair[0], b: pair[1], bean: true }];
+                },
+            },
+        }));
+        const state = placeAll(picked(["c-vbridge", "goblins", "moles"])).state;
+        const seat = seatWith(state, "c-vbridge");
+        const mine = Object.keys(state.hexes).find((id) => state.hexes[id].structure?.owner === seat)!;
+        const far = Object.keys(state.hexes).find((id) => !reachSet(state, seat).has(id))!;
+        expect(reachSet(state, seat).has(far)).toBe(false);
+        const linked = withExt(state, seat, "link", [mine, far]);
+        expect(bridgesFor(linked, seat, geometryOf(linked)).some((b) => b.a === mine && b.b === far)).toBe(true);
+        expect(reachSet(linked, seat).has(far)).toBe(true);
+    });
+
+    it("virtualCityHexes 接入 towerView，extraBuildings / extraScholars 接入不变量守恒检查", () => {
+        registerFaction("c-vcity", mod("c-vcity", {
+            modify: {
+                virtualCityHexes: (base, { state, seat }) => {
+                    const river = geometryOf(state).hexes.find((h) => h.river)?.id;
+                    if (river === undefined || base[river] !== undefined) return base;
+                    return {
+                        ...base,
+                        [river]: { terrain: state.players[seat].homeTerrain, structure: { owner: seat, type: "tower", neutral: false, annex: false, city: null } },
+                    };
+                },
+                extraBuildings: (base, { player, type }) => (type === "workshop" ? base + Number(player.ext?.parkedWs ?? 0) : base),
+                extraScholars: (base, { player }) => base + Number(player.ext?.parkedSch ?? 0),
+            },
+        }));
+        const state = placeAll(picked(["c-vcity", "goblins", "moles"])).state;
+        const seat = seatWith(state, "c-vcity");
+        const river = geometryOf(state).hexes.find((h) => h.river)!.id;
+        expect(towerView(state, seat)[river]?.structure?.type).toBe("tower");
+        // 暂存 1 座工坊与 1 名学者在 ext 里，不变量检查通过
+        const p = state.players[seat];
+        const parked = withPlayer(state, seat, {
+            buildingsLeft: { ...p.buildingsLeft, workshop: p.buildingsLeft.workshop - 1 },
+            scholarsInSupply: p.scholarsInSupply - 1,
+            ext: { parkedWs: 1, parkedSch: 1 },
+        });
+        expect(invariantErrors(parked)).toEqual([]);
     });
 });

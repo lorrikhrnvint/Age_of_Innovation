@@ -77,7 +77,7 @@ describe("报错对照", () => {
             param({ key: "a", label: "字", kind: "multi", min: 5, max: 1 }), param({ key: "a", label: "字", kind: "slider" }),
             { ...brick({ lines: ["一句话"] }), params: [{ key: "a", label: "字", kind: "bool" }, { key: "a", label: "字", kind: "bool" }] },
             { ...brick(null), brick: () => { throw new Error("x is not defined"); } },
-            brick(null), brick({ lines: [], setup: {}, strange: 1, modify: 1, afterMove: 1, actions: 1, decisions: 1 }),
+            brick(null), brick({ lines: [], setup: {}, strange: 1, modify: 1, afterMove: 1, actions: 1, decisions: 1, spot: { x: 2, y: 0, d: 0 } }),
             brick({ lines: ["一句话"], modify: { nothing: () => 1, upgradeCost: 1 }, actions: { Bad: {}, okName: {} }, decisions: { okName: { title: "" } } }),
         ];
         let count = 0;

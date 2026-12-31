@@ -1,6 +1,6 @@
 // 评估的第二段：每轮都会再来的（长期）。每一样都是"每轮的量 × 还剩几次 × 权重"。
 import {
-    COMPETENCIES, LAST_ROUND, bonusTileDef, competencyHasSpecial, competencyPassVp, factionOf,
+    COMPETENCIES, LAST_ROUND, bonusTileDef, bonusTilesOf, competencyHasSpecial, competencyPassVp, factionOf,
     incomeOf, innovationDef, innovationPassVp, palaceIncomeLevels, palacePassVp, palaceTileDef, palaceTilesOf, scienceBonusOf,
     type GameState, type Seat,
 } from "@aoi/engine/aoi";
@@ -45,9 +45,9 @@ export function longTermParts(state: GameState, seat: Seat, w: PhaseWeights): Lo
     const thisRound = state.round >= 1 && !p.passed ? 1 : 0;
     const future = LAST_ROUND - round;
 
-    // 收入：回合奖励板块那一份只算下一轮一次（下一轮要换板块）
+    // 收入：回合奖励板块那一份只算下一轮一次（下一轮要换板块；博物学家两块板都算）
     const all = incomeOf(p, state.options, state.bridges, state.hexes);
-    const bonus = p.bonusTile === null ? 0 : valueOf(bonusTileDef(p.bonusTile, state.options).income, v);
+    const bonus = bonusTilesOf(p).reduce((sum, t) => sum + valueOf(bonusTileDef(t, state.options).income, v), 0);
     const income = (valueOf(all, v) - bonus) * incomes + (incomes > 0 ? bonus : 0);
 
     const used = new Set(p.specialsUsed);

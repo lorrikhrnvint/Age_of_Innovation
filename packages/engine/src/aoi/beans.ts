@@ -3,6 +3,7 @@
 // 所以城市合并、可建造范围这些地方照原来的写法就能算对。虚拟桥不进 state.bridges：
 //  - 不算自己的桥（不算收入、不算桥的座数、不算老桥的能量值）
 //  - bridgesWithin（组城时每座桥算几点能量值 / 几座建筑）会跳过它们
+import { modified } from "./extension.js";
 import { neighbors } from "./map.js";
 import type { Bridge, GameState, HexId, MapGeometry, Seat } from "./types.js";
 
@@ -61,9 +62,11 @@ export function beanLinks(state: GameState, seat: Seat, geo: MapGeometry): Bridg
     return out;
 }
 
-/** 问相邻时该用的一组"桥"：自己真的桥 + 豆连出来的虚拟桥 */
+/** 问相邻时该用的一组"桥"：自己真的桥 + 豆连出来的虚拟桥 + 派系 virtualBridges 钩子提供的虚拟桥 */
 export function bridgesFor(state: GameState, seat: Seat, geo: MapGeometry): Bridge[] {
     const own = state.bridges.filter((b) => b.owner === seat);
     const links = beanLinks(state, seat, geo);
-    return links.length === 0 ? own : [...own, ...links];
+    const base = links.length === 0 ? own : [...own, ...links];
+    const virtual = modified("virtualBridges", state.players[seat], [], { state, seat, geo });
+    return virtual.length === 0 ? base : [...base, ...virtual];
 }

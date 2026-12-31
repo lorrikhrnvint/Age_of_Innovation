@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, activePalaceModules, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
+    BOT_ACTIONS_PER_ROUND, DISCIPLINES, LAST_ROUND, activePalaceModules, addBundles, bonusTileDef, bonusTilesOf, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
 } from "@aoi/engine/aoi";
 import type { BotKind } from "../net.ts";
@@ -399,7 +399,7 @@ export function nextIncome(state: GameState, p: PlayerState): ResourceBundle {
     // 第三个参数：整局的桥。河流守卫（过去与未来扩展）每座桥 1 工具
     // 未来人（过去与未来扩展）：下一轮是第 2、4、6 轮时，旁边那块收入板块也算
     // 第四个参数：地图上的格子。河流守卫 pyc 看自己的桥两头是什么建筑
-    return addBundles(incomeOf(returning ? { ...p, bonusTile: null } : p, state.options, state.bridges, state.hexes), futuristIncome(p, state.round + 1));
+    return addBundles(incomeOf(p, state.options, state.bridges, state.hexes, !returning), futuristIncome(p, state.round + 1));
 }
 
 /**
@@ -409,14 +409,14 @@ export function nextIncome(state: GameState, p: PlayerState): ResourceBundle {
 export function nextIncomeShips(state: GameState, p: PlayerState): number {
     if (state.round >= LAST_ROUND) return 0;
     const returning = state.round >= 1 && !p.passed;
-    const tile = returning || p.bonusTile === null ? 0 : BONUS_TILES[p.bonusTile].incomeShips ?? 0;
+    const tile = returning ? 0 : bonusTilesOf(p).reduce((sum, t) => sum + (bonusTileDef(t, state.options).incomeShips ?? 0), 0);
     return tile + shipSkillIncome(p).ships;
 }
 
 /** 这块回合奖励板块现在还算不算进下一轮收入（nextIncome 里不算的话，收入的说明里提一句） */
 export function bonusTileNote(state: GameState, p: PlayerState): string {
     if (state.round >= LAST_ROUND) return "";
-    return state.round >= 1 && !p.passed && p.bonusTile !== null ? "（手上这块回合奖励板块 pass 时要还回去，它的收入不算；pass 时拿的新板块才算）" : "";
+    return state.round >= 1 && !p.passed && bonusTilesOf(p).length > 0 ? "（手上的回合奖励板块 pass 时要还回去，它的收入不算；pass 时拿的新板块才算）" : "";
 }
 
 /**

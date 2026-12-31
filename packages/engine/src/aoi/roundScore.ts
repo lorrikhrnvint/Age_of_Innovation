@@ -5,6 +5,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES, hasExtraRoundScore, hasNearbyScore } from "./content/competencies.js";
 import { nearbyPlayerCount } from "./rebuildExtra.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
+import { bonusTilesOf } from "./extension.js";
 import { palaceTilesOf } from "./palace.js";
 import { activePalaceModules } from "./palaceExtension.js";
 import { FINAL_ROUND_SCORES, ROUND_SCORE_TILES, type ScoreAction } from "./content/roundScores.js";
@@ -91,26 +92,27 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
     const scored: GameEvent[] = [];
     /** 船扩"城市得船"：拿着这块回合奖励板块组出城市时，要下水几艘帆船（按座位汇总，避免同一步组 2 座城生成重复决策编号） */
     const shipsWanted = new Map<Seat, number>();
-    /** 拆城扩 24 起城得分：组出城市时按座位汇总"任选学科前进几级"（同样按座位汇总，避免重复编号） */
-    const cityLevels = new Map<Seat, { count: number; levels: number }>();
+    /** 拆城扩 24 起城得分：组出城市时按座位汇总每次"任选学科前进几级"（同样按座位汇总，避免重复编号） */
+    const cityLevels = new Map<Seat, number[]>();
     for (const e of events) {
         if (!("seat" in e)) continue;
-        // 回合奖励板块"城市得船"（船扩）：每组成一座城市 2 分 + 1 艘帆船（不算进 ScoreAction）
+        // 回合奖励板块"城市得船"（船扩）与"起城得分"（拆城扩 24）：博物学家两块板都算
         if (e.type === "cityFounded") {
-            const cityTile = players[e.seat].bonusTile;
-            const cityFound = cityTile === null ? undefined : bonusTileDef(cityTile, state.options).cityFound;
-            if (cityFound !== undefined) {
-                if (cityFound.vp > 0) {
-                    players = addVp(players, e.seat, cityFound.vp);
-                    scored.push({ type: "resources", seat: e.seat, delta: { vp: cityFound.vp }, reason: "bonusTileAction" });
+            for (const cityTile of bonusTilesOf(players[e.seat])) {
+                const cityFound = bonusTileDef(cityTile, state.options).cityFound;
+                if (cityFound !== undefined) {
+                    if (cityFound.vp > 0) {
+                        players = addVp(players, e.seat, cityFound.vp);
+                        scored.push({ type: "resources", seat: e.seat, delta: { vp: cityFound.vp }, reason: "bonusTileAction" });
+                    }
+                    if (cityFound.ships > 0) shipsWanted.set(e.seat, (shipsWanted.get(e.seat) ?? 0) + cityFound.ships);
                 }
-                if (cityFound.ships > 0) shipsWanted.set(e.seat, (shipsWanted.get(e.seat) ?? 0) + cityFound.ships);
-            }
-            // 拆城扩 24 起城得分：每组成一座城市，再选 1 门学科前进 2 级
-            const levels = cityTile === null ? undefined : bonusTileDef(cityTile, state.options).cityFoundLevels;
-            if (levels !== undefined && levels > 0) {
-                const now = cityLevels.get(e.seat);
-                cityLevels.set(e.seat, { count: (now?.count ?? 0) + 1, levels });
+                const levels = bonusTileDef(cityTile, state.options).cityFoundLevels;
+                if (levels !== undefined && levels > 0) {
+                    const list = cityLevels.get(e.seat) ?? [];
+                    list.push(levels);
+                    cityLevels.set(e.seat, list);
+                }
             }
         }
         const done = scoreActions(geo, e);
@@ -149,9 +151,11 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
                 }
             }
         }
-        const bonusTile = players[e.seat].bonusTile;
-        const bonus = bonusTile === null ? undefined : bonusTileDef(bonusTile, state.options).action;
-        const fromBonus = bonus === undefined ? 0 : (done[bonus.action] ?? 0) * bonus.vp;
+        let fromBonus = 0;
+        for (const bonusTile of bonusTilesOf(players[e.seat])) {
+            const bonus = bonusTileDef(bonusTile, state.options).action;
+            if (bonus !== undefined) fromBonus += (done[bonus.action] ?? 0) * bonus.vp;
+        }
         if (fromBonus > 0) {
             players = addVp(players, e.seat, fromBonus);
             scored.push({ type: "resources", seat: e.seat, delta: { vp: fromBonus }, reason: "bonusTileAction" });
@@ -190,8 +194,8 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
         { ...after, players }, seat, count, `cityShip-${state.version}-${seat}`,
     ));
     // 拆城扩 24 起城得分：每座城市一次"任选学科前进 2 级"
-    const levels = [...cityLevels.entries()].flatMap(([seat, { count, levels }]) => Array.from({ length: count }, (_, i): Decision => ({
-        id: `cityScore-${state.version}-${seat}-${i}`, seat, kind: "scienceLevels", levels,
+    const levels = [...cityLevels.entries()].flatMap(([seat, list]) => list.map((lv, i): Decision => ({
+        id: `cityScore-${state.version}-${seat}-${i}`, seat, kind: "scienceLevels", levels: lv,
     })));
     const pending = [...levels, ...ships];
     return {

@@ -10,8 +10,8 @@
 import type { FactionDef } from "./content/factions.js";
 import { checkFreeAction, checkMainAction, type Applied } from "./turn.js";
 import type {
-    BookColor, BuildingType, Decision, Discipline, FactionId, GameEvent, GameState, HexId, InnovationSpace, Json, Move, PlayerState,
-    PowerActionId, ResourceBundle, RuleError, Seat, Structure, StructureType,
+    BonusTileId, BookColor, Bridge, BuildingType, City, Decision, Discipline, FactionId, GameEvent, GameState, HexId, HexState, InnovationSpace,
+    Json, MapGeometry, Move, PlayerState, PowerActionId, ResourceBundle, RuleError, Seat, Structure, StructureType,
 } from "./types.js";
 
 /** 界面上用的文字 */
@@ -23,6 +23,8 @@ export interface FactionText {
     decisions?: Record<string, string>;
     /** 人物在派系板图上的位置（占图宽、图高的比例），头像把这一点放在圆心。不写就是正中间 */
     avatar?: { x: number; y: number };
+    /** 派系特殊行动八边形在角色卡图上的位置（占图宽、图高的比例），有八边形特殊行动才写 */
+    spot?: { x: number; y: number; d: number; aspect?: number; hot?: number };
 }
 
 /** 专属行动的一种选法 */
@@ -103,6 +105,16 @@ export interface Modifiers {
     leechDisabled(base: { give: boolean; receive: boolean }, ctx: { state: GameState; player: PlayerState }): { give: boolean; receive: boolean };
     /** 当前被该派系能力封锁的格子列表（不能改造、不能新建工坊/中立建筑/时间旅行板块、已有建筑不能放附楼；不影响升级与建桥） */
     lockedHexes(base: HexId[], ctx: { state: GameState; player: PlayerState }): HexId[];
+    /** 除 player.bonusTile 外额外持有的回合奖励板块（如博物学家角色板旁边那块），同时完整参与收入、特殊行动、航行与计分 */
+    extraBonusTiles(base: readonly BonusTileId[], ctx: { player: PlayerState }): readonly BonusTileId[];
+    /** 问相邻时额外加入的虚拟桥（只参与连通/可达/组城，不计入木桥数、桥收入与老桥能量） */
+    virtualBridges(base: readonly Bridge[], ctx: { state: GameState; seat: Seat; geo: MapGeometry }): readonly Bridge[];
+    /** 算城市时额外补进临时 hexes 视图的虚拟格/虚拟建筑（如机械师河流塔；不写回 state.hexes） */
+    virtualCityHexes(base: Record<HexId, HexState>, ctx: { state: GameState; seat: Seat; cities: readonly City[] }): Record<HexId, HexState>;
+    /** 建筑守恒检查时额外计入的该类型建筑数量（如暂存在玩家 ext 里的建筑，无需新增核心字段） */
+    extraBuildings(base: number, ctx: { state: GameState; player: PlayerState; type: BuildingType }): number;
+    /** 学者守恒检查时额外计入的学者数量（如暂存在玩家 ext 里的学者，无需新增核心字段） */
+    extraScholars(base: number, ctx: { state: GameState; player: PlayerState }): number;
 }
 
 /** 一个派系模块 */
@@ -209,6 +221,13 @@ export function modified<K extends keyof Modifiers>(
     if (registry.size === 0 || player === undefined) return base;
     const f = registry.get(player.faction)?.modify?.[point] as ((b: typeof base, c: typeof ctx) => typeof base) | undefined;
     return f === undefined ? base : f(base, ctx);
+}
+
+/** 这位玩家手上所有生效中的回合奖励板块（主板块 + 派系能力通过 extraBonusTiles 提供的额外板块） */
+export function bonusTilesOf(p: PlayerState): BonusTileId[] {
+    const extra = modified("extraBonusTiles", p, [], { player: p });
+    if (p.bonusTile === null) return [...extra];
+    return extra.length === 0 ? [p.bonusTile] : [p.bonusTile, ...extra];
 }
 
 /** 当前局面里被任意派系能力封锁的所有格子集合（如领域展开：无量空处） */

@@ -15,6 +15,7 @@
 // 工具箱只加不改：别人照着它写了文件，改了名字、换了参数他们的文件就坏了。要改只能加新的，旧的留着。加了东西 KIT_VERSION 加 1。
 import * as engine from "@aoi/engine/aoi";
 import type { Applied, GameState, Json, PlayerState, ResourceBundle, Seat } from "@aoi/engine/aoi";
+import { clustersOf, detachFromCity, settleDecision, syncStackedCities, unmarkHexes } from "../bricks/citySplit.js";
 import { describeEffect2, describeGain, effect2Of, giveEffect2, isEmptyEffect2 } from "../bricks/effects.js";
 import type { ModulePart } from "../bricks/part.js";
 import { DISCIPLINE_LABEL, canRise, crossedDown, lowerScience } from "../bricks/scienceDown.js";
@@ -33,8 +34,9 @@ export type { ParamSpec, ParamValue, Params, RecordBundle } from "../catalog/ind
  * 工具箱的版本。
  *  1（M7-5）：engine、science、effect、special、ext
  *  2（12-16）：加了 give（给一份资源）、pay（付一份资源）
+ *  3：加了 city（城市拆簇与重整辅助函数）
  */
-export const KIT_VERSION = 2;
+export const KIT_VERSION = 3;
 
 /** kit.pay 付的一份资源：和引擎付费用的写法一样，书要写明颜色（{ books: { law: 1 } }），铲子不能付 */
 export type PayBundle = Omit<ResourceBundle, "spades">;
@@ -129,6 +131,19 @@ export interface Kit {
         /** 能力说明的开头："派系特殊行动（每轮一次）"，不算主行动的会写明 */
         head: typeof head;
     };
+    /** 城市拆簇与重整（第 3 版；bricks/citySplit.ts）：移塔、拆桥、搬建筑、收工坊时共用 */
+    city: {
+        /** 把城市剩下的格子按当前连通性（桥、虚拟桥、可选宫殿 14 隔河格）拆成连通簇 */
+        clusters: typeof clustersOf;
+        /** 清掉若干格子上的城市标记（建筑保留，跳过探险家外派工坊 outpost） */
+        unmark: typeof unmarkHexes;
+        /** 一格两座（排除外派工坊）时对齐两座建筑的城市编号 */
+        syncStacked: typeof syncStackedCities;
+        /** 从城市移除部分格子并判断是否需要排拆簇决策 */
+        detach: typeof detachFromCity;
+        /** 生成"挑一簇留在这座城里，其余脱开城市并重整"的专属决策处理器 */
+        settleDecision: typeof settleDecision;
+    };
     /** 在玩家身上记这项能力自己的数据。key 用自己这项能力的名字开头，免得和别的能力撞上 */
     ext: {
         get(player: PlayerState, key: string): Json | undefined;
@@ -212,6 +227,7 @@ export const KIT: Kit = Object.freeze({
         describe: describeEffect2, describeGain, toEngineBundle, gainMax: GAIN_MAX,
     }),
     special: Object.freeze({ used, mark: markUsed, common, head }),
+    city: Object.freeze({ clusters: clustersOf, unmark: unmarkHexes, syncStacked: syncStackedCities, detach: detachFromCity, settleDecision }),
     ext: Object.freeze({
         get: (player: PlayerState, key: string): Json | undefined => player.ext?.[key],
         set: (state: GameState, seat: Seat, key: string, value: Json): GameState =>

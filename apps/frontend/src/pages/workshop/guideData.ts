@@ -79,6 +79,11 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     cityTileOnCity: { what: "组成一座城市时给不给城市奖励片", shape: "base 是 true / false；ctx.cityId 是第几座城市（宫殿板块 11 那种直接给的写 -1）" },
     canBuild: { what: "这一格能不能建这种建筑（只看建，升级和开局摆放不管）", shape: "base 是 true / false；ctx.hex 哪一格、ctx.type 建的是什么（平常就是 workshop）" },
     toolSpades: { what: "能不能用工具换铲子（金币买铲子那条路不看这个）", shape: "base 是 true / false；ctx.player 是这位玩家" },
+    extraBonusTiles: { what: "除主回合奖励板块外额外生效的回合奖励板块列表（收入、特殊行动、航行、计分都生效）", shape: "base 是 BonusTileId[]；ctx.player 是这位玩家" },
+    virtualBridges: { what: "问相邻、可达与组城时额外加入的虚拟桥（不算木桥数与桥收入）", shape: "base 是 Bridge[]；ctx.state、ctx.seat、ctx.geo" },
+    virtualCityHexes: { what: "算城市时临时补进的虚拟建筑格视图（不写回 state.hexes）", shape: "base 是 Record<HexId, HexState>；ctx.state、ctx.seat、ctx.cities" },
+    extraBuildings: { what: "建筑守恒检查时额外计入的该类型建筑数量（如暂存在 player.ext 中的建筑）", shape: "base 是数字；ctx.state、ctx.player、ctx.type" },
+    extraScholars: { what: "学者守恒检查时额外计入的学者数量（如暂存在 player.ext 中的学者）", shape: "base 是数字；ctx.state、ctx.player" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

@@ -3,7 +3,7 @@
 // 每轮开始清空。下面是每张图上八边形的中心和大小（占图的宽度、高度的比例），在图上量的：
 // 用过了在这里盖叉；轮到自己、现在能做时，八边形上亮一圈亮边，直接点就做（SpecialHot）。
 import { createContext, useContext } from "react";
-import { PALACE_TILES, palaceModule, type BookActionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat } from "@aoi/engine/aoi";
+import { PALACE_TILES, factionModule, palaceModule, type BookActionId, type FactionId, type Move, type PalaceTileId, type PlayerState, type RuleError, type Seat } from "@aoi/engine/aoi";
 import { assetUrl, type AssetKind } from "./assets.ts";
 import type { PowerPlan } from "./options.ts";
 
@@ -113,32 +113,9 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
     factionPyc: FACTION_PYC_SPOT,
-    // 民间派系的派系板是玩家自己传的角色卡，位置按角色名字放在下面 COMMUNTY_CARD_SPOT 里（编号是内容哈希，没法静态写）
+    // 民间派系的八边形位置由各自派系模块的 text.spot 提供（数据驱动，见 spotOf）
     factionCommunity: {},
 };
-
-/**
- * 民间派系（自制角色卡）上橙色八边形的中心与直径：按角色名字对，一张一张在 750 × 508 的角色卡上量的。
- * 只有画着橙色八边形（派系专属特殊行动）的角色才有；没有八边形的角色卡不画叉
- */
-const COMMUNITY_CARD_SPOT: Record<string, Spot> = {
-    机械师: { x: 0.128, y: 0.776, d: 0.194 },   // 左下角，中心约 (96, 394)，直径约 145
-    武僧: { x: 0.126, y: 0.829, d: 0.195 },     // 左下角，中心约 (95, 421)，直径约 146
-    水行族: { x: 0.127, y: 0.814, d: 0.187 },   // 左下角，中心约 (95, 414)，直径约 140
-    变形怪: { x: 0.125, y: 0.760, d: 0.196 },   // 左下角，中心约 (94, 386)，直径约 147
-    时空行者: { x: 0.127, y: 0.560, d: 0.195 },   // 左栏中下，中心约 (95, 284)，直径约 146
-};
-
-/** 已经量过位置的民间派系：角色卡的编号（u-…）→ 八边形在哪。登记自制派系时按名字写进来 */
-const COMMUNITY_SPOT = new Map<string, Spot>();
-
-/** 登记一张自制派系卡时叫一下：名字在表里，就把这张卡的八边形位置记到它的编号上（之后画叉、能点的亮框都按它） */
-export function setCommunitySpot(id: string, name: string): void {
-    // 名字后面可能带着"（DIY）""v2"这类后缀，去掉括号里的再对
-    const key = name.trim().replace(/[（(].*$/, "").trim();
-    const spot = COMMUNITY_CARD_SPOT[key] ?? COMMUNITY_CARD_SPOT[name.trim()];
-    if (spot !== undefined) COMMUNITY_SPOT.set(id, spot);
-}
 
 /** 引擎里的来源名（specialsUsed 里记的） */
 const SOURCE_PREFIX: Partial<Record<AssetKind, string>> = {
@@ -194,12 +171,9 @@ export interface PlayCtx {
 export type BookMove = Extract<Move, { t: "bookAction" }>;
 export const PlayContext = createContext<PlayCtx>({ seat: null, legal: [], pickSpecialHex: () => {}, occupiedPower: [], bookPick: null, setBookPick: () => {} });
 
-/** 查这张图上的八边形位置：民间派系先查登记时写进来的运行时表，再查静态表；宫殿最后查登记的 DIY 宫殿模块 */
+/** 查这张图上的八边形位置：民间派系读 FactionModule.text.spot，宫殿最后查登记的 DIY 宫殿模块 */
 function spotOf(kind: AssetKind, id: string | number): Spot | undefined {
-    if (kind === "factionCommunity") {
-        const measured = COMMUNITY_SPOT.get(String(id));
-        if (measured !== undefined) return measured;
-    }
+    if (kind === "factionCommunity") return factionModule(String(id) as FactionId)?.text.spot;
     return SPOTS[kind]?.[String(id)] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
 }
 
