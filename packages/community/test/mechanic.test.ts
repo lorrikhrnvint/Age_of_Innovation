@@ -223,8 +223,33 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         expect(city!.hexes).not.toContain(river);
     });
 
-    it("塔那座城还没拿城市奖励片：移塔不排“移出聚落”的决策", () => {
+    it("只剩一块：这座城脱开原来那片城市奖励片，重新过一遍组城判定，够条件就当场再选一片", () => {
         const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const row = rowOf(state);
+        let next = turnOf(state, seat);
+        for (const hex of row) next = place(next, hex, seat, "guild", 0);
+        const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
+        next = { ...next, towers: [{ seat, hex: river }], cities: [{ id: 0, owner: seat, hexes: [...row, river], tile: cityTile }] };
+        const to = towerMoveSpots(next, seat, 3)[0];
+        const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } });
+        // 剩下 4 座行会还连着、能量 8 ≥ 7、建筑 4 座：够组城，当场排一次选片
+        const ask = done.state.pending[0];
+        expect(ask.kind).toBe("cityTile");
+        const tiles = getLegalMoves(done.state, seat)
+            .filter((m): m is Extract<Move, { t: "decide" }> => m.t === "decide" && m.id === ask.id)
+            .map((m) => m.choice).filter((c): c is { kind: "cityTile"; tile: CityTileId } => c.kind === "cityTile");
+        expect(tiles.length).toBeGreaterThan(0);
+        const pick = tiles[0].tile;
+        const before = done.state.players[seat].cityTiles.length;
+        const after = applyMove(done.state, seat, { t: "decide", id: ask.id, choice: { kind: "cityTile", tile: pick } }).state;
+        expect(after.players[seat].cityTiles.length).toBe(before + 1);
+        const city = after.cities.find((c) => c.hexes.includes(row[0]))!;
+        expect(city.tile).toBe(pick);
+        expect(city.hexes).not.toContain(river);
+    });
+
+    it("塔那座城还没拿城市奖励片：移塔不排“移出聚落”的决策", () => {        const { state, seat } = make(ME);
         const river = goodRiver(state);
         const row = rowOf(state);
         const land = neighbors(geometryOf(state), river).filter((n) => state.hexes[n] !== undefined);

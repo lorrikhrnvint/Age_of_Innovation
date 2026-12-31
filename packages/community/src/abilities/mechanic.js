@@ -60,28 +60,47 @@ export default function ability(kit) {
         // 塔原来在那座城（自己的、编号记在 cities[].hexes 里）：先把它从城里拿出来
         const city = state.cities.find((c) => c.owner === seat && c.hexes.includes(from));
         let cities = state.cities;
+        let hexes = state.hexes;
+        /** @type {GameEvent[]} */
+        const events = [
+            /** @type {GameEvent} */
+            ({ type: "faction", seat, text: `机械师：把河流塔从 ${from} 移到 ${to}` }),
+        ];
         /** @type {{ id: string; seat: Seat; kind: "faction"; key: string; data: import("@aoi/engine/aoi").Json } | null} */
         let ask = null;
         if (city !== undefined) {
             const rest = city.hexes.filter((id) => id !== from);
-            cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
-            // 已经拿过城市奖励片的城：塔一走，城里可能分成好几块，挑一个聚落移出城市
-            if (city.tile !== null && rest.length > 0) {
-                const clusters = engine.splitLandGroups(state, seat, rest);
+            if (rest.length === 0) {
+                cities = cities.filter((c) => c.id !== city.id);
+            } else if (city.tile !== null) {
+                // 已经拿过城市奖励片的城：塔一走，城里可能分成好几块，挑一个聚落移出城市
+                const clusters = engine.splitLandGroups({ ...state, towers, hexes, cities }, seat, rest);
                 if (clusters.length > 1) {
+                    cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
                     ask = {
                         id: `mechanic-settle-${seat}-${state.version}`, seat, kind: "faction", key: SETTLE,
                         data: { cityId: city.id, clusters },
                     };
+                } else {
+                    // 只剩一块：这一块脱开原来那片城市奖励片，交给引擎重新过一遍组城判定（够条件就当场再选一片）
+                    cities = cities.filter((c) => c.id !== city.id);
+                    hexes = { ...hexes };
+                    for (const id of rest) {
+                        const h = hexes[id];
+                        if (h === undefined || h.structure === null) continue;
+                        hexes[id] = { ...h, structure: { ...h.structure, city: null } };
+                    }
+                    events.push(
+                        /** @type {GameEvent} */
+                        ({ type: "faction", seat, text: `机械师：${rest.join("、")} 只剩一块，脱开原来那片城市奖励片，重新过一遍组城判定` }),
+                    );
                 }
+            } else {
+                cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
             }
         }
-        const settled = engine.updateCities({ ...state, towers, cities }, seat);
-        const events = [
-            /** @type {GameEvent} */
-            ({ type: "faction", seat, text: `机械师：把河流塔从 ${from} 移到 ${to}` }),
-            ...settled.events,
-        ];
+        const settled = engine.updateCities({ ...state, towers, hexes, cities }, seat);
+        events.push(...settled.events);
         const next = ask === null ? settled.state : { ...settled.state, pending: [ask, ...settled.state.pending] };
         return { state: next, events };
     }
@@ -100,7 +119,7 @@ export default function ability(kit) {
                     `特殊行动（派系板上的橙色八边形，一大轮 1 次、占一次主行动、做完盖叉）：把河流格上的塔沿河流（不算运河）移动至多 ${STEPS} 格，只能停在空置的河流格`,
                     "移塔不算建造行动：别人不会因为移塔吸到能量；塔不阻碍航行、也不阻碍任何人的船只停留",
                     "塔算城市建设里的一格建筑、2 点能量值（所以塔也算组城要求的那 4 座之一）",
-                    "从已经拿过城市奖励片的城市把塔移走时，挑这个城市里的一个聚落移出城市；移出来的建筑以后可以参与新的城市奖励片",
+                    "从已经拿过城市奖励片的城市把塔移走时：剩下的分成 2 块以上，挑这个城市里的一个聚落移出城市（移出来的建筑以后可以参与新的城市奖励片）；只剩 1 块时，这一块脱开原来那片城市奖励片、重新过一遍组城判定，够条件就当场再选一片",
                 ],
                 // 开局摆放结束：挑一格河流格放塔（排一个专属决策，回应完才开始第 1 轮收入）
                 setupDone(state, seat) {

@@ -69,6 +69,8 @@ const DEFAULT_MODES: SetupMode[] = [
 const SAVE_EVERY = 53;
 /** 找"这个派系被摆出来"的种子，最多试这么多个 */
 const SEED_TRIES = 400;
+/** 走到这么多步还没结束：随机走的电脑本来就在最后一轮不肯主动 pass，再往下数就是资源滚起来没完，挑 pass 收尾 */
+const PASS_AFTER = 5000;
 
 const modeName = (mode: SetupMode): string => (mode.kind === "sets" ? "固定组合" : mode.all === true ? "全摆轮抽" : "轮抽");
 
@@ -138,7 +140,11 @@ function play(
                 for (const a of factionActions(state, seat)) used[`行动 ${a.action}`] ??= 0;
             }
             const take = state.players.every((p) => p.faction !== id) ? moves.find((m) => takes(state, m, id)) : undefined;
-            move = take ?? pickRandomMove(state, moves, random);
+            // 随机走的电脑在最后一轮不肯主动 pass（bot.ts 的规定）：凑出来的派系要是资源滚起来（比如
+            // 一门学科降级换奖励能一直换），就一直做下去、这局打不完。走久了就挑 pass 收尾，跟人一样，
+            // 不影响这里要查的东西（见 scienceDown.test.ts 里同样的处理）
+            const passes = moves.filter((m) => m.t === "pass");
+            move = take ?? (log.length >= PASS_AFTER && passes.length > 0 ? passes[0] : pickRandomMove(state, moves, random));
             if (mine && move.t === "factionAction") used[`行动 ${move.action}`] = (used[`行动 ${move.action}`] ?? 0) + 1;
             if (mine && move.t === "decide" && move.choice.kind === "faction") {
                 const decideId = move.id;
