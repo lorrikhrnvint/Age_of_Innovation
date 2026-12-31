@@ -62,12 +62,28 @@ function hasBridge(state: GameState, a: HexId, b: HexId): boolean {
 }
 
 /**
- * 这位玩家现在能建的所有桥：至少一头是自己的建筑（或者自己的时间旅行板块），地形上能架桥，那里还没有桥。
+ * 建桥时桥的一头可以从哪些格子算起：自己的建筑与时间旅行板块，再加上派系钩子 bridgeAnchors 给的格子
+ * （机械师：河流格上的塔旁边那几格陆地也能当桥头，只有"可以跨过陆地格"的陆桥要，付工具建的桥不要）
+ */
+function anchorsOf(state: GameState, seat: Seat, overLand: boolean, tool: boolean): HexId[] {
+    const geo = geometryOf(state);
+    const land = (id: HexId): boolean => geo.byId[id] !== undefined && geo.byId[id].river !== true;
+    const own = reachOrigins(state, seat).filter(land); // 自己的建筑和时间旅行板块（河流格上的不算，桥两头都得是陆地）
+    const p = state.players[seat];
+    if (p === undefined) return own;
+    const extra = modified("bridgeAnchors", p, [], { state, player: p, geo, overLand, tool }).filter(land);
+    if (extra.length === 0) return own;
+    return [...new Set([...own, ...extra])].sort();
+}
+
+/**
+ * 这位玩家现在能建的所有桥：至少一头是自己的建筑（或者自己的时间旅行板块；陆桥还可以是塔旁边那几格陆地），
+ * 地形上能架桥，那里还没有桥。
  * overLand 为真时（鼹鼠付工具建的桥、船扩的"4 能量建桥"公共行动）可以跨过陆地格
  */
 export function bridgeOptions(state: GameState, seat: Seat, overLand = false): { a: HexId; b: HexId }[] {
     const geo = geometryOf(state);
-    const own = reachOrigins(state, seat); // 自己的建筑和时间旅行板块
+    const own = anchorsOf(state, seat, overLand, false); // 自己的建筑、时间旅行板块，还有派系钩子给的桥头
     const result: { a: HexId; b: HexId }[] = [];
     for (const a of own) {
         for (const b of bridgeSpots(geo, a, overLand)) {
@@ -89,7 +105,8 @@ export function validateBridge(state: GameState, seat: Seat, a: HexId, b: HexId)
     if (geo.byId[a].river || geo.byId[b].river) return "bad-move"; // 桥的两头都要是陆地
     if (!bridgeSpots(geo, a, d.overLand === true).includes(b)) return "invalid-choice";
     if (hasBridge(state, a, b)) return "invalid-choice";
-    const own = reachOrigins(state, seat); // 自己的建筑和时间旅行板块
+    // 桥的一头要是自己的建筑 / 时间旅行板块；陆桥还可以是派系钩子给的桥头（机械师塔旁边那几格陆地）
+    const own = anchorsOf(state, seat, d.overLand === true, false);
     if (!own.includes(a) && !own.includes(b)) return "no-own-building";
     if (d.neutral !== true && state.players[seat].bridges === 0) return "limit-reached"; // 白桥不占名额
     return null;
@@ -127,7 +144,7 @@ export function validateToolBridge(state: GameState, seat: Seat, a: HexId, b: He
     if (geo.byId[a].river || geo.byId[b].river) return "bad-move";
     if (!bridgeSpots(geo, a, true).includes(b)) return "invalid-choice";
     if (hasBridge(state, a, b)) return "invalid-choice";
-    const own = reachOrigins(state, seat); // 自己的建筑和时间旅行板块
+    const own = anchorsOf(state, seat, true, true); // 付工具建的桥不吃派系给的额外桥头（机械师的塔旁边不算）
     if (!own.includes(a) && !own.includes(b)) return "no-own-building";
     const p = state.players[seat];
     if (p.bridges === 0) return "limit-reached";

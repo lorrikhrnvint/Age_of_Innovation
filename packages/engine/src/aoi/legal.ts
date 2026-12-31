@@ -3,12 +3,12 @@
 //  - 有人在等决定时，只有那个人能回应；同一个人连在一起的几个决定并列，每一个的选项都列（decide.ts 的 decisionGroup）
 //  - 自由行动（转换、牺牲能量）只列"做 1 次"的；隔河组城每格能用的河一条
 //  - 书本行动、研发创新、选书的颜色列出所有付法 / 分法
-import { DISCIPLINES, LAST_ROUND, UPGRADE_FROM, allPowerActionIds, bookActionCost } from "./constants.js";
+import { BUILD_WORKSHOP_COST, DISCIPLINES, LAST_ROUND, UPGRADE_FROM, allPowerActionIds, bookActionCost } from "./constants.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
 import { CONVERSIONS } from "./convert.js";
-import { buildSpadeDiscount } from "./build.js";
+import { canOutpostHere, buildSpadeDiscount } from "./build.js";
 import { stackedUpgradeTargets } from "./upgrade.js";
 import { bridgeOptions } from "./bridge.js";
 import { factionOf, swapTowerOptions, upgradeWorkshopOptions } from "./faction.js";
@@ -30,6 +30,8 @@ import { spendPower } from "./power.js";
 import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsNextTo, shipsOnMap, validateShipMoveStart } from "./ships.js";
 import { bookPayChoices, SHIP_SKILL_SOURCE, validateShipSkillAction } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
+import { isInReach } from "./reach.js";
+import { payResources } from "./resources.js";
 import {
     CONTRACT_VERSION,
     type BookPayment, type BuildingType, type ConversionId, type Decision, type Discipline, type GameState, type HexId, type Move, type PowerActionId, type Seat,
@@ -314,8 +316,15 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     const canCoinSpade = palaceModified("coinSpadePrice", p, null, { state, player: p }) !== null;
     // 双筑人：一格两座建筑，建工坊时可以一次放两座
     const stackedBuild = factionModule(state.players[seat].faction)?.stackedBuild === true;
+    // 探险家（DIY）：建工坊时也可以挑一格"已经有别人一座建筑"的地形格，把自己的工坊当第二座放上去
+    const outpostBuild = factionModule(state.players[seat].faction)?.outpostBuild === true;
     for (const hex of landHexes(state)) {
         const h = state.hexes[hex];
+        // 外派工坊：这一格里已经有别人的建筑，所以放在 occupiedError 之前看
+        if (outpostBuild && p.buildingsLeft.workshop > 0 && canOutpostHere(state, seat, hex)
+            && isInReach(state, seat, hex) && payResources(p, BUILD_WORKSHOP_COST) !== null) {
+            moves.push({ t: "terraformAndBuild", hex, spades: 0, build: true, outpost: true });
+        }
         if (occupiedError(state, seat, hex) !== null) continue;
         const distance = terrainDistance(h.terrain, p.homeTerrain);
         const buildDiscount = buildSpadeDiscount(state, p, hex, true);

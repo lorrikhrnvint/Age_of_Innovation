@@ -568,3 +568,10 @@ describe("和别的能力混着用：八边形给这两个特殊行动，清单�
         }, 600_000);
     }
 });
+
+describe("御灵者、伪装者的橙色八边形位置", () => {
+    it("挂在 FactionModule.text.spot 上（老版 617×413 卡按派系板 900×610 换算）", () => {
+        expect(recordToModule(SPIRIT).text.spot).toEqual({ x: 0.1226, y: 0.366, d: 0.206 });
+        expect(recordToModule(DISGUISER).text.spot).toEqual({ x: 0.1218, y: 0.547, d: 0.222 });
+    });
+});

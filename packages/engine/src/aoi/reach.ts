@@ -54,14 +54,20 @@ export function chronoHexesOf(state: GameState, seat: Seat): HexId[] {
 }
 
 /**
- * 可达范围从哪些格子算起：自己的非外派主建筑，再加上自己的时间旅行板块（过去与未来扩展）。
+ * 可达范围从哪些格子算起：自己的非外派主建筑，再加上自己的时间旅行板块（过去与未来扩展），
+ * 再加上派系钩子 reachOrigins 给的格子（机械师：河流格上的塔也算起点）。
  * 改造并建造、免费铲子、中立建筑、飞行、挖隧道、建桥、放时间旅行板块都从这些格子算
  */
 export function reachOrigins(state: GameState, seat: Seat): HexId[] {
-    return Object.keys(state.hexes).filter((id) => {
+    const base = Object.keys(state.hexes).filter((id) => {
         const h = state.hexes[id];
         return (h.structure?.owner === seat && h.structure.outpost !== true) || h.chrono === seat;
     });
+    const p = state.players[seat];
+    if (p === undefined) return base;
+    const extra = modified("reachOrigins", p, [], { state, player: p, geo: geometryOf(state) });
+    if (extra.length === 0) return base;
+    return [...new Set([...base, ...extra])].sort();
 }
 
 /** 航行轨按几级算：开了"无视航行轨 / 改造轨"的电脑按 3 级，别人就是自己的航行等级 */

@@ -3,11 +3,12 @@
 // 从已拿城市奖励片的城把塔移走时可以挑一个聚落移出城市。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    CITY_TILES, applyMove, clearFactions, factionActions, factionChoices, factionModule, gainPower, geometryOf, getLegalMoves, isRiverHex, neighbors,
-    roundStartHooks, riverHexes, updateCities, validateMove,
+    CITY_TILES, applyBridge, applyMove, applyPowerAction, bridgesFor, bridgesWithin, bridgeOptions, clearFactions, factionActions, factionChoices,
+    factionModule, gainPower, geometryOf, getLegalMoves, isAdjacent, isInReach, isRiverHex, neighbors, roundStartHooks, riverHexes, updateCities,
+    validateBridge, validateMove, validatePowerAction,
     type CityTileId, type GameState, type HexId, type Move, type Seat, type Structure,
 } from "@aoi/engine/aoi";
-import { registerRecord, towerHexOfState, towersOfState, type FactionRecord } from "../src/index.ts";
+import { registerCommunity, registerRecord, towerHexOfState, towersOfState, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer } from "./helpers.ts";
 
 /** 测试辅助：某河流格直接相邻的河流格（不过运河） */
@@ -286,3 +287,130 @@ describe("机械师：特殊行动（移动河流塔）", () => {
     });
 });
 
+
+describe("机械师：塔让四周的地形格视为直接相邻、也当可达范围的起点", () => {
+    /** 把我自己在版图上的建筑都清掉、航行改成 0 级：可达范围只能从塔那一格算起 */
+    function towerOnly(state: GameState, seat: Seat, river: HexId): GameState {
+        const hexes = Object.fromEntries(Object.entries(state.hexes).map(([id, h]) => [
+            id,
+            h.structure?.owner === seat ? { ...h, structure: null } : h,
+        ]));
+        const cleared = withPlayer({ ...state, hexes }, seat, { sailing: 0 });
+        return withTower(cleared, seat, river);
+    }
+
+    it("塔所在的河流格，它四周的地形格彼此视为直接相邻（虚拟桥，不算真的桥）", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const land = neighbors(geo, river).filter((n) => state.hexes[n] !== undefined);
+        const next = withTower(state, seat, river);
+        const bridges = bridgesFor(next, seat, geo);
+        expect(bridges.some((b) => b.virtual === true)).toBe(true);
+        // 四周任意两格地形格都算直接相邻
+        expect(isAdjacent(geo, bridges, land[0], land[1])).toBe(true);
+        // 没有塔的人不算
+        expect(bridgesFor(next, 1 - seat, geo).some((b) => b.virtual === true)).toBe(false);
+        // 虚拟桥不是真的桥：不进 state.bridges、组城时不算能量值、不算座数
+        expect(next.bridges).toHaveLength(state.bridges.length);
+        expect(bridgesWithin(bridges, [river, ...land]).some((b) => b.virtual === true)).toBe(false);
+    });
+
+    it("够不够得着从塔那一格算起：航行 0 级、自己没有任何建筑，塔旁边的陆地格也算够得着", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const next = towerOnly(state, seat, river);
+        const land = neighbors(geo, river).filter((n) => next.hexes[n] !== undefined);
+        expect(land.length).toBeGreaterThan(0);
+        for (const hex of land) expect(isInReach(next, seat, hex)).toBe(true);
+    });
+
+    it("塔挪走以后可达范围跟着变（不是从原来那格算）", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const next = towerOnly(state, seat, river);
+        const land = neighbors(geo, river).filter((n) => next.hexes[n] !== undefined);
+        expect(isInReach(next, seat, land[0])).toBe(true);
+        // 塔挪到别的河流格（不在原来那格旁边）：原来那格旁边就不再从塔算起
+        const other = riverHexes(next).find((id) => id !== river && !riverNeighborsOf(next, river).includes(id));
+        if (other === undefined) throw new Error("这张图上没有第二个河流格");
+        const moved = withTower(next, seat, other);
+        expect(neighbors(geo, other).includes(land[0])).toBe(false);
+        expect(isInReach(moved, seat, land[0])).toBe(false);
+    });
+});
+
+describe("机械师：河流塔也能当桥的一头（4 能量建桥 / 拆城扩的陆桥）", () => {
+    /** 建筑全清、航行 0 级、桥 3 座、手上 10 点能量：可达范围的起点只剩塔 */
+    function towerOnlyTurn(state: GameState, seat: Seat, river: HexId): GameState {
+        const hexes = Object.fromEntries(Object.entries(state.hexes).map(([id, h]) => [
+            id,
+            h.structure?.owner === seat ? { ...h, structure: null } : h,
+        ]));
+        const cleared = withPlayer({ ...state, hexes }, seat, { sailing: 0, bridges: 3, power: [0, 0, 10] });
+        return withTower(turnOf(cleared, seat), seat, river);
+    }
+
+    it("塔旁边那几格陆地也算桥的一头：自己一座建筑都没有时也列得出来", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const near = neighbors(geo, river).filter((n) => state.hexes[n] !== undefined);
+        const next = towerOnlyTurn(state, seat, river);
+        const options = bridgeOptions(next, seat, true);
+        expect(options.length).toBeGreaterThan(0);
+        // 至少有一条是从塔旁边架出去的
+        expect(options.some((o) => near.includes(o.a) || near.includes(o.b))).toBe(true);
+        // 两头都还是陆地格（塔自己那一格是河流格，当不了端点）
+        for (const o of options) {
+            expect(isRiverHex(next, o.a)).toBe(false);
+            expect(isRiverHex(next, o.b)).toBe(false);
+        }
+        // 塔挪走以后就不再从塔算起了：一格桥都架不出来
+        const noTower = withPlayer(next, seat, { ext: {} }); // 把塔这一项从玩家身上拿掉
+        expect(bridgeOptions(noTower, seat, true)).toEqual([]);
+    });
+
+    it("4 能量建桥：排出来的决策认塔旁边那一格，桥架得成、占掉这次主行动", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const near = neighbors(geo, river).filter((n) => state.hexes[n] !== undefined);
+        const next = { ...towerOnlyTurn(state, seat, river), options: { ...state.options, ships: true, rebuild: false } };
+        expect(validatePowerAction(next, seat, "bridge4")).toBeNull();
+        const opened = applyPowerAction(next, seat, "bridge4").state;
+        expect(opened.pending[0]).toMatchObject({ kind: "bridge", seat, overLand: true });
+        const option = bridgeOptions(opened, seat, true).find((o) => near.includes(o.a));
+        expect(option).toBeDefined();
+        expect(validateBridge(opened, seat, option!.a, option!.b)).toBeNull();
+        const done = applyBridge(opened, seat, option!.a, option!.b).state;
+        expect(done.bridges.at(-1)).toMatchObject({ owner: seat, a: option!.a, b: option!.b });
+        expect(done.players[seat].bridges).toBe(2);
+        expect(done.pending).toEqual([]);
+        expect(done.turn?.mainActionDone).toBe(true);
+    });
+
+    it("拆城扩的 4 能量陆桥也一样认塔旁边那一格", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const geo = geometryOf(state);
+        const near = neighbors(geo, river).filter((n) => state.hexes[n] !== undefined);
+        registerCommunity(); // 拆城扩的公共行动是社区板块登记进来的
+        const next = { ...towerOnlyTurn(state, seat, river), options: { ...state.options, rebuild: true } };
+        expect(validatePowerAction(next, seat, "rebuildBridge4")).toBeNull();
+        const opened = applyPowerAction(next, seat, "rebuildBridge4").state;
+        expect(opened.pending[0]).toMatchObject({ kind: "bridge", overLand: true });
+        expect(bridgeOptions(opened, seat, true).some((o) => near.includes(o.a) || near.includes(o.b))).toBe(true);
+    });
+
+    it("塔自己那一格（河流格）当不了桥的一头", () => {
+        const { state, seat } = make(ME);
+        const river = goodRiver(state);
+        const next = { ...towerOnlyTurn(state, seat, river), options: { ...state.options, ships: true, rebuild: false } };
+        const opened = applyPowerAction(next, seat, "bridge4").state;
+        const other = bridgeOptions(opened, seat, true)[0].b;
+        expect(validateBridge(opened, seat, river, other)).toBe("bad-move");
+    });
+});

@@ -113,6 +113,15 @@ export interface Modifiers {
     virtualBridges(base: readonly Bridge[], ctx: { state: GameState; seat: Seat; geo: MapGeometry }): readonly Bridge[];
     /** 算城市时额外补进临时 hexes 视图的虚拟格/虚拟建筑（如机械师河流塔；不写回 state.hexes） */
     virtualCityHexes(base: Record<HexId, HexState>, ctx: { state: GameState; seat: Seat; cities: readonly City[] }): Record<HexId, HexState>;
+    /** 可达范围从哪些格子算起，额外再加几格（机械师：河流格上的塔也算起点）。只加不减，重复的会去掉 */
+    reachOrigins(base: readonly HexId[], ctx: { state: GameState; player: PlayerState; geo: MapGeometry }): readonly HexId[];
+    /**
+     * 建桥时桥的一头还可以是哪些格子，额外再加几格（机械师：河流格上的塔旁边那几格陆地也能当桥头）。
+     * overLand：这次建的是不是"可以跨过陆地格"的桥（船扩与拆城扩的 4 能量陆桥）；tool：是不是"付工具建桥"（鼹鼠那种）
+     */
+    bridgeAnchors(base: readonly HexId[], ctx: {
+        state: GameState; player: PlayerState; geo: MapGeometry; overLand: boolean; tool: boolean;
+    }): readonly HexId[];
     /** 建筑守恒检查时额外计入的该类型建筑数量（如暂存在玩家 ext 里的建筑，无需新增核心字段） */
     extraBuildings(base: number, ctx: { state: GameState; player: PlayerState; type: BuildingType }): number;
     /** 学者守恒检查时额外计入的学者数量（如暂存在玩家 ext 里的学者，无需新增核心字段） */
@@ -148,6 +157,12 @@ export interface FactionModule {
      * 一次付两座的升级费用、算两次升级行动；别的派系一格两座的格子永久不能升级
      */
     stackedUpgrade?: boolean;
+    /**
+     * 外派工坊（探险家）：建工坊时可以挑一格"已经有别人（或别人摆的白色）一座建筑"的地形格，
+     * 把自己的工坊当成这一格的第二座建筑放上去（terraformAndBuild 的 outpost）：不付铲子、不改地形，工坊的钱照付。
+     * 这座工坊以后不能升级，也不进城市，但照常算一座建筑、照常有能量值
+     */
+    outpostBuild?: boolean;
     /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市

@@ -1,11 +1,12 @@
 // 探险家（DIY）：起始 1 经济学（banking）+ 1 工程学（engineering）。
-//  技能：每建出 1 座工坊，可以再在自己建筑相邻、已有其他玩家一座建筑、没有自己工坊、不是一格两座的地形格上
-//  放 1 个自己颜色的外派工坊（不付铲子，付 1 工具 2 金币）。外派工坊不能升级、不影响别人升级、不进城市，
+//  技能（建工坊时选择，不是额外再建一个）：建工坊时可以不建在自己的地形上，改成挑一格"和自己建筑相邻、
+//  已有其他玩家一座建筑、没有自己工坊、也不是一格两座"的地形格，把自己的工坊当成这一格的第二座建筑放上去
+//  （不付铲子、不改地形，付 1 工具 2 金币）。这座外派工坊不能升级、不影响别人升级、不进城市，
 //  但照常算 1 座建筑和能量值
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionChoices, geometryOf, invariantErrors, isRiverHex, neighbors, validateMove,
-    type GameState, type HexId, type Seat,
+    applyMove, clearFactions, geometryOf, getLegalMoves, invariantErrors, isRiverHex, neighbors, validateMove,
+    type GameState, type HexId, type Move, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
@@ -44,8 +45,8 @@ function refill(state: GameState): GameState {
 
 /**
  * 摆好的局面：4 格连着的地方都改成我的家园地形，
- *   row[0] = 我的工坊（用来到处"相邻"），row[1] = 别人的行会（外派工坊要放的格子），
- *   row[3] = 空着，等下一步在这建工坊（触发技能）
+ *   row[0] = 我的工坊（用来到处"相邻"），row[1] = 别人的行会（外派工坊可以建的格子），
+ *   row[3] = 空着（正常建工坊的格子，用来对照）
  */
 function board(): { state: GameState; seat: Seat; other: Seat; row: HexId[] } {
     const id = registerRecord(EXPLORER);
@@ -73,11 +74,13 @@ function board(): { state: GameState; seat: Seat; other: Seat; row: HexId[] } {
     return { state, seat, other, row };
 }
 
-/** 在 row[3] 建一座工坊（家园地形、0 把铲子），返回这一步以后的局面 */
-function buildOne(state: GameState, seat: Seat, row: HexId[]) {
-    const move = { t: "terraformAndBuild" as const, hex: row[3], spades: 0, build: true };
-    expect(validateMove(state, seat, move)).toBeNull();
-    return applyMove(state, seat, move);
+/** 在 hex 上建外派工坊的那条指令 */
+const outpost = (hex: HexId): Move => ({ t: "terraformAndBuild", hex, spades: 0, build: true, outpost: true });
+
+/** 我在地图上一共有几座建筑（外派工坊也算一座） */
+function buildings(state: GameState, seat: Seat): number {
+    return Object.values(state.hexes).flatMap((h) => [h.structure, h.second])
+        .filter((s) => s !== null && s !== undefined && s.owner === seat).length;
 }
 
 describe("探险家：起始学科", () => {
@@ -90,104 +93,135 @@ describe("探险家：起始学科", () => {
     });
 });
 
-describe("探险家：建工坊以后放外派工坊", () => {
-    it("建出工坊就弹决策：别人建筑那一格能选，也有「这次不放」", () => {
+describe("探险家：建工坊时可以选择建在别人那一格", () => {
+    it("引擎列得出这条指令：那一格是别人的行会、和我相邻、也没有自己工坊", () => {
         const { state, seat, row } = board();
-        const built = buildOne(state, seat, row);
-        const ask = built.state.pending[0];
-        expect(ask).toMatchObject({ kind: "faction", key: "explorerOutpost", seat });
-        const values = factionChoices(built.state, ask as never).map((c) => c.value as { hex: string });
-        expect(values.some((v) => v.hex === row[1])).toBe(true);
-        expect(values.some((v) => v.hex === "")).toBe(true);
+        const legal = getLegalMoves(state, seat);
+        const mine = legal.filter((m): m is Move => m.t === "terraformAndBuild" && m.outpost === true);
+        expect(mine.map((m) => (m.t === "terraformAndBuild" ? m.hex : ""))).toContain(row[1]);
+        // 正常建工坊那条照旧有（选哪一条由玩家挑，不是非得建在别人那一格）
+        expect(legal.some((m) => m.t === "terraformAndBuild" && m.hex === row[3] && m.build === true && m.outpost !== true)).toBe(true);
     });
 
-    it("放在别人行会那一格：不付铲子、付 1 工具 2 金币，地形不变，那一格变成「别人行会 + 我的外派工坊」", () => {
+    it("建了就是这一格的第二座：不付铲子、地形不变、付 1 工具 2 金币、规划板少 1 座", () => {
         const { state, seat, other, row } = board();
-        const built = buildOne(state, seat, row);
-        const ask = built.state.pending[0];
-        const before = built.state.players[seat];
-        const terrain = built.state.hexes[row[1]].terrain;
-        const after = applyMove(built.state, seat, { t: "decide", id: ask.id, choice: { kind: "faction", value: { hex: row[1] } } }).state;
+        const before = state.players[seat];
+        const terrain = state.hexes[row[1]].terrain;
+        expect(validateMove(state, seat, outpost(row[1]))).toBeNull();
+        const after = applyMove(state, seat, outpost(row[1])).state;
         expect(after.hexes[row[1]].structure).toMatchObject({ owner: other, type: "guild" });
         expect(after.hexes[row[1]].second).toMatchObject({ owner: seat, type: "workshop", outpost: true, city: null, neutral: false, annex: false });
         expect(after.hexes[row[1]].terrain).toBe(terrain);
         expect(after.players[seat].buildingsLeft.workshop).toBe(before.buildingsLeft.workshop - 1);
         expect(after.players[seat].tools).toBe(before.tools - 1);
         expect(after.players[seat].coins).toBe(before.coins - 2);
-        // 不进城市：这座城没多成员、也没排"选城市奖励片"的决策
+        // 算一次建造、占掉这次主行动
+        expect(after.turn?.mainActionDone).toBe(true);
+        // 不进城市，也不排"选城市奖励片"的决策
         expect(after.cities.every((c) => !c.hexes.includes(row[1]))).toBe(true);
         expect(after.pending.some((d) => d.kind === "cityTile")).toBe(false);
-        // 引擎的检查项过得去（外派工坊和主建筑不同主人是允许的）
         expect(invariantErrors(after)).toEqual([]);
     });
 
-    it("「这次不放」什么都不变", () => {
+    it("是「选择建在这里」，不是额外再建一个：建完只多出这一座建筑，也不会再弹决策", () => {
         const { state, seat, row } = board();
-        const built = buildOne(state, seat, row);
-        const ask = built.state.pending[0];
-        const before = built.state.players[seat];
-        const after = applyMove(built.state, seat, { t: "decide", id: ask.id, choice: { kind: "faction", value: { hex: "" } } }).state;
-        expect(after.hexes[row[1]].second).toBeUndefined();
-        expect(after.players[seat].buildingsLeft.workshop).toBe(before.buildingsLeft.workshop);
-        expect(after.players[seat].tools).toBe(before.tools);
-        expect(after.players[seat].coins).toBe(before.coins);
+        const before = buildings(state, seat);
+        const done = applyMove(state, seat, outpost(row[1]));
+        const after = done.state;
+        expect(buildings(after, seat)).toBe(before + 1);
+        expect(after.pending).toEqual([]);
+        expect(done.events.filter((e) => e.type === "built")).toHaveLength(1);
+        // 正常建工坊那条也一样只多一座
+        const normal = applyMove(state, seat, { t: "terraformAndBuild", hex: row[3], spades: 0, build: true }).state;
+        expect(buildings(normal, seat)).toBe(before + 1);
     });
 
-    it("候选格排除：一格已经两座、自己工坊的格子、白色中立建筑、离我建筑不相邻的别人建筑、河流格", () => {
+    it("排除：一格已经两座、自己摆的白色建筑、不相邻的别人建筑；别人摆的白色建筑可以", () => {
         const base = board();
         const { seat, other, row } = base;
         const geo = geometryOf(base.state);
+        // 先把整张图上别人的开局建筑都清掉，只留 row[0]（我的工坊）和 row[1]（别人的行会）：这样这一片空地够多
+        let state: GameState = {
+            ...base.state,
+            hexes: Object.fromEntries(Object.entries(base.state.hexes).map(([id, h]) => [id, { ...h, structure: null, second: undefined }])),
+        };
+        state = withStructure(state, row[0], seat, "workshop");
+        state = withStructure(state, row[1], other, "guild");
+        // 这块地方四周多半是河（row = F8、F9、E9、E8）：在 E10、E11 再放两座我的工坊，腾出几格空地当例子
+        const anchor = ["E10", "E11"];
+        for (const hex of anchor) state = withStructure(state, hex, seat, "workshop");
         const free = (st: GameState, hex: HexId) => st.hexes[hex] !== undefined && st.hexes[hex].structure === null
             && st.hexes[hex].second === undefined && !isRiverHex(st, hex);
-        // 挨着我的建筑（row[0]、row[1]、row[2]、row[3] 建完以后都算我的网络）挑三格做反面例子
-        const near = [...new Set([row[1], row[2], row[3]].flatMap((hex) => neighbors(geo, hex)))]
-            .sort()
-            .filter((hex) => !row.includes(hex) && free(base.state, hex));
-        expect(near.length).toBeGreaterThanOrEqual(2);
-        // 还要挨着我的工坊（row[0] 或者 row[3] 上新建的那座）才可能是候选：留一格反过来验证"相邻"这条
-        const [stacked, white, mine] = near;
-        let state = withStructure(base.state, stacked, other, "guild");
+        // 挨着我这几座建筑的空地（都在可达范围内，只因格子的情况被排除）
+        const near = [...new Set([row[0], row[2], row[3], ...anchor].flatMap((hex) => neighbors(geo, hex)))].sort()
+            .filter((hex) => !row.includes(hex) && !anchor.includes(hex) && free(state, hex));
+        expect(near.length).toBeGreaterThanOrEqual(3);
+        const [stacked, ownWhite, othersWhite] = near;
+        // 一格已经两座：主建筑是别人的，第二座也是别人的
+        state = withStructure(state, stacked, other, "guild");
         state = { ...state, hexes: { ...state.hexes, [stacked]: { ...state.hexes[stacked], second: { owner: other, type: "guild", neutral: false, annex: false, city: null } } } };
-        state = withStructure(state, white, other, "guild", { neutral: true });
-        if (mine !== undefined) state = withStructure(state, mine, seat, "workshop");
-        // 离我的建筑很远、但确实有别人建筑的格子
+        // 自己摆的白色建筑：不算"其他玩家的建筑"
+        state = withStructure(state, ownWhite, seat, "guild", { neutral: true });
+        // 别人摆的白色建筑：算，可以放（这是这一条要验的重点）
+        state = withStructure(state, othersWhite, other, "guild", { neutral: true });
+        // 别人的建筑离我很远
         const far = Object.keys(state.hexes).sort().find((hex) => free(state, hex) && !row.includes(hex)
-            && !neighbors(geo, row[0]).includes(hex) && state.hexes[hex].structure === null);
+            && !near.includes(hex) && !neighbors(geo, row[0]).includes(hex));
         if (far !== undefined) state = withStructure(state, far, other, "guild");
         state = refill(state);
         state = turnOf(state, seat);
 
-        const built = buildOne(state, seat, row);
-        const ask = built.state.pending[0];
-        const values = factionChoices(built.state, ask as never).map((c) => c.value as { hex: string });
-        const listed = values.filter((v) => v.hex !== "").map((v) => v.hex);
-        const has = (hex: HexId) => listed.includes(hex);
+        const listed = getLegalMoves(state, seat)
+            .filter((m): m is Move => m.t === "terraformAndBuild" && m.outpost === true)
+            .map((m) => (m.t === "terraformAndBuild" ? m.hex : ""));
+        const has = (hex: HexId | undefined) => hex !== undefined && listed.includes(hex);
         expect(has(row[1])).toBe(true);
+        expect(has(othersWhite)).toBe(true);
         expect(has(stacked)).toBe(false);
-        expect(has(white)).toBe(false);
-        if (mine !== undefined) expect(has(mine)).toBe(false);
-        if (far !== undefined) expect(has(far)).toBe(false);
-        // 列出来的格子都不是河流格、而且上面是别人的非白建筑
-        for (const hex of listed) {
-            expect(isRiverHex(built.state, hex)).toBe(false);
-            expect(built.state.hexes[hex].structure).toMatchObject({ neutral: false });
-            expect(built.state.hexes[hex].structure!.owner).not.toBe(seat);
-        }
+        expect(has(ownWhite)).toBe(false);
+        expect(has(far)).toBe(false);
+        // 河流格永远不是候选
+        const rivers = Object.keys(state.hexes).filter((hex) => isRiverHex(state, hex));
+        for (const hex of rivers) expect(has(hex)).toBe(false);
+        // 真在别人那座白色建筑上建一座：付钱、算第二座、不进城市
+        expect(validateMove(state, seat, outpost(othersWhite))).toBeNull();
+        const done = applyMove(state, seat, outpost(othersWhite)).state;
+        expect(done.hexes[othersWhite].structure).toMatchObject({ owner: other, neutral: true, type: "guild" });
+        expect(done.hexes[othersWhite].second).toMatchObject({ owner: seat, type: "workshop", outpost: true, city: null });
+        expect(invariantErrors(done)).toEqual([]);
+    });
+
+    it("别的派系没有这一项能力：同一条指令引擎不认", () => {
+        const { state, seat, row } = board();
+        const other = state.players.find((p) => p.seat !== seat)!.seat;
+        // 换个座位（不是探险家）来建：引擎按"谁的派系模块"判断，这里的座位没这项能力
+        const theirs = turnOf(withPlayer(state, other, { coins: 40, tools: 20 }), other);
+        expect(validateMove(theirs, other, outpost(row[1]))).toBe("bad-move");
+    });
+
+    it("没地方能放（别人那一格都已经两座）也照常能正常建工坊", () => {
+        const base = board();
+        const { seat, other, row } = base;
+        let state = withStructure(base.state, row[1], other, "guild");
+        state = { ...state, hexes: { ...state.hexes, [row[1]]: { ...state.hexes[row[1]], second: { owner: other, type: "guild", neutral: false, annex: false, city: null } } } };
+        state = refill(state);
+        state = turnOf(state, seat);
+        expect(getLegalMoves(state, seat).some((m) => m.t === "terraformAndBuild" && m.outpost === true)).toBe(false);
+        expect(validateMove(state, seat, { t: "terraformAndBuild", hex: row[3], spades: 0, build: true })).toBeNull();
     });
 });
 
 describe("探险家：外派工坊之后", () => {
     it("外派工坊不能升级；这一格上别人那座行会照常能升级", () => {
         const { state, seat, other, row } = board();
-        const built = buildOne(state, seat, row);
-        const ask = built.state.pending[0];
-        const after = applyMove(built.state, seat, { t: "decide", id: ask.id, choice: { kind: "faction", value: { hex: row[1] } } }).state;
+        const after = applyMove(state, seat, outpost(row[1])).state;
+        // 我这一座升不了（主座不是我，升级要求主座是自己的）
+        expect(validateMove(turnOf(after, seat), seat, { t: "upgrade", hex: row[1], to: "guild" })).not.toBeNull();
         // 别人升级他那一格的主建筑：照常能升
         let theirs = refill(after);
         theirs = turnOf(withPlayer(theirs, other, { coins: 40, tools: 20 }), other);
         expect(theirs.players[other].buildingsLeft.school).toBeGreaterThan(0);
         expect(validateMove(theirs, other, { t: "upgrade", hex: row[1], to: "school" })).toBeNull();
-        // 别人那只行会真升上去以后，我的外派工坊还留在这一格
         const done = applyMove(theirs, other, { t: "upgrade", hex: row[1], to: "school" }).state;
         expect(done.hexes[row[1]].structure).toMatchObject({ owner: other, type: "school" });
         expect(done.hexes[row[1]].second).toMatchObject({ owner: seat, type: "workshop", outpost: true });
