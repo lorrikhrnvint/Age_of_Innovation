@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { factionDef, factionModule } from "@aoi/engine/aoi";
 import { BUILTIN_RECORDS, recordId, registerRecord, validateRecord, type FactionRecord } from "@aoi/community";
 import "../src/community.js";
-import { BUILTIN_AUTHOR, BUILTIN_MOVED, builtinMovedKey, moveBuiltinFactions } from "../src/builtinFactions.js";
+import { BUILTIN_AUTHOR, BUILTIN_MOVED, builtinMovedKey, migrateRemovedAbilities, moveBuiltinFactions } from "../src/builtinFactions.js";
 import { GameStore } from "../src/rooms/store.js";
 
 const WEBP = Uint8Array.from([..."RIFF"].map((c) => c.charCodeAt(0)).concat([4, 0, 0, 0], [..."WEBP"].map((c) => c.charCodeAt(0)), [9, 9]));
@@ -100,34 +100,133 @@ describe("以后再启动", () => {
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
         expect(store.listFactions()).toEqual([]);
     });
-    it("已搬过的老内置派系仍引用已下线旧积木且未被改动时，启动自动升级为原子化新版", () => {
+    it("已搬过的老派系（含已被认领、修改作者或玩家自制）仍引用已下线旧积木时，启动自动无损升级并保留归属/作者/板图/收录状态", () => {
         const store = new GameStore(":memory:");
         const dir = artDir(Object.fromEntries(BUILTIN_RECORDS.map(({ from }) => [`${from}.webp`, WEBP])));
         moveBuiltinFactions(store, [dir]);
-        const pandaNow = store.listFactions().find((f) => (f.record as FactionRecord).name === "熊猫人")!;
-        store.deleteFaction(pandaNow.id);
-        const oldPanda: FactionRecord = {
-            v: 1, name: "熊猫人", art: (pandaNow.record as FactionRecord).art,
-            start: { books: 2 }, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "panda", params: {} }], template: null,
+        const rangerNow = store.listFactions().find((f) => (f.record as FactionRecord).name === "游侠")!;
+        store.deleteFaction(rangerNow.id);
+        const oldRanger: FactionRecord = {
+            v: 1, name: "游侠", art: (rangerNow.record as FactionRecord).art,
+            start: {}, startScience: { medicine: 2 }, scienceChoices: 0, startAnnexes: 0, setup: "lateWorkshop",
+            abilities: [{ item: "cityTileWorkshop", params: { startTile: true } }], template: null,
         };
-        const oldId = "u-01349e2312d25389";
-        store.saveFaction(oldId, oldPanda, BUILTIN_AUTHOR);
-        store.setFactionAdopted(oldId, true);
+        const oldRangerId = "u-1111111111111111";
+        store.saveFaction(oldRangerId, oldRanger, "张三", undefined, { owner: "acc-zhang", adopted: true, readopt: false });
+
+        // 另放一个未勾选开局城市片、且带自定义额外能力的玩家自制派系
+        const customRanger: FactionRecord = {
+            v: 1, name: "定制游侠", art: null,
+            start: { coins: 2 }, startScience: { banking: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [
+                { item: "cityTileWorkshop", params: { startTile: false } },
+                { item: "income", params: { gain: { coins: 3 } } },
+            ],
+            template: null,
+        };
+        const customId = "u-2222222222222222";
+        store.saveFaction(customId, customRanger, "李四", undefined, { owner: "acc-li", adopted: false, readopt: true });
+
+        // 含额外收入合并的机械师变体 + 含开局资源合并的神学家变体
+        const customMech: FactionRecord = {
+            v: 1, name: "超频机械师", art: null,
+            start: { tools: 1 }, startScience: { engineering: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [
+                { item: "income", params: { gain: { coins: 7, tools: 1 } } },
+                { item: "mechanic", params: {} },
+            ],
+            template: null,
+        };
+        const customMechId = "u-3333333333333333";
+        store.saveFaction(customMechId, customMech, "王五", undefined, { owner: "acc-wang", adopted: true, readopt: false });
+
+        const customTheo: FactionRecord = {
+            v: 1, name: "大主教", art: null,
+            start: { books: 1 }, startScience: { law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "theologian", params: {} }],
+            template: null,
+        };
+        const customTheoId = "u-4444444444444444";
+        store.saveFaction(customTheoId, customTheo, "赵六", undefined, { owner: "acc-zhao", adopted: true, readopt: false });
 
         const upgraded = moveBuiltinFactions(store, [dir]);
         expect(upgraded.moved).toBe(true);
-        expect(upgraded.factions.map((f) => f.name)).toEqual(["熊猫人"]);
-        const latest = store.listFactions().find((f) => (f.record as FactionRecord).name === "熊猫人")!;
-        expect(latest.id).not.toBe(oldId);
-        expect(latest.adopted).toBe(true);
-        expect((latest.record as FactionRecord).art).toEqual(oldPanda.art);
-        expect((latest.record as FactionRecord).abilities.map((a) => a.item)).toEqual([
-            "neutralInnovationBonus", "passPerNeutralGain", "startNeutralInnovation",
+        expect(upgraded.notes).toEqual([]);
+        expect(upgraded.factions.map((f) => f.name).sort()).toEqual(["大主教", "定制游侠", "游侠", "超频机械师"].sort());
+
+        // 游侠：保留 owner、author、adopted、art，并正确拆为 startCityTile + cityTileFreeWorkshop
+        const latestRanger = store.listFactions().find((f) => (f.record as FactionRecord).name === "游侠")!;
+        expect(latestRanger.id).not.toBe(oldRangerId);
+        expect(latestRanger.owner).toBe("acc-zhang");
+        expect(latestRanger.author).toBe("张三");
+        expect(latestRanger.adopted).toBe(true);
+        expect(latestRanger.readopt).toBe(false);
+        expect((latestRanger.record as FactionRecord).art).toEqual(oldRanger.art);
+        expect((latestRanger.record as FactionRecord).abilities.map((a) => a.item)).toEqual([
+            "cityTileFreeWorkshop", "startCityTile",
         ]);
-        expect(store.getFaction(oldId)?.supersededBy).toBe(latest.id);
+        expect(store.getFaction(oldRangerId)?.supersededBy).toBe(latestRanger.id);
+
+        // 定制游侠（startTile: false）：只保留 cityTileFreeWorkshop + 原有 income，不误加 startCityTile，保留 readopt
+        const latestCustom = store.listFactions().find((f) => (f.record as FactionRecord).name === "定制游侠")!;
+        expect(latestCustom.owner).toBe("acc-li");
+        expect(latestCustom.author).toBe("李四");
+        expect(latestCustom.adopted).toBe(false);
+        expect(latestCustom.readopt).toBe(true);
+        expect((latestCustom.record as FactionRecord).abilities).toEqual([
+            { item: "income", params: { gain: { coins: 3 } } },
+            { item: "cityTileFreeWorkshop", params: {} },
+        ]);
+
+        // 超频机械师：income 合并且金币按 GAIN_MAX(8) 截断
+        const latestMech = store.listFactions().find((f) => (f.record as FactionRecord).name === "超频机械师")!;
+        expect((latestMech.record as FactionRecord).abilities).toEqual([
+            { item: "income", params: { gain: { coins: 8, power: 2, tools: 1 } } },
+            { item: "riverTowerMove", params: {} },
+            { item: "startRiverTower", params: {} },
+        ]);
+
+        // 大主教：开局资源叠加 scholars: 1, books: 2
+        const latestTheo = store.listFactions().find((f) => (f.record as FactionRecord).name === "大主教")!;
+        expect((latestTheo.record as FactionRecord).start).toEqual({ scholars: 1, books: 2 });
+        expect((latestTheo.record as FactionRecord).abilities).toEqual([{ item: "theologianTrack", params: {} }]);
+
+        // 全部迁移后的记录都合法且可登记
+        for (const saved of [latestRanger, latestCustom, latestMech, latestTheo]) {
+            const rec = saved.record as FactionRecord;
+            expect(validateRecord(rec)).toEqual([]);
+            expect(registerRecord(rec)).toBe(saved.id);
+        }
+
         // 再启动不再重复升级
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
+    });
+    it("10 个已下线旧复合积木全部可无损迁移为合法原子化记录", () => {
+        const legacyCases: { item: string; params: Record<string, unknown> }[] = [
+            { item: "cityTileWorkshop", params: { startTile: true } },
+            { item: "cityTileWorkshop", params: { startTile: false } },
+            { item: "merfolk", params: {} },
+            { item: "panda", params: {} },
+            { item: "mechanic", params: {} },
+            { item: "shapeshifter", params: {} },
+            { item: "twinElf", params: {} },
+            { item: "naturalist", params: {} },
+            { item: "theologian", params: {} },
+            { item: "waterfolk", params: {} },
+            { item: "monk", params: {} },
+        ];
+        for (const legacy of legacyCases) {
+            const raw: FactionRecord = {
+                v: 1, name: `测试-${legacy.item}`.slice(0, 12), art: null,
+                start: {}, startScience: { banking: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+                abilities: [legacy as { item: string; params: Record<string, never> }],
+                template: null,
+            };
+            const migrated = migrateRemovedAbilities(raw);
+            expect(migrated, legacy.item).not.toBeNull();
+            expect(validateRecord(migrated!)).toEqual([]);
+            expect(migrateRemovedAbilities(migrated!)).toBeNull();
+        }
     });
 });
 

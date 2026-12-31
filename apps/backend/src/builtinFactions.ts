@@ -9,7 +9,10 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BUILTIN_RECORDS, artKind, catalogItem, normalizeRecord, recordId, validateRecord, type FactionRecord } from "@aoi/community";
+import {
+    BUILTIN_RECORDS, GAIN_MAX, START_MAX, artKind, catalogItem, normalizeRecord, recordId, validateRecord,
+    type BundleKey, type BundleLimits, type FactionRecord, type RecordAbility, type RecordBundle,
+} from "@aoi/community";
 import { FACTION_LIMITS } from "./factionApi.js";
 import type { GameStore } from "./rooms/store.js";
 
@@ -60,8 +63,123 @@ function readArt(from: string, dirs: readonly string[]): { file: string; data: U
     return `在 ${dirs.join("、")} 里都没找到 ${from} 的板图`;
 }
 
+/** 合并一份资源（相加并按上限截断，0 以下不写） */
+function mergeBundle(base: RecordBundle, add: RecordBundle, limits: BundleLimits): RecordBundle {
+    const out: RecordBundle = { ...base };
+    for (const [rawKey, rawVal] of Object.entries(add)) {
+        const key = rawKey as BundleKey;
+        const val = Number(rawVal ?? 0);
+        if (!Number.isFinite(val) || val <= 0) continue;
+        const sum = (out[key] ?? 0) + val;
+        const cap = limits[key];
+        out[key] = cap === undefined ? sum : Math.min(sum, cap);
+    }
+    return out;
+}
+
+/** 往能力列表里补一项（不可重复的能力若已存在则跳过） */
+function appendAbility(list: RecordAbility[], next: RecordAbility): void {
+    const spec = catalogItem(next.item);
+    if (spec?.repeat === undefined) {
+        if (list.some((a) => a.item === next.item)) return;
+    } else {
+        const tag = spec.repeat.sameAs(next.params);
+        if (list.some((a) => a.item === next.item && spec.repeat!.sameAs(a.params) === tag)) return;
+    }
+    list.push(next);
+}
+
+/**
+ * 把历史上已下线的 10 个复合能力积木无损拆成对应的原子化开局/能力积木，
+ * 同时保留原记录的派系名、板图、开局配置、其他自定义能力等全部字段。
+ * 若记录不包含任何已下线积木，返回 null。
+ */
+export function migrateRemovedAbilities(record: FactionRecord): FactionRecord | null {
+    let changed = false;
+    let start: RecordBundle = { ...record.start };
+    let extraIncome: RecordBundle = {};
+    const abilities: RecordAbility[] = [];
+
+    for (const ability of record.abilities) {
+        switch (ability.item) {
+            case "cityTileWorkshop":
+                changed = true;
+                if (ability.params?.startTile === true) appendAbility(abilities, { item: "startCityTile", params: {} });
+                appendAbility(abilities, { item: "cityTileFreeWorkshop", params: {} });
+                break;
+            case "merfolk":
+                changed = true;
+                appendAbility(abilities, { item: "startTrack", params: { track: "sailing", steps: 1 } });
+                appendAbility(abilities, { item: "merfolkCity", params: {} });
+                break;
+            case "panda":
+                changed = true;
+                appendAbility(abilities, { item: "startNeutralInnovation", params: {} });
+                appendAbility(abilities, { item: "neutralInnovationBonus", params: {} });
+                appendAbility(abilities, { item: "passPerNeutralGain", params: {} });
+                break;
+            case "mechanic":
+                changed = true;
+                appendAbility(abilities, { item: "startRiverTower", params: {} });
+                appendAbility(abilities, { item: "riverTowerMove", params: {} });
+                extraIncome = mergeBundle(extraIncome, { coins: 2, power: 2 }, GAIN_MAX);
+                break;
+            case "shapeshifter":
+                changed = true;
+                appendAbility(abilities, { item: "shapeshifterTerrain", params: {} });
+                extraIncome = mergeBundle(extraIncome, { coins: 2, power: 2 }, GAIN_MAX);
+                break;
+            case "twinElf":
+                changed = true;
+                appendAbility(abilities, { item: "startWorkshopAnnex", params: {} });
+                appendAbility(abilities, { item: "twinElfIncome", params: {} });
+                extraIncome = mergeBundle(extraIncome, { power: 2 }, GAIN_MAX);
+                break;
+            case "naturalist":
+                changed = true;
+                appendAbility(abilities, { item: "extraBonusTile", params: {} });
+                appendAbility(abilities, { item: "scienceBonusPenalty", params: { levels: 2 } });
+                break;
+            case "theologian":
+                changed = true;
+                appendAbility(abilities, { item: "theologianTrack", params: {} });
+                start = mergeBundle(start, { scholars: 1, books: 1 }, START_MAX);
+                break;
+            case "waterfolk":
+                changed = true;
+                appendAbility(abilities, { item: "bridgeSpadeDiscount", params: {} });
+                appendAbility(abilities, { item: "returnBridge", params: {} });
+                appendAbility(abilities, { item: "scholarBridge", params: {} });
+                break;
+            case "monk":
+                changed = true;
+                appendAbility(abilities, { item: "monkMainCity", params: {} });
+                appendAbility(abilities, { item: "riverBeans", params: {} });
+                break;
+            default:
+                appendAbility(abilities, ability);
+                break;
+        }
+    }
+
+    if (!changed) return null;
+
+    if (Object.keys(extraIncome).length > 0) {
+        const idx = abilities.findIndex((a) => a.item === "income");
+        if (idx >= 0) {
+            const curGain = (abilities[idx].params?.gain ?? {}) as RecordBundle;
+            abilities[idx] = { item: "income", params: { gain: mergeBundle(curGain, extraIncome, GAIN_MAX) } };
+        } else {
+            abilities.push({ item: "income", params: { gain: extraIncome } });
+        }
+    }
+
+    return { ...record, start, abilities };
+}
+
 /**
  * 服务器启动时调一次：把 BUILTIN_RECORDS 里还没搬过的内置派系存进去；全都搬过了什么都不做。
+ * 同时扫描所有有效派系（含已被认领、修改或玩家自制的派系）：若仍引用已下线的旧复合积木，自动无损迁移为原子化新版（保留归属、作者、板图、收录状态与旧编号链）。
  * 找不到图照样搬，先不带图（网页上显示写名字的占位图），以后在工坊里传图就行。
  * 一次搬完才记"搬过了"：中途出错整个撤回，下次启动再搬
  */
@@ -71,19 +189,13 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
         if (store.getMeta(builtinMovedKey(from)) !== null) return false;
         return !(hasLegacyFlag && LEGACY_MOVED.has(from));
     });
-    // 已搬过的内置派系若仍引用已下线的旧复合积木（不在当前清单中）且未被玩家认领/修改，启动时自动替换成原子化新版（旧编号保留）
-    const active = store.listFactions();
-    const upgrades = BUILTIN_RECORDS.flatMap((entry) => {
-        if (pending.some((p) => p.from === entry.from)) return [];
-        const existing = active.find((f) => {
-            if (f.owner !== "" || f.author !== BUILTIN_AUTHOR) return false;
-            const rec = f.record as FactionRecord;
-            return rec.name === entry.record.name && rec.abilities.some((a) => catalogItem(a.item) === undefined);
-        });
-        return existing === undefined ? [] : [{ entry, existing }];
+    const builtinFromByName = new Map<string, string>(BUILTIN_RECORDS.map((b) => [b.record.name, b.from]));
+    const migrations = store.listFactions().flatMap((existing) => {
+        const migrated = migrateRemovedAbilities(existing.record as FactionRecord);
+        return migrated === null ? [] : [{ existing, migrated }];
     });
-    if (pending.length === 0 && upgrades.length === 0) return { moved: false, factions: [], notes: [] };
-    const report: MoveReport = { moved: true, factions: [], notes: [] };
+    if (pending.length === 0 && migrations.length === 0) return { moved: false, factions: [], notes: [] };
+    const report: MoveReport = { moved: false, factions: [], notes: [] };
     store.transaction(() => {
         const now = new Date().toISOString();
         if (hasLegacyFlag) {
@@ -105,19 +217,31 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
             store.setMeta(builtinMovedKey(from), now);
             report.factions.push({ from, id, name: full.name, art: typeof art === "string" ? null : art.file });
         }
-        for (const { entry: { from, record }, existing } of upgrades) {
-            const oldRec = existing.record as FactionRecord;
-            const full: FactionRecord = normalizeRecord({ ...record, art: oldRec.art });
+        for (const { existing, migrated } of migrations) {
+            const full: FactionRecord = normalizeRecord(migrated);
             const errors = validateRecord(full);
-            if (errors.length > 0) throw new Error(`${record.name}的记录不合法：${errors.join("；")}`);
+            if (errors.length > 0) {
+                report.notes.push(`${full.name}（${existing.id}）迁移旧积木失败，已跳过：${errors.join("；")}`);
+                continue;
+            }
             const id = recordId(full);
             if (id === existing.id) continue;
-            store.saveFaction(id, full, BUILTIN_AUTHOR, existing.id, { owner: existing.owner, adopted: existing.adopted, readopt: existing.readopt });
+            store.saveFaction(id, full, existing.author || BUILTIN_AUTHOR, existing.id, {
+                owner: existing.owner,
+                adopted: existing.adopted,
+                readopt: existing.readopt,
+            });
             store.logFaction({ action: "edit", by: BUILTIN_AUTHOR, factionId: id, name: full.name, previous: existing.id, record: full });
-            report.factions.push({ from, id, name: full.name, art: oldRec.art?.board ?? null });
+            report.factions.push({
+                from: builtinFromByName.get(full.name) ?? existing.id,
+                id,
+                name: full.name,
+                art: full.art?.board ?? null,
+            });
         }
-        store.setMeta(BUILTIN_MOVED, now);
+        if (pending.length > 0) store.setMeta(BUILTIN_MOVED, now);
     });
+    report.moved = report.factions.length > 0;
     return report;
 }
 
@@ -125,7 +249,7 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
 export function moveBuiltinFactionsOnStart(store: GameStore): void {
     try {
         const report = moveBuiltinFactions(store);
-        if (!report.moved) return;
+        if (!report.moved && report.notes.length === 0) return;
         for (const f of report.factions) console.log(`派系工坊：${f.name}（${f.from}）搬过来了，编号 ${f.id}${f.art === null ? "，没有板图" : ""}`);
         for (const note of report.notes) console.warn(`派系工坊：${note}`);
     } catch (e) {
