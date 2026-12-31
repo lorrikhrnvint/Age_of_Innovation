@@ -2,21 +2,52 @@
 // 规则本身（邻接、可达范围）全部调用引擎函数，这里只负责换算成屏幕坐标。
 import type { CSSProperties } from "react";
 import {
-    MAPS, bridgesFor, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, shipReachSet, terrainDistance, validateFlight, validateTunnel,
-    type GameState, type HexId, type MapGeometry, type Seat,
+    MAPS, bridgesFor, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, resolveMapDef, shipReachSet, terrainDistance, validateFlight, validateTunnel,
+    type GameState, type HexId, type MapDef, type MapGeometry, type Seat, type SetupOptions,
 } from "@aoi/engine/aoi";
 
-/** 解析好的地图按编号存起来：地图数据不会变，解析一次就够了 */
+/** 解析好的内置地图按编号存起来；自定义/随机地图快照用 WeakMap 按 MapDef 对象缓存 */
 const geometries = new Map<string, MapGeometry>();
+const customGeometries = new WeakMap<MapDef, MapGeometry>();
+
+/** 这张地图是不是官方自带底图（使用整张高清地图贴图） */
+export function isOfficialMap(mapId: string): boolean {
+    return mapId === "aoi-base" || mapId === "aoi-small";
+}
+
+/** 根据地图格子列数决定复用哪一面官方版图的画布外框（左侧回合轨与底部行动栏坐标系） */
+export function mapCanvasKind(geo: Pick<MapGeometry, "id" | "hexes">): "aoi-base" | "aoi-small" {
+    if (geo.id === "aoi-small") return "aoi-small";
+    if (geo.id === "aoi-base") return "aoi-base";
+    let maxCol = 0;
+    for (const h of geo.hexes) if (h.col > maxCol) maxCol = h.col;
+    return maxCol <= 9 ? "aoi-small" : "aoi-base";
+}
 
 /** 这张地图解析后的样子。数据来自引擎的 MAPS，和服务端用的是同一份 */
 export function mapGeometry(mapId: string): MapGeometry {
     let geo = geometries.get(mapId);
     if (geo === undefined) {
-        geo = parseMap(MAPS[mapId]);
+        geo = parseMap(MAPS[mapId] ?? MAPS["aoi-base"]);
         geometries.set(mapId, geo);
     }
     return geo;
+}
+
+/** 根据开局选项解析地图几何：优先使用局面里携带的 customMap 快照 */
+export function mapGeometryOf(options: Pick<SetupOptions, "mapId" | "customMap">): MapGeometry {
+    const custom = options.customMap;
+    if (custom !== undefined) {
+        let geo = customGeometries.get(custom);
+        if (geo === undefined) {
+            geo = parseMap(custom);
+            customGeometries.set(custom, geo);
+        }
+        return geo;
+    }
+    const resolved = resolveMapDef(options);
+    if (resolved !== undefined) return mapGeometry(resolved.id);
+    return mapGeometry("aoi-base");
 }
 
 /** 基础地图（版图 3~5 人那一面） */
@@ -57,9 +88,12 @@ export interface BoardLayout {
     labelDy: number;
 }
 
-/** 这张地图的底图摆在 SVG 坐标里的哪里 */
-export function boardOf(mapId: string): BoardLayout {
-    const art = MAP_ART[mapId] ?? MAP_ART["aoi-base"];
+/** 这张地图的底图摆在 SVG 坐标里的哪里（自制/随机地图自动按列数对齐大/小官方外框） */
+export function boardOf(mapIdOrGeo: string | Pick<MapGeometry, "id" | "hexes">): BoardLayout {
+    const kind = typeof mapIdOrGeo === "string"
+        ? (mapIdOrGeo === "aoi-small" ? "aoi-small" : "aoi-base")
+        : mapCanvasKind(mapIdOrGeo);
+    const art = MAP_ART[kind] ?? MAP_ART["aoi-base"];
     const sx = HEX_W / art.col;
     const sy = (1.5 * HEX_R) / art.row;
     return {

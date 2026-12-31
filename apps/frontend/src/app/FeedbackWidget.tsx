@@ -106,7 +106,13 @@ function collectFeedbackSource(activeDialog: HTMLDialogElement | null): string {
             parts.push(["规则速查", route.book, route.page !== null ? `第 ${route.page} 页` : null].filter(Boolean).join(" / "));
             break;
         case "workshop":
-            parts.push(route.edit ? "派系工坊（编辑）" : route.code ? "派系工坊（能力代码）" : "派系工坊");
+            if (route.section === "maps") {
+                parts.push(route.edit ? "创意工坊 / 地图工坊（编辑）" : "创意工坊 / 地图工坊");
+            } else if (route.section === "factions" || route.edit || route.code) {
+                parts.push(route.edit ? "创意工坊 / 派系工坊（编辑）" : route.code ? "创意工坊 / 派系工坊（能力代码）" : "创意工坊 / 派系工坊");
+            } else {
+                parts.push("创意工坊");
+            }
             break;
         case "bp": parts.push("BP 模拟器"); break;
         case "preview": parts.push("界面预览"); break;

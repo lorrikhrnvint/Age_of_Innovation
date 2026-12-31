@@ -468,7 +468,7 @@ export function FactionRulesField({ value, onChange, shortage = null }: {
             {unadopted.length > 0 && value.community && (
                 <div className="community-picks">
                     <p className="community-picks-head">
-                        <span>未收录的派系（<a href={href({ name: "workshop" })}>派系工坊</a>里存着的，默认不进池）：勾了 {customPicked.length} / {unadopted.length}</span>
+                        <span>未收录的派系（<a href={href({ name: "workshop", section: "factions" })}>派系工坊</a>里存着的，默认不进池）：勾了 {customPicked.length} / {unadopted.length}</span>
                         <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={customPicked.length === unadopted.length} onClick={() => setCustomOn([...unadopted])}>全选</button>
                         <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={customPicked.length === 0} onClick={() => setCustomOn([])}>全不选</button>
                     </p>

@@ -10,6 +10,8 @@ import {
     type BotKind, type BotSpeed, type BotStrength,
 } from "../net.ts";
 import { BOT_ACTIONS_PER_ROUND, diyBothFactionIds } from "@aoi/engine/aoi";
+import { isCustomMapId, isRandomMapId } from "@aoi/community";
+import { useCustomMaps } from "../aoi/customMaps.ts";
 import { GameSetupForm, SETUP_MODES, SetupHelp } from "../ui/GameSetupForm.tsx";
 import { communityPalacePicks, communityPicks, excludedPicks, factionShortage } from "../aoi/FactionRulesField.tsx";
 import { isDefaultSetup, resetSetupPrefs, setSetupPrefs, useSetupPrefs } from "../ui/setupPrefs.ts";
@@ -241,8 +243,16 @@ function WaitingRoom() {
     const reconnecting = useOnline((s) => s.reconnecting);
     // 地图、开局方式、派系规则、电脑速度、人数、允许旁观、超时提醒：上次选的（记在浏览器里，见 ui/setupPrefs.ts）
     const prefs = useSetupPrefs();
+    const customMaps = useCustomMaps((s) => s.entries);
     const turnSound = useTurnSound((s) => s.on);
-    const { playerCount, mode, reverse, customSetup, rules, botSpeed, mapId, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
+    const { playerCount, mode, reverse, customSetup, rules, botSpeed, mapId, randomRiverMode, randomPresetId, randomSeed, allowSpectate, timeoutReminder, timeoutMinutes } = prefs;
+    const mapDisplayName = isCustomMapId(mapId)
+        ? customMaps.find((m) => m.id === mapId)?.record.name
+        : mapId === "random-base"
+            ? "随机大地图"
+            : mapId === "random-small"
+                ? "随机小地图"
+                : undefined;
     const [copied, setCopied] = useState<string | null>(null);
     const [leavingBusy, setLeavingBusy] = useState(false);
     const now = useNow(Boolean(meta.expiresAt));
@@ -278,6 +288,12 @@ function WaitingRoom() {
         void setWaitingSetup({
             maxPlayers: targetPlayers,
             mapId,
+            ...(mapDisplayName ? { mapName: mapDisplayName } : {}),
+            ...(isRandomMapId(mapId) ? {
+                randomRiverMode,
+                ...(randomRiverMode === "preset" && randomPresetId ? { randomPresetId } : {}),
+                ...(randomSeed.trim() ? { randomSeed: randomSeed.trim() } : {}),
+            } : {}),
             setupMode: mode,
             reverse: mode !== "sets" && reverse,
             ships: !rules.rebuild && rules.ships,
@@ -300,7 +316,7 @@ function WaitingRoom() {
             timeoutMinutes,
         });
     }, [
-        isHost, meta.phase, targetPlayers, mapId, mode, reverse, customSetup, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
+        isHost, meta.phase, targetPlayers, mapId, mapDisplayName, randomRiverMode, randomPresetId, randomSeed, mode, reverse, customSetup, botSpeed, allowSpectate, timeoutReminder, timeoutMinutes,
         rules.ships, rules.secondFinalScore, rules.expansion, rules.diyBalance, rules.diyPyc,
         diyPicksKey, excludedKey, communityKey, diyPalacesKey,
     ]);   // eslint-disable-line react-hooks/exhaustive-deps
@@ -515,7 +531,11 @@ function WaitingRoom() {
                                 </div>
                                 <GameSetupForm
                                     playerCount={targetPlayers} minPlayerCount={Math.max(2, seats.length)} onPlayerCount={(v) => setSetupPrefs({ playerCount: v })}
-                                    mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })} mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
+                                    mapId={mapId} onMap={(v) => setSetupPrefs({ mapId: v })}
+                                    randomRiverMode={randomRiverMode} onRandomRiverMode={(v) => setSetupPrefs({ randomRiverMode: v })}
+                                    randomPresetId={randomPresetId} onRandomPresetId={(v) => setSetupPrefs({ randomPresetId: v })}
+                                    randomSeed={randomSeed} onRandomSeed={(v) => setSetupPrefs({ randomSeed: v })}
+                                    mode={mode} onMode={(v) => setSetupPrefs({ mode: v })}
                                     reverse={reverse} onReverse={(v) => setSetupPrefs({ reverse: v })}
                                     customSetup={customSetup} onCustomSetup={(v) => setSetupPrefs({ customSetup: v })}
                                     rules={rules} onRules={(v) => setSetupPrefs({ rules: v })}
@@ -523,7 +543,7 @@ function WaitingRoom() {
                                     timeoutReminder={timeoutReminder} onTimeoutReminder={(v) => setSetupPrefs({ timeoutReminder: v })}
                                     timeoutMinutes={timeoutMinutes} onTimeoutMinutes={(v) => setSetupPrefs({ timeoutMinutes: v })}
                                     allowSpectate={allowSpectate} onAllowSpectate={(v) => setSetupPrefs({ allowSpectate: v })}
-                                    onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
+                                    onReset={resetSetupPrefs} isDefault={isDefaultSetup(prefs, ["playerCount", "mapId", "randomRiverMode", "randomPresetId", "randomSeed", "mode", "reverse", "customSetup", "rules", "botSpeed", "allowSpectate", "timeoutReminder", "timeoutMinutes"])}
                                 />
                             </>
                         )}
@@ -543,7 +563,14 @@ function WaitingRoom() {
                             <button
                                 type="button" className="ui-btn ui-btn-primary ui-btn-lg start-btn"
                                 disabled={isHotRoom ? seats.length !== meta.maxPlayers : (seats.length < 2 || shortage !== null)}
-                                onClick={() => void startGame(mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup)}
+                                onClick={() => void startGame(
+                                    mode, rules, reverse, botSpeed, mapId, community, excluded, allowSpectate, diyPalaces, timeoutReminder, timeoutMinutes, customSetup,
+                                    isRandomMapId(mapId) ? {
+                                        riverMode: randomRiverMode,
+                                        ...(randomRiverMode === "preset" && randomPresetId ? { presetId: randomPresetId } : {}),
+                                        ...(randomSeed.trim() ? { seed: randomSeed.trim() } : {}),
+                                    } : undefined,
+                                )}
                             >
                                 {isHotRoom
                                     ? (seats.length !== meta.maxPlayers

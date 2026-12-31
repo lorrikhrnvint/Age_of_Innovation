@@ -381,7 +381,7 @@ export function AbilityCodePage() {
                                 <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>{label}</button>
                             ))}
                         </div>
-                        <button type="button" className="ui-btn" onClick={() => navigate({ name: "workshop" })}>← 派系工坊首页</button>
+                        <button type="button" className="ui-btn" onClick={() => navigate({ name: "workshop", section: "factions" })}>← 派系工坊</button>
                     </div>
                 </section>
 

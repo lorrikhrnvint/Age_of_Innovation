@@ -2,6 +2,7 @@
 // 改了就记在这个浏览器里（localStorage），下次打开本地试玩或者当房主开局，还是上次选的；
 // 本地试玩和联机房间共用一份（人数只有本地试玩用，电脑速度、允许旁观只有联机房间用）。
 // "恢复默认"把它清回官方规则的默认值
+import { isCustomMapId, isRandomMapId, type RiverMode } from "@aoi/community";
 import { create } from "zustand";
 import { OFFICIAL_RULES, type FactionRules } from "../aoi/FactionRulesField.tsx";
 import type { BotSpeed, StartMode } from "../net.ts";
@@ -10,6 +11,12 @@ import type { MapChoice } from "./GameSetupForm.tsx";
 export interface SetupPrefs {
     playerCount: number;
     mapId: MapChoice;
+    /** 随机地图河道模式：默认 official（沿用官方河道、仅重排 7 色） */
+    randomRiverMode: RiverMode;
+    /** 随机地图精选河道模板 ID（空字符串表示按种子随机挑模板） */
+    randomPresetId: string;
+    /** 随机地图可选种子（留空＝开局随机） */
+    randomSeed: string;
     mode: StartMode;
     reverse: boolean;
     /** 自主设置：开局后在轮抽 / 选组合前由房主亲自设置回合计分板、创新板、能力板、书本行动 */
@@ -29,6 +36,9 @@ export interface SetupPrefs {
 export const DEFAULT_SETUP_PREFS: SetupPrefs = {
     playerCount: 3,
     mapId: "aoi-base",
+    randomRiverMode: "official",
+    randomPresetId: "",
+    randomSeed: "",
     mode: "sets",
     reverse: false,
     customSetup: false,
@@ -53,9 +63,17 @@ function load(): SetupPrefs {
     } catch { /* 读不了就用默认的 */ }
     if (!raw || typeof raw !== "object") return d;
     const rules = (raw.rules ?? {}) as Partial<FactionRules>;
+    const rawMap = typeof raw.mapId === "string" ? raw.mapId : "";
+    const mapId: MapChoice =
+        rawMap === "aoi-base" || rawMap === "aoi-small" || isRandomMapId(rawMap) || isCustomMapId(rawMap)
+            ? rawMap
+            : d.mapId;
     return {
         playerCount: oneOf(raw.playerCount, [2, 3, 4, 5], d.playerCount),
-        mapId: oneOf(raw.mapId, ["aoi-base", "aoi-small"] as const, d.mapId),
+        mapId,
+        randomRiverMode: oneOf(raw.randomRiverMode, ["official", "preset", "random"] as const, d.randomRiverMode),
+        randomPresetId: typeof raw.randomPresetId === "string" ? raw.randomPresetId : "",
+        randomSeed: typeof raw.randomSeed === "string" ? raw.randomSeed : "",
         mode: oneOf(raw.mode, ["sets", "draft", "draftAll"] as const, d.mode),
         reverse: raw.reverse === true,
         customSetup: raw.customSetup === true,

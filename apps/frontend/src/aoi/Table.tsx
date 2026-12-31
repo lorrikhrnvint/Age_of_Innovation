@@ -15,7 +15,7 @@ import { HexPanel } from "./HexPanel.tsx";
 import { InnovationBoard } from "./InnovationBoard.tsx";
 import { MapBoard } from "./MapBoard.tsx";
 import { NeutralPanel, NeutralSlot, SecondFinalPanel } from "./NeutralPanel.tsx";
-import { boardLabels, mapGeometry, reachableEmpty } from "./mapView.ts";
+import { boardLabels, mapGeometryOf, reachableEmpty } from "./mapView.ts";
 import { decisionKey, focusedState, type DecisionFocus } from "./decisions.ts";
 import { decisionTargets, hexChoices, myShips, passChoices, powerPlans, shipMoveTargets } from "./options.ts";
 import { PlayerBoard } from "./PlayerBoard.tsx";
@@ -111,7 +111,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (!choosing) setFocus(null);   // 没得挑了：下次再有并列的决定，从第一个开始
     }, [choosing]);
 
-    const geo = mapGeometry(state.options.mapId);
+    const geo = mapGeometryOf(state.options);
     const labels = useMemo(() => boardLabels(geo), [geo]);
     const namer: Namer = { name, hex: (id) => labels[id] ?? id, diy: state.options.diyBalance === true, tiles: state.options.diyTiles === true, ships: state.options.ships === true };
     const missing = useMissingAssets((s) => s.urls);

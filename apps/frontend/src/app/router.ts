@@ -9,9 +9,12 @@
 //   #/codex/palace/7           组件图鉴：宫殿板块，打开 #7 的大图
 //   #/rules                    规则速查（默认第一本：基础规则）
 //   #/rules/future-past-zh/3   规则速查：扩展规则中文版，翻到第 3 页
-//   #/workshop                 派系工坊首页：服务器上的派系、这个浏览器里的草稿（12-10）
-//   #/workshop/edit            派系工坊：改一个派系（新增、点开一个派系都到这里）
-//   #/workshop/code            派系工坊：能力代码（范例、写法说明、上传一项能力试跑，M7-5）
+//   #/workshop                 创意工坊首页：派系工坊 / 地图工坊入口
+//   #/workshop/factions        派系工坊首页：服务器上的派系、这个浏览器里的草稿
+//   #/workshop/factions/edit   派系工坊：改一个派系（兼容旧网址 #/workshop/edit）
+//   #/workshop/factions/code   派系工坊：能力代码（兼容旧网址 #/workshop/code）
+//   #/workshop/maps            地图工坊首页：服务器上的 DIY 地图、这个浏览器里的草稿
+//   #/workshop/maps/edit       地图工坊：地图编辑器与随机生成器
 //   #/bp                       BP 模拟器（来自 @月海，iframe 打开 game-assets/bp-simulator.html）
 //   #/preview                  界面预览（假数据）
 //   #/games                    历史对局（管理页，不在导航栏上；要管理密钥才能看到数据）
@@ -34,7 +37,7 @@ export type Route =
     | { name: "local" }
     | { name: "codex"; category: string | null; item: string | null }
     | { name: "rules"; book: string | null; page: number | null }
-    | { name: "workshop"; edit?: boolean; code?: boolean }
+    | { name: "workshop"; section?: "factions" | "maps"; edit?: boolean; code?: boolean }
     | { name: "bp" }
     | { name: "preview" }
     | { name: "games" }
@@ -65,7 +68,24 @@ export function parseRoute(hash: string): Route {
         case "local": return { name: "local" };
         case "codex": return { name: "codex", category: a ?? null, item: b ?? null };
         case "rules": return { name: "rules", book: a ?? null, page: b && /^\d+$/.test(b) ? Number(b) : null };
-        case "workshop": return a === "edit" ? { name: "workshop", edit: true } : a === "code" ? { name: "workshop", code: true } : { name: "workshop" };
+        case "workshop": {
+            if (a === "factions") {
+                return b === "edit"
+                    ? { name: "workshop", section: "factions", edit: true }
+                    : b === "code"
+                        ? { name: "workshop", section: "factions", code: true }
+                        : { name: "workshop", section: "factions" };
+            }
+            if (a === "maps") {
+                return b === "edit"
+                    ? { name: "workshop", section: "maps", edit: true }
+                    : { name: "workshop", section: "maps" };
+            }
+            // 兼容旧派系工坊子路由 #/workshop/edit、#/workshop/code
+            if (a === "edit") return { name: "workshop", section: "factions", edit: true };
+            if (a === "code") return { name: "workshop", section: "factions", code: true };
+            return { name: "workshop" };
+        }
         case "bp": return { name: "bp" };
         case "preview": return { name: "preview" };
         case "games": {
@@ -97,7 +117,13 @@ export function href(route: Route): string {
         case "local": return "#/local";
         case "codex": return "#/codex" + (route.category ? `/${route.category}` + (route.item ? `/${encodeURIComponent(route.item)}` : "") : "");
         case "rules": return "#/rules" + (route.book ? `/${route.book}` + (route.page ? `/${route.page}` : "") : "");
-        case "workshop": return route.edit === true ? "#/workshop/edit" : route.code === true ? "#/workshop/code" : "#/workshop";
+        case "workshop": {
+            if (route.section === "maps") return route.edit === true ? "#/workshop/maps/edit" : "#/workshop/maps";
+            if (route.section === "factions") {
+                return route.edit === true ? "#/workshop/factions/edit" : route.code === true ? "#/workshop/factions/code" : "#/workshop/factions";
+            }
+            return route.edit === true ? "#/workshop/factions/edit" : route.code === true ? "#/workshop/factions/code" : "#/workshop";
+        }
         case "bp": return "#/bp";
         case "preview": return "#/preview";
         case "games": return "#/games";

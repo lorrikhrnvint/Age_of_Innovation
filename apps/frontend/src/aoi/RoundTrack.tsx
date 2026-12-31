@@ -2,7 +2,7 @@ import { FUTURIST_INCOME_ROUNDS, type GameState } from "@aoi/engine/aoi";
 import { FINAL_ROUND_LABEL, FUTURIST_INCOME_LABEL, PHASE_NAME, roundScoreLabel } from "./labels.ts";
 import { roundScoreAssetId } from "./assets.ts";
 import type { CSSProperties } from "react";
-import { boardBox } from "./mapView.ts";
+import { boardBox, mapCanvasKind, mapGeometryOf } from "./mapView.ts";
 import { Art } from "./pieces.tsx";
 
 /**
@@ -44,6 +44,7 @@ function incomeTileBox(mapId: string, round: number): CSSProperties {
 export function RoundTrack({ state }: { state: GameState }) {
     const finalId = state.board.finalRoundScore;
     const futurist = state.players.find((p) => p?.futurist !== undefined)?.futurist;
+    const canvasId = mapCanvasKind(mapGeometryOf(state.options));
     return (
         <div className="roundtrack" aria-label="回合轨">
             <p className="roundtrack-now" style={boardBox(6, 2, 172, 34)}>
@@ -62,7 +63,7 @@ export function RoundTrack({ state }: { state: GameState }) {
                 const text = label ? `第 ${round} 轮：${label.action}；轮末 ${label.science}` : `第 ${round} 轮的回合计分板块`;
                 const cls = "roundtile" + (round === state.round ? " roundtile-now" : round < state.round ? " roundtile-past" : "");
                 return (
-                    <div key={round} className={cls} style={slotBox(state.options.mapId, round)} title={text}>
+                    <div key={round} className={cls} style={slotBox(canvasId, round)} title={text}>
                         <Art kind="roundScore" id={label ? roundScoreAssetId(state.options, id) : "back"} alt={text} />
                     </div>
                 );
@@ -72,12 +73,12 @@ export function RoundTrack({ state }: { state: GameState }) {
                 const round = FUTURIST_INCOME_ROUNDS[i];
                 const text = `未来人的收入板块：第 ${round} 轮收入时多拿 ${FUTURIST_INCOME_LABEL[t].short}`;
                 return (
-                    <div key={round} className="roundtrack-income" style={incomeTileBox(state.options.mapId, round)} title={text}>
+                    <div key={round} className="roundtrack-income" style={incomeTileBox(canvasId, round)} title={text}>
                         <Art kind="token" id={FUTURIST_INCOME_LABEL[t].art} alt={text} />
                     </div>
                 );
             })}
-            <div className="roundtile roundtile-final" style={slotBox(state.options.mapId, 6, true)} title={FINAL_ROUND_LABEL[finalId]}>
+            <div className="roundtile roundtile-final" style={slotBox(canvasId, 6, true)} title={FINAL_ROUND_LABEL[finalId]}>
                 <Art kind="finalRound" id={finalId} alt={FINAL_ROUND_LABEL[finalId]} />
             </div>
         </div>

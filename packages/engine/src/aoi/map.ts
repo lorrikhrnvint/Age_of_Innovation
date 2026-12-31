@@ -1,5 +1,5 @@
-import { TERRAIN_BY_CODE } from "./constants.js";
-import type { Bridge, HexId, HexInfo, HexState, MapDef, MapGeometry, TerrainCode } from "./types.js";
+import { TERRAIN_BY_CODE, TERRAIN_WHEEL } from "./constants.js";
+import type { Bridge, HexId, HexInfo, HexState, MapDef, MapGeometry, Terrain, TerrainCode } from "./types.js";
 
 /** 行列下标 → 格子编号，例如 (0, 0) → "A1"，(4, 6) → "E7" */
 export function hexId(row: number, col: number): HexId {
@@ -27,6 +27,57 @@ export function parseMap(def: MapDef): MapGeometry {
     // 运河（82 版）：地图定义里写的那几对河流格，原样带进 MapGeometry
     const canals: [HexId, HexId][] = (def.canals ?? []).map(([a, b]) => [a, b]);
     return { id: def.id, name: def.name, rowCount: def.rows.length, hexes, byId, canals };
+}
+
+/**
+ * 校验一张自定义地图定义是否能安全用于开局：
+ *  - 行列合法、无未知字符
+ *  - 7 种地形每种至少 2 格（确保任意规划板都能放下两座初始工坊）
+ *  - 运河（如有）两头都是图内不同的河流格
+ * 合法返回 null，不合法返回中文原因
+ */
+export function validateMapDef(def: MapDef): string | null {
+    if (!def || typeof def !== "object") return "地图数据为空";
+    if (typeof def.id !== "string" || def.id.trim() === "") return "地图缺少编号";
+    if (!Array.isArray(def.rows) || def.rows.length < 3 || def.rows.length > 20) return "地图行数必须在 3~20 之间";
+    const width = def.rows[0]?.length ?? 0;
+    if (width < 3 || width > 26) return "地图列数必须在 3~26 之间";
+    for (let i = 0; i < def.rows.length; i++) {
+        if (typeof def.rows[i] !== "string" || def.rows[i].length !== width) return `第 ${i + 1} 行长度不一致`;
+    }
+    let geo: MapGeometry;
+    try {
+        geo = parseMap(def);
+    } catch (e) {
+        return e instanceof Error ? e.message : "地图格式无法解析";
+    }
+    const counts: Record<Terrain, number> = {
+        desert: 0, plains: 0, swamp: 0, lake: 0, forest: 0, mountain: 0, wasteland: 0,
+    };
+    let land = 0;
+    for (const h of geo.hexes) {
+        if (h.terrain !== null) {
+            counts[h.terrain]++;
+            land++;
+        }
+    }
+    if (land < 35) return `陆地格太少（当前 ${land} 格，至少需要 35 格）`;
+    for (const t of TERRAIN_WHEEL) {
+        if (counts[t] < 2) return `地形 ${t} 数量不足 2 格，无法保证开局放置初始工坊`;
+    }
+    if (def.canals !== undefined) {
+        if (!Array.isArray(def.canals)) return "运河格式不合法";
+        for (const pair of def.canals) {
+            if (!Array.isArray(pair) || pair.length !== 2) return "运河必须是两个格号组成的一对";
+            const [a, b] = pair;
+            if (a === b) return `运河两端不能是同一格（${a}）`;
+            const ha = geo.byId[a], hb = geo.byId[b];
+            if (ha === undefined || !ha.river || hb === undefined || !hb.river) {
+                return `运河 ${a} ↔ ${b} 的两端必须都是版图内的河流格`;
+            }
+        }
+    }
+    return null;
 }
 
 /** 开局时 GameState.hexes 的初始值：每个陆地格，地形照地图，没有建筑 */

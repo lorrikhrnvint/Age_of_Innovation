@@ -6,7 +6,6 @@ import {
 } from "./constants.js";
 import { BONUS_TILE_IDS, EXPANSION_BONUS_TILE_IDS, SHIP_BONUS_TILE_IDS } from "./content/bonusTiles.js";
 import { EXPANSION_FACTION_IDS, FACTION_IDS, LIBELLAS_TILE_IDS, diyFactionsError, factionDef, type FactionRules } from "./content/factions.js";
-import { MAPS } from "./content/maps.js";
 import { EXPANSION_PALACE_TILE_IDS, PALACE_TILE_ALWAYS, PALACE_TILE_IDS } from "./content/palaceTiles.js";
 import { PLANNING_DISPLAYS, PLANNING_IDS } from "./content/planning.js";
 import { BOOK_ACTION_CONFLICTS, BOOK_ACTION_IDS, EXPANSION_BOOK_ACTION_IDS, SHIP_BOOK_ACTION_IDS } from "./content/tiles.js";
@@ -28,7 +27,8 @@ import {
 } from "./tileExtension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
-import { initialHexes, parseMap } from "./map.js";
+import { initialHexes, parseMap, validateMapDef } from "./map.js";
+import { resolveMapDef } from "./reach.js";
 import { addBundles, gainResources } from "./resources.js";
 import { randomInt, seedFromString, shuffle } from "./rng.js";
 import { expansionEnabled, rebuildEnabled, shipsEnabled, shipsOf } from "./rules.js";
@@ -73,8 +73,12 @@ export function factionsNeeded(options: Pick<SetupOptions, "playerCount" | "setu
 export function createGame(options: SetupOptions, seed: string, contractVersion = CONTRACT_VERSION): GameState {
     const n = options.playerCount;
     if (!Number.isInteger(n) || n < 2 || n > 5) throw new Error(`人数必须是 2~5，收到 ${n}`);
-    const mapDef = MAPS[options.mapId];
+    const mapDef = resolveMapDef(options);
     if (mapDef === undefined) throw new Error(`没有这张地图：${options.mapId}`);
+    if (options.customMap !== undefined) {
+        const mapErr = validateMapDef(mapDef);
+        if (mapErr !== null) throw new Error(`自制地图不合法：${mapErr}`);
+    }
     // 每个派系用哪一套 DIY 版（开了"DIY@pyc"才有）：写错了不开局。没写这一项时什么都不查
     const diyError = diyFactionsError(options.diyFactions);
     if (diyError !== null) throw new Error(diyError);

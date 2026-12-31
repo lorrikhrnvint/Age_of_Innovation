@@ -127,12 +127,12 @@ export function WorkshopHome() {
         setWorkshopNotice(null);
         if (card.kind === "server") setWorkshopDraft({ record: card.entry.record, base: card.entry.id, key: null });
         else openDraft(card.draft.key);
-        navigate({ name: "workshop", edit: true });
+        navigate({ name: "workshop", section: "factions", edit: true });
     };
     const create = () => {
         setWorkshopNotice(null);
         setWorkshopDraft({ record: emptyRecord(), base: null, key: null });
-        navigate({ name: "workshop", edit: true });
+        navigate({ name: "workshop", section: "factions", edit: true });
     };
     const stopSelecting = () => {
         setSelecting(false);
@@ -171,10 +171,13 @@ export function WorkshopHome() {
         <Shell wide>
             <div className="codex">
                 <header className="page-head ws-home-head">
-                    <h1>派系工坊</h1>
+                    <div className="ws-head-left">
+                        <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => navigate({ name: "workshop" })}>← 创意工坊</button>
+                        <h1>派系工坊</h1>
+                    </div>
                     <div className="ws-home-buttons">
                         <button type="button" className="ui-btn ui-btn-primary" onClick={create}>新增派系</button>
-                        <button type="button" className="ui-btn" title="自己写一项能力，在自己的浏览器里试：范例、写法说明、上传、检查、试跑清单" onClick={() => navigate({ name: "workshop", code: true })}>
+                        <button type="button" className="ui-btn" title="自己写一项能力，在自己的浏览器里试：范例、写法说明、上传、检查、试跑清单" onClick={() => navigate({ name: "workshop", section: "factions", code: true })}>
                             能力代码{trialCount > 0 ? `（试跑 ${trialCount}）` : ""}
                         </button>
                         <button type="button" className={selecting ? "ui-btn ws-danger is-on" : "ui-btn ws-danger"} disabled={all.length === 0} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>

@@ -5,10 +5,14 @@ import { randomUUID } from "node:crypto";
 import {
     ALL_FACTION_IDS, COMMUNITY_FACTION_ID, CONTRACT_VERSION, applyMove, createGame, diyFactionsOf, factionModule, factionPoolOf, factionsNeeded, getLegalMoves, isSetupPlacement, palaceModule, pickRandomMove,
     toPublicState, validateMove, validateUndo,
-    type BotOption, type BotStrength, type FactionId, type GameEvent, type GameState, type Json, type Move, type OfficialFactionId, type RuleError, type Seat,
+    type BotOption, type BotStrength, type FactionId, type GameEvent, type GameState, type Json, type MapDef, type Move, type OfficialFactionId, type RuleError, type Seat,
     type SetupMode,
     type SetupOptions,
 } from "@aoi/engine/aoi";
+import {
+    MAP_ID_RE, generateRandomMap, isCustomMapId, isRandomMapId, mapRecordToDef, validateMapRecord,
+    type MapRecord, type RiverMode,
+} from "@aoi/community";
 import { SERVER_RANDOM, pickExternalAoiAiAsync, pickNnExpAsync, serverAi, serverAiFastV14, serverAiNn, serverAiNnBase, serverAiNnExp, serverAiPlus, serverAiVnextV3, type Player } from "@aoi/bot";
 import { loadBpTable } from "../bpData.js";
 import { Client, CloseCode, Room, validate, type Delayed } from "colyseus";
@@ -103,7 +107,7 @@ export function isLive(code: string): boolean {
 }
 
 /** 首页"正在进行的对局"里携带的开局设置摘要 */
-export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
+export type LobbyGameOptions = Pick<SetupOptions, "playerCount" | "mapId" | "customMap" | "setupMode" | "enhanced" | "diyBalance" | "diyTiles" | "diyFactions" | "expansion" | "ships" | "secondFinalScore" | "rebuild" | "customSetup" | "excludedFactions" | "communityFactions" | "communityPalaces">;
 
 /** 首页"正在进行的对局"里的一局（M8-4） */
 export interface LobbyGame {
@@ -134,7 +138,15 @@ export interface LobbyGame {
 /** 首页"等待中的对局"和等候室里展示的开局设置摘要 */
 export interface WaitingRoomSetup {
     maxPlayers: number;
-    mapId: "aoi-base" | "aoi-small";
+    mapId: string;
+    /** 地图显示名（自制地图或随机地图的可读名字；官方大/小地图可省略） */
+    mapName?: string;
+    /** 随机地图河道模式（official / preset / random） */
+    randomRiverMode?: RiverMode;
+    /** 随机地图精选模板 ID（riverMode === "preset" 时可选） */
+    randomPresetId?: string;
+    /** 随机地图手动指定种子（留空则开局自动随机） */
+    randomSeed?: string;
     setupMode: "sets" | "draft" | "draftAll";
     reverse: boolean;
     ships: boolean;
@@ -390,8 +402,16 @@ const StartMessage = z.object({
     secondFinalScore: z.boolean().optional(),
     /** 自制扩展《拆城与重建》（与船扩互斥，开启时自动带上过去与未来扩展） */
     rebuild: z.boolean().optional(),
-    /** 地图：基础地图 aoi-base（版图 3~5 人那一面）/ 小地图 aoi-small（1~3 人那一面），不写是基础地图 */
-    mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
+    /** 地图：基础地图 aoi-base / 小地图 aoi-small / 随机地图 random-base | random-small / 地图工坊 m-<16hex> */
+    mapId: z.union([z.enum(["aoi-base", "aoi-small", "random-base", "random-small"]), z.string().regex(MAP_ID_RE)]).optional(),
+    /** 地图显示名（等候室摘要展示用） */
+    mapName: z.string().max(40).optional(),
+    /** 随机地图河道模式（默认 official） */
+    randomRiverMode: z.enum(["official", "preset", "random"]).optional(),
+    /** 随机地图精选河道模板 ID */
+    randomPresetId: z.string().max(40).optional(),
+    /** 随机地图可选种子（不填则使用本局随机种子） */
+    randomSeed: z.string().max(64).optional(),
     /** 电脑走得多快，不写是中速 */
     botSpeed: z.enum(["slow", "normal", "fast"]).optional(),
     /** 民间派系：这局和官方派系一起洗进随机池的派系编号（都要是服务器上登记过的）。不写或空的就是不用 */
@@ -419,7 +439,11 @@ const SetSpectateMessage = z.object({
 const SetWaitingSetupMessage = z.object({
     openRoom: z.boolean().optional(),
     maxPlayers: z.number().int().min(2).max(MAX_PLAYERS).optional(),
-    mapId: z.enum(["aoi-base", "aoi-small"]).optional(),
+    mapId: z.union([z.enum(["aoi-base", "aoi-small", "random-base", "random-small"]), z.string().regex(MAP_ID_RE)]).optional(),
+    mapName: z.string().max(40).optional(),
+    randomRiverMode: z.enum(["official", "preset", "random"]).optional(),
+    randomPresetId: z.string().max(40).optional(),
+    randomSeed: z.string().max(64).optional(),
     setupMode: z.enum(["sets", "draft", "draftAll"]).optional(),
     reverse: z.boolean().optional(),
     ships: z.boolean().optional(),
@@ -741,9 +765,18 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const diyPalacesCount = msg.communityPalaces !== undefined ? msg.communityPalaces.length : (msg.diyPalacesCount ?? this.waitingSetup.diyPalacesCount);
             const timeoutReminder = msg.timeoutReminder ?? this.waitingSetup.timeoutReminder;
             const timeoutMinutes = msg.timeoutMinutes ?? this.waitingSetup.timeoutMinutes;
+            const nextMapId = msg.mapId ?? this.waitingSetup.mapId;
+            const nextMapName = msg.mapName !== undefined ? msg.mapName : (msg.mapId !== undefined && msg.mapId !== this.waitingSetup.mapId ? undefined : this.waitingSetup.mapName);
+            const nextRiverMode = msg.randomRiverMode ?? this.waitingSetup.randomRiverMode;
+            const nextPresetId = msg.randomPresetId !== undefined ? msg.randomPresetId : this.waitingSetup.randomPresetId;
+            const nextRandomSeed = msg.randomSeed !== undefined ? msg.randomSeed : this.waitingSetup.randomSeed;
             this.waitingSetup = {
                 maxPlayers: nextMax,
-                mapId: msg.mapId ?? this.waitingSetup.mapId,
+                mapId: nextMapId,
+                ...(nextMapName ? { mapName: nextMapName } : {}),
+                ...(nextRiverMode ? { randomRiverMode: nextRiverMode } : {}),
+                ...(nextPresetId ? { randomPresetId: nextPresetId } : {}),
+                ...(nextRandomSeed ? { randomSeed: nextRandomSeed } : {}),
                 setupMode: msg.setupMode ?? this.waitingSetup.setupMode,
                 reverse: msg.reverse ?? this.waitingSetup.reverse,
                 ships,
@@ -764,6 +797,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 setupMode: this.waitingSetup.setupMode,
                 reverse: this.waitingSetup.reverse,
                 mapId: this.waitingSetup.mapId,
+                ...(nextMapName ? { mapName: nextMapName } : { mapName: undefined }),
+                ...(nextRiverMode ? { randomRiverMode: nextRiverMode } : {}),
+                ...(nextPresetId ? { randomPresetId: nextPresetId } : { randomPresetId: undefined }),
+                ...(nextRandomSeed ? { randomSeed: nextRandomSeed } : { randomSeed: undefined }),
                 ships,
                 rebuild,
                 expansion,
@@ -1110,7 +1147,8 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 this.waitingSetup = {
                     ...DEFAULT_WAITING_SETUP,
                     maxPlayers: opts.playerCount,
-                    mapId: opts.mapId === "aoi-small" ? "aoi-small" : "aoi-base",
+                    mapId: opts.mapId,
+                    ...(opts.customMap ? { mapName: opts.customMap.name } : {}),
                     setupMode,
                     reverse,
                     ships: opts.rebuild !== true && opts.ships === true,
@@ -1226,8 +1264,35 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             ?? [...this.state.players.values()].find((p) => !p.bot)?.seat
             ?? 0;
         const customSetup = msg.customSetup === true;
+        const seed = randomUUID();   // 种子随机生成，存进存档，重放时用同一个
+        // 地图解析：官方大/小地图直接用内置编号；地图工坊（m-…）读库写入快照；随机地图当场按种子生成并写入快照
+        const reqMapId = msg.mapId ?? MAP_ID;
+        let finalMapId = reqMapId;
+        let customMap: MapDef | undefined;
+        if (isCustomMapId(reqMapId)) {
+            const savedMap = store.getMap(reqMapId);
+            if (savedMap === null) return "unknown-map";
+            const check = validateMapRecord(savedMap.record);
+            if (!check.ok) return "unknown-map";
+            customMap = mapRecordToDef(savedMap.record as MapRecord, savedMap.id);
+        } else if (isRandomMapId(reqMapId)) {
+            const size = reqMapId === "random-small" ? "small" : "base";
+            const riverMode: RiverMode = msg.randomRiverMode ?? "official";
+            const genSeed = msg.randomSeed?.trim() || seed.slice(0, 8);
+            const generated = generateRandomMap({
+                size,
+                riverMode,
+                ...(msg.randomPresetId ? { presetId: msg.randomPresetId } : {}),
+                seed: genSeed,
+            });
+            finalMapId = generated.def.id;
+            customMap = generated.def;
+        }
+
         const options: SetupOptions = {
-            playerCount: this.state.players.size, mapId: msg.mapId ?? MAP_ID, setupMode,
+            playerCount: this.state.players.size, mapId: finalMapId,
+            ...(customMap !== undefined ? { customMap } : {}),
+            setupMode,
             enhanced: true, diyBalance: diy, diyTiles: diy, expansion, ships,
             ...(rebuild ? { rebuild: true } : {}),
             ...((ships || rebuild) && msg.secondFinalScore === true ? { secondFinalScore: true } : {}),
@@ -1243,7 +1308,6 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             // 这局用到的自制派系的记录（快照）：一个都没有就不写
             ...(custom.length > 0 ? { customFactions: custom } : {}),
         };
-        const seed = randomUUID();   // 种子随机生成，存进存档，重放时用同一个
         const game = createGame(options, seed);
         // 先存档，存成功了才算开局
         try {
@@ -1752,10 +1816,10 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
                 faction: game.players[p.seat]?.faction ?? null, factionName: customFactionName(game.players[p.seat]?.faction),
                 vp: game.players[p.seat]?.vp ?? null,
             }));
-        const { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
+        const { playerCount, mapId, customMap, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces } = game.options;
         return {
             code: this.roomId, round: game.round, steps: game.version,
-            options: { playerCount, mapId, setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces },
+            options: { playerCount, mapId, ...(customMap ? { customMap } : {}), setupMode, enhanced, diyBalance, diyTiles, diyFactions, expansion, ships, secondFinalScore, rebuild, customSetup, excludedFactions, communityFactions, communityPalaces },
             contractVersion: this.gameContractVersion,
             players,
             active: this.state.activeSeat >= 0 ? this.state.activeSeat : null,

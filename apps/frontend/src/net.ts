@@ -222,7 +222,11 @@ export async function setSpectate(allow: boolean) {
 export async function setWaitingSetup(patch: {
     openRoom?: boolean;
     maxPlayers?: number;
-    mapId?: "aoi-base" | "aoi-small";
+    mapId?: string;
+    mapName?: string;
+    randomRiverMode?: "official" | "preset" | "random";
+    randomPresetId?: string;
+    randomSeed?: string;
     setupMode?: StartMode;
     reverse?: boolean;
     ships?: boolean;
@@ -635,9 +639,10 @@ export type BotSpeed = "slow" | "normal" | "fast";
 export async function startGame(
     setupMode: StartMode, rules: { enhanced: boolean; diyBalance: boolean; diyPyc: boolean; diyPicks: Record<string, DiySet>; expansion: boolean; ships: boolean; secondFinalScore?: boolean; rebuild?: boolean },
     reverse = false, botSpeed: BotSpeed = "normal",
-    mapId: "aoi-base" | "aoi-small" = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
+    mapId: string = "aoi-base", communityFactions: string[] = [], excludedFactions: OfficialFactionId[] = [],
     allowSpectate = true, communityPalaces: number[] = [],
     timeoutReminder = true, timeoutMinutes = 3, customSetup = false,
+    randomMap?: { riverMode?: "official" | "preset" | "random"; presetId?: string; seed?: string },
 ) {
     const { diyBalance, diyPyc } = rules;
     const rebuild = rules.rebuild === true;
@@ -650,7 +655,11 @@ export async function startGame(
         ? Object.fromEntries(diyBothFactionIds().filter((id) => rules.diyPicks[id] === "luorui").map((id) => [id, "luorui" as const]))
         : {};
     await request((room) => room.request("start", {
-        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, rebuild, customSetup, botSpeed, mapId, communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
+        setupMode, reverse, enhanced, diyBalance, diyPyc, diyPicks, expansion, ships, secondFinalScore, rebuild, customSetup, botSpeed, mapId,
+        ...(randomMap?.riverMode ? { randomRiverMode: randomMap.riverMode } : {}),
+        ...(randomMap?.presetId ? { randomPresetId: randomMap.presetId } : {}),
+        ...(randomMap?.seed ? { randomSeed: randomMap.seed } : {}),
+        communityFactions, excludedFactions, allowSpectate, communityPalaces, timeoutReminder, timeoutMinutes,
     }));
 }
 

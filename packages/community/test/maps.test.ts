@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import { MAPS, applyMove, createGame, getLegalMoves, invariantErrors } from "@aoi/engine/aoi";
+import {
+    RIVER_PRESETS, analyzeMapDef, emptyMapRecord, generateRandomMap, mapRecordChanges, mapRecordId,
+    validateMapRecord,
+} from "../src/maps/index.js";
+
+describe("地图工坊：校验、精选河道模板与随机地图生成器", () => {
+    it("官方大/小地图体检基准健康（0 同色相邻、单连通河道、高平衡分）", () => {
+        const base = analyzeMapDef(MAPS["aoi-base"], "base");
+        expect(base.sameColorPairs.length).toBe(0);
+        expect(base.riverComponents.length).toBe(1);
+        expect(base.riverDegreeViolations.length).toBe(0);
+        expect(base.terrainSpread).toBeLessThanOrEqual(1);
+        expect(base.balanceScore).toBeGreaterThanOrEqual(85);
+
+        const small = analyzeMapDef(MAPS["aoi-small"], "small");
+        expect(small.sameColorPairs.length).toBe(0);
+        expect(small.riverComponents.length).toBe(1);
+        expect(small.riverDegreeViolations.length).toBe(0);
+        expect(small.terrainSpread).toBeLessThanOrEqual(1);
+        expect(small.balanceScore).toBeGreaterThanOrEqual(85);
+    });
+
+    it("全部精选河道模板均满足硬性拓扑约束（单连通、度数 1~3、无三角水洼、无微小孤岛）", () => {
+        for (const p of RIVER_PRESETS) {
+            const placeholderRows = p.rows.map((r) => r.replace(/#/g, "P"));
+            const a = analyzeMapDef({ id: p.id, name: p.name, rows: placeholderRows, canals: p.canals ? [...p.canals] : undefined }, p.size);
+            expect(a.riverComponents.length, `模板 ${p.id} 河流不连通`).toBe(1);
+            expect(a.riverDegreeViolations, `模板 ${p.id} 河道度数超限`).toEqual([]);
+            expect(a.riverTriangles.length, `模板 ${p.id} 存在过多聚团水洼`).toBeLessThanOrEqual(3);
+            expect(a.landIslands.length, `模板 ${p.id} 岛屿数不足`).toBeGreaterThanOrEqual(3);
+            expect(a.landIslands[a.landIslands.length - 1].length, `模板 ${p.id} 存在微小孤岛`).toBeGreaterThanOrEqual(5);
+            expect(a.bridgePairs.length, `模板 ${p.id} 架桥点不足`).toBeGreaterThanOrEqual(p.size === "base" ? 18 : 10);
+        }
+    });
+
+    it("validateMapRecord 严格区分红色硬错误与黄色软警告", () => {
+        const valid = emptyMapRecord("base", "官方副本");
+        const v1 = validateMapRecord(valid);
+        expect(v1.ok).toBe(true);
+        expect(v1.errors).toEqual([]);
+        expect(v1.warnings).toEqual([]);
+
+        // 手动制造一处同色相邻：属于软警告，允许保存（宽进策略）
+        const withSame = { ...valid, rows: [...valid.rows] };
+        withSame.rows[0] = "F~LLPWM~LSPD~";
+        const v2 = validateMapRecord(withSame);
+        expect(v2.ok).toBe(true);
+        expect(v2.warnings.length).toBeGreaterThan(0);
+
+        // 清掉一种颜色：属于硬错误，必须拦截
+        const missingColor = { ...valid, rows: valid.rows.map((r) => r.replace(/D/g, "P")) };
+        const v3 = validateMapRecord(missingColor);
+        expect(v3.ok).toBe(false);
+        expect(v3.errors.length).toBeGreaterThan(0);
+    });
+
+    it("mapRecordId 内容哈希确定且 mapRecordChanges 准确汇总改动", () => {
+        const a = emptyMapRecord("base", "地图甲");
+        const b = emptyMapRecord("base", "地图乙");
+        expect(mapRecordId(a)).toMatch(/^m-[0-9a-f]{16}$/);
+        expect(mapRecordId(a)).toBe(mapRecordId(emptyMapRecord("base", "地图甲")));
+        expect(mapRecordId(a)).not.toBe(mapRecordId(b));
+        expect(mapRecordChanges(a, b)).toContain("改名：地图甲 → 地图乙");
+    });
+
+    it("随机地图生成器具有 100% 确定性，且在大/小图与 3 种河道模式下均生成高质量平衡图", () => {
+        // 确定性验证
+        const g1 = generateRandomMap({ size: "base", riverMode: "official", seed: "det-check" });
+        const g2 = generateRandomMap({ size: "base", riverMode: "official", seed: "det-check" });
+        expect(g1.record).toEqual(g2.record);
+        expect(g1.def).toEqual(g2.def);
+
+        // 批量压测：大/小图 × 3 种河道模式 × 多组随机种子
+        const modes = ["official", "preset", "random"] as const;
+        const sizes = ["base", "small"] as const;
+        for (const size of sizes) {
+            for (const riverMode of modes) {
+                for (let k = 0; k < 4; k++) {
+                    const res = generateRandomMap({ size, riverMode, seed: `batch-${size}-${riverMode}-${k}` });
+                    const check = validateMapRecord(res.record);
+                    expect(check.ok, `${size}/${riverMode}/${k}: ${check.errors.join("; ")}`).toBe(true);
+                    expect(res.analysis.sameColorPairs.length, `${size}/${riverMode}/${k} 同色相邻`).toBe(0);
+                    expect(res.analysis.riverComponents.length, `${size}/${riverMode}/${k} 河道连通`).toBe(1);
+                    expect(res.analysis.riverDegreeViolations.length, `${size}/${riverMode}/${k} 河道度数`).toBe(0);
+                    expect(res.analysis.riverTriangles.length, `${size}/${riverMode}/${k} 河道水洼`).toBeLessThanOrEqual(3);
+                    expect(res.analysis.terrainSpread, `${size}/${riverMode}/${k} 7色极差`).toBeLessThanOrEqual(1);
+                    expect(res.analysis.balanceScore, `${size}/${riverMode}/${k} 平衡分`).toBeGreaterThanOrEqual(82);
+                }
+            }
+        }
+    }, 20_000);
+
+    it("随机生成的地图可直接交由引擎完整打完含船扩对局且零不变量错误", () => {
+        const gen = generateRandomMap({ size: "base", riverMode: "random", seed: "playthrough-ships" });
+        let state = createGame({
+            playerCount: 3,
+            mapId: gen.def.id,
+            customMap: gen.def,
+            setupMode: { kind: "sets" },
+            expansion: true,
+            ships: true,
+        }, "game-seed-42");
+
+        let rng = 987654321;
+        let steps = 0;
+        while (state.phase !== "ended" && steps < 4000) {
+            const seat = state.pending[0]?.seat ?? state.turn?.seat ?? 0;
+            const legal = getLegalMoves(state, seat);
+            expect(legal.length).toBeGreaterThan(0);
+            rng = (rng * 1664525 + 1013904223) >>> 0;
+            state = applyMove(state, seat, legal[rng % legal.length]).state;
+            steps++;
+        }
+        expect(state.phase).toBe("ended");
+        expect(invariantErrors(state)).toEqual([]);
+    });
+});

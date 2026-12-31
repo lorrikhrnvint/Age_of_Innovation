@@ -1,7 +1,7 @@
 import { LAST_ROUND, secondFinalValue, type GameState, type Seat } from "@aoi/engine/aoi";
 import { TERRAIN_COLOR } from "./colors.ts";
 import { SECOND_FINAL_LABEL } from "./labels.ts";
-import { boardBox } from "./mapView.ts";
+import { boardBox, mapCanvasKind, mapGeometryOf } from "./mapView.ts";
 import { Art } from "./pieces.tsx";
 
 /** 小地图（版图 1~3 人那一面）左上角印着放双人局区域计分板块的格子（底图像素） */
@@ -9,7 +9,7 @@ const SMALL_MAP_SLOT = { x: 175, y: 74.5, w: 58, h: 58.5 };
 
 /** 这张地图上有没有放区域计分板块的格子（有的话中立派系的区域计分板块摆在地图上，不另外显示） */
 export function mapHasAreaSlot(state: GameState): boolean {
-    return state.options.mapId === "aoi-small";
+    return mapCanvasKind(mapGeometryOf(state.options)) === "aoi-small";
 }
 
 /**

@@ -278,3 +278,122 @@
 /* 表单里试跑的能力（WorkshopPage.tsx） */
 .ws-trial-tag { flex: none; font-weight: 600; }
 .ws-trial-tag-after { margin-left: 8px; }
+
+
+/* ---------- 创意工坊双入口首页（CreativeWorkshopHome.tsx） ---------- */
+.ws-head-left { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; flex: 1 1 auto; }
+.ws-head-left h1 { margin: 0; }
+.cw-hub { display: grid; gap: 22px; }
+.cw-head p { margin: 6px 0 0; max-width: 720px; }
+.cw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+.cw-entry {
+    display: grid; grid-template-rows: 210px 1fr; padding: 0; overflow: hidden; text-align: left;
+    cursor: pointer; color: inherit; font: inherit; transition: transform .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.cw-entry:hover { transform: translateY(-2px); border-color: var(--card-gold); box-shadow: 0 12px 28px rgba(0, 0, 0, .24); }
+.cw-entry-visual { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.cw-entry-factions { background-size: cover; background-position: center 22%; }
+.cw-entry-maps { display: grid; place-items: center; background: linear-gradient(135deg, #163d4f 0%, #24687d 100%); padding: 12px; }
+.cw-entry-map-svg { width: 100%; height: 100%; max-height: 186px; display: block; }
+.cw-entry-badge {
+    position: absolute; top: 12px; left: 12px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: rgba(12, 18, 26, .78); color: #f6e7c8; border: 1px solid rgba(240, 207, 115, .45); backdrop-filter: blur(4px);
+}
+.cw-entry-body { padding: 18px 20px 20px; display: grid; gap: 10px; align-content: start; }
+.cw-entry-body h2 { margin: 0; font-size: 20px; }
+.cw-entry-body p { margin: 0; font-size: 13.5px; line-height: 1.6; }
+.cw-entry-stats { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12.5px; color: var(--text-2); margin-top: 2px; }
+.cw-entry-cta { margin-top: 4px; font-size: 13.5px; font-weight: 700; color: var(--accent); }
+
+/* ---------- 地图工坊列表与卡片（MapWorkshopHome.tsx） ---------- */
+.mw-grid { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)) !important; }
+.mw-card { position: relative; cursor: pointer; display: grid; grid-template-rows: auto 1fr; }
+.mw-card.is-selecting { cursor: default; }
+.mw-card.is-selected { border-color: #e06c5a; box-shadow: 0 0 0 2px rgba(224, 108, 90, .45); }
+.mw-card:disabled { opacity: .45; cursor: not-allowed; transform: none; }
+.mw-card-thumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; background: #18475a; overflow: hidden; }
+.mw-card-svg { width: 100%; height: 100%; display: block; }
+.mw-card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 5px; }
+.mw-tag {
+    font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+    background: rgba(12, 18, 26, .78); color: #eef4f8; border: 1px solid rgba(255, 255, 255, .18);
+}
+.mw-tag-score { color: #f6df98; border-color: rgba(240, 207, 115, .45); }
+
+/* ---------- 地图工坊编辑器（MapWorkshopEditor.tsx） ---------- */
+.mw-editor { display: grid; gap: 14px; }
+.mw-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+@media (max-width: 1080px) { .mw-workspace { grid-template-columns: 1fr; } }
+.mw-canvas-pane { display: grid; gap: 12px; }
+.mw-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; }
+.mw-brushes { display: flex; flex-wrap: wrap; gap: 6px; }
+.mw-brush {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .03); color: inherit; font: inherit; font-size: 12.5px; cursor: pointer;
+}
+.mw-brush:hover:not(:disabled) { border-color: var(--line-strong); }
+.mw-brush.is-on { border-color: var(--card-gold); background: rgba(240, 207, 115, .14); font-weight: 700; }
+.mw-brush:disabled { opacity: .5; cursor: not-allowed; }
+.mw-brush small { opacity: .75; font-size: 11.5px; }
+.mw-swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .35); flex: none; display: inline-block; }
+.mw-swatch-river { background: linear-gradient(135deg, #3595ae, #1b5c73); }
+.mw-swatch-canal { background: #8b5cf6; }
+.mw-tools-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 12.5px; }
+.mw-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--text-2); user-select: none; }
+.mw-canvas-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-strong); background: #164455; }
+.mw-canvas-svg { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
+.mw-hex.is-interactive { cursor: pointer; }
+.mw-hex.is-interactive:hover polygon { filter: brightness(1.08); }
+.mw-hex-label { fill: #fff; paint-order: stroke; stroke: rgba(15, 18, 22, .9); stroke-width: 3px; pointer-events: none; user-select: none; }
+.mw-canvas-tip { margin: 0; font-size: 12.5px; }
+
+.mw-side { display: grid; gap: 14px; }
+.mw-box { display: grid; gap: 10px; }
+.mw-box .panel-heading { margin: 0; }
+.mw-desc { resize: vertical; min-height: 54px; }
+.mw-seed-row { display: flex; gap: 6px; }
+.mw-seed-row .field-input { flex: 1 1 auto; min-width: 0; }
+.mw-gen-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.mw-score-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mw-score-pill { padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
+.mw-score-pill.is-great { background: rgba(74, 222, 128, .18); color: #6ee7b7; border: 1px solid rgba(74, 222, 128, .4); }
+.mw-score-pill.is-ok { background: rgba(245, 196, 81, .18); color: #fde68a; border: 1px solid rgba(245, 196, 81, .4); }
+.mw-score-pill.is-low { background: rgba(248, 113, 113, .18); color: #fca5a5; border: 1px solid rgba(248, 113, 113, .4); }
+
+.mw-metrics { margin: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; font-size: 12.5px; }
+.mw-metrics > div { display: flex; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 6px; background: rgba(255, 255, 255, .03); border: 1px solid var(--line); }
+.mw-metrics dt { color: var(--text-2); }
+.mw-metrics dd { margin: 0; font-weight: 700; }
+
+.mw-terrain-bars { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px 8px; font-size: 12px; }
+.mw-tbar { display: flex; align-items: center; gap: 5px; padding: 3px 6px; border-radius: 6px; background: rgba(255, 255, 255, .025); }
+.mw-tbar-name { flex: 1 1 auto; }
+.mw-tbar-num { font-weight: 700; }
+
+.mw-check-list { font-size: 12.5px; padding: 8px 10px; border-radius: 8px; display: grid; gap: 4px; }
+.mw-check-list ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.mw-check-list.is-error { background: rgba(220, 38, 38, .15); border: 1px solid rgba(248, 113, 113, .45); color: #fecaca; }
+.mw-check-list.is-warn { background: rgba(217, 119, 6, .14); border: 1px solid rgba(251, 191, 36, .42); color: #fde68a; }
+.mw-check-ok { margin: 0; font-size: 12.5px; color: #86efac; }
+
+.mw-canals { display: grid; gap: 6px; padding-top: 4px; border-top: 1px dashed var(--line); }
+.mw-canal-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mw-canal-chip {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 12px;
+    background: rgba(139, 92, 246, .2); border: 1px solid rgba(167, 139, 250, .45);
+}
+.mw-canal-chip button { border: 0; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; line-height: 1; }
+
+/* 冬日浅色主题（winter）对比度适配 */
+html[data-theme="winter"] .mw-brush { background: rgba(255, 255, 255, .82); }
+html[data-theme="winter"] .mw-brush.is-on { border-color: #1b6ec2; background: rgba(27, 110, 194, .12); }
+html[data-theme="winter"] .mw-metrics > div,
+html[data-theme="winter"] .mw-tbar { background: rgba(240, 246, 252, .75); }
+html[data-theme="winter"] .mw-score-pill.is-great { background: rgba(22, 163, 74, .14); color: #166534; border-color: rgba(22, 163, 74, .35); }
+html[data-theme="winter"] .mw-score-pill.is-ok { background: rgba(217, 119, 6, .14); color: #92400e; border-color: rgba(217, 119, 6, .35); }
+html[data-theme="winter"] .mw-score-pill.is-low { background: rgba(220, 38, 38, .12); color: #991b1b; border-color: rgba(220, 38, 38, .35); }
+html[data-theme="winter"] .mw-check-list.is-error { background: rgba(254, 232, 230, .92); color: #8e1f17; border-color: rgba(220, 38, 38, .35); }
+html[data-theme="winter"] .mw-check-list.is-warn { background: rgba(254, 243, 214, .92); color: #7a4608; border-color: rgba(201, 126, 16, .42); }
+html[data-theme="winter"] .mw-check-ok { color: #166534; }
+html[data-theme="winter"] .mw-canal-chip { background: rgba(124, 58, 237, .12); color: #5b21b6; border-color: rgba(124, 58, 237, .35); }

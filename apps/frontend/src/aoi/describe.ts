@@ -12,7 +12,7 @@ import {
     DRAFT_CATEGORY_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, INNOVATION_LABEL, LIBELLAS_TILE_LABEL, PHASE_NAME, powerActionLabel,
     STRUCTURE_NAME, TERRAIN_NAME, factionName, innovationLabel, shipMoveXLabel,
 } from "./labels.ts";
-import { boardLabels, mapGeometry } from "./mapView.ts";
+import { boardLabels, mapGeometryOf } from "./mapView.ts";
 
 /** 把座位号换成名字、把引擎格子编号换成版图上印的编号 */
 export interface Namer {
@@ -255,12 +255,12 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
             // 船扩：自己的建筑被别人的船贸易了，可以 -1 分换 1 箱
             const type = state?.hexes[d.hex]?.structure?.type;
             const what = type === undefined ? "你的建筑" : `你的${STRUCTURE_NAME[type]}`;
-            const label = state === undefined ? d.hex : (boardLabels(mapGeometry(state.options.mapId))[d.hex] ?? d.hex);
+            const label = state === undefined ? d.hex : (boardLabels(mapGeometryOf(state.options))[d.hex] ?? d.hex);
             return `船扩：${what}被贸易了（${label}），可以 -${d.vp} 分换 ${d.boxes} 个箱子`;
         }
         case "shipPayBox": {
             // 船扩：刚用一艘帆船抵掉工坊的建造花费，可以 -1 分换 1 交易点（1 箱）
-            const label = state === undefined ? d.hex : (boardLabels(mapGeometry(state.options.mapId))[d.hex] ?? d.hex);
+            const label = state === undefined ? d.hex : (boardLabels(mapGeometryOf(state.options))[d.hex] ?? d.hex);
             return `船扩：用一艘帆船抵掉了 ${label} 这座工坊的建造花费，可以 -1 分换 1 个箱子（交易点），也可以不要`;
         }
         case "faction": {

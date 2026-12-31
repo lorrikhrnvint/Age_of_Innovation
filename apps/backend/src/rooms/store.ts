@@ -19,8 +19,9 @@ import { nameKey } from "../accounts/names.js";
  *   7：games 多五栏 steps、last_move_at、outcome_steps、outcome_status、outcome_json（持久化步数与重放结果缓存，免除重启全量重放和 LEFT JOIN moves 聚合）
  *   8：moves 多一栏 meta（记录该步是否由自动吸能 auto / 超时接替 takeover / AI 替走 aiPlay 执行，供重连、重启与回放日志显示）
  *   9：games 多一栏 hot_source_code（记录从哪一局热局重放开出的对局）；waiting_rooms 多一栏 hot_source_code；新增 hot_games（热局重放收录与最高分记录）和 hot_game_logs（管理员可见的收录与取消收录记录）
+ *  10：新增 custom_maps（地图工坊自制地图）与 custom_map_log（地图工坊修改记录）
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** 全服全局聊天里的一条消息（永久保留） */
 export interface GlobalChatEntry {
@@ -226,6 +227,37 @@ export interface FactionLogEntry {
 /** 修改记录最多留多少条，再多就把最老的去掉 */
 export const FACTION_LOG_KEEP = 5000;
 
+/** 存在服务器上的一个自制地图（地图工坊）：与自制派系同构的归属、收录与版本链模型 */
+export interface SavedMap {
+    /** 内容哈希编号 m-<16位十六进制> */
+    id: string;
+    record: unknown;
+    author: string;
+    owner: string;
+    adopted: boolean;
+    readopt: boolean;
+    supersededBy: string | null;
+    createdAt: string;
+    first?: { author: string; createdAt: string };
+}
+
+export type MapLogAction = "create" | "edit" | "adopt" | "unadopt" | "delete";
+
+export interface MapLogEntry {
+    seq: number;
+    at: string;
+    action: MapLogAction;
+    by: string;
+    byAccount?: string;
+    mapId: string;
+    name: string;
+    previous?: string;
+    removed?: { records: number };
+    record?: unknown;
+}
+
+export const MAP_LOG_KEEP = 5000;
+
 /** 存档列表里的一行（listGames / listGamesByCodes / getGameRow） */
 export interface GameRow {
     code: string;
@@ -289,6 +321,28 @@ export class GameStore {
                 action TEXT NOT NULL,
                 by TEXT NOT NULL DEFAULT '',
                 faction_id TEXT NOT NULL,
+                name TEXT NOT NULL DEFAULT '',
+                previous TEXT,
+                removed TEXT,
+                record TEXT
+            );
+            CREATE TABLE IF NOT EXISTS custom_maps (
+                id TEXT PRIMARY KEY,
+                record TEXT NOT NULL,
+                author TEXT NOT NULL DEFAULT '',
+                owner TEXT NOT NULL DEFAULT '',
+                adopted INTEGER NOT NULL DEFAULT 0,
+                readopt INTEGER NOT NULL DEFAULT 0,
+                superseded_by TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE IF NOT EXISTS custom_map_log (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                at TEXT NOT NULL DEFAULT (datetime('now')),
+                action TEXT NOT NULL,
+                by TEXT NOT NULL DEFAULT '',
+                by_account TEXT,
+                map_id TEXT NOT NULL,
                 name TEXT NOT NULL DEFAULT '',
                 previous TEXT,
                 removed TEXT,
@@ -1344,6 +1398,120 @@ export class GameStore {
         const row = this.db.prepare("SELECT * FROM faction_log WHERE seq = ?").get(seq) as FactionLogRow | undefined;
         return row === undefined ? null : this.logRow(row, true);
     }
+
+    // ---------- 地图工坊（custom_maps / custom_map_log） ----------
+
+    private mapRow(row: CustomMapRow): SavedMap {
+        return {
+            id: row.id, record: JSON.parse(row.record), author: row.author, owner: row.owner,
+            adopted: row.adopted === 1, readopt: row.readopt === 1, supersededBy: row.superseded_by, createdAt: row.created_at,
+        };
+    }
+
+    saveMap(id: string, record: unknown, author: string, replaces?: string, state?: { owner: string; adopted: boolean; readopt: boolean }): void {
+        this.atomic(() => {
+            const old = replaces !== undefined && replaces !== id ? this.getMap(replaces) : null;
+            const s = state ?? { owner: old?.owner ?? "", adopted: old?.adopted === true, readopt: false };
+            if (this.getMap(id) === null) {
+                this.db.prepare("INSERT INTO custom_maps (id, record, author, owner, adopted, readopt) VALUES (?, ?, ?, ?, ?, ?)")
+                    .run(id, JSON.stringify(record), author, s.owner, s.adopted ? 1 : 0, s.readopt ? 1 : 0);
+            } else if (state === undefined) {
+                this.db.prepare("UPDATE custom_maps SET superseded_by = NULL, adopted = MAX(adopted, ?) WHERE id = ?").run(s.adopted ? 1 : 0, id);
+            } else {
+                this.db.prepare("UPDATE custom_maps SET superseded_by = NULL, owner = ?, adopted = ?, readopt = ? WHERE id = ?")
+                    .run(s.owner, s.adopted ? 1 : 0, s.readopt ? 1 : 0, id);
+            }
+            if (old !== null) this.db.prepare("UPDATE custom_maps SET superseded_by = ? WHERE id = ?").run(id, old.id);
+        });
+    }
+
+    getMap(id: string): SavedMap | null {
+        const row = this.db.prepare("SELECT * FROM custom_maps WHERE id = ?").get(id) as CustomMapRow | undefined;
+        return row === undefined ? null : this.mapRow(row);
+    }
+
+    listMaps(): SavedMap[] {
+        const rows = this.db.prepare("SELECT * FROM custom_maps WHERE superseded_by IS NULL ORDER BY created_at, rowid").all() as unknown as CustomMapRow[];
+        const older = new Map<string, { id: string; author: string; created_at: string }>();
+        for (const row of this.db.prepare("SELECT id, author, created_at, superseded_by FROM custom_maps WHERE superseded_by IS NOT NULL").all() as { id: string; author: string; created_at: string; superseded_by: string }[]) {
+            const known = older.get(row.superseded_by);
+            if (known === undefined || row.created_at < known.created_at) older.set(row.superseded_by, row);
+        }
+        return rows.map((r) => {
+            let first: { id: string; author: string; created_at: string } = r;
+            const seen = new Set([r.id]);
+            for (let prev = older.get(first.id); prev !== undefined && !seen.has(prev.id); prev = older.get(first.id)) {
+                seen.add(prev.id);
+                first = prev;
+            }
+            return { ...this.mapRow(r), first: { author: first.author, createdAt: first.created_at } };
+        });
+    }
+
+    countMaps(): number {
+        return (this.db.prepare("SELECT COUNT(*) AS n FROM custom_maps").get() as { n: number }).n;
+    }
+
+    countOwnedMaps(owner: string): number {
+        return (this.db.prepare("SELECT COUNT(*) AS n FROM custom_maps WHERE owner = ? AND superseded_by IS NULL").get(owner) as { n: number }).n;
+    }
+
+    setMapAdopted(id: string, adopted: boolean): boolean {
+        return this.db.prepare("UPDATE custom_maps SET adopted = ?, readopt = 0 WHERE id = ?").run(adopted ? 1 : 0, id).changes === 1;
+    }
+
+    deleteMap(id: string): { records: number } {
+        return this.atomic(() => {
+            const ids: string[] = [];
+            for (let todo = [id]; todo.length > 0;) {
+                const next: string[] = [];
+                for (const one of todo) {
+                    if (ids.includes(one) || this.db.prepare("SELECT 1 FROM custom_maps WHERE id = ?").get(one) === undefined) continue;
+                    ids.push(one);
+                    for (const older of this.db.prepare("SELECT id FROM custom_maps WHERE superseded_by = ?").all(one) as { id: string }[]) next.push(older.id);
+                }
+                todo = next;
+            }
+            for (const one of ids) this.db.prepare("DELETE FROM custom_maps WHERE id = ?").run(one);
+            return { records: ids.length };
+        });
+    }
+
+    private mapLogRow(row: CustomMapLogRow, withRecord: boolean): MapLogEntry {
+        return {
+            seq: row.seq, at: row.at, action: row.action as MapLogAction, by: row.by, mapId: row.map_id, name: row.name,
+            ...(row.by_account ? { byAccount: row.by_account } : {}),
+            ...(row.previous !== null ? { previous: row.previous } : {}),
+            ...(row.removed !== null ? { removed: JSON.parse(row.removed) } : {}),
+            ...(withRecord && row.record !== null ? { record: JSON.parse(row.record) } : {}),
+        };
+    }
+
+    logMap(entry: Omit<MapLogEntry, "seq" | "at">, keep = MAP_LOG_KEEP): number {
+        const result = this.db
+            .prepare("INSERT INTO custom_map_log (action, by, by_account, map_id, name, previous, removed, record) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(
+                entry.action, entry.by, entry.byAccount ?? null, entry.mapId, entry.name, entry.previous ?? null,
+                entry.removed === undefined ? null : JSON.stringify(entry.removed), entry.record === undefined ? null : JSON.stringify(entry.record),
+            );
+        const seq = Number(result.lastInsertRowid);
+        this.db.prepare("DELETE FROM custom_map_log WHERE seq <= ?").run(seq - keep);
+        return seq;
+    }
+
+    listMapLog(limit: number, before?: number, withRecord = false): MapLogEntry[] {
+        const rows = this.db
+            .prepare(`SELECT seq, at, action, by, by_account, map_id, name, previous, removed, ${withRecord ? "record" : "NULL AS record"} FROM custom_map_log WHERE seq < ? ORDER BY seq DESC LIMIT ?`)
+            .all(before ?? Number.MAX_SAFE_INTEGER, limit) as unknown as CustomMapLogRow[];
+        return rows.map((r) => this.mapLogRow(r, withRecord));
+    }
+
+    loggedMapRecord(mapId: string): unknown {
+        const row = this.db
+            .prepare("SELECT record FROM custom_map_log WHERE map_id = ? AND action IN ('create', 'edit') AND record IS NOT NULL ORDER BY seq DESC LIMIT 1")
+            .get(mapId) as { record: string } | undefined;
+        return row === undefined ? null : JSON.parse(row.record);
+    }
     /** 读这一局存下来的聊天记录（按 seq 从早到晚排） */
     loadChat(code: string): RoomChatEntry[] {
         const rows = this.db.prepare("SELECT seq, seat, spectator, sender, text, created_at FROM room_chat WHERE code = ? ORDER BY seq").all(code) as {
@@ -1595,6 +1763,30 @@ interface FactionRow {
     readopt: number;
     superseded_by: string | null;
     created_at: string;
+}
+
+interface CustomMapRow {
+    id: string;
+    record: string;
+    author: string;
+    owner: string;
+    adopted: number;
+    readopt: number;
+    superseded_by: string | null;
+    created_at: string;
+}
+
+interface CustomMapLogRow {
+    seq: number;
+    at: string;
+    action: string;
+    by: string;
+    by_account: string | null;
+    map_id: string;
+    name: string;
+    previous: string | null;
+    removed: string | null;
+    record: string | null;
 }
 
 /**

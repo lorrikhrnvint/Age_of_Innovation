@@ -28,8 +28,11 @@ import { LocalPage } from "./pages/LocalPage.tsx";
 import { RoomPage } from "./pages/RoomPage.tsx";
 import { RulesPage } from "./pages/rules/RulesPage.tsx";
 import { AbilityCodePage } from "./pages/workshop/AbilityCodePage.tsx";
+import { CreativeWorkshopHome } from "./pages/workshop/CreativeWorkshopHome.tsx";
 import { WorkshopHome } from "./pages/workshop/WorkshopHome.tsx";
 import { WorkshopPage } from "./pages/workshop/WorkshopPage.tsx";
+import { MapWorkshopHome } from "./pages/workshop/maps/MapWorkshopHome.tsx";
+import { MapWorkshopEditor } from "./pages/workshop/maps/MapWorkshopEditor.tsx";
 import { syncTrial, useTrialReady } from "./pages/workshop/trial.ts";
 
 /** 要登录才能用的页面（M8-3 第 2 步：派系工坊）：没登录时显示"先登录"，登录好了直接换成这一页 */
@@ -117,8 +120,18 @@ export function App() {
             case "rules": return <RulesPage book={route.book} page={route.page} />;
             case "workshop":
                 return (
-                    <LoginFirst what="用派系工坊">
-                        <TrialGate>{route.edit === true ? <WorkshopPage /> : route.code === true ? <AbilityCodePage /> : <WorkshopHome />}</TrialGate>
+                    <LoginFirst what="用创意工坊">
+                        <TrialGate>
+                            {route.section === "maps"
+                                ? (route.edit === true ? <MapWorkshopEditor /> : <MapWorkshopHome />)
+                                : route.section === "factions"
+                                    ? (route.edit === true ? <WorkshopPage /> : route.code === true ? <AbilityCodePage /> : <WorkshopHome />)
+                                    : route.edit === true
+                                        ? <WorkshopPage />
+                                        : route.code === true
+                                            ? <AbilityCodePage />
+                                            : <CreativeWorkshopHome />}
+                        </TrialGate>
                     </LoginFirst>
                 );
             case "bp": return <BpPage />;

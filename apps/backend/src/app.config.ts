@@ -15,6 +15,7 @@ import { adminRoutes } from "./admin.js";
 import { gamesRoutes } from "./gamesApi.js";
 import { hotGamesRoutes } from "./hotGamesApi.js";
 import { factionRoutes } from "./factionApi.js";
+import { mapRoutes } from "./mapApi.js";
 import { accountRoutes } from "./accounts/accountApi.js";
 import { adminUsersRoutes } from "./accounts/adminUsersApi.js";
 import { catalogItem } from "@aoi/community";
@@ -86,6 +87,11 @@ const server = defineServer({
      * 自制派系（M7-2）：名单、记录、派系板图，保存、传图、收录、删除。登录了才能用，见 factionApi.ts 开头
      */
     factionRoutes(app);
+
+    /**
+     * 地图工坊（DIY 地图）：名单、保存、收录、删除与修改记录，挂在 /api/maps，见 mapApi.ts
+     */
+    mapRoutes(app);
 
     /**
      * 账户（M8-1）：注册、登录、改昵称、改密码，见 accounts/accountApi.ts 开头

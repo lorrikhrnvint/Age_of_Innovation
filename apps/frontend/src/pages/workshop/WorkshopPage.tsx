@@ -611,7 +611,7 @@ export function WorkshopPage() {
                         <small className="muted">{saved !== undefined && !changed ? `${saved.adopted ? "收录" : saved.readopt ? "未收录（改过，等再收录）" : "未收录"} · ${saved.ownerName !== null ? `${saved.ownerName}的` : "没有主人"}${locked ? " · 只读" : ""}` : saved !== undefined ? "有改动还没保存；保存以后换下原来那一份" : tryOnly ? "只能试玩，不会存到服务器上；草稿留在这个浏览器里" : "还没保存：草稿留在这个浏览器里，保存以后出现在派系工坊首页"}</small>
                     </div>
                     <div className="ws-bar-buttons">
-                        <button type="button" className="ui-btn" onClick={() => navigate({ name: "workshop" })}>← 派系工坊首页</button>
+                        <button type="button" className="ui-btn" onClick={() => navigate({ name: "workshop", section: "factions" })}>← 派系工坊</button>
                         <button
                             type="button" className={canSave ? "ui-btn ui-btn-primary" : "ui-btn"} disabled={ready === null || busy || check.status === "running"} onClick={checkAndSave}
                             title={canSave ? `${CHECK_TITLE}；通过了就存到服务器上` : `${CHECK_TITLE}。${trialUsed.length > 0 ? TRIAL_TITLE : tryOnly ? TRY_ONLY_TITLE : locked ? LOCKED_TITLE : sameName !== undefined ? `服务器上已经有一个叫“${sameName.record.name}”的派系了，换一个名字才能保存` : saved !== undefined && !changed ? "已经存好了，没有改动" : "现在存不了"}：只自检，不保存`}

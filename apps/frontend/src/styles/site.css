@@ -584,3 +584,22 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .account-check small { grid-column: 2; color: var(--text-3); font-size: 12px; }
 .account-dev { margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--line-strong); display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--text-3); }
 .account-dev .ui-btn { height: 28px; padding: 0 8px; font-size: 12px; }
+
+
+/* ---------- 开局设置：随机地图与自制地图子面板（GameSetupForm.tsx） ---------- */
+.setup-map-sub {
+    margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: rgba(255, 255, 255, .025);
+    display: grid; gap: 8px;
+}
+.setup-map-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.setup-map-label { font-size: 12.5px; color: var(--text-2); min-width: 34px; }
+.setup-map-select { flex: 1 1 200px; min-width: 0; height: 32px; font-size: 13px; }
+.setup-map-seed { flex: 1 1 160px; min-width: 0; height: 32px; font-size: 13px; }
+.setup-map-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-top: 4px; }
+.setup-map-svg { width: 196px; height: auto; border-radius: 8px; border: 1px solid var(--line-strong); flex: none; display: block; }
+.setup-map-meta { display: grid; gap: 3px; flex: 1 1 180px; min-width: 0; font-size: 12.5px; }
+.setup-map-picker { display: grid; gap: 8px; }
+.setup-map-group { display: grid; gap: 5px; }
+.setup-map-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-map-tip { margin: 0; font-size: 12.5px; }

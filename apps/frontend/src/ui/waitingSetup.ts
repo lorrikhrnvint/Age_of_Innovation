@@ -18,7 +18,17 @@ const MODE_LABEL: Record<WaitingRoomSetup["setupMode"], string> = {
 
 /** 地图 + 开局方式（含逆序），例如 "基础地图 · 全摆轮抽 · 逆序" */
 export function waitingModeLine(s: WaitingRoomSetup): string {
-    const map = s.mapId === "aoi-small" ? "小地图" : "基础地图";
+    const map = s.mapName
+        ? s.mapName
+        : s.mapId === "aoi-small"
+            ? "小地图"
+            : s.mapId === "random-base"
+                ? "随机大地图"
+                : s.mapId === "random-small"
+                    ? "随机小地图"
+                    : s.mapId.startsWith("m-")
+                        ? "自制地图"
+                        : "基础地图";
     const rev = s.setupMode !== "sets" && s.reverse ? " · 逆序" : "";
     return `${map} · ${MODE_LABEL[s.setupMode]}${rev}`;
 }
@@ -48,7 +58,13 @@ export function parseWaitingSetup(raw: string | undefined): WaitingRoomSetup | n
         if (!parsed || typeof parsed !== "object") return null;
         return {
             maxPlayers: typeof parsed.maxPlayers === "number" ? parsed.maxPlayers : 5,
-            mapId: parsed.mapId === "aoi-small" ? "aoi-small" : "aoi-base",
+            mapId: typeof parsed.mapId === "string" && parsed.mapId !== "" ? parsed.mapId : "aoi-base",
+            ...(typeof parsed.mapName === "string" && parsed.mapName !== "" ? { mapName: parsed.mapName } : {}),
+            ...(parsed.randomRiverMode === "official" || parsed.randomRiverMode === "preset" || parsed.randomRiverMode === "random"
+                ? { randomRiverMode: parsed.randomRiverMode }
+                : {}),
+            ...(typeof parsed.randomPresetId === "string" && parsed.randomPresetId !== "" ? { randomPresetId: parsed.randomPresetId } : {}),
+            ...(typeof parsed.randomSeed === "string" && parsed.randomSeed !== "" ? { randomSeed: parsed.randomSeed } : {}),
             setupMode: parsed.setupMode === "draft" || parsed.setupMode === "draftAll" ? parsed.setupMode : "sets",
             reverse: parsed.reverse === true,
             ships: parsed.rebuild !== true && parsed.ships === true,

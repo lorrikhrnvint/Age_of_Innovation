@@ -16,6 +16,8 @@ export type LocalStart =
         kind: "new"; options: SetupOptions; seed: string;
         /** 从派系工坊点"试玩"开的局才有。base：试玩的派系是从服务器上哪一份改出来的（回工坊接着改时要用） */
         workshop?: { base: string | null };
+        /** 从地图工坊点"试玩"开的局才有。base：试玩的地图是从服务器上哪一份改出来的 */
+        mapWorkshop?: { base: string | null };
     }
     | { kind: "mock" };
 

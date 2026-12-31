@@ -1,10 +1,10 @@
-import { allLockedHexes, dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
+import { allLockedHexes, bridgeSpots, dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
 import { beansOfState, seerOfHex, towersOfState } from "@aoi/community";
 import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME, BOOK_NAME } from "./labels.ts";
 import "./boards.css";
-import { HEX_R, HEX_W, boardLabels, boardOf, facingCorner, hexCenter, hexPoints, outlinePath, type ReachableHex } from "./mapView.ts";
+import { BOARD_PX, HEX_R, HEX_W, boardLabels, boardOf, facingCorner, hexCenter, hexPoints, isOfficialMap, mapCanvasKind, outlinePath, type ReachableHex } from "./mapView.ts";
 import { useChangedHexes } from "./anim.tsx";
 import { Annex, Piece, Scholar, pieceSprite } from "./pieces.tsx";
 
@@ -41,10 +41,29 @@ interface Props {
  */
 export function MapBoard({ geo, state, name, reach, targets, selected, onHexClick, shipPick, shipHits, onShipClick, shipPlaceTargets }: Props) {
     const labels = boardLabels(geo);
-    const BOARD = boardOf(geo.id);
+    const BOARD = boardOf(geo);
+    const isCustom = !isOfficialMap(geo.id);
+    const canvasKind = mapCanvasKind(geo);
     const mapUrl = assetUrl("board", BOARD.image);
     const reachById = new Map(reach.map((r) => [r.id, r]));
     const land = geo.hexes.filter((h) => !h.river);
+    const rivers = geo.hexes.filter((h) => h.river);
+    // 自制/随机地图：计算所有合法架桥点，用于在水岸绘制与官方版图类似的浅色石桥墩提示
+    const customBridgePairs: [HexId, HexId][] = [];
+    if (isCustom) {
+        for (const h of land) {
+            for (const to of bridgeSpots(geo, h.id)) {
+                if (h.id < to) customBridgePairs.push([h.id, to]);
+            }
+        }
+    }
+    // 自制/随机地图：水系背景板只盖住中间六边形区域，严格保留左侧回合轨（含小图双人中立格）与底部行动栏
+    const sx = BOARD.w / BOARD_PX.w;
+    const sy = BOARD.h / BOARD_PX.h;
+    const basinX = BOARD.x + (canvasKind === "aoi-small" ? 240 : 182) * sx;
+    const basinY = BOARD.y + 8 * sy;
+    const basinW = BOARD.x + BOARD.w - basinX - 6 * sx;
+    const basinH = BOARD.y + 872 * sy - basinY;
     const color = (seat: Seat) => TERRAIN_COLOR[state.players[seat].homeTerrain];
     /** 某个人的船在哪几格（船号 + 格） */
     const shipsOf = (seat: Seat) => Object.entries(state.players[seat]?.shipPos ?? {})
@@ -75,20 +94,78 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
             role="group"
             aria-label={`${geo.name}，${land.length} 个陆地格。点格子看详情`}
         >
-            {/* 第 1 层：底图。开局时的地形、河流、格子编号都在图上 */}
+            {/* 第 1 层：底图。官方地图自带全部地形与河道；自制/随机地图复用左侧回合轨与底部行动栏外框，中间铺程序化水系与高清地形贴图 */}
+            {isCustom && (
+                <defs>
+                    <linearGradient id="custom-basin-grad" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#1b4d5f" />
+                        <stop offset="50%" stopColor="#276e83" />
+                        <stop offset="100%" stopColor="#184556" />
+                    </linearGradient>
+                    <linearGradient id="custom-river-hex" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#3595ae" />
+                        <stop offset="100%" stopColor="#216c84" />
+                    </linearGradient>
+                </defs>
+            )}
             <image
                 href={mapUrl} x={BOARD.x} y={BOARD.y} width={BOARD.w} height={BOARD.h}
                 preserveAspectRatio="none" onError={() => reportMissing(mapUrl)}
             />
+            {isCustom && (
+                <g aria-hidden className="custom-map-backdrop">
+                    <rect
+                        x={basinX} y={basinY} width={basinW} height={basinH} rx={12}
+                        fill="url(#custom-basin-grad)" stroke="#7c5d3b" strokeWidth={2.5}
+                    />
+                    {/* 程序化河流格 + 柔和波纹 */}
+                    {rivers.map((h) => {
+                        const c = hexCenter(h.row, h.col);
+                        return (
+                            <g key={h.id}>
+                                <polygon
+                                    points={hexPoints(c.x, c.y, HEX_R - 0.5)}
+                                    fill="url(#custom-river-hex)"
+                                    stroke="rgba(190,238,248,0.22)"
+                                    strokeWidth={1.1}
+                                />
+                                <path
+                                    d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 5).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
+                                    fill="none"
+                                    stroke="rgba(215,248,255,0.22)"
+                                    strokeWidth={1.5}
+                                    strokeLinecap="round"
+                                />
+                            </g>
+                        );
+                    })}
+                    {/* 合法架桥点：在两岸相对尖角处画低调石桥墩标记，视觉上对齐官方版图 */}
+                    {customBridgePairs.map(([a, b]) => {
+                        const ha = geo.byId[a], hb = geo.byId[b];
+                        const ca = hexCenter(ha.row, ha.col), cb = hexCenter(hb.row, hb.col);
+                        const p1 = facingCorner(ca, cb), p2 = facingCorner(cb, ca);
+                        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+                        const angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
+                        const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                        return (
+                            <g key={`${a}-${b}`} transform={`translate(${mx.toFixed(1)} ${my.toFixed(1)}) rotate(${angle.toFixed(1)})`} opacity={0.55}>
+                                <rect x={-len / 2 - 2} y={-4} width={6} height={8} rx={1.5} fill="#c4bba8" stroke="#3c342a" strokeWidth={0.9} />
+                                <rect x={len / 2 - 4} y={-4} width={6} height={8} rx={1.5} fill="#c4bba8" stroke="#3c342a" strokeWidth={0.9} />
+                                <line x1={-len / 2 + 5} y1={0} x2={len / 2 - 5} y2={0} stroke="rgba(235,226,204,0.45)" strokeWidth={1.4} strokeDasharray="3 3" />
+                            </g>
+                        );
+                    })}
+                </g>
+            )}
 
-            {/* 第 2 层：陆地格。改造过的格子盖上新地形的图（图上印的编号被盖住了，自己再写一遍）；
-                每格再放一个看不见的六边形，用来点、用来显示鼠标停在哪一格 */}
+            {/* 第 2 层：陆地格。官方地图只在改造后盖新图；自制/随机地图所有陆地格直接铺高清地形贴图并写上坐标编号 */}
             <g>
                 {land.map((h) => {
                     const c = hexCenter(h.row, h.col);
                     const hs = state.hexes[h.id];
                     const terrain = hs ? hs.terrain : h.terrain!;
                     const changed = terrain !== h.terrain;
+                    const drawTile = isCustom || changed;
                     const second = hs?.second ? ` + ${name(hs.second.owner)}的${hs.second.outpost ? "外派" : ""}${STRUCTURE_NAME[hs.second.type]}` : "";
                     const owner = hs?.structure ? `，${name(hs.structure.owner)}的${hs.structure.outpost ? "外派" : ""}${STRUCTURE_NAME[hs.structure.type]}${second}`
                         : hs?.chrono !== undefined ? `，${name(hs.chrono)}的时间旅行板块` : "";
@@ -108,14 +185,23 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                             }}
                         >
                             <title>{`${title}。引擎编号 ${h.id}`}</title>
-                            {changed && (
+                            {drawTile && (
                                 <>
                                     <image
                                         key={terrain}
-                                        className={justChanged.has(h.id) ? "terrain-in" : undefined}
+                                        className={changed && justChanged.has(h.id) ? "terrain-in" : undefined}
                                         href={url} x={c.x - HEX_W / 2} y={c.y - TILE_H / 2} width={HEX_W} height={TILE_H}
                                         preserveAspectRatio="none" onError={() => reportMissing(url)}
                                     />
+                                    {isCustom && (
+                                        <polygon
+                                            points={hexPoints(c.x, c.y, HEX_R - 0.5)}
+                                            fill="none"
+                                            stroke="rgba(247,242,226,0.88)"
+                                            strokeWidth={1.7}
+                                            pointerEvents="none"
+                                        />
+                                    )}
                                     <text className="hex-label-board" x={c.x} y={c.y - BOARD.labelDy}>{labels[h.id]}</text>
                                 </>
                             )}

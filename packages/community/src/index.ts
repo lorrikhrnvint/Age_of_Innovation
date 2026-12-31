@@ -30,3 +30,5 @@ export * from "./abilities/trial.js";
 export * from "./abilities/help.js";
 export * from "./abilities/index.js";
 export * from "./overlays.js";
+// 地图工坊（DIY 地图）：数据结构、校验体检、精选河道模板、BGA 风格大创随机地图生成器
+export * from "./maps/index.js";

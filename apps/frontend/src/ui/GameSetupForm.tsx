@@ -1,18 +1,35 @@
 // 开局设置：人数（只有本地试玩要选，联机看房间里几个人）、地图、开局方式（轮抽可以选逆序）、派系规则、允许旁观（只有联机房间有）。
 // 联机房间的房主、本地试玩的开始页都用这一块。
 // 选项旁边不写说明：每个选项是什么意思，都放在"开局设置说明"弹窗里（SetupHelp，放在"开局设置"标题旁边）
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SetupMode } from "@aoi/engine/aoi";
+import {
+    analyzeMapDef, generateRandomMap, isCustomMapId, isRandomMapId, mapRecordToDef, presetsForSize,
+    type MapSize, type RiverMode,
+} from "@aoi/community";
 import type { StartMode } from "../net.ts";
+import { href } from "../app/router.ts";
+import { openAccountDialog, useAccount } from "../app/account.ts";
 import { FactionRulesField, rulesHelp, type FactionRules, type FactionShortage, type HelpSection } from "../aoi/FactionRulesField.tsx";
+import { loadCustomMapsOnce, useCustomMaps } from "../aoi/customMaps.ts";
+import { MapPreviewSvg } from "../pages/workshop/maps/MapPreviewSvg.tsx";
 
 export type { HelpSection };
 
-/** 地图：版图的正反两面（编号和引擎 MAPS 里的一样） */
-export type MapChoice = "aoi-base" | "aoi-small";
-const MAP_CHOICES: { id: MapChoice; name: string; text: string }[] = [
-    { id: "aoi-base", name: "基础地图", text: "版图 3~5 人那一面，81 个陆地格" },
-    { id: "aoi-small", name: "小地图", text: "版图 1~3 人那一面，59 个陆地格，人少时更挤" },
+/** 地图：官方大/小地图、内置随机地图（random-base / random-small）或地图工坊自制地图（m-…） */
+export type MapChoice = string;
+
+const MAP_HELP_ITEMS: { name: string; text: string }[] = [
+    { name: "基础地图", text: "版图 3~5 人那一面，9×13 网格，81 个陆地格" },
+    { name: "小地图", text: "版图 1~3 人那一面，9×10 网格，59 个陆地格，人少时更挤" },
+    { name: "随机地图", text: "对标 BGA 神秘大地平衡算法：按种子即时生成 0 同色相邻、单连通河道且 7 色均衡的大创版图，默认沿用官方河道仅重排 7 色，也支持精选河网或完全随机河道" },
+    { name: "自制地图", text: "从「创意工坊 → 地图工坊」里大家创作并保存的 DIY 地图中选择；支持已收录、我的与未收录地图" },
+];
+
+const RIVER_MODE_OPTIONS: { id: RiverMode; label: string; title: string }[] = [
+    { id: "official", label: "官方河道", title: "默认：沿用官方大/小地图黄金河道与运河，仅重新平衡生成 7 色地形" },
+    { id: "preset", label: "精选河网", title: "从精选平衡河道模板库按种子或手动挑选河网骨架" },
+    { id: "random", label: "随机河道", title: "按单连通与度数 1~3 约束随机生长全新河道，再优化 7 色地形" },
 ];
 
 const MODES: { id: StartMode; name: string; text: string }[] = [
@@ -39,7 +56,7 @@ export function SetupHelp({ playerCount = false, extra = [] }: { playerCount?: b
     const dialog = useRef<HTMLDialogElement>(null);
     const sections: HelpSection[] = [
         ...(playerCount ? [{ title: "人数", items: [{ name: "2 人", text: "双人局有一个中立派系，终局和你们一起排名区域和学科（它自己不得分）" }] }] : []),
-        { title: "地图", items: MAP_CHOICES },
+        { title: "地图", items: MAP_HELP_ITEMS },
         { title: "开局方式", items: [...MODES, { name: "逆序选择", text: REVERSE_TEXT }, { name: "自主设置", text: CUSTOM_SETUP_TEXT }] },
         ...rulesHelp(),
         ...extra,
@@ -83,6 +100,13 @@ export function SetupHelp({ playerCount = false, extra = [] }: { playerCount?: b
 interface Props {
     mapId: MapChoice;
     onMap: (mapId: MapChoice) => void;
+    /** 随机地图参数（不传时默认官方河道、不指定模板与种子） */
+    randomRiverMode?: RiverMode;
+    onRandomRiverMode?: (mode: RiverMode) => void;
+    randomPresetId?: string;
+    onRandomPresetId?: (presetId: string) => void;
+    randomSeed?: string;
+    onRandomSeed?: (seed: string) => void;
     mode: StartMode;
     onMode: (mode: StartMode) => void;
     /** 逆序选择：轮抽时后手玩家先拿 */
@@ -116,7 +140,69 @@ interface Props {
     isDefault?: boolean;
 }
 
-export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, customSetup, onCustomSetup, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, timeoutReminder, onTimeoutReminder, timeoutMinutes, onTimeoutMinutes, disableSmallMap, smallMapDisabledReason, onReset, isDefault }: Props) {
+export function GameSetupForm({
+    mapId, onMap,
+    randomRiverMode = "official", onRandomRiverMode,
+    randomPresetId = "", onRandomPresetId,
+    randomSeed = "", onRandomSeed,
+    mode, onMode, reverse, onReverse, customSetup, onCustomSetup, rules, onRules, shortage, playerCount, onPlayerCount, minPlayerCount = 2, allowSpectate, onAllowSpectate, timeoutReminder, onTimeoutReminder, timeoutMinutes, onTimeoutMinutes, disableSmallMap, smallMapDisabledReason, onReset, isDefault,
+}: Props) {
+    const account = useAccount((s) => s.account);
+    const { entries: customMaps, loaded: mapsLoaded, needLogin: mapsNeedLogin } = useCustomMaps();
+    const isRandom = isRandomMapId(mapId);
+    const isCustom = isCustomMapId(mapId);
+    // 点“自制地图”时即使还没有选中具体 m-… 也展开自制列表面板
+    const [pickingCustom, setPickingCustom] = useState(isCustom);
+    const showCustomPanel = isCustom || pickingCustom;
+    useEffect(() => {
+        if (isCustom) setPickingCustom(true);
+        else if (mapId === "aoi-base" || mapId === "aoi-small" || isRandom) setPickingCustom(false);
+    }, [mapId, isCustom, isRandom]);
+    useEffect(() => {
+        if (showCustomPanel && account !== null) void loadCustomMapsOnce();
+    }, [showCustomPanel, account]);
+
+    const randomSize: MapSize = mapId === "random-small" ? "small" : "base";
+    const sizePresets = useMemo(() => presetsForSize(randomSize), [randomSize]);
+    // 填了种子时（或用户点“试看样例”）实时展示随机图预览
+    const [sampleKey, setSampleKey] = useState<string | null>(null);
+    const previewSeed = randomSeed.trim() || sampleKey;
+    const randomPreview = useMemo(() => {
+        if (!isRandom || !previewSeed) return null;
+        return generateRandomMap({
+            size: randomSize,
+            riverMode: randomRiverMode,
+            ...(randomRiverMode === "preset" && randomPresetId ? { presetId: randomPresetId } : {}),
+            seed: previewSeed,
+        });
+    }, [isRandom, randomSize, randomRiverMode, randomPresetId, previewSeed]);
+
+    const selectedCustom = useMemo(
+        () => (isCustom ? customMaps.find((m) => m.id === mapId) ?? null : null),
+        [isCustom, customMaps, mapId],
+    );
+    const selectedCustomDef = useMemo(
+        () => (selectedCustom ? mapRecordToDef(selectedCustom.record, selectedCustom.id) : null),
+        [selectedCustom],
+    );
+    const selectedCustomAnalysis = useMemo(
+        () => (selectedCustomDef ? analyzeMapDef(selectedCustomDef, selectedCustom?.record.size) : null),
+        [selectedCustomDef, selectedCustom],
+    );
+
+    const mapTab: "base" | "small" | "random" | "custom" = showCustomPanel
+        ? "custom"
+        : isRandom
+            ? "random"
+            : mapId === "aoi-small"
+                ? "small"
+                : "base";
+    const nonBaseBlocked = disableSmallMap === true;
+
+    const adoptedMaps = customMaps.filter((m) => m.adopted);
+    const myUnadoptedMaps = account ? customMaps.filter((m) => !m.adopted && m.owner === account.id) : [];
+    const otherUnadoptedMaps = customMaps.filter((m) => !m.adopted && (!account || m.owner !== account.id));
+
     return (
         <div className="setup-form">
             {playerCount !== undefined && onPlayerCount && (
@@ -140,20 +226,191 @@ export function GameSetupForm({ mapId, onMap, mode, onMode, reverse, onReverse, 
             <section>
                 <h3 className="ui-kicker">地图</h3>
                 <div className="ui-seg" role="radiogroup" aria-label="地图">
-                    {MAP_CHOICES.map((m) => {
-                        const blocked = m.id === "aoi-small" && disableSmallMap === true;
-                        return (
-                            <button
-                                key={m.id} type="button" role="radio" aria-checked={mapId === m.id}
-                                className={mapId === m.id ? "on" : undefined} disabled={blocked}
-                                title={blocked ? smallMapDisabledReason : m.text}
-                                onClick={() => { if (!blocked) onMap(m.id); }}
-                            >
-                                {m.name}
-                            </button>
-                        );
-                    })}
+                    <button
+                        type="button" role="radio" aria-checked={mapTab === "base"}
+                        className={mapTab === "base" ? "on" : undefined}
+                        title="版图 3~5 人那一面，81 个陆地格"
+                        onClick={() => { setPickingCustom(false); onMap("aoi-base"); }}
+                    >
+                        基础地图
+                    </button>
+                    <button
+                        type="button" role="radio" aria-checked={mapTab === "small"}
+                        className={mapTab === "small" ? "on" : undefined}
+                        disabled={nonBaseBlocked}
+                        title={nonBaseBlocked ? smallMapDisabledReason : "版图 1~3 人那一面，59 个陆地格"}
+                        onClick={() => { if (!nonBaseBlocked) { setPickingCustom(false); onMap("aoi-small"); } }}
+                    >
+                        小地图
+                    </button>
+                    <button
+                        type="button" role="radio" aria-checked={mapTab === "random"}
+                        className={mapTab === "random" ? "on" : undefined}
+                        disabled={nonBaseBlocked}
+                        title={nonBaseBlocked ? smallMapDisabledReason : "开局按 BGA 平衡算法即时生成大创随机地图"}
+                        onClick={() => {
+                            if (nonBaseBlocked) return;
+                            setPickingCustom(false);
+                            onMap(mapId === "random-small" ? "random-small" : "random-base");
+                        }}
+                    >
+                        随机地图
+                    </button>
+                    <button
+                        type="button" role="radio" aria-checked={mapTab === "custom"}
+                        className={mapTab === "custom" ? "on" : undefined}
+                        disabled={nonBaseBlocked}
+                        title={nonBaseBlocked ? smallMapDisabledReason : "从创意工坊 → 地图工坊选择自制地图"}
+                        onClick={() => {
+                            if (nonBaseBlocked) return;
+                            setPickingCustom(true);
+                            if (account !== null) void loadCustomMapsOnce();
+                        }}
+                    >
+                        自制地图
+                    </button>
                 </div>
+
+                {mapTab === "random" && (
+                    <div className="setup-map-sub">
+                        <div className="setup-map-row">
+                            <span className="setup-map-label">规格</span>
+                            <div className="ui-seg" role="radiogroup" aria-label="随机地图规格">
+                                <button
+                                    type="button" role="radio" aria-checked={randomSize === "base"}
+                                    className={randomSize === "base" ? "on" : undefined}
+                                    onClick={() => { onMap("random-base"); onRandomPresetId?.(""); }}
+                                >
+                                    大地图 9×13
+                                </button>
+                                <button
+                                    type="button" role="radio" aria-checked={randomSize === "small"}
+                                    className={randomSize === "small" ? "on" : undefined}
+                                    onClick={() => { onMap("random-small"); onRandomPresetId?.(""); }}
+                                >
+                                    小地图 9×10
+                                </button>
+                            </div>
+                        </div>
+                        <div className="setup-map-row">
+                            <span className="setup-map-label">河道</span>
+                            <div className="ui-seg" role="radiogroup" aria-label="随机地图河道模式">
+                                {RIVER_MODE_OPTIONS.map((opt) => (
+                                    <button
+                                        key={opt.id} type="button" role="radio" aria-checked={randomRiverMode === opt.id}
+                                        className={randomRiverMode === opt.id ? "on" : undefined}
+                                        title={opt.title}
+                                        onClick={() => { onRandomRiverMode?.(opt.id); if (opt.id !== "preset") onRandomPresetId?.(""); }}
+                                    >
+                                        {opt.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                        {randomRiverMode === "preset" && (
+                            <div className="setup-map-row">
+                                <span className="setup-map-label">模板</span>
+                                <select
+                                    className="field-input setup-map-select"
+                                    value={randomPresetId}
+                                    onChange={(e) => onRandomPresetId?.(e.target.value)}
+                                >
+                                    <option value="">开局按种子随机挑选河网模板</option>
+                                    {sizePresets.map((p) => (
+                                        <option key={p.id} value={p.id}>{p.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+                        <div className="setup-map-row">
+                            <span className="setup-map-label">种子</span>
+                            <input
+                                className="field-input setup-map-seed"
+                                value={randomSeed}
+                                maxLength={40}
+                                placeholder="留空＝开局自动随机"
+                                onChange={(e) => onRandomSeed?.(e.target.value)}
+                            />
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-sm ui-btn-quiet"
+                                onClick={() => setSampleKey(`预览-${Math.floor(Math.random() * 100000)}`)}
+                            >
+                                {randomPreview ? "换一张试看" : "试看样例"}
+                            </button>
+                        </div>
+                        {randomPreview && (
+                            <div className="setup-map-preview">
+                                <MapPreviewSvg def={randomPreview.def} className="setup-map-svg" />
+                                <div className="setup-map-meta">
+                                    <b>{randomSeed.trim() ? `已锁定种子：${randomSeed.trim()}` : "随机效果样例（实际开局另行随机）"}</b>
+                                    <small className="muted">
+                                        {randomPreview.analysis.landCount} 陆 / {randomPreview.analysis.riverCount} 河 · {randomPreview.analysis.bridgePairs.length} 处架桥 · 平衡分 {randomPreview.analysis.balanceScore}
+                                    </small>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {mapTab === "custom" && (
+                    <div className="setup-map-sub">
+                        {account === null || mapsNeedLogin ? (
+                            <p className="muted setup-map-tip">
+                                地图工坊的自制地图需要<button type="button" className="link-btn" onClick={() => openAccountDialog("login", "登录以后选用自制地图")}>登录</button>后才能浏览和选用。
+                            </p>
+                        ) : !mapsLoaded ? (
+                            <p className="muted setup-map-tip">正在读取地图工坊列表…</p>
+                        ) : customMaps.length === 0 ? (
+                            <p className="muted setup-map-tip">
+                                还没有保存到服务器的自制地图。去<a href={href({ name: "workshop", section: "maps" })}>创意工坊 → 地图工坊</a>创作或随机生成一张吧。
+                            </p>
+                        ) : (
+                            <>
+                                <div className="setup-map-picker">
+                                    {[
+                                        { label: "已收录", list: adoptedMaps },
+                                        { label: "我的未收录", list: myUnadoptedMaps },
+                                        { label: "大家的未收录", list: otherUnadoptedMaps },
+                                    ].filter((g) => g.list.length > 0).map((g) => (
+                                        <div key={g.label} className="setup-map-group">
+                                            <small className="muted">{g.label}（{g.list.length}）</small>
+                                            <div className="setup-map-chips">
+                                                {g.list.map((m) => (
+                                                    <button
+                                                        key={m.id}
+                                                        type="button"
+                                                        className={mapId === m.id ? "ui-btn ui-btn-sm ui-btn-primary" : "ui-btn ui-btn-sm"}
+                                                        title={`${m.record.name} · 作者：${m.first?.author || m.author || "匿名"} · ${m.record.size === "small" ? "小地图" : "大地图"}`}
+                                                        onClick={() => onMap(m.id)}
+                                                    >
+                                                        {m.record.name}
+                                                        <small> {m.record.size === "small" ? "小" : "大"}</small>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                {selectedCustom && selectedCustomDef && selectedCustomAnalysis && (
+                                    <div className="setup-map-preview">
+                                        <MapPreviewSvg def={selectedCustomDef} className="setup-map-svg" />
+                                        <div className="setup-map-meta">
+                                            <b>{selectedCustom.record.name}</b>
+                                            <small className="muted">
+                                                作者：{selectedCustom.first?.author || selectedCustom.author || "匿名"} · {selectedCustom.record.size === "small" ? "小地图 9×10" : "大地图 9×13"} · {selectedCustomAnalysis.landCount} 陆 / {selectedCustomAnalysis.riverCount} 河 · {selectedCustomAnalysis.bridgePairs.length} 架桥 · 平衡分 {selectedCustomAnalysis.balanceScore}
+                                            </small>
+                                            {selectedCustom.record.description && <small className="muted">{selectedCustom.record.description}</small>}
+                                        </div>
+                                    </div>
+                                )}
+                                <p className="muted setup-map-tip">
+                                    想新建或微调地图？前往<a href={href({ name: "workshop", section: "maps" })}>创意工坊 → 地图工坊</a>。
+                                </p>
+                            </>
+                        )}
+                    </div>
+                )}
             </section>
             <section>
                 <h3 className="ui-kicker">开局方式</h3>

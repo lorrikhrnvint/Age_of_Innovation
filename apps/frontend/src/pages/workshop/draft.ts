@@ -190,7 +190,7 @@ export function backToWorkshop(): void {
             setWorkshopDraft({ record: played as unknown as FactionRecord, base: start.workshop.base, key: null });
         }
     }
-    navigate({ name: "workshop", edit: true });
+    navigate({ name: "workshop", section: "factions", edit: true });
 }
 
 // ---------- 提示 ----------

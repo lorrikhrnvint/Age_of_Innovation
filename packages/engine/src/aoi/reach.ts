@@ -5,13 +5,28 @@ import { MAPS } from "./content/maps.js";
 import { bridgesFor } from "./bridge.js";
 import { bonusTilesOf, modified } from "./extension.js";
 import { hexesInReach, parseMap } from "./map.js";
-import type { GameState, HexId, MapGeometry, PlayerState, Seat } from "./types.js";
+import type { GameState, HexId, MapDef, MapGeometry, PlayerState, Seat, SetupOptions } from "./types.js";
 
-/** 解析好的地图。每张地图只解析一次：getLegalMoves 一次要检查上百条指令，每条都重新解析太慢 */
+/** 解析好的内置地图按编号缓存；自制/随机地图快照按 MapDef 对象引用 WeakMap 缓存，兼顾性能与内存回收 */
 const geometries = new Map<string, MapGeometry>();
+const customGeometries = new WeakMap<MapDef, MapGeometry>();
+
+/** 根据开局选项取出地图定义：优先使用随局面携带的自定义/随机地图快照，否则查内置 MAPS */
+export function resolveMapDef(options: Pick<SetupOptions, "mapId" | "customMap">): MapDef | undefined {
+    return options.customMap ?? MAPS[options.mapId];
+}
 
 /** 这局用的地图（解析好的） */
 export function geometryOf(state: GameState): MapGeometry {
+    const custom = state.options.customMap;
+    if (custom !== undefined) {
+        let geo = customGeometries.get(custom);
+        if (geo === undefined) {
+            geo = parseMap(custom);
+            customGeometries.set(custom, geo);
+        }
+        return geo;
+    }
     const id = state.options.mapId;
     if (!geometries.has(id)) geometries.set(id, parseMap(MAPS[id]));
     return geometries.get(id)!;
