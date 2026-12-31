@@ -13,7 +13,7 @@ import { addBoxes, shipPayBoxes, shipUseScience } from "./shipSkills.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
+import { CONTRACT_VERSION, type BuildingType, type Decision, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
 
 /**
  * 铲并建造工坊时能减免几把铲子：先算宫殿板块那一层（边D：边缘格减 1），再问登记的派系（水行族：连着这一格的每座
@@ -30,6 +30,16 @@ export function toolsPerSpade(p: PlayerState): number {
     return TOOLS_PER_SPADE[Math.min(level, TOOLS_PER_SPADE.length - 1)];
 }
 
+/** 这位玩家的工具能不能换铲子（地质学家：不能）。金币买铲子那条路不看这个 */
+export function toolSpadesAllowed(state: GameState, p: PlayerState): boolean {
+    return modified("toolSpades", p, true, { state, player: p });
+}
+
+/** 这一格能不能建这种建筑（地质学家：工坊只能建在和自己地形环上 X 片相邻种类的地形上） */
+export function canBuildHere(state: GameState, p: PlayerState, hex: HexId, type: BuildingType): boolean {
+    return modified("canBuild", p, true, { state, player: p, hex, type });
+}
+
 /** 用工具买 spades 把铲子要付多少：每把铲子的工具数看改造轨等级 */
 export function spadeCost(p: PlayerState, spades: number): ResourceBundle {
     return spades === 0 ? {} : { tools: spades * toolsPerSpade(p) };
@@ -43,6 +53,8 @@ export function paidSpadesBreakdown(
     const coinPrice = coinSpades > 0 ? palaceModified("coinSpadePrice", p, null, { state, player: p }) : null;
     if (coinSpades > 0 && coinPrice === null) return null;
     const toolSpades = paidSpades - coinSpades;
+    // 派系能力说"不能用工具买铲子"（地质学家）：用工具的那部分一把都不许买
+    if (toolSpades > 0 && !toolSpadesAllowed(state, p)) return null;
     const cost = addBundles(spadeCost(p, toolSpades), coinSpades > 0 ? { coins: coinSpades * coinPrice! } : {});
     const extraGain = paidSpades > 0
         ? palaceModified("boughtSpadeGain", p, {}, { state, player: p, toolSpades, coinSpades })
@@ -130,6 +142,8 @@ export function validateTerraformAndBuild(
     if (!Number.isInteger(spades) || spades < 0 || spades > needed) return "bad-move";
     if (spades === 0 && !build) return "bad-move"; // 什么都不做
     if (build) {
+        // 派系能力说这一格不能建（地质学家：工坊只能建在和自己 X 片相邻种类的地形上）
+        if (!canBuildHere(state, p, hex, "workshop")) return "bad-move";
         if (spades !== needed) return "not-home-terrain"; // 改造完还不是家园地形，不能建
         if (double ? p.buildingsLeft.workshop < 2 : p.buildingsLeft.workshop === 0) return "limit-reached";
     }

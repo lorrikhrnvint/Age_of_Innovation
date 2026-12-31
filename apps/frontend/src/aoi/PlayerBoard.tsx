@@ -208,6 +208,15 @@ function naturalistTile(p: PlayerState): BonusTileId | null {
     return typeof tile === "string" ? tile as BonusTileId : null;
 }
 
+/** 地质学家（DIY）：地形环上摆了 X 片的那几种地形（记在 ext.geologist.ring 里）。不是地质学家就是空 */
+function geologistRing(p: PlayerState): Terrain[] {
+    const raw = p.ext?.geologist;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return [];
+    const list = (raw as Record<string, unknown>).ring;
+    if (!Array.isArray(list)) return [];
+    return list.filter((one): one is Terrain => typeof one === "string" && (TERRAIN_WHEEL as readonly string[]).includes(one));
+}
+
 interface Props {
     p: PlayerState;
     name: string;
@@ -302,6 +311,23 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                             title={`治安官放在${TERRAIN_NAME[where]}上的魔力豆：建出宫殿 / 学校 / 大学（升级成的也算）时可以移除 1 颗，拿这种地形的东西`}
                         />
                     ));
+                })}
+
+                {/* 地质学家（DIY）：地形环上摆了 X 片的那几格画一个小叉（只是标记，不表示版图上的东西） */}
+                {geologistRing(p).map((where) => {
+                    const pos = wheelPos(p.homeTerrain, where);
+                    return (
+                        <g key={`geologist-${where}`} className="pboard-geologist-x">
+                            <title>{`地质学家放在${TERRAIN_NAME[where]}上的 X 片：拿到的铲子换成在环上放 / 取 X；放满 7 个会整圈拿走`}</title>
+                            <path
+                                d={`M${pos.x - 7} ${pos.y - 7} L${pos.x + 7} ${pos.y + 7} M${pos.x + 7} ${pos.y - 7} L${pos.x - 7} ${pos.y + 7}`}
+                                stroke="#b3261e"
+                                strokeWidth={3}
+                                strokeLinecap="round"
+                                fill="none"
+                            />
+                        </g>
+                    );
                 })}
 
                 {/* 变形怪（DIY）：地形环上自己的原生地形那一格放 1 座塔（只是标记，不表示版图上的东西） */}

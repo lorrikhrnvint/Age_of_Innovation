@@ -1,7 +1,7 @@
 // 决策：玩家回应待决策队列里的第一个决定。按决策的种类分给各自的函数处理。
 // 这里还放着两种决策：选书的颜色、免费铲子（沙漠开局、能量行动、书本行动、特殊行动都会给）。
 import { applyBridge, validateBridge } from "./bridge.js";
-import { applyShipPayWorkshop, buildSpadeDiscount, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
+import { applyShipPayWorkshop, buildSpadeDiscount, canBuildHere, paidSpadesBreakdown, payWithSpadeGain, spadeCost, spadeGain } from "./build.js";
 import { applyChrono, occupiedError, validateChrono } from "./chrono.js";
 import { applyCityTileCopy, applyTravelMark, validateCityTileCopy, validateTravelMark } from "./rebuild.js";
 import {
@@ -388,6 +388,8 @@ export function validateSpades(
     // 规划板上没有工坊了就不能建。直接选"就在这一格建"这条路以前不查数量，派系能力一次给 1 铲加免费工坊时
     // 会把 buildingsLeft.workshop 减成负数，到收入阶段按"建了几座"取收入格就越界了
     if (build && p.buildingsLeft.workshop < 1) return "limit-reached";
+    // 派系能力说这一格不能建（地质学家：工坊只能建在和自己 X 片相邻种类的地形上）
+    if (build && !canBuildHere(state, p, hex, "workshop")) return "bad-move";
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move";
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块

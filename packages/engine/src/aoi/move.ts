@@ -14,7 +14,7 @@ import { dropFreeCosts } from "./resources.js";
 import { convert } from "./convert.js";
 import { applyDecide, focusDecision, startBatch, startPack, validateDecide } from "./decide.js";
 import { applyEndTurn, validateEndTurn } from "./endturn.js";
-import { afterMoveHooks, applyFactionAction, factionActions, validateFactionAction } from "./extension.js";
+import { afterMoveHooks, applyFactionAction, factionActions, spadeInsteadHooks, validateFactionAction } from "./extension.js";
 import { applyPalaceAction, palaceActions, palaceAfterMoveHooks, validatePalaceAction } from "./palaceExtension.js";
 import { factionTriggers } from "./faction.js";
 import { futuristProfits } from "./futurist.js";
@@ -164,11 +164,13 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const supply = limitUnlocks(state, next.state);
     // 这一份（宫殿板块 15）、这一批（几次学科前进）还没做完：剩下的标成已经开始，做完之前别的决策不能动
     const packed = terraformOnly(startBatch(startPack(supply.state, decided?.pack), state.phase === "setup" ? undefined : decided));
+    // 最后一道：这一步（含轮末、收入）排出来的铲子，派系要换成别的（地质学家换成地形环上的 X 片）
+    const swapped = spadeInsteadHooks(packed);
     const events = [...result.events, ...cities.events, ...docks.events, ...faction.events, ...hooks.events, ...palaceHooks.events, ...points.events, ...next.events, ...supply.events];
     return {
-        state: { ...recordBuilds(packed), version: state.version + 1 },
+        state: { ...recordBuilds(swapped), version: state.version + 1 },
         // 开了"无视资源"的电脑没真的付的费用，不写进事件（日志里不出现"-2 金币"）
-        events: dropFreeCosts(packed.players, events),
+        events: dropFreeCosts(swapped.players, events),
     };
 }
 

@@ -74,7 +74,7 @@ export function abilityNameProblems(key: string | null, taken: (key: string) => 
 }
 
 /** 能力交出来的那一部分（ModulePart）里能写的几样。开局摆放（setup）是开局变体的事，能力文件不写 */
-const PART_FUNCTIONS = ["setupBefore", "afterMove", "setupDone", "roundStart", "status"] as const;
+const PART_FUNCTIONS = ["setupBefore", "afterMove", "spadeInstead", "setupDone", "roundStart", "status"] as const;
 const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "stackedBuild", "stackedUpgrade", ...PART_FUNCTIONS];
 
 /** 引擎让派系模块改的数（extension.ts 的 Modifiers）。写成表是为了引擎加了新的时这里编不过，提醒跟着加 */
@@ -82,6 +82,7 @@ const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
     structurePower: true, cityMinBuildings: true, cityBridgePower: true, cityBridgeCount: true, sailingValue: true, canUpgrade: true,
     upgradeCost: true, trackCost: true, scholarLevels: true, powerActionCost: true, innovationCost: true,
     buildSpadeDiscount: true, leechDisabled: true, lockedHexes: true, scienceBonusLevels: true, cityTileOnCity: true,
+    canBuild: true, toolSpades: true,
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);

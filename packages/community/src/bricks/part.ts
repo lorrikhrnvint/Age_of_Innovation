@@ -1,7 +1,7 @@
 // 代码积木的公共部分（M7-3）：一块积木照填的参数生成派系模块的"一部分"（ModulePart），
 // 一个派系选了好几块，这里把它们拼成一个模块要的那几样（assemble）。
 import type {
-    Applied, FactionAction, FactionChoice, FactionDecision, FactionModule, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
+    Applied, Decision, FactionAction, FactionChoice, FactionDecision, FactionModule, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
 } from "@aoi/engine/aoi";
 import type { Params } from "../catalog/index.js";
 
@@ -22,6 +22,8 @@ export interface ModulePart {
     /** 开局摆放（只有开局变体会写；一个派系只能有一个开局变体） */
     setup?: FactionModule["setup"];
     afterMove?: FactionModule["afterMove"];
+    /** 拿到的铲子换成别的（地质学家：换成在地形环上放 / 取 X 片） */
+    spadeInstead?: FactionModule["spadeInstead"];
     /** 开局摆放开始前（女帝：挑第二块宫殿板块） */
     setupBefore?: FactionModule["setupBefore"];
     /** 开局摆放结束时（M7-4）：几块积木的按清单的顺序一块一块做 */
@@ -53,7 +55,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
     lines: string[];
     decisions: Record<string, string>;
 };
@@ -104,6 +106,7 @@ export function assemble(parts: ModulePart[]): Assembled {
     if (setups.length > 1) throw new Error("一个派系只能有一个开局变体");
 
     const after = parts.map((p) => p.afterMove).filter((f) => f !== undefined);
+    const spade = parts.map((p) => p.spadeInstead).filter((f) => f !== undefined);
     const round = parts.map((p) => p.roundStart).filter((f) => f !== undefined);
     const before = parts.map((p) => p.setupBefore).filter((f) => f !== undefined);
     const done = parts.map((p) => p.setupDone).filter((f) => f !== undefined);
@@ -132,6 +135,12 @@ export function assemble(parts: ModulePart[]): Assembled {
         ...(keys.size > 0 ? { modify: modify as Partial<Modifiers> } : {}),
         ...(setups.length === 1 ? { setup: setups[0] } : {}),
         ...(after.length > 0 ? { afterMove: after.length === 1 ? after[0] : chain(after) } : {}),
+        // 几块积木都想换同一把铲子：后一块拿前一块换出来的决策接着看，谁认下来了就用谁的
+        ...(spade.length > 0 ? {
+            spadeInstead: (state: GameState, seat: Seat, decision: Decision) => spade.reduce<Decision | null>(
+                (now, f) => (now === null ? null : f(state, seat, now)), decision,
+            ),
+        } : {}),
         ...(round.length > 0 ? { roundStart: round.length === 1 ? round[0] : chain(round) } : {}),
         ...(before.length > 0 ? { setupBefore: (state: GameState, seat: Seat) => before.reduce((next, f) => f(next, seat), state) } : {}),
         ...(done.length > 0 ? { setupDone: (state: GameState, seat: Seat) => done.reduce((next, f) => f(next, seat), state) } : {}),

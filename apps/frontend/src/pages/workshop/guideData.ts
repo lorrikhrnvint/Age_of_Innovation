@@ -77,6 +77,8 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     lockedHexes: { what: "当前被领域/能力封锁的格子列表（禁止改造、新建建筑与放附楼，不影响升级与建桥）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player" },
     scienceBonusLevels: { what: "轮末科学奖励时，回合计分板块指定的那门学科的等级加几级（可以是负数，等级不会算成负的）", shape: "base 是数字（派系记录与能力板块加过的）；ctx.discipline 哪门学科、ctx.round 第几轮" },
     cityTileOnCity: { what: "组成一座城市时给不给城市奖励片", shape: "base 是 true / false；ctx.cityId 是第几座城市（宫殿板块 11 那种直接给的写 -1）" },
+    canBuild: { what: "这一格能不能建这种建筑（只看建，升级和开局摆放不管）", shape: "base 是 true / false；ctx.hex 哪一格、ctx.type 建的是什么（平常就是 workshop）" },
+    toolSpades: { what: "能不能用工具换铲子（金币买铲子那条路不看这个）", shape: "base 是 true / false；ctx.player 是这位玩家" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

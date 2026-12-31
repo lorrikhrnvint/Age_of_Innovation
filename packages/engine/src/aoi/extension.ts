@@ -74,6 +74,11 @@ export interface Modifiers {
      * 宫殿板块（边D）那一层减免先算，这里拿到的 base 是减过一轮的数
      */
     buildSpadeDiscount(base: number, ctx: { state: GameState; player: PlayerState; hex: HexId; build: boolean }): number;
+    /**
+     * 这一格能不能建这种建筑（地质学家：工坊只能建在和自己地形环上 X 片相邻种类的地形上）。
+     * 只看"建"这一步，升级不看这个；开局的摆放也不看
+     */
+    canBuild(base: boolean, ctx: { state: GameState; player: PlayerState; hex: HexId; type: BuildingType }): boolean;
     /** 派一个学者前进几级 */
     scholarLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; space: number | "return" }): number;
     /**
@@ -83,6 +88,11 @@ export interface Modifiers {
     scienceBonusLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; round: number }): number;
     /** 组成城市时给不给城市奖励片（人鱼族：不给，改成按自己在版图上的建筑能量之和算） */
     cityTileOnCity(base: boolean, ctx: { state: GameState; player: PlayerState; cityId: number }): boolean;
+    /**
+     * 能不能用工具买铲子（地质学家：永远不能，任何拿工具换铲子的路都拦掉）。
+     * 这里只拦"用工具买的铲子"，金币买的铲子（宫殿能力）不受影响
+     */
+    toolSpades(base: boolean, ctx: { state: GameState; player: PlayerState }): boolean;
     /** 能量行动花多少能量、得几分 */
     powerActionCost(base: { power: number; vp: number }, ctx: { state: GameState; player: PlayerState; id: PowerActionId }): { power: number; vp: number };
     /** 研发创新板块的费用 */
@@ -130,6 +140,11 @@ export interface FactionModule {
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */
     afterMove?(state: GameState, seat: Seat, step: { actor: Seat; move: Move; events: GameEvent[] }): Applied;
+    /**
+     * 排出来的"铲子"决策要不要换成别的（地质学家：拿到的铲子不拿，换成在地形环上放 / 取 X 片）。
+     * 返回 null 就照原样留给玩家；返回一个决策就整条换掉（只在算完这一局所有东西以后统一问一次，收入、轮末给的铲子也管）
+     */
+    spadeInstead?(state: GameState, seat: Seat, decision: Decision): Decision | null;
     /** 每轮开始、发收入之前。在这里排的决策，收入发完以后、行动阶段开始之前回应 */
     roundStart?(state: GameState, seat: Seat): Applied;
     /** 自己的回合里现在能做的专属行动。自由行动要有花费或者次数限制（电脑玩家看到能做的就可能一直做） */
@@ -269,6 +284,23 @@ export function afterMoveHooks(state: GameState, actor: Seat, move: Move, events
         out.push(...result.events);
     }
     return { state: next, events: out };
+}
+
+/**
+ * 等着的"铲子"决策里，有没有派系要换成别的（地质学家：拿到的铲子换成在地形环上放 / 取 X 片）。
+ * 只换还没动过的（正式拿到的铲子；用到一半的不会在这里出现），换出来的决策排在原来的位置上
+ */
+export function spadeInsteadHooks(state: GameState): GameState {
+    if (registry.size === 0) return state;
+    let changed = false;
+    const pending = state.pending.map((d) => {
+        if (d.kind !== "spades" || d.spades <= 0 || d.firstHex !== undefined) return d;
+        const replaced = moduleOf(state, d.seat)?.spadeInstead?.(state, d.seat, d);
+        if (replaced === null || replaced === undefined) return d;
+        changed = true;
+        return replaced;
+    });
+    return changed ? { ...state, pending } : state;
 }
 
 /** 每轮开始、发收入之前：按行动顺序叫每个模块的 roundStart */
