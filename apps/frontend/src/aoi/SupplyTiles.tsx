@@ -1,5 +1,5 @@
 import {
-    ALL_BONUS_TILE_IDS, bonusTilesOf,
+    allBonusTileIds, bonusTilesOf,
     type BonusTileId, type CityTileId, type GameState, type Move, type PalaceTileId, type Seat,
 } from "@aoi/engine/aoi";
 import { bonusArt, palaceArt } from "./assets.ts";
@@ -29,8 +29,16 @@ interface BonusProps {
 export function BonusTiles({ state, name, passing, send }: BonusProps) {
     const available = state.board.bonusTiles;
     const holder = (id: BonusTileId) => state.players.find((p) => p !== undefined && bonusTilesOf(p).includes(id));
-    // 扩展的回合奖励板块也在里面（过去与未来扩展）
-    const inPlay = ALL_BONUS_TILE_IDS.filter((id) => available.some((t) => t.id === id) || holder(id) !== undefined);
+    // 包含官方、过去与未来、船扩及通过 tileExtension 登记的扩展回合奖励板块（如拆城与重建 7 块），并兜底保留局面中实际存在的任意编号
+    const ordered = allBonusTileIds();
+    const known = new Set<BonusTileId>(ordered);
+    const extras = [
+        ...available.map((t) => t.id),
+        ...state.players.flatMap((p) => (p === undefined ? [] : bonusTilesOf(p))),
+    ].filter((id) => !known.has(id));
+    const inPlay = [...ordered, ...new Set(extras)].filter(
+        (id) => available.some((t) => t.id === id) || holder(id) !== undefined,
+    );
 
     return (
         <section className="supply" aria-label="回合奖励板块">
