@@ -88,7 +88,12 @@ export default function ability(kit) {
                     for (const id of rest) {
                         const h = hexes[id];
                         if (h === undefined || h.structure === null) continue;
-                        hexes[id] = { ...h, structure: { ...h.structure, city: null } };
+                        // 一格两座的格子：两座的城市编号要一起清（引擎的检查项要求两座同属一座城）
+                        hexes[id] = {
+                            ...h,
+                            structure: { ...h.structure, city: null },
+                            ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
+                        };
                     }
                     events.push(
                         /** @type {GameEvent} */
