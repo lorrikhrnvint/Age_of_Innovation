@@ -9,7 +9,7 @@ import {
 } from "../catalog/index.js";
 import { normalizeRecord, recordId, validateRecord, type FactionRecord, type RecordAbility } from "../record/index.js";
 import { buildingPower, cityBridges, cityMin, palaceFrom } from "./modifiers.js";
-import { guildSwap, lateWorkshop } from "./setupPieces.js";
+import { guildStart, guildSwap, lateUniversity, lateWorkshop, stackedWorkshop } from "./setupPieces.js";
 import { specialPick, specialRefill } from "./special.js";
 import { buildCompetency } from "./triggers/buildCompetency.js";
 import { buildExtra } from "./triggers/buildExtra.js";
@@ -75,7 +75,7 @@ export function recordToModule(record: FactionRecord, id: FactionId = recordId(r
     };
     const fields = def as unknown as Record<string, unknown>;
     // 开局变体的代码排在最前面，后面按清单的顺序
-    const SETUP_PARTS: Partial<Record<SetupVariant, () => ModulePart>> = { palace: palaceStart, lateWorkshop, guildSwap };
+    const SETUP_PARTS: Partial<Record<SetupVariant, () => ModulePart>> = { palace: palaceStart, lateWorkshop, lateUniversity, guildSwap, guildStart, stackedWorkshop };
     const setupPart = record.setup === null ? undefined : SETUP_PARTS[record.setup];
     const parts: ModulePart[] = setupPart === undefined ? [] : [setupPart()];
     for (const ability of record.abilities) {
@@ -146,3 +146,4 @@ export function registerRecord(input: unknown): FactionId {
 
 /** 清单里现在一共有哪些项（能力文件登记进来的也算，所以是现算的） */
 export const catalogKeys = (): string[] => CATALOG.map((item) => item.key);
+

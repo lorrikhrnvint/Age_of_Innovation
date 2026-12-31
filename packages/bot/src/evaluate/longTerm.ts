@@ -1,7 +1,7 @@
 // 评估的第二段：每轮都会再来的（长期）。每一样都是"每轮的量 × 还剩几次 × 权重"。
 import {
-    COMPETENCIES, LAST_ROUND, activePalace, bonusTileDef, competencyHasSpecial, competencyPassVp, factionOf,
-    incomeOf, innovationDef, innovationPassVp, palaceIncomeLevels, palacePassVp, palaceTileDef, scienceBonusOf,
+    COMPETENCIES, LAST_ROUND, bonusTileDef, competencyHasSpecial, competencyPassVp, factionOf,
+    incomeOf, innovationDef, innovationPassVp, palaceIncomeLevels, palacePassVp, palaceTileDef, palaceTilesOf, scienceBonusOf,
     type GameState, type Seat,
 } from "@aoi/engine/aoi";
 import { valueOf } from "./values.js";
@@ -28,8 +28,9 @@ export function roundSpecialSources(state: GameState, seat: Seat): string[] {
     const p = state.players[seat];
     const out: string[] = [];
     if (factionOf(state, seat).special !== undefined) out.push("faction");
-    const palace = activePalace(p);
-    if (palace !== null && palaceTileDef(palace, state.options).special !== undefined) out.push(`palace:${palace}`);
+    for (const palace of palaceTilesOf(p)) {
+        if (palaceTileDef(palace, state.options).special !== undefined) out.push(`palace:${palace}`);
+    }
     for (const c of p.competencies) if (competencyHasSpecial(c)) out.push(`competency:${c}`);
     for (const i of p.innovations) if (innovationDef(i, state.options).special !== undefined) out.push(`innovation:${i}`);
     return out;

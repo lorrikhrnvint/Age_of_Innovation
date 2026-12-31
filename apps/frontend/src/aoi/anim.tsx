@@ -34,8 +34,16 @@ export function useChangedHexes(state: GameState): Set<HexId> {
             const sa = a.structure, sb = b.structure;
             const structureChanged = (sa === null) !== (sb === null)
                 || (sa !== null && sb !== null && (sa.type !== sb.type || sa.owner !== sb.owner || sa.annex !== sb.annex));
-            if (a.terrain !== b.terrain || structureChanged || a.chrono !== b.chrono || a.travel !== b.travel) out.add(id);
+            const s2a = a.second, s2b = b.second;
+            const secondChanged = (s2a === undefined) !== (s2b === undefined)
+                || (s2a !== undefined && s2b !== undefined && (s2a.type !== s2b.type || s2a.owner !== s2b.owner || s2a.outpost !== s2b.outpost));
+            if (a.terrain !== b.terrain || structureChanged || secondChanged || a.chrono !== b.chrono || a.travel !== b.travel || a.seer !== b.seer) out.add(id);
         }
+        // 机械师的河流塔、武僧/双子精灵的能量豆变化时也标出来播落子动画
+        const prevTowers = new Set((prev.towers ?? []).map((t) => `${t.seat}:${t.hex}`));
+        for (const t of state.towers ?? []) if (!prevTowers.has(`${t.seat}:${t.hex}`)) out.add(t.hex);
+        const prevBeans = new Set((prev.beans ?? []).map((b) => `${b.seat}:${b.hex}`));
+        for (const b of state.beans ?? []) if (!prevBeans.has(`${b.seat}:${b.hex}`)) out.add(b.hex);
         return out.size > 6 ? new Set<HexId>() : out;
     }, [state]);
     useEffect(() => {

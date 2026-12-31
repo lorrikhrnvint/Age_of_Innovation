@@ -857,6 +857,8 @@ body:has(.aoi-root.table) { overflow: hidden; }
 .innov-can:focus-visible { outline: none; }
 .innov-taken image:first-child { filter: grayscale(.85); }
 .innov-taken-name { font: 700 64px var(--sans); fill: #FFFFFF; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: rgba(0,0,0,.7); stroke-width: 10px; }
+/* 熊猫人多摆的那一块：底版最上面那一条的说明文字 */
+.innov-extra-note { font: 600 58px var(--sans); fill: #6B5A68; text-anchor: middle; dominant-baseline: central; }
 .innov-picked { stroke: #FFF8E4; stroke-width: 26; }
 .comp-count circle { fill: rgba(11,16,24,.9); stroke: var(--pick); stroke-width: 7; }
 .comp-count text { fill: #FFF6DE; font: 700 74px var(--sans); text-anchor: middle; dominant-baseline: central; }
@@ -970,6 +972,11 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
     stroke: #2A1540; stroke-width: 6px; paint-order: stroke;
 }
 .pboard-faction { filter: drop-shadow(0 4px 6px rgba(0,0,0,.45)); }
+/* 护宝人（DIY）藏宝库里那样东西的数量：小图标右边的小数字 */
+.pboard-vault-count {
+    font: 700 13px var(--sans); fill: #FFFFFF; text-anchor: start; dominant-baseline: central;
+    stroke: #241A0E; stroke-width: 3px; paint-order: stroke;
+}
 .pboard-innov { filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
 /* 当前拥有、供应区：两个一样的小格子，标题在左上角 */
 .pboard-zone {

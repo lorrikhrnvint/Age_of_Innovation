@@ -2,22 +2,42 @@
 import { BUILD_WORKSHOP_COST, FREE_TRACKS_TERRAFORMING, TOOLS_PER_SPADE } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { occupiedError } from "./chrono.js";
+import { factionModule, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { palaceModified } from "./palaceExtension.js";
 import { isInReach } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
-import { shipNextTo, shipReachSet, shipSlots } from "./ships.js";
+import { shipNextTo, shipReachSet, shipSlots, shipsNextTo } from "./ships.js";
 import { addBoxes, shipPayBoxes, shipUseScience } from "./shipSkills.js";
 import { terrainDistance, terraformToward } from "./terrain.js";
 import { payTunnel, tunnelTools, validateTunnel } from "./tunnel.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
+import { CONTRACT_VERSION, type BuildingType, type Decision, type GameEvent, type GameState, type HexId, type PlayerState, type ResourceBundle, type RuleError, type Seat, type Structure, type TurnInfo } from "./types.js";
+
+/**
+ * 铲并建造工坊时能减免几把铲子：先算宫殿板块那一层（边D：边缘格减 1），再问登记的派系（水行族：连着这一格的每座
+ * 自己的桥减 1 把）。validate、apply、铲子决策、可选指令列表都用这一个函数，四处算出来的数才一样
+ */
+export function buildSpadeDiscount(state: GameState, p: PlayerState, hex: HexId, build: boolean): number {
+    const base = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build });
+    return modified("buildSpadeDiscount", p, base, { state, player: p, hex, build });
+}
 
 /** 这位玩家每把铲子要几个工具：看改造轨等级；开了"无视航行轨 / 改造轨"的电脑按推到头算（1 个工具） */
 export function toolsPerSpade(p: PlayerState): number {
     const level = p.free?.tracks === true ? Math.max(p.terraforming, FREE_TRACKS_TERRAFORMING) : p.terraforming;
     return TOOLS_PER_SPADE[Math.min(level, TOOLS_PER_SPADE.length - 1)];
+}
+
+/** 这位玩家的工具能不能换铲子（地质学家：不能）。金币买铲子那条路不看这个 */
+export function toolSpadesAllowed(state: GameState, p: PlayerState): boolean {
+    return modified("toolSpades", p, true, { state, player: p });
+}
+
+/** 这一格能不能建这种建筑（地质学家：工坊只能建在和自己地形环上 X 片相邻种类的地形上） */
+export function canBuildHere(state: GameState, p: PlayerState, hex: HexId, type: BuildingType): boolean {
+    return modified("canBuild", p, true, { state, player: p, hex, type });
 }
 
 /** 用工具买 spades 把铲子要付多少：每把铲子的工具数看改造轨等级 */
@@ -33,6 +53,8 @@ export function paidSpadesBreakdown(
     const coinPrice = coinSpades > 0 ? palaceModified("coinSpadePrice", p, null, { state, player: p }) : null;
     if (coinSpades > 0 && coinPrice === null) return null;
     const toolSpades = paidSpades - coinSpades;
+    // 派系能力说"不能用工具买铲子"（地质学家）：用工具的那部分一把都不许买
+    if (toolSpades > 0 && !toolSpadesAllowed(state, p)) return null;
     const cost = addBundles(spadeCost(p, toolSpades), coinSpades > 0 ? { coins: coinSpades * coinPrice! } : {});
     const extraGain = paidSpades > 0
         ? palaceModified("boughtSpadeGain", p, {}, { state, player: p, toolSpades, coinSpades })
@@ -65,8 +87,20 @@ export function payWithSpadeGain(p: PlayerState, first: ResourceBundle, then: Re
     return paid === null ? null : { ...paid, coins: paid.coins - lend.coins, tools: paid.tools - lend.tools };
 }
 
+/**
+ * 建工坊要付多少：双筑人一次建两座就是两份；每退一艘帆船抵掉一座的 1 工具、2 金币
+ * （shipPay 抵第一座，shipPay2 抵第二座）。不建、或者已经全用船抵掉，就是空
+ */
+function workshopCostOf(build: boolean, double: boolean, shipPay: boolean, shipPay2: boolean): ResourceBundle {
+    if (!build) return {};
+    const total = scaleBundle(BUILD_WORKSHOP_COST, double ? 2 : 1);
+    const saves = (shipPay ? 1 : 0) + (shipPay2 ? 1 : 0);
+    return saves === 0 ? total : addBundles(total, { tools: -saves, coins: -2 * saves });
+}
+
 export function validateTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
+    double = false, shipPay2 = false,
 ): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
@@ -91,21 +125,33 @@ export function validateTerraformAndBuild(
         if (!build) return "bad-move"; // 只有"建工坊"能用船换
         if (shipNextTo(state, seat, hex) === null) return "bad-move"; // 旁边没有自己的帆船
     }
+    // 双筑人：一格一次建两座工坊
+    if (double) {
+        if (!build || factionModule(state.players[seat].faction)?.stackedBuild !== true) return "bad-move";
+        if ((state.players[seat].buildingsLeft.workshop ?? 0) < 2) return "limit-reached";
+    }
+    // 双筑人：第二座也用船抵费（旁边得还有一艘另外的船）
+    if (shipPay2) {
+        if (!double || !shipPay) return "bad-move";
+        if (shipsNextTo(state, seat, hex).length < 2) return "bad-move";
+    }
 
     const distance = terrainDistance(h.terrain, p.homeTerrain);
-    const discount = build ? palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build }) : 0;
+    const discount = build ? buildSpadeDiscount(state, p, hex, build) : 0;
     const needed = build ? Math.max(0, distance - discount) : distance;
     if (!Number.isInteger(spades) || spades < 0 || spades > needed) return "bad-move";
     if (spades === 0 && !build) return "bad-move"; // 什么都不做
     if (build) {
+        // 派系能力说这一格不能建（地质学家：工坊只能建在和自己 X 片相邻种类的地形上）
+        if (!canBuildHere(state, p, hex, "workshop")) return "bad-move";
         if (spades !== needed) return "not-home-terrain"; // 改造完还不是家园地形，不能建
-        if (p.buildingsLeft.workshop === 0) return "limit-reached";
+        if (double ? p.buildingsLeft.workshop < 2 : p.buildingsLeft.workshop === 0) return "limit-reached";
     }
     const breakdown = paidSpadesBreakdown(state, p, spades, coinSpades);
     if (breakdown === null) return "bad-move";
     // 用铲子马上拿到的派系奖励（哥布林的金币）和宫殿买铲奖励（航铲满级返金币）可以拿来付工坊的钱
     const first = addBundles(breakdown.cost, tunnel ? { tools: tunnelTools(state, seat) } : {});
-    const then = build && !shipPay ? BUILD_WORKSHOP_COST : {};
+    const then = workshopCostOf(build, double, shipPay, shipPay2);
     const instantGain = addBundles(build ? spadeGain(state, seat, spades) : {}, breakdown.extraGain);
     if (payWithSpadeGain(p, first, then, instantGain) === null) return "insufficient-resources";
     return null;
@@ -117,7 +163,7 @@ export function validateTerraformAndBuild(
  */
 export function applyShipPayWorkshop(
     state: GameState, seat: Seat, hex: HexId, paidShip: number,
-    player: PlayerState, turn: TurnInfo | null, pending: readonly Decision[], events: GameEvent[],
+    player: PlayerState, turn: TurnInfo | null, pending: readonly Decision[], events: GameEvent[], tag = "",
 ): { player: PlayerState; turn: TurnInfo | null; pending: Decision[] } {
     const p = state.players[seat];
     const shipPos = { ...(player.shipPos ?? {}) };
@@ -138,7 +184,7 @@ export function applyShipPayWorkshop(
     }
     const extraLevels = shipUseScience(p);
     for (let i = 0; i < extraLevels; i++) {
-        nextPending = [{ id: `shipPay-${state.version}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...nextPending];
+        nextPending = [{ id: `shipPay-${state.version}${tag}-level-${i}`, seat, kind: "scienceLevels", levels: 1 }, ...nextPending];
     }
     // 船扩能力板块「殖民得分」：每用 1 艘船代替付掉 1 个工坊的建造费用，得 3 分
     const coloniseVp = p.competencies.reduce((sum, id) => sum + (COMPETENCIES[id].shipPayVp ?? 0), 0);
@@ -149,7 +195,7 @@ export function applyShipPayWorkshop(
     // 船扩核心规则：退船抵费以后若手里至少有 1 分，可以选"失去 1 分换 1 交易点（1 箱）"，也可以什么都不换。
     // 72 版以前没有这个决定：老存档重放时不排，否则后面的指令全错位
     if ((state.contractVersion ?? CONTRACT_VERSION) >= 72 && nextPlayer.vp >= 1) {
-        nextPending = [{ id: `shipPay-${state.version}-box`, seat, kind: "shipPayBox", hex }, ...nextPending];
+        nextPending = [{ id: `shipPay-${state.version}${tag}-box`, seat, kind: "shipPayBox", hex }, ...nextPending];
     }
     let nextTurn = turn;
     if (nextTurn !== null) {
@@ -171,15 +217,20 @@ export function applyShipPayWorkshop(
  */
 export function applyTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
+    double = false, shipPay2 = false,
 ): Applied {
     const p = state.players[seat];
     const h = state.hexes[hex];
     const distance = terrainDistance(h.terrain, p.homeTerrain);
     const breakdown = paidSpadesBreakdown(state, p, spades, coinSpades)!;
-    // 用船付的时候工坊不要钱：只有铲子（和隧道）的花费
-    const workshopCost = build && !shipPay ? BUILD_WORKSHOP_COST : {};
+    // 用船付的时候那几座工坊不要钱：只有铲子（和隧道）的花费
+    const workshopCost = workshopCostOf(build, double, shipPay, shipPay2);
     const cost = addBundles(breakdown.cost, workshopCost);
-    const paidShip = build && shipPay ? shipNextTo(state, seat, hex) : null;
+    // 双筑人一次建两座：先用 shipPay 那艘抵第一座，有 shipPay2 再用另外一艘抵第二座
+    const nearShips = build ? shipsNextTo(state, seat, hex) : [];
+    const paidShips: number[] = [];
+    if (build && shipPay && nearShips.length > 0) paidShips.push(nearShips[0]);
+    if (build && shipPay2 && nearShips.length > 1) paidShips.push(nearShips[1]);
     const events: GameEvent[] = [];
 
     // 飞行、挖隧道先付：后面付工坊的钱时可能先借了用铲子马上拿到的金币（payWithSpadeGain），金币会暂时是负的
@@ -209,18 +260,20 @@ export function applyTerraformAndBuild(
         events.push({ type: "terraformed", seat, hex, from: h.terrain, to: terrain, ...(actualUsed !== terrainDistance(h.terrain, terrain) ? { spades: actualUsed } : {}) });
     }
     if (build) {
-        player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
+        player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - (double ? 2 : 1) } };
         events.push({ type: "built", seat, hex, structure: "workshop" });
+        // 双筑人：这一格一次放两座，两座各算一次建造行动（邻居能吸两次能量）
+        if (double) events.push({ type: "built", seat, hex, structure: "workshop" });
     }
     const turn = state.turn!;
     let nextTurn: TurnInfo | null = {
         ...turn,
         mainActionDone: true,
-        builtHexes: build ? [...turn.builtHexes, hex] : turn.builtHexes,
+        builtHexes: build ? [...turn.builtHexes, ...(double ? [hex, hex] : [hex])] : turn.builtHexes,
     };
-    // 用船付工坊：这艘船退回供应堆（地图上就没有了，编号空出来给以后的新船）
-    if (paidShip !== null) {
-        const paid = applyShipPayWorkshop(state, seat, hex, paidShip, player, nextTurn, pending, events);
+    // 用船付工坊：退回供应堆（地图上就没有了，编号空出来给以后的新船）
+    for (let i = 0; i < paidShips.length; i += 1) {
+        const paid = applyShipPayWorkshop(state, seat, hex, paidShips[i], player, nextTurn, pending, events, i === 0 ? "" : `-2`);
         player = paid.player;
         nextTurn = paid.turn;
         pending = paid.pending;
@@ -233,10 +286,13 @@ export function applyTerraformAndBuild(
     const structure: Structure | null = build
         ? { owner: seat, type: "workshop", neutral: false, annex: false, city: null }
         : null;
+    const hexState = build && double
+        ? { ...h, terrain, structure, second: { owner: seat, type: "workshop" as const, neutral: false, annex: false, city: null } }
+        : { ...h, terrain, structure };
     return {
         state: {
             ...state,
-            hexes: { ...state.hexes, [hex]: { ...h, terrain, structure } }, // 只改造不建时，自己的时间旅行板块还留着
+            hexes: { ...state.hexes, [hex]: hexState }, // 只改造不建时，自己的时间旅行板块还留着
             players: state.players.map((q) => (q.seat === seat ? player : q)),
             pending,
             turn: nextTurn,

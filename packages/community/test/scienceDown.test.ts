@@ -548,7 +548,13 @@ describe("和别的能力混着用：八边形给这两个特殊行动，清单�
                     expect(moves.length, `第 ${steps} 步卡住了`).toBeGreaterThan(0);
                     const mine = moves.filter((m) => m.t === "factionAction" && m.action === special);
                     if (mine.length > 0) done++;
-                    state = applyMove(state, seat, mine.length > 0 ? mine[Math.floor(random() * mine.length)] : pickRandomMove(state, moves, random)).state;
+                    // 随机走的电脑在最后一轮不肯主动 pass（bot.ts 的规定），凑出来的派系要是资源滚起来
+                    // （25-12-30 加了游侠这项以后抽到的那份有 285 金币），就一直做下去、这局打不完；
+                    // 走久了就挑 pass 收尾，跟人一样，不影响这里要查的东西
+                    const passes = steps > 6000 ? moves.filter((m) => m.t === "pass") : [];
+                    state = applyMove(state, seat, mine.length > 0
+                        ? mine[Math.floor(random() * mine.length)]
+                        : passes.length > 0 ? passes[0] : pickRandomMove(state, moves, random)).state;
                     expect(invariantErrors(state), `第 ${steps} 步`).toEqual([]);
                     // 每门学科"12 级是谁"记的和实际的对得上：记着的人确实在 12 级；在 12 级的人就是记着的那个
                     for (const d of DISCIPLINES) {

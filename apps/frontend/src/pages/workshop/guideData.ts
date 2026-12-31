@@ -72,8 +72,13 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     scholarLevels: { what: "派一个学者，那门学科前进几级", shape: "base 是数字；ctx.discipline 哪门学科" },
     powerActionCost: { what: "能量行动花多少能量、得几分", shape: "base 是 { power, vp }；ctx.id 是哪个能量行动" },
     innovationCost: { what: "研发创新板块的费用", shape: "base 是 { books, coins }；ctx.space 是哪一格" },
+    buildSpadeDiscount: { what: "铲并建造工坊时要几把铲子，减免几把", shape: "base 是数字（已经减过宫殿板块那一层）；ctx.hex 哪一格、ctx.build 是不是要建工坊" },
     leechDisabled: { what: "是否禁用常规建筑/升级吸能", shape: "base 是 { give: false, receive: false }；give 为 true 不给别人吸能，receive 为 true 自己不吸能" },
     lockedHexes: { what: "当前被领域/能力封锁的格子列表（禁止改造、新建建筑与放附楼，不影响升级与建桥）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player" },
+    scienceBonusLevels: { what: "轮末科学奖励时，回合计分板块指定的那门学科的等级加几级（可以是负数，等级不会算成负的）", shape: "base 是数字（派系记录与能力板块加过的）；ctx.discipline 哪门学科、ctx.round 第几轮" },
+    cityTileOnCity: { what: "组成一座城市时给不给城市奖励片", shape: "base 是 true / false；ctx.cityId 是第几座城市（宫殿板块 11 那种直接给的写 -1）" },
+    canBuild: { what: "这一格能不能建这种建筑（只看建，升级和开局摆放不管）", shape: "base 是 true / false；ctx.hex 哪一格、ctx.type 建的是什么（平常就是 workshop）" },
+    toolSpades: { what: "能不能用工具换铲子（金币买铲子那条路不看这个）", shape: "base 是 true / false；ctx.player 是这位玩家" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */
@@ -255,7 +260,7 @@ ${want}
 
 【brick 返回什么】
 - lines：能力说明，["一句话", …]，必须有，每句最多 300 个字。
-- modify：改引擎算出来的数，{ 名字: (base, ctx) => 新的数 }。只能改下面“能改的 11 个数”。
+- modify：改引擎算出来的数，{ 名字: (base, ctx) => 新的数 }。只能改下面“能改的 ${Object.keys(MODIFY_DOCS).length} 个数”。
 - afterMove(state, seat, step)：任何人每走完一步以后。seat 是有这项能力的人；step.actor 是走这一步的人；step.events 是这一步里发生的事；step.move 是这一步的指令。返回 { state, events }。
 - roundStart(state, seat)：每轮开始、发收入之前。返回 { state, events }。
 - actions：专属行动，{ 行动的名字: { list(state, seat), apply(state, seat, args) } }。
@@ -288,7 +293,7 @@ ${want}
 - kit.science.lower(state, seat, 学科, 几级)：学科下降（返回 { state, events }）；kit.science.label：{ banking: "银行", … }。
 - kit.engine：引擎的函数和常数，常用的见下面。
 
-【能改的 11 个数（modify）】
+【能改的 ${Object.keys(MODIFY_DOCS).length} 个数（modify）】
 ${table(Object.entries(MODIFY_DOCS).map(([key, d]): [string, string] => [key, `${d.what}。${d.shape}`]))}
 
 【一步里会发生的事（step.events 里每一项的 type，和它带的东西）】

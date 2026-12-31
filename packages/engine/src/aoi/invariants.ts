@@ -24,6 +24,9 @@ export function invariantErrors(state: GameState): string[] {
     // 回应决策是按编号找的（同一个人的几个决策并列，可以挑着做），队列里不能有两个编号一样的
     const pendingIds = state.pending.map((d) => d.id);
     check(new Set(pendingIds).size === pendingIds.length, `队列里有编号一样的决策：${pendingIds.join("、")}`);
+    // 城市编号不能重复
+    const cityIds = state.cities.map((c) => c.id);
+    check(new Set(cityIds).size === cityIds.length, `城市列表里有重复编号：${cityIds.join("、")}`);
     for (const p of state.players) {
         const who = `座位 ${p.seat}`;
         for (const [name, n] of Object.entries({ coins: p.coins, tools: p.tools, scholars: p.scholars, keys: p.keys, vp: p.vp })) {
@@ -35,20 +38,28 @@ export function invariantErrors(state: GameState): string[] {
         }
         check(p.power.every((n) => n >= 0), `${who} 的能量碗是负数`);
 
-        // 建筑：规划板上剩下的 + 地图上的 = 总数
+        // 建筑：规划板上剩下的 + 地图上的 + 角色板上的（女巫）= 总数
         for (const b of BUILDINGS) {
             const onMap = Object.values(state.hexes)
                 .flatMap((h) => structuresOn(h))
                 .filter((s) => s.owner === p.seat && s.type === b && !s.neutral).length;
-            check(p.buildingsLeft[b] + onMap === BUILDINGS_TOTAL[b], `${who} 的${b}数不对`);
+            const onStash = p.stashed?.[b] ?? 0;
+            check(p.buildingsLeft[b] >= 0, `${who} 的规划板 ${b} 是负数`);
+            check(onStash >= 0, `${who} 角色板上的 ${b} 是负数`);
+            check(p.buildingsLeft[b] + onMap + onStash === BUILDINGS_TOTAL[b], `${who} 的${b}数不对`);
         }
-        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 + 永久附楼上 = 7
+        check(p.scholarsInSupply >= 0, `${who} 供应区的学者是负数`);
+        check((p.lockedScholars ?? 0) >= 0, `${who} 藏宝库锁住的学者是负数`);
+        // 学者：手上 + 供应区 + 学科板上 + 时间旅行板块上 + 间隔格上的（占卜师）+ 永久附楼上 + 藏在藏宝库里的（护宝人）= 7
         const onBoard = DISCIPLINES.reduce((n, d) => n + state.board.scholarSpaces[d].filter((s) => s === p.seat).length, 0);
         const onChrono = Object.values(state.hexes).filter((h) => h.chrono === p.seat).length;
+        const onSeer = Object.values(state.hexes).filter((h) => h.seer === p.seat).length;
         const onScholarAnnex = Object.values(state.hexes)
             .flatMap((h) => structuresOn(h))
             .filter((s) => s.owner === p.seat && s.scholarAnnex === true).length;
-        check(p.scholars + p.scholarsInSupply + onBoard + onChrono + onScholarAnnex === SCHOLARS_TOTAL, `${who} 的学者数不对`);
+        const scholarSum = p.scholars + p.scholarsInSupply + (p.lockedScholars ?? 0) + onBoard + onChrono + onSeer + onScholarAnnex;
+        check(scholarSum === SCHOLARS_TOTAL,
+            `${who} 的学者数不对（手上 ${p.scholars} + 供应区 ${p.scholarsInSupply} + 锁住 ${p.lockedScholars ?? 0} + 学科格 ${onBoard} + 时间旅行 ${onChrono} + 占卜 ${onSeer} + 附楼 ${onScholarAnnex} = ${scholarSum}，应该是 ${SCHOLARS_TOTAL}）`);
         // 桥：手上 + 地图上的木桥 = 3（白桥不占名额）
         const bridges = state.bridges.filter((b) => b.owner === p.seat && b.neutral !== true).length;
         check(p.bridges + bridges === BRIDGES_TOTAL, `${who} 的桥数不对`);
@@ -60,11 +71,18 @@ export function invariantErrors(state: GameState): string[] {
     check(chronoLeft(state) >= 0, `时间旅行板块超过 ${CHRONO_TOTAL} 个`);
     for (const [id, h] of Object.entries(state.hexes)) {
         if (h.chrono !== undefined) check(h.structure === null, `${id} 上同时有时间旅行板块和建筑`);
-        // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市
+        if (h.structure?.outpost === true) check(h.structure.city === null, `${id} 上的外派工坊挂进了城市（它不该进城市）`);
+        // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市。
+        // 例外是探险家的外派工坊（outpost）：它坐在别人建筑的同一格上，主人和城市都跟主建筑不一样
         if (h.second !== undefined) {
             check(h.structure !== null, `${id} 上有第二座建筑，第一座却是空的`);
-            check(h.structure !== null && h.second.owner === h.structure.owner, `${id} 上两座建筑不是同一个人的`);
-            check(h.structure !== null && h.second.city === h.structure.city, `${id} 上两座建筑不在同一座城市里`);
+            if (h.second.outpost === true) {
+                check(h.second.city === null, `${id} 上的外派工坊挂进了城市（它不该进城市）`);
+                check(h.structure !== null && h.second.owner !== h.structure.owner, `${id} 上的外派工坊和主建筑是同一个人`);
+            } else {
+                check(h.structure !== null && h.second.owner === h.structure.owner, `${id} 上两座建筑不是同一个人的`);
+                check(h.structure !== null && h.second.city === h.structure.city, `${id} 上两座建筑不在同一座城市里`);
+            }
             // 一格最多一个附楼：拆出来的第二座不挂附楼（秋源 12-18 定）
             check(h.second.annex === false, `${id} 上的第二座建筑挂了附楼（一格只能有一个附楼）`);
         }

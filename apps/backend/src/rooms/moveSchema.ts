@@ -73,7 +73,7 @@ const DecisionChoice = z.union([
     z.object({
         kind: z.literal("spades"), hex: HexId, build: z.boolean(), flight: z.boolean().optional(), tunnel: z.boolean().optional(),
         use: z.number().int().min(1).max(7).optional(), toHome: z.boolean().optional(), coinSpades: z.number().int().min(0).max(7).optional(),
-        shipPay: z.boolean().optional(),
+        shipPay: z.boolean().optional(), double: z.boolean().optional(), shipPay2: z.boolean().optional(),
     }),
     z.object({ kind: z.literal("spades"), skip: z.literal(true) }),
     z.object({ kind: z.literal("bridge"), a: HexId, b: HexId }),
@@ -161,9 +161,9 @@ export const MoveSchema = z.discriminatedUnion("t", [
     z.object({
         t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(),
         flight: z.boolean().optional(), tunnel: z.boolean().optional(), shipPay: z.boolean().optional(),
-        coinSpades: z.number().int().min(0).max(7).optional(),
+        coinSpades: z.number().int().min(0).max(7).optional(), double: z.boolean().optional(), shipPay2: z.boolean().optional(),
     }),
-    z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO) }),
+    z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO), second: z.enum(["guild", "school", "palace"]).optional() }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),
     z.object({ t: z.literal("sendScholar"), discipline: Discipline, space: z.union([z.number().int().min(0).max(3), z.literal("return")]) }),
     z.object({ t: z.literal("developInnovation"), tile: z.enum(ALL_INNOVATION_IDS), books: Books }),

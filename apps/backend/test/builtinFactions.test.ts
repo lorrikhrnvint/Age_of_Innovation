@@ -25,29 +25,26 @@ function artDir(files: Record<string, Uint8Array>): string {
 }
 
 describe("第一次启动：搬过来", () => {
-    it("四个内置派系存进存档：收录、作者“内置”、带图、修改记录各一条“新建”", () => {
+    it("全部内置派系存进存档：收录、作者“内置”、带图、修改记录各一条“新建”", () => {
         const store = new GameStore(":memory:");
-        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.png": PNG, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP });
+        const files: Record<string, Uint8Array> = Object.fromEntries(
+            BUILTIN_RECORDS.map(({ from }) => [`${from}.${from === "c-lava" ? "png" : "webp"}`, from === "c-lava" ? PNG : WEBP]),
+        );
+        const dir = artDir(files);
         const report = moveBuiltinFactions(store, [dir]);
         expect(report.moved).toBe(true);
         expect(report.notes).toEqual([]);
-        expect(report.factions.map((f) => [f.from, f.name, f.art])).toEqual([
-            ["c-bison", "野牛族", `${sha(WEBP)}.webp`],
-            ["c-lava", "熔岩族", `${sha(PNG)}.png`],
-            ["c-reformer", "改造家", `${sha(WEBP)}.webp`],
-            ["c-gojo", "五条悟", `${sha(WEBP)}.webp`],
-        ]);
+        expect(report.factions.map((f) => [f.from, f.name, f.art])).toEqual(
+            BUILTIN_RECORDS.map(({ from, record }) => [from, record.name, from === "c-lava" ? `${sha(PNG)}.png` : `${sha(WEBP)}.webp`]),
+        );
         const list = store.listFactions();
         expect(list.map((f) => [f.id, f.author, f.adopted])).toEqual(report.factions.map((f) => [f.id, BUILTIN_AUTHOR, true]));
         expect(store.getArt(`${sha(WEBP)}.webp`)).toEqual(WEBP);
         expect(store.getArt(`${sha(PNG)}.png`)).toEqual(PNG);
-        const log = store.listFactionLog(10);
-        expect(log.map((e) => [e.action, e.by, e.name])).toEqual([
-            ["create", "内置", "五条悟"],
-            ["create", "内置", "改造家"],
-            ["create", "内置", "熔岩族"],
-            ["create", "内置", "野牛族"],
-        ]);
+        const log = store.listFactionLog(BUILTIN_RECORDS.length + 10);
+        expect(log.map((e) => [e.action, e.by, e.name])).toEqual(
+            [...BUILTIN_RECORDS].reverse().map(({ record }) => ["create", "内置", record.name]),
+        );
         expect(store.getMeta(BUILTIN_MOVED)).not.toBeNull();
         for (const { from } of BUILTIN_RECORDS) expect(store.getMeta(builtinMovedKey(from))).not.toBeNull();
     });
@@ -71,12 +68,12 @@ describe("第一次启动：搬过来", () => {
 describe("以后再启动", () => {
     it("不再搬：不多存、不多记", () => {
         const store = new GameStore(":memory:");
-        const dir = artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP });
+        const dir = artDir(Object.fromEntries(BUILTIN_RECORDS.map(({ from }) => [`${from}.webp`, WEBP])));
         moveBuiltinFactions(store, [dir]);
         const again = moveBuiltinFactions(store, [dir]);
         expect(again.moved).toBe(false);
         expect(store.listFactions()).toHaveLength(BUILTIN_RECORDS.length);
-        expect(store.listFactionLog(10)).toHaveLength(BUILTIN_RECORDS.length);
+        expect(store.listFactionLog(BUILTIN_RECORDS.length + 10)).toHaveLength(BUILTIN_RECORDS.length);
     });
     it("删了以后再启动：不会回来（问题 8）", () => {
         const store = new GameStore(":memory:");
@@ -92,12 +89,12 @@ describe("以后再启动", () => {
         store.setMeta(BUILTIN_MOVED, "2026-12-10T00:00:00.000Z");
         const dir = artDir({ "c-bison.webp": WEBP, "c-lava.png": PNG });
         const report = moveBuiltinFactions(store, [dir]);
+        const expectedNew = BUILTIN_RECORDS.filter(({ from }) => from !== "c-bison" && from !== "c-lava");
         expect(report.moved).toBe(true);
-        expect(report.factions.map((f) => [f.from, f.name, f.art])).toEqual([
-            ["c-reformer", "改造家", null],
-            ["c-gojo", "五条悟", null],
-        ]);
-        expect(store.listFactions().map((f) => (f.record as FactionRecord).name)).toEqual(["改造家", "五条悟"]);
+        expect(report.factions.map((f) => [f.from, f.name, f.art])).toEqual(
+            expectedNew.map(({ from, record }) => [from, record.name, null]),
+        );
+        expect(store.listFactions().map((f) => (f.record as FactionRecord).name)).toEqual(expectedNew.map(({ record }) => record.name));
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
         for (const f of report.factions) store.deleteFaction(f.id);
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
@@ -122,7 +119,8 @@ describe("找不到图、图不对", () => {
     });
     it("几个文件夹按顺序找：第一个没有就找第二个", () => {
         const store = new GameStore(":memory:");
-        const report = moveBuiltinFactions(store, [artDir({}), artDir({ "c-bison.webp": WEBP, "c-lava.webp": WEBP, "c-reformer.webp": WEBP, "c-gojo.webp": WEBP })]);
+        const dir2 = artDir(Object.fromEntries(BUILTIN_RECORDS.map(({ from }) => [`${from}.webp`, WEBP])));
+        const report = moveBuiltinFactions(store, [artDir({}), dir2]);
         expect(report.factions.map((f) => f.art)).toEqual(BUILTIN_RECORDS.map(() => `${sha(WEBP)}.webp`));
         expect(store.countArt()).toBe(1); // 共用同一张图，只存一份
     });

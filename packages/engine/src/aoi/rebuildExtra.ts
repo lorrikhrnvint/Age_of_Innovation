@@ -118,7 +118,10 @@ export function nearbyPlayerCount(state: GameState, seat: Seat, hex: HexId): num
     const geo = geometryOf(state);
     const others = new Set<Seat>();
     for (const next of neighbors(geo, hex)) {
-        for (const s of structuresOn(state.hexes[next])) {
+        // 地图记着的位置里，有些格（河道、角上）这一局没有 state.hexes 的条目，跳过就行
+        const h = state.hexes[next];
+        if (h === undefined) continue;
+        for (const s of structuresOn(h)) {
             if (s.owner !== seat) others.add(s.owner);
         }
     }

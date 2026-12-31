@@ -29,6 +29,8 @@ const ASPECT: Partial<Record<AssetKind, number>> = {
     faction: 520 / 352,
     factionDiy: 750 / 508,
     factionPyc: 750 / 505,
+    // 自制派系（民间）的派系板：composeBoard 现画的 900 × 610 那张
+    factionCommunity: 900 / 610,
     // "DIY 平衡"的板块图生成时统一成了基础板块的尺寸（make_game_assets.py 的 to_base_size）
     palaceDiy: 400 / 195,
     competencyDiy: 260 / 251,
@@ -111,7 +113,32 @@ const SPOTS: Partial<Record<AssetKind, Record<string, Spot>>> = {
     faction: FACTION_SPOT,
     factionDiy: FACTION_DIY_SPOT,
     factionPyc: FACTION_PYC_SPOT,
+    // 民间派系的派系板是玩家自己传的角色卡，位置按角色名字放在下面 COMMUNTY_CARD_SPOT 里（编号是内容哈希，没法静态写）
+    factionCommunity: {},
 };
+
+/**
+ * 民间派系（自制角色卡）上橙色八边形的中心与直径：按角色名字对，一张一张在 750 × 508 的角色卡上量的。
+ * 只有画着橙色八边形（派系专属特殊行动）的角色才有；没有八边形的角色卡不画叉
+ */
+const COMMUNITY_CARD_SPOT: Record<string, Spot> = {
+    机械师: { x: 0.128, y: 0.776, d: 0.194 },   // 左下角，中心约 (96, 394)，直径约 145
+    武僧: { x: 0.126, y: 0.829, d: 0.195 },     // 左下角，中心约 (95, 421)，直径约 146
+    水行族: { x: 0.127, y: 0.814, d: 0.187 },   // 左下角，中心约 (95, 414)，直径约 140
+    变形怪: { x: 0.125, y: 0.760, d: 0.196 },   // 左下角，中心约 (94, 386)，直径约 147
+    时空行者: { x: 0.127, y: 0.560, d: 0.195 },   // 左栏中下，中心约 (95, 284)，直径约 146
+};
+
+/** 已经量过位置的民间派系：角色卡的编号（u-…）→ 八边形在哪。登记自制派系时按名字写进来 */
+const COMMUNITY_SPOT = new Map<string, Spot>();
+
+/** 登记一张自制派系卡时叫一下：名字在表里，就把这张卡的八边形位置记到它的编号上（之后画叉、能点的亮框都按它） */
+export function setCommunitySpot(id: string, name: string): void {
+    // 名字后面可能带着"（DIY）""v2"这类后缀，去掉括号里的再对
+    const key = name.trim().replace(/[（(].*$/, "").trim();
+    const spot = COMMUNITY_CARD_SPOT[key] ?? COMMUNITY_CARD_SPOT[name.trim()];
+    if (spot !== undefined) COMMUNITY_SPOT.set(id, spot);
+}
 
 /** 引擎里的来源名（specialsUsed 里记的） */
 const SOURCE_PREFIX: Partial<Record<AssetKind, string>> = {
@@ -121,7 +148,8 @@ const SOURCE_PREFIX: Partial<Record<AssetKind, string>> = {
 
 /** 引擎里这个特殊行动的来源（specialAction 指令的 source） */
 function sourceOf(kind: AssetKind, id: string | number): string {
-    // 民间派系（factionCommunity）的派系板上不画八边形：下面的 SPOTS 里没有它，这里只是别拼出奇怪的来源
+    // 民间派系（factionCommunity）的派系板就是玩家自己传的角色卡，SPOTS 里量过位置的那几个才画八边形；
+    // 来源一律记成 "faction"（几个 DIY 版本也一样）
     return kind === "faction" || kind === "factionDiy" || kind === "factionPyc" || kind === "factionEnhanced" || kind === "factionCommunity"
         ? "faction" : `${SOURCE_PREFIX[kind]}:${id}`;
 }
@@ -138,6 +166,8 @@ export interface PlayCtx {
     pickSpecialHex: () => void;
     /** 宫殿专属行动（如点豆宫殿学者当附楼）：打开行动列表的"宫殿行动"，地图上描亮框 */
     pickPalaceAction?: () => void;
+    /** 派系板上橙色八边形的专属行动（机械师的移塔）：打开行动列表的"派系" */
+    pickFaction?: () => void;
     /** 魔术师、机械人（DIY）的派系特殊行动现在能做的几种做法（包括先牺牲能量才够的） */
     occupiedPower: PowerPlan[];
     /** 机械人（DIY）的派系特殊行动现在能做的书本行动（这轮已经有人做过的） */
@@ -164,8 +194,12 @@ export interface PlayCtx {
 export type BookMove = Extract<Move, { t: "bookAction" }>;
 export const PlayContext = createContext<PlayCtx>({ seat: null, legal: [], pickSpecialHex: () => {}, occupiedPower: [], bookPick: null, setBookPick: () => {} });
 
-/** 查这张图上的八边形位置：先查静态表，宫殿再查登记的 DIY 宫殿模块 */
+/** 查这张图上的八边形位置：民间派系先查登记时写进来的运行时表，再查静态表；宫殿最后查登记的 DIY 宫殿模块 */
 function spotOf(kind: AssetKind, id: string | number): Spot | undefined {
+    if (kind === "factionCommunity") {
+        const measured = COMMUNITY_SPOT.get(String(id));
+        if (measured !== undefined) return measured;
+    }
     return SPOTS[kind]?.[String(id)] ?? (kind === "palace" || kind === "palaceDiy" ? palaceModule(Number(id))?.text.spot : undefined);
 }
 
@@ -180,8 +214,14 @@ function useSpecialAction(p: PlayerState | undefined, kind: AssetKind, id: strin
     if (unlock !== undefined) return { run: () => send(unlock), title: "用 1 个解锁拿掉这个特殊行动上的叉（这回合就能再做）" };
     const moves = ctx.legal.filter((m) => m.t === "specialAction" && m.source === source);
     if (moves.length === 0 && source === "faction") {
+        // 机械师（DIY）这类"橙色八边形 = 派系专属行动"的：用过（盖了叉）就不再点亮，没用过且有派系行动时点一下打开「派系」
+        const faction = ctx.legal.filter((m) => m.t === "factionAction");
+        if (!p.specialsUsed.includes("faction") && faction.length > 0 && ctx.pickFaction !== undefined) {
+            return { run: ctx.pickFaction, title: "派系特殊行动：点一下，选这次怎么做（橙色八边形，一大轮 1 次，占一次主行动）" };
+        }
         // 魔术师、机械人（DIY）的派系特殊行动在引擎里不是 specialAction，是"能量行动 / 书本行动 + occupied"：
         // 做一个这轮已经有人做过的。点了先列出现在能做的几个（碗 III 不够、先牺牲几次能量就够的也算），选一个做或者放弃
+        if ((kind !== "factionDiy" && kind !== "factionPyc") || (id !== "illusionists" && id !== "mechas")) return null;
         const count = ctx.occupiedPower.length + (ctx.occupiedBooks ?? []).length;
         if (count === 0 || ctx.pickOccupied === undefined) return null;
         return { run: ctx.pickOccupied, title: "派系特殊行动：点一下，选做哪个这轮已经有人做过的行动，或者放弃" };

@@ -3,6 +3,7 @@
 //  - 建宫殿时的奖励：palaceBonus。固定组合开局是"升级宫殿 → 选宫殿板块"时给，轮抽开局是升级宫殿时给
 //  - 决策 placeBuilding（宫殿板块 16 放行会）；宫殿板块 15 的三份奖励直接排成决策，带 pack（不能混着做）
 // 特殊行动在 specialActions.ts，pass 在 pass.ts，行动得分在 roundScore.ts，组城条件在 city.ts。
+import { canBuildHere } from "./build.js";
 import { occupiedError } from "./chrono.js";
 import { ALL_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
@@ -22,15 +23,47 @@ export function activePalace(p: PlayerState): PalaceTileId | null {
     return p.palaceTile !== null && p.buildingsLeft.palace === 0 ? p.palaceTile : null;
 }
 
+/** 女帝（DIY）：宫殿已经建好的话，返回压在角色板左下角的第二块宫殿板块；没有、还没建好返回 null */
+export function secondPalaceOf(p: PlayerState): PalaceTileId | null {
+    const tile = p.secondPalaceTile ?? null;
+    return tile !== null && p.buildingsLeft.palace === 0 ? tile : null;
+}
+
+/** 已经生效的宫殿板块（最多两块：自己的、女帝压在角色板上的），第一块在前。没建宫殿时是空的 */
+export function palaceTilesOf(p: PlayerState): PalaceTileId[] {
+    const out: PalaceTileId[] = [];
+    const first = activePalace(p);
+    if (first !== null) out.push(first);
+    const second = secondPalaceOf(p);
+    if (second !== null && second !== first) out.push(second);
+    return out;
+}
+
+/** 记下（或换掉、拿掉）女帝多拿的那块宫殿板块 */
+export function setSecondPalaceTile(state: GameState, seat: Seat, tile: PalaceTileId | null): GameState {
+    return { ...state, players: state.players.map((q) => (q.seat === seat ? { ...q, secondPalaceTile: tile } : q)) };
+}
+
 /**
  * 建宫殿时的奖励。宫殿还没建好、还没有宫殿板块时什么都不做。
- * 资源马上加；要做选择的排成决策，插在队列最前面
+ * 资源马上加；要做选择的排成决策，插在队列最前面。女帝两块宫殿板块的奖励都给（先给自己的那块）
  */
 export function palaceBonus(state: GameState, seat: Seat): Applied {
-    const tile = activePalace(state.players[seat]);
-    if (tile === null) return { state, events: [] };
+    let next = state;
+    const events: GameEvent[] = [];
+    for (const tile of palaceTilesOf(state.players[seat])) {
+        const applied = palaceBonusOfTile(next, seat, tile);
+        next = applied.state;
+        events.push(...applied.events);
+    }
+    return { state: next, events };
+}
+
+/** 一块宫殿板块（编号 tile，已经建好）建出来时的那份奖励 */
+function palaceBonusOfTile(state: GameState, seat: Seat, tile: PalaceTileId): Applied {
     const def = palaceTileDef(tile, state.options);
-    const id = `palace-${state.version}`;
+    // 女帝的第二块宫殿板块：决策编号带上板块，免得和自己的那块撞
+    const id = tile === activePalace(state.players[seat]) ? `palace-${state.version}` : `palace-${state.version}-second`;
     let player = state.players[seat];
     const events: GameEvent[] = [];
     const next: Decision[] = [];
@@ -98,6 +131,10 @@ export function validatePlaceBuilding(state: GameState, seat: Seat, hex: HexId):
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块
     if (occupied !== null) return occupied;
     if (h.terrain !== p.homeTerrain) return "not-home-terrain"; // 不能改造
+    // 行动阶段非中立放建筑（如书行动免费工坊）：地质学家等派系可能限制这一格能不能建
+    if (state.phase !== "setup" && d.neutral !== true && !canBuildHere(state, p, hex, d.structure as BuildingType)) return "bad-move";
+    // 双筑人开局：一格放两座，规划板上要够两座（放的是同一种）
+    if (d.double === true && p.buildingsLeft[d.structure as BuildingType] < 2) return "limit-reached";
     return null; // 不用在可达范围内
 }
 
@@ -109,23 +146,46 @@ export function applyPlaceBuilding(state: GameState, seat: Seat, hex: HexId): Ap
     const d = state.pending[0];
     if (d.kind !== "placeBuilding") throw new Error("队列第一个不是放建筑");
     const neutral = d.neutral === true;
+    // 双筑人开局：一格两座（同一种建筑，按两座建造算，邻居可以吸两次能）
+    const double = d.double === true && !neutral;
+    const hexes = double
+        ? {
+            ...state.hexes,
+            [hex]: {
+                ...state.hexes[hex],
+                structure: { owner: seat, type: d.structure, neutral: false, annex: false, city: null },
+                second: { owner: seat, type: d.structure, neutral: false, annex: false, city: null },
+            },
+        }
+        : {
+            ...state.hexes,
+            [hex]: { ...state.hexes[hex], structure: { owner: seat, type: d.structure, neutral, annex: false, city: null } },
+        };
     const turn = state.turn !== null && state.turn.seat === seat
-        ? { ...state.turn, builtHexes: [...state.turn.builtHexes, hex] }
+        ? { ...state.turn, builtHexes: double ? [...state.turn.builtHexes, hex, hex] : [...state.turn.builtHexes, hex] }
         : state.turn;
     return {
         state: {
             ...state,
-            hexes: {
-                ...state.hexes,
-                [hex]: { ...state.hexes[hex], structure: { owner: seat, type: d.structure, neutral, annex: false, city: null } },
-            },
+            hexes,
             players: state.players.map((p) => (p.seat === seat && !neutral
-                ? { ...p, buildingsLeft: { ...p.buildingsLeft, [d.structure]: p.buildingsLeft[d.structure as BuildingType] - 1 } }
+                ? {
+                    ...p,
+                    buildingsLeft: {
+                        ...p.buildingsLeft,
+                        [d.structure]: p.buildingsLeft[d.structure as BuildingType] - (double ? 2 : 1),
+                    },
+                }
                 : p)),
             turn,
             pending: state.pending.slice(1),
         },
-        events: [{ type: "built", seat, hex, structure: d.structure }],
+        events: double
+            ? [
+                { type: "built", seat, hex, structure: d.structure },
+                { type: "built", seat, hex, structure: d.structure },
+            ]
+            : [{ type: "built", seat, hex, structure: d.structure }],
     };
 }
 
@@ -152,19 +212,25 @@ function rewardPackage(player: PlayerState, seat: Seat, id: string, reward: Rewa
 
 // ---------- pass ----------
 
-/** 宫殿板块的 pass 奖励：自己地图上每座某种建筑得几分 */
+/** 宫殿板块的 pass 奖励：自己地图上每座某种建筑得几分。女帝两块宫殿板块的都给（两块不一样时的加成累加） */
 export function palacePassVp(state: GameState, seat: Seat): number {
-    const tile = activePalace(state.players[seat]);
-    if (tile === null) return 0;
-    const def = palaceTileDef(tile, state.options);
-    // 宫殿板块 19（过去与未来扩展）：每个城市板块几分
-    const cityVp = (def.passCityTileVp ?? 0) * state.players[seat].cityTiles.length;
-    const extraVp = palaceModule(tile)?.passVp?.(state, seat) ?? 0;
-    const pass = def.pass;
-    if (pass === undefined) return cityVp + extraVp;
-    // 拆过的格子（改造家）两座都算
-    const count = Object.values(state.hexes)
-        .flatMap((h) => structuresOn(h))
-        .filter((s) => s.owner === seat && s.type === pass.building).length;
-    return cityVp + extraVp + count * pass.vp;
+    const player = state.players[seat];
+    const tiles = palaceTilesOf(player);
+    if (tiles.length === 0) return 0;
+    let total = 0;
+    for (const tile of tiles) {
+        const def = palaceTileDef(tile, state.options);
+        // 宫殿板块 19（过去与未来扩展）：每个城市板块几分
+        const cityVp = (def.passCityTileVp ?? 0) * player.cityTiles.length;
+        const extraVp = palaceModule(tile)?.passVp?.(state, seat) ?? 0;
+        const pass = def.pass;
+        total += cityVp + extraVp;
+        if (pass === undefined) continue;
+        // 拆过的格子（改造家）两座都算
+        const count = Object.values(state.hexes)
+            .flatMap((h) => structuresOn(h))
+            .filter((s) => s.owner === seat && s.type === pass.building).length;
+        total += count * pass.vp;
+    }
+    return total;
 }

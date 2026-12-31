@@ -12,7 +12,9 @@ import { sailingLevel, structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { occupiedSpecialError } from "./powerActions.js";
 import { shipDecisions } from "./shipSkills.js";
-import { isStacked, structuresOn } from "./stack.js";
+import { allOwnStructures, canSingleUpgradeHex, isStacked } from "./stack.js";
+import { factionModule } from "./extension.js";
+import { upgradeCost } from "./upgrade.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
     CONTRACT_VERSION,
@@ -37,7 +39,16 @@ function validateFreeGuild(state: GameState, seat: Seat, hex: HexId | undefined)
     const s = h?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
     if (s.neutral || s.type !== "workshop") return "cannot-upgrade";
-    if (isStacked(h)) return "cannot-upgrade"; // 拆过的格子（改造家）永久不能再升级
+    // 拆过的格子（改造家、小人族）永久不能再升级；探险家外派工坊本身不能升，但坐在别人格子第二座时不挡主建筑升；
+    // 双筑人一格两座工坊可以两座一起升，但"免费"只免第一座，第二座照常付钱（卡面上的口径）
+    if (!canSingleUpgradeHex(h)) {
+        if (!isStacked(h) || factionModule(state.players[seat].faction)?.stackedUpgrade !== true) return "cannot-upgrade";
+        if (h.second === undefined || h.second.owner !== seat || h.second.neutral || h.second.type !== "workshop") return "cannot-upgrade";
+        const p = state.players[seat];
+        if (p.buildingsLeft.guild < 2) return "limit-reached";
+        if (payResources(p, upgradeCost(state, seat, hex, "guild")) === null) return "insufficient-resources";
+        return null;
+    }
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
@@ -83,9 +94,9 @@ export function applyBookAction(
         diyTiles: state.options.diyTiles,
         ships: state.options.ships === true && (state.contractVersion ?? CONTRACT_VERSION) >= 84,
     });
-    // 拆过的格子（改造家）两座都算，所以摊开数
+    // 拆过的格子（改造家）两座都算，外派工坊归探险家自己，所以按主人摊开数
     const count = (type: "guild" | "workshop") =>
-        structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).filter((s) => s.type === type).length;
+        allOwnStructures(state, seat).filter(({ structure }) => structure.type === type).length;
     let gain: ResourceBundle = def.gain ?? {};
     if (def.perGuild !== undefined) gain = addBundles(gain, scaleBundle(def.perGuild, count("guild")));
     if (def.perWorkshop !== undefined) gain = addBundles(gain, scaleBundle(def.perWorkshop, count("workshop")));
@@ -117,7 +128,14 @@ export function applyBookAction(
     if (id === "levels2") pending.push({ id: `levels-${state.version}`, seat, kind: "scienceLevels", levels: 2 });
     if (id === "spade3") pending.push({ id: `spades-${state.version}`, seat, kind: "spades", spades: 3, canBuild: true });
     // 免费工坊（过去与未来扩展）：任意一个空的家园地形格，不用在可达范围内，不能改造；可以不放
-    if (id === "freeWorkshop") pending.push({ id: `workshop-${state.version}`, seat, kind: "placeBuilding", structure: "workshop" });
+    if (id === "freeWorkshop") {
+        // 双筑人：免费的这一座和"再付一座"在同一个决定里选（第二座照付 1 工具 2 金币）
+        if (factionModule(state.players[seat].faction)?.stackedBuild === true) {
+            pending.push({ id: `workshop-${state.version}`, seat, kind: "spades", spades: 0, canBuild: true, freeWorkshop: true, anyHome: true });
+        } else {
+            pending.push({ id: `workshop-${state.version}`, seat, kind: "placeBuilding", structure: "workshop" });
+        }
+    }
     // 拆城扩 14：免费建 1 座工坊，缺的铲子按改造等级付工具补（工坊本身不要钱，等于 0 把免费铲的"改造并建造"）
     if (id === "rebuildFreeWorkshop") pending.push(freeWorkshopSpadesDecision(`workshop-${state.version}`, seat));
     // 拆城扩 16：1 座桥 + 1 把免费铲，先做哪件自己定
@@ -139,11 +157,24 @@ export function applyBookAction(
     if (id === "freeGuild" && hex !== undefined) {
         // 和升级一样：行会从规划板上拿走，工坊放回去；算作建造，回合结束时邻居可以吸能
         const h = state.hexes[hex];
-        hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" } } };
-        const left = player.buildingsLeft;
-        player = { ...player, buildingsLeft: { ...left, guild: left.guild - 1, workshop: left.workshop + 1 } };
-        builtHexes = [...builtHexes, hex];
-        events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+        if (!canSingleUpgradeHex(h) && isStacked(h) && factionModule(state.players[seat].faction)?.stackedUpgrade === true) {
+            // 双筑人：两座工坊一起变行会。第一座免费，第二座按单座的升级费用付
+            const second = upgradeCost(state, seat, hex, "guild");
+            player = payResources(player, second)!;
+            hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" }, second: { ...h.second!, type: "guild" } } };
+            const left = player.buildingsLeft;
+            player = { ...player, buildingsLeft: { ...left, guild: left.guild - 2, workshop: left.workshop + 2 } };
+            builtHexes = [...builtHexes, hex, hex];
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+            events.push({ type: "resources", seat, delta: negateBundle(second), reason: "upgrade" });
+        } else {
+            hexes = { ...hexes, [hex]: { ...h, structure: { ...h.structure!, type: "guild" } } };
+            const left = player.buildingsLeft;
+            player = { ...player, buildingsLeft: { ...left, guild: left.guild - 1, workshop: left.workshop + 1 } };
+            builtHexes = [...builtHexes, hex];
+            events.push({ type: "upgraded", seat, hex, from: "workshop", to: "guild" });
+        }
     }
     events.push({ type: "resources", seat, delta: addBundles(negateBundle({ books }), gain), reason: "bookAction" });
     // 船扩能力板块「公共行动金币」：每做一次公共行动（书本行动）立刻得 2 金币

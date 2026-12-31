@@ -1184,9 +1184,12 @@ function rebuildTravelMarkDelta(state: GameState, seat: Seat, oppWeight: number)
 }
 
 function isPriorityVariantMove(m: Move): boolean {
-    if (m.t === "pass" || m.t === "specialAction" || m.t === "shipMoveStart") return true;
+    if (m.t === "pass" || m.t === "specialAction" || m.t === "shipMoveStart" || m.t === "factionAction" || m.t === "palaceAction") return true;
     if (m.t === "upgrade" && m.to === "shipyard") return true;
-    if (m.t === "decide" && (m.choice.kind === "travelMark" || m.choice.kind === "cityTileCopy" || m.choice.kind === "dock" || m.choice.kind === "shipPlace")) {
+    if (m.t === "decide" && (
+        m.choice.kind === "travelMark" || m.choice.kind === "cityTileCopy" || m.choice.kind === "dock"
+        || m.choice.kind === "shipPlace" || m.choice.kind === "faction" || m.choice.kind === "palace"
+    )) {
         return true;
     }
     return false;

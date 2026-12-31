@@ -3,13 +3,15 @@ import { ALL_CITY_TILE_IDS, CITY_TILES } from "./content/cityTiles.js";
 import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { modified } from "./extension.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
+import { bridgesFor } from "./beans.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
-import { geometryOf, structuresOf } from "./reach.js";
+import { geometryOf } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions, shipyardCity } from "./shipSkills.js";
-import { structuresOn } from "./stack.js";
+import { isOutpost, structuresOn } from "./stack.js";
+import { towerView } from "./towers.js";
 import { advanceTrackFree } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
@@ -29,19 +31,20 @@ export function structureCount(s: Structure): number {
     return s.annex ? 2 : 1;
 }
 
-/** seat 还没归入城市的建筑所在的格子 */
+/** seat 还没归入城市的建筑所在的格子（外派工坊永远不进城市） */
 function freeStructures(hexes: Record<HexId, HexState>, seat: Seat): HexId[] {
     return Object.keys(hexes)
         .filter((id) => {
             const s = hexes[id].structure;
-            return s !== null && s.owner === seat && s.city === null;
+            return s !== null && s.owner === seat && s.city === null && !isOutpost(s);
         })
         .sort();
 }
 
 /** 连着这组格子的桥：至少一头在这组里（另一头是空地也算） */
 export function bridgesWithin(bridges: Bridge[], group: HexId[]): Bridge[] {
-    return bridges.filter((b) => group.includes(b.a) || group.includes(b.b));
+    // 武僧的豆连出来的虚拟桥不算：它只用来算"视为直接相邻"，不是真的桥（不算能量值、不算座数）
+    return bridges.filter((b) => b.bean !== true && (group.includes(b.a) || group.includes(b.b)));
 }
 
 /** 组城时自己的每座桥算几点能量值：有创新板块"老桥"（过去与未来扩展）1，没有 0 */
@@ -78,7 +81,7 @@ function isCityGroup(
     hexes: Record<HexId, HexState>, group: HexId[], minPower: number, bridges: Bridge[] = [], bridgePower = 0,
     minBuildings = CITY_MIN_BUILDINGS, ext?: CityExt,
 ): boolean {
-    const structures = group.flatMap((id) => structuresOn(hexes[id]));
+    const structures = group.flatMap((id) => structuresOn(hexes[id]).filter((s) => !isOutpost(s)));
     const within = bridgesWithin(bridges, group).length;
     const shipyardCity = ext?.shipyardCity === true && structures.some((s) => s.type === "shipyard");
     const power = structures.reduce((sum, s) => sum + (shipyardCity && s.type === "shipyard"
@@ -115,16 +118,23 @@ export function findCityCandidate(
     return groups.find((group) => isCityGroup(hexes, group, minPower, bridges, bridgePower, minBuildings, ext)) ?? null;
 }
 
-/** 组成城市要多少能量值：平常 7，宫殿板块 8 只要 6（M3-2） */
+/** 组成城市要多少能量值：平常 7，宫殿板块 8 只要 6（M3-2）。女帝两块宫殿板块时取要求最低的那一块 */
 function cityMinPower(state: GameState, p: PlayerState): number {
-    const palace = activePalace(p);
-    return (palace === null ? undefined : palaceTileDef(palace, state.options).cityPower) ?? CITY_MIN_POWER;
+    let min = CITY_MIN_POWER;
+    for (const tile of palaceTilesOf(p)) {
+        const power = palaceTileDef(tile, state.options).cityPower;
+        if (power !== undefined && power < min) min = power;
+    }
+    return min;
 }
 
-/** 组成城市要多少座建筑：平常 4，宫殿板块 8 的 DIY 版只要 3；登记的派系（M7-1）可以改 */
+/** 组成城市要多少座建筑：平常 4，宫殿板块 8 的 DIY 版只要 3；登记的派系（M7-1）可以改。女帝两块宫殿板块时取要求最低的那一块 */
 function cityMinBuildings(state: GameState, p: PlayerState): number {
-    const palace = activePalace(p);
-    const base = (palace === null ? undefined : palaceTileDef(palace, state.options).cityBuildings) ?? CITY_MIN_BUILDINGS;
+    let base = CITY_MIN_BUILDINGS;
+    for (const tile of palaceTilesOf(p)) {
+        const buildings = palaceTileDef(tile, state.options).cityBuildings;
+        if (buildings !== undefined && buildings < base) base = buildings;
+    }
     return modified("cityMinBuildings", p, base, { state, player: p });
 }
 
@@ -149,19 +159,21 @@ export function riverGroup(
  */
 export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
     const p = state.players[seat];
-    const palace = activePalace(p);
-    if (palace === null || palaceTileDef(palace, state.options).riverCity !== true || state.phase !== "actions") return [];
+    // 宫殿板块 14：两块宫殿板块（女帝）有一块能隔河组城就行
+    const river = palaceTilesOf(p).some((tile) => palaceTileDef(tile, state.options).riverCity === true);
+    if (!river || state.phase !== "actions") return [];
     const geo = geometryOf(state);
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
+    const view = towerView(state, seat);
     const used = state.cities.map((c) => c.river);
     return geo.hexes
-        .filter((h) => h.river && !used.includes(h.id))
+        .filter((h) => h.river && view[h.id] === undefined && !used.includes(h.id))
         .map((h) => h.id)
         .filter((river) => {
-            const group = riverGroup(geo, state.hexes, bridges, seat, river);
+            const group = riverGroup(geo, view, bridges, seat, river);
             return group !== null
                 && isCityGroup(
-                    state.hexes, group, cityMinPower(state, p), bridges, cityBridgePower(state, seat), cityMinBuildings(state, p),
+                    view, group, cityMinPower(state, p), bridges, cityBridgePower(state, seat), cityMinBuildings(state, p),
                     {
                         state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(p),
                         capital: p.innovations.includes("relocation"),
@@ -183,9 +195,11 @@ export function validateRiverCity(state: GameState, seat: Seat, river: HexId): R
  * 剩下的建筑还能隔河组城的话，玩家自己再点一次。调用前先用 validateRiverCity 检查
  */
 export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Applied {
-    const bridges = state.bridges.filter((b) => b.owner === seat);
-    const group = riverGroup(geometryOf(state), state.hexes, bridges, seat, river)!;
-    const id = state.cities.length;
+    const geo = geometryOf(state);
+    const bridges = bridgesFor(state, seat, geo);
+    const view = towerView(state, seat);
+    const group = riverGroup(geo, view, bridges, seat, river)!;
+    const id = state.cities.reduce((max, c) => Math.max(max, c.id), -1) + 1;
     const after: GameState = {
         ...state,
         hexes: joinCity(state.hexes, group, id),
@@ -200,13 +214,20 @@ export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Appl
 
 // ---------- 组成城市、选城市板块 ----------
 
-/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标） */
+/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标；探险家的外派工坊不算，它永远不进城市）。
+ * 河流格（机械师的塔）不在 hexes 里：跳过它，城市的成员靠 cities[].hexes 记 */
 function joinCity(hexes: Record<HexId, HexState>, ids: HexId[], cityId: number): Record<HexId, HexState> {
     const result = { ...hexes };
     for (const id of ids) {
         const h = hexes[id];
-        const structure = { ...h.structure!, city: cityId };
-        result[id] = h.second === undefined ? { ...h, structure } : { ...h, structure, second: { ...h.second, city: cityId } };
+        if (h === undefined || h.structure === null || isOutpost(h.structure)) {
+            if (h !== undefined) result[id] = h;
+            continue;
+        }
+        const structure = { ...h.structure, city: cityId };
+        if (h.second === undefined) result[id] = { ...h, structure };
+        else if (h.second.outpost === true) result[id] = { ...h, structure };
+        else result[id] = { ...h, structure, second: { ...h.second, city: cityId } };
     }
     return result;
 }
@@ -217,8 +238,11 @@ function cityOf(h: HexState): number | null {
     return h.second === undefined ? null : h.second.city;
 }
 
-/** 新城市选城市板块的决策。城市板块被拿光的那种不能选；全部拿光了返回 null（21 张，实际上拿不完） */
+/** 新城市选城市板块的决策。城市板块被拿光的那种不能选；全部拿光了返回 null（21 张，实际上拿不完）。
+ * 登记的派系也可以让它不给（人鱼族：不按城拿，按建筑能量之和拿） */
 function cityTileDecision(state: GameState, seat: Seat, cityId: number): Decision | null {
+    const p = state.players[seat];
+    if (!modified("cityTileOnCity", p, true, { state, player: p, cityId })) return null;
     const options = ALL_CITY_TILE_IDS.filter((t) => (state.board.cityTilesLeft[t] ?? 0) > 0);
     return options.length === 0 ? null : { id: `city-${cityId}`, seat, kind: "cityTile", cityId, options };
 }
@@ -233,18 +257,27 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const geo = geometryOf(state);
     const minPower = cityMinPower(state, state.players[seat]);
     const minBuildings = cityMinBuildings(state, state.players[seat]);
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
     const linked = (a: HexId, b: HexId) => isAdjacent(geo, bridges, a, b);
     let hexes = state.hexes;
     let cities = state.cities;
+    // 算城市用的那份 hexes：机械师的河流塔在这里临时算成河流格上的一座建筑（2 点能量值、算 1 格），不写回局面
+    let view = towerView({ ...state, hexes, cities }, seat);
+    /** view 里自己的建筑（含河流塔，不含外派工坊）所在的格子 */
+    const own = (hexesNow: Record<HexId, HexState>) =>
+        Object.keys(hexesNow).filter((id) => {
+            const s = hexesNow[id].structure;
+            return s !== null && s.owner === seat && !isOutpost(s);
+        }).sort();
 
     // 1. 归入已有的城市
-    for (const group of groupHexes(structuresOf(state, seat), linked)) {
-        const cityId = group.map((id) => cityOf(hexes[id])).find((c) => c !== null);
-        const joining = group.filter((id) => cityOf(hexes[id]) === null);
+    for (const group of groupHexes(own(view), linked)) {
+        const cityId = group.map((id) => cityOf(view[id])).find((c) => c !== null);
+        const joining = group.filter((id) => cityOf(view[id]) === null);
         if (cityId === undefined || cityId === null || joining.length === 0) continue;
         hexes = joinCity(hexes, joining, cityId);
-        cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...c.hexes, ...joining].sort() } : c));
+        cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...new Set([...c.hexes, ...joining])].sort() } : c));
+        view = towerView({ ...state, hexes, cities }, seat);
     }
 
     // 2. 组成新的城市
@@ -255,18 +288,19 @@ export function updateCities(state: GameState, seat: Seat): Applied {
         state, bridgeCount: cityBridgeCount(state, seat), shipyardCity: shipyardCity(state.players[seat]),
         capital: state.players[seat].innovations.includes("relocation"),
     };
-    let group = findCityCandidate(geo, hexes, bridges, seat, minPower, bridgePower, minBuildings, ext);
+    let group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     while (group !== null) {
-        const id = cities.length;
+        const id = cities.reduce((max, c) => Math.max(max, c.id), -1) + 1;
         hexes = joinCity(hexes, group, id);
-        cities = [...cities, { id, owner: seat, hexes: group, tile: null }];
+        cities = [...cities, { id, owner: seat, hexes: [...group].sort(), tile: null }];
         events.push({ type: "cityFounded", seat, cityId: id, hexes: group });
         const tile = cityTileDecision(state, seat, id);
         if (tile !== null) decisions.push(tile);
-        group = findCityCandidate(geo, hexes, bridges, seat, minPower, bridgePower, minBuildings, ext);
+        view = towerView({ ...state, hexes, cities }, seat);
+        group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     }
 
-    if (hexes === state.hexes) return { state, events: [] };
+    if (hexes === state.hexes && cities === state.cities) return { state, events: [] };
     return { state: { ...state, hexes, cities, pending: [...decisions, ...state.pending] }, events };
 }
 

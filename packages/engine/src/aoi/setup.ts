@@ -21,7 +21,7 @@ import { EXPANSION_INNOVATION_IDS, INNOVATION_IDS, REBUILD_INNOVATION_IDS, SHIP_
 import { chronoDecision, occupiedError } from "./chrono.js";
 import { competencyOptions } from "./competency.js";
 import { setupDockDecisions } from "./docks.js";
-import { factionModule, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
+import { factionModule, setupBeforeHooks, setupDoneHooks, setupLatePieces, setupMainPieces } from "./extension.js";
 import { palaceModule } from "./palaceExtension.js";
 import { factionOf } from "./faction.js";
 import { isFuturistSetup } from "./futurist.js";
@@ -151,11 +151,16 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         // 全摆轮抽：所有能选的都摆出来，按编号排好，不用洗
         const all = options.setupMode.all === true;
         const lay = <T>(ids: readonly T[], count: number): T[] => (all ? [...ids] : take(ids).slice(0, count));
+        const planning = lay(PLANNING_IDS, DRAFT_PLANNING);
+        const laidFactions = lay(factionPool, n + DRAFT_EXTRA.faction);
+        const bonusTile = lay(bonusPool, n + DRAFT_EXTRA.bonusTile);
+        // 女帝（DIY）：98 版起，这一局实际摆出来的派系里有"轮抽时宫殿板块多摆 1 块"的派系时，宫殿多摆 1 块（抽完剩下 2 块，让她再挑 1 块）
+        const extraPalace = contractVersion >= 98 && laidFactions.some((id) => factionModule(id)?.palaceDraftExtra === true) ? 1 : 0;
         draft = {
-            planning: lay(PLANNING_IDS, DRAFT_PLANNING),
-            faction: lay(factionPool, n + DRAFT_EXTRA.faction),
-            bonusTile: lay(bonusPool, n + DRAFT_EXTRA.bonusTile),
-            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile),
+            planning,
+            faction: laidFactions,
+            bonusTile,
+            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile + extraPalace),
             // 船扩：这局翻开的船厂技能板块（2~4 人 5 块、5 人 6 块；全摆轮抽时 10 块全摆）也摆出来一起抽
             shipSkill: [...shipSkillPool],
             picks: Array.from({ length: n }, (): DraftPicks => ({
@@ -695,7 +700,12 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
         onBoard = onBoard.slice(0, DRAFT_EXTRA.bonusTile);
     }
     const leftover: DraftPool = { ...pool, bonusTile: [] };
-    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })) };
+    // 轮抽里摆出来过的回合奖励板块（含没人拿走、收回盒子的）：记下来，"本局没出现的板块"要扣掉它们
+    const shown = [
+        ...pool.picks.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null),
+        ...pool.bonusTile,
+    ];
+    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })), bonusTilesShown: shown };
     const cv = state.contractVersion ?? CONTRACT_VERSION;
     if (state.options.customSetup === true && cv >= 89) {
         const picked = new Set(players.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null));
@@ -817,29 +827,49 @@ export function initialWorkshopOrder(state: GameState): Seat[] {
  * 开局放置的顺序：放初始工坊的顺序（initialWorkshopOrder），后面再给奥马尔加一次（他一共放 3 次：2 座工坊、1 座中立塔）。
  * 奥马尔每次轮到都可以自己选这次放工坊还是放塔，塔占掉一次放置的机会
  */
+/**
+ * 开局放置的顺序：工坊的顺序，后面再给奥马尔一次（他的 3 次里塔占一次）。
+ * 注意：塔可能在他的前一次就放了，这时末尾那个位置没人能答，nextInitialWorkshop 会跳过这种位置
+ */
 export function setupPlacementOrder(state: GameState): Seat[] {
     const towers = state.turnOrder.filter((seat) => factionOf(state, seat).setup === "tower");
     return [...initialWorkshopOrder(state), ...towers];
 }
 
-/** seat 开局已经放了几座自己的建筑：从规划板上少了几座算出来，不用另外记（官方派系在蛇形顺序里放的都是工坊） */
+/** seat 开局已经放了几座自己的主建筑（数版图上自己的非中立、非外派主建筑，避免被 second 外派工坊干扰） */
 function piecesPlacedBy(state: GameState, seat: Seat): number {
-    const left = state.players[seat].buildingsLeft;
-    return (Object.keys(BUILDINGS_TOTAL) as BuildingType[]).reduce((sum, type) => sum + BUILDINGS_TOTAL[type] - left[type], 0);
-}
-
-/** seat 已经放了几座初始工坊（登记的派系：摆放单 main 里已经放了几件） */
-function workshopsPlacedBy(state: GameState, seat: Seat): number {
-    return Math.min(piecesPlacedBy(state, seat), setupMainPieces(factionOf(state, seat)).length);
+    let n = 0;
+    for (const h of Object.values(state.hexes)) {
+        const s = h.structure;
+        if (s !== null && s.owner === seat && !s.neutral && s.outpost !== true) n += 1;
+    }
+    return n;
 }
 
 /**
- * seat 的摆放单 main 里还没放的那几件，按摆放单的顺序（M7-4）。已经放了哪几种从规划板上少了几座算出来，
- * 所以放的先后可以和摆放单不一样（圣禽族可以先放行会）
+ * seat 已经放了几座初始工坊（登记的派系：摆放单 main 里已经放了几件）。
+ * 数版图上自己的主建筑，不看规划板：开局时派系能力也可能从规划板上拿走建筑（探险家的外派工坊放在一格两座的 second 上），
+ * 那时候规划板少了不代表开局摆放放过了
+ */
+function workshopsPlacedBy(state: GameState, seat: Seat): number {
+    const main: readonly StructureType[] = setupMainPieces(factionOf(state, seat));
+    const onBoard = Object.values(state.hexes).filter((h) => h.structure !== null && h.structure !== undefined
+        && h.structure.owner === seat && !h.structure.neutral && h.structure.outpost !== true && main.includes(h.structure.type)).length;
+    return Math.min(onBoard, main.length);
+}
+
+/**
+ * seat 的摆放单 main 里还没放的那几件，按摆放单的顺序（M7-4）。已经放了哪几种从版图上自己的主建筑算出来，
+ * 所以放的先后可以和摆放单不一样（圣禽族可以先放行会），也不会被外派工坊干扰
  */
 function remainingSetupPieces(state: GameState, seat: Seat): BuildingType[] {
-    const left = state.players[seat].buildingsLeft;
-    const placed = Object.fromEntries((Object.keys(BUILDINGS_TOTAL) as BuildingType[]).map((t) => [t, BUILDINGS_TOTAL[t] - left[t]])) as Record<BuildingType, number>;
+    const placed = Object.fromEntries((Object.keys(BUILDINGS_TOTAL) as BuildingType[]).map((t) => [t, 0])) as Record<BuildingType, number>;
+    for (const h of Object.values(state.hexes)) {
+        const s = h.structure;
+        if (s !== null && s.owner === seat && !s.neutral && s.outpost !== true && s.type in placed) {
+            placed[s.type as BuildingType] += 1;
+        }
+    }
     const out: BuildingType[] = [];
     for (const piece of setupMainPieces(factionOf(state, seat))) {
         if (placed[piece] > 0) placed[piece] -= 1;
@@ -867,9 +897,12 @@ function placementsDone(state: GameState): number {
 
 function nextInitialWorkshop(state: GameState): Decision | null {
     const order = setupPlacementOrder(state);
-    const k = placementsDone(state);
-    if (k >= order.length) return null;
-    return { id: `initialWorkshop-${k}`, seat: order[k], kind: "initialWorkshop" };
+    // 从已经放了几次的那一格往后找第一个还能动手的人：奥马尔提前把塔放了，末尾那个塔位置就没人能答，跳过它
+    for (let k = placementsDone(state); k < order.length; k++) {
+        const seat = order[k];
+        if (canPlaceSetupWorkshop(state, seat) || canPlaceSetupTower(state, seat)) return { id: `initialWorkshop-${k}`, seat, kind: "initialWorkshop" };
+    }
+    return null;
 }
 
 /** 未来人（过去与未来扩展）还没摆收入板块、利润板块：排一个摆板块的决策；不用摆返回 null */
@@ -879,12 +912,24 @@ function nextFuturistSetup(state: GameState): Decision | null {
 }
 
 /**
- * 两种开局方式选完后都从这里接着走：未来人先摆好板块，再选船厂技能板块（船扩），然后开始放初始工坊。
+ * 两种开局方式选完后都从这里接着走：先问派系要不要在摆放之前排自己的决策（女帝挑第二块宫殿板块），
+ * 再让未来人摆好板块，再选船厂技能板块（船扩），然后开始放初始工坊。
  * 没有人要放初始工坊时（登记的派系可以不放工坊，比如 2 人局一边僧侣、一边熔岩族），直接去放后面的建筑
  */
 function startInitialWorkshops(state: GameState): GameState {
-    const decision = nextFuturistSetup(state) ?? nextShipSkillSetup(state) ?? nextInitialWorkshop(state);
-    return decision === null ? continueSetup(state) : { ...state, pending: [decision] };
+    // 派系的开局决策自己排进队列，所以先把刚答完的那个（还有老存档里剩下的）清掉，不带给它们
+    const next = setupBeforeHooks({ ...state, pending: [] });
+    if (next.pending.length > 0) return next;
+    const decision = nextFuturistSetup(next) ?? nextShipSkillSetup(next) ?? nextInitialWorkshop(next);
+    return decision === null ? continueSetup(next) : { ...next, pending: [decision] };
+}
+
+/**
+ * 摆放开始前排的那个决策答完以后接着走：再叫一次 startInitialWorkshops。
+ * 派系模块自己保证同一个决策不会排第二次（女帝看 secondPalaceTile 拿没拿到），所以这里可以重复进来
+ */
+export function resumeSetupPlacement(state: GameState): GameState {
+    return startInitialWorkshops({ ...state, pending: [] });
 }
 
 // ---------- 船扩：选船厂技能板块 ----------

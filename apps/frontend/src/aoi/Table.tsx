@@ -335,6 +335,7 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         legal, send,
         pickSpecialHex: () => { setMenu({ ...NO_MENU, kind: "special" }); setSelected(null); },
         pickPalaceAction: () => { setMenu({ ...NO_MENU, kind: "palace" }); setSelected(null); },
+        pickFaction: () => { setMenu({ ...NO_MENU, kind: "faction" }); setSelected(null); },
         occupiedPower: myTurn && !passing && actor !== null ? powerPlans(state, actor).filter((p) => p.move.occupied === true) : [],
         // 机械人（DIY）：有人做过、现在付得起的书本行动（legal 里写了 occupied 的）
         occupiedBooks: myTurn && !passing ? [...new Set(legal.flatMap((m) => (m.t === "bookAction" && m.occupied === true ? [m.id] : [])))] : [],
@@ -374,6 +375,14 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (myDecision?.kind === "shipPlace" && myDecision.options.includes(id) && send) {
             send({ t: "decide", id: myDecision.id, choice: { kind: "shipPlace", hex: id } });
             return;
+        }
+        // 派系/宫殿专属决策（含河流格，如机械师开局放塔）：这一格只对应一个合法选项时直接点选执行
+        if ((myDecision?.kind === "faction" || myDecision?.kind === "palace") && send && actor !== null && state.hexes[id] === undefined) {
+            const here = hexChoices(state, actor, id).filter((c) => c.error === null);
+            if (here.length === 1) {
+                send(here[0].move);
+                return;
+            }
         }
         // 免费升行会：点一个亮框的工坊就做
         if (bookPick !== null && bookHexes.includes(id) && send) {

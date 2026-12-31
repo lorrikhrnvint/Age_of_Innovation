@@ -82,6 +82,12 @@ function layout(display: InnovationSpace[]): { placed: Placed[]; parts: Part[]; 
     return { placed, parts, height: y };
 }
 
+/**
+ * 熊猫人多摆出来的那一块（extra：开局额外抽的一块带中立建筑的创新板块）画在展示板最上面：
+ * 在底版里面、和底版顶部对齐，占一整条，不和任何一格重叠
+ */
+const EXTRA_BAND = { height: TILE_H + 260, fill: "#F0E1ED", stroke: "#B9A7B6" };
+
 interface Props {
     state: GameState;
     name: (seat: Seat) => string;
@@ -94,7 +100,10 @@ interface Props {
 /** 创新展示区：开局按人数摆好的创新板块。被拿走的格子空出来，放一个拿走它的人的颜色 */
 export function InnovationBoard({ state, name, actor = null, picking }: Props) {
     const display = state.board.innovationDisplay;
-    const { placed, parts, height } = layout(display);
+    const extra = display.find((s) => s.extra === true);
+    // 熊猫人那一块不按学科列摆，单独画在最上面那一条
+    const { placed, parts, height } = layout(display.filter((s) => s.extra !== true));
+    const shift = extra === undefined ? 0 : EXTRA_BAND.height;
     const bg = assetUrl("board", "display");
     const me = actor === null ? undefined : state.players[actor];
 
@@ -105,53 +114,68 @@ export function InnovationBoard({ state, name, actor = null, picking }: Props) {
         </svg>
     );
 
+    /** 一块创新板块：能研发就亮框、能点；被拿走的画成灰暗的加研发者头像 */
+    const tileAt = (space: InnovationSpace, x: number, y: number, key: string) => {
+        const { tile, takenBy } = space;
+        if (takenBy !== null) {
+            const owner = state.players[takenBy];
+            const color = owner ? TERRAIN_COLOR[owner.homeTerrain] : "#888888";
+            const url = assetUrl(innovationArt(state.options, tile), tile);
+            return (
+                <g key={key} className="innov-taken">
+                    <title>{`${name(takenBy)}研发了：${innovationTitle(tile, state.options)}`}</title>
+                    <image href={url} x={x} y={y} width={TILE_W} height={TILE_H} onError={() => reportMissing(url)} />
+                    <rect x={x} y={y} width={TILE_W} height={TILE_H} rx={18} fill="rgba(11,16,24,.62)" />
+                    {owner && <FactionBadge faction={owner.faction} color={color} cx={x + TILE_W / 2} cy={y + TILE_H * 0.42} r={110} />}
+                    <text className="innov-taken-name" x={x + TILE_W / 2} y={y + TILE_H * 0.9}>{name(takenBy)}</text>
+                </g>
+            );
+        }
+        const cost = me === undefined ? null : innovationCost(me, space, state.hexes);
+        const costText = cost === null ? innovationBooksText(space.books) : innovationBooksText(cost.books)
+            + (cost.coins > 0 ? `，另付 ${cost.coins} 金币（还没有宫殿）` : "");
+        const text = `${innovationTitle(tile, state.options)}。研发：${costText}`;
+        const can = picking !== null && picking.tiles.includes(tile);
+        const picked = picking?.selected === tile;
+        const url = assetUrl(innovationArt(state.options, tile), tile);
+        return (
+            <g
+                key={key}
+                className={can ? "innov innov-can" : "innov"}
+                role={can ? "button" : undefined}
+                tabIndex={can ? 0 : undefined}
+                aria-label={can ? `研发：${text}` : undefined}
+                onClick={can ? () => picking!.onPick(tile) : undefined}
+                onKeyDown={can ? (e) => { if (e.key === "Enter" || e.key === " ") picking!.onPick(tile); } : undefined}
+            >
+                <title>{text}</title>
+                <image href={url} x={x} y={y} width={TILE_W} height={TILE_H} onError={() => reportMissing(url)} />
+                {(can || picked) && (
+                    <rect className={picked ? "comp-ring innov-picked" : "comp-ring"} x={x - 14} y={y - 14} width={TILE_W + 28} height={TILE_H + 28} rx={24} />
+                )}
+            </g>
+        );
+    };
+
     return (
         <section className="display" aria-label="创新板块">
-            <svg viewBox={`0 0 ${W} ${height}`} className="display-svg">
-                {parts.map((p, i) => <g key={i}>{part(p.from, p.to, p.y)}</g>)}
+            <svg viewBox={`0 0 ${W} ${height + shift}`} className="display-svg">
+                {parts.map((p, i) => <g key={i}>{part(p.from, p.to, p.y + shift)}</g>)}
 
-                {placed.map(({ space, x, y }) => {
-                    const { tile, takenBy } = space;
-                    if (takenBy !== null) {
-                        // 已经被人研发走了：板块画成灰暗的，上面放研发者的派系头像和名字
-                        const owner = state.players[takenBy];
-                        const color = owner ? TERRAIN_COLOR[owner.homeTerrain] : "#888888";
-                        const url = assetUrl(innovationArt(state.options, tile), tile);
-                        return (
-                            <g key={tile} className="innov-taken">
-                                <title>{`${name(takenBy)}研发了：${innovationTitle(tile, state.options)}`}</title>
-                                <image href={url} x={x} y={y} width={TILE_W} height={TILE_H} onError={() => reportMissing(url)} />
-                                <rect x={x} y={y} width={TILE_W} height={TILE_H} rx={18} fill="rgba(11,16,24,.62)" />
-                                {owner && <FactionBadge faction={owner.faction} color={color} cx={x + TILE_W / 2} cy={y + TILE_H * 0.42} r={110} />}
-                                <text className="innov-taken-name" x={x + TILE_W / 2} y={y + TILE_H * 0.9}>{name(takenBy)}</text>
-                            </g>
-                        );
-                    }
-                    const cost = me === undefined ? null : innovationCost(me, space, state.hexes);
-                    const costText = cost === null ? innovationBooksText(space.books) : innovationBooksText(cost.books)
-                        + (cost.coins > 0 ? `，另付 ${cost.coins} 金币（还没有宫殿）` : "");
-                    const text = `${innovationTitle(tile, state.options)}。研发：${costText}`;
-                    const can = picking !== null && picking.tiles.includes(tile);
-                    const picked = picking?.selected === tile;
-                    const url = assetUrl(innovationArt(state.options, tile), tile);
-                    return (
-                        <g
-                            key={tile}
-                            className={can ? "innov innov-can" : "innov"}
-                            role={can ? "button" : undefined}
-                            tabIndex={can ? 0 : undefined}
-                            aria-label={can ? `研发：${text}` : undefined}
-                            onClick={can ? () => picking!.onPick(tile) : undefined}
-                            onKeyDown={can ? (e) => { if (e.key === "Enter" || e.key === " ") picking!.onPick(tile); } : undefined}
-                        >
-                            <title>{text}</title>
-                            <image href={url} x={x} y={y} width={TILE_W} height={TILE_H} onError={() => reportMissing(url)} />
-                            {(can || picked) && (
-                                <rect className={picked ? "comp-ring innov-picked" : "comp-ring"} x={x - 14} y={y - 14} width={TILE_W + 28} height={TILE_H + 28} rx={24} />
-                            )}
-                        </g>
-                    );
-                })}
+                {extra !== undefined && (
+                    <g>
+                        <rect x={0} y={0} width={W} height={EXTRA_BAND.height} fill={EXTRA_BAND.fill} />
+                        <rect x={5} y={5} width={W - 10} height={EXTRA_BAND.height - 10} rx={26} fill="none" stroke={EXTRA_BAND.stroke} strokeWidth={10} />
+                    </g>
+                )}
+                {extra !== undefined && tileAt(extra, (W - TILE_W) / 2, 90, "extra")}
+                {extra !== undefined && (
+                    <text x={W / 2} y={EXTRA_BAND.height - 100} className="innov-extra-note">
+                        额外多摆的 1 块：所有玩家都能研发，费用写在这一格上
+                    </text>
+                )}
+
+                {placed.map(({ space, x, y }) => tileAt(space, x, y + shift, space.tile))}
             </svg>
         </section>
     );

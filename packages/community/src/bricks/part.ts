@@ -1,7 +1,7 @@
 // 代码积木的公共部分（M7-3）：一块积木照填的参数生成派系模块的"一部分"（ModulePart），
 // 一个派系选了好几块，这里把它们拼成一个模块要的那几样（assemble）。
 import type {
-    Applied, FactionAction, FactionChoice, FactionDecision, FactionModule, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
+    Applied, Decision, FactionAction, FactionChoice, FactionDecision, FactionModule, GameEvent, GameState, Json, Modifiers, PlayerState, Seat,
 } from "@aoi/engine/aoi";
 import type { Params } from "../catalog/index.js";
 
@@ -22,8 +22,18 @@ export interface ModulePart {
     /** 开局摆放（只有开局变体会写；一个派系只能有一个开局变体） */
     setup?: FactionModule["setup"];
     afterMove?: FactionModule["afterMove"];
+    /** 拿到的铲子换成别的（地质学家：换成在地形环上放 / 取 X 片） */
+    spadeInstead?: FactionModule["spadeInstead"];
+    /** 开局摆放开始前（女帝：挑第二块宫殿板块） */
+    setupBefore?: FactionModule["setupBefore"];
     /** 开局摆放结束时（M7-4）：几块积木的按清单的顺序一块一块做 */
     setupDone?: FactionModule["setupDone"];
+    /** 轮抽开局时宫殿板块这一类多摆 1 块（女帝） */
+    palaceDraftExtra?: boolean;
+    /** 建造时可以一次在一个地形格上放两座工坊（双筑人） */
+    stackedBuild?: boolean;
+    /** 一格两座自己同类建筑的格子，可以两座一起升级（双筑人） */
+    stackedUpgrade?: boolean;
     roundStart?: FactionModule["roundStart"];
     /** 专属决策：决策的 key → 怎么列选项、怎么回应 */
     decisions?: Record<string, PartDecision>;
@@ -45,7 +55,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupDone" | "afterMove" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
     lines: string[];
     decisions: Record<string, string>;
 };
@@ -96,7 +106,9 @@ export function assemble(parts: ModulePart[]): Assembled {
     if (setups.length > 1) throw new Error("一个派系只能有一个开局变体");
 
     const after = parts.map((p) => p.afterMove).filter((f) => f !== undefined);
+    const spade = parts.map((p) => p.spadeInstead).filter((f) => f !== undefined);
     const round = parts.map((p) => p.roundStart).filter((f) => f !== undefined);
+    const before = parts.map((p) => p.setupBefore).filter((f) => f !== undefined);
     const done = parts.map((p) => p.setupDone).filter((f) => f !== undefined);
 
     const handlers: Record<string, PartDecision> = {};
@@ -123,7 +135,23 @@ export function assemble(parts: ModulePart[]): Assembled {
         ...(keys.size > 0 ? { modify: modify as Partial<Modifiers> } : {}),
         ...(setups.length === 1 ? { setup: setups[0] } : {}),
         ...(after.length > 0 ? { afterMove: after.length === 1 ? after[0] : chain(after) } : {}),
+        // 几块积木都想换同一把铲子：返回 null 表示这块积木不管，保留当前结果继续交给后面的积木
+        ...(spade.length > 0 ? {
+            spadeInstead: (state: GameState, seat: Seat, decision: Decision) => {
+                let cur = decision;
+                let changed = false;
+                for (const f of spade) {
+                    const out = f(state, seat, cur);
+                    if (out !== null) {
+                        cur = out;
+                        changed = true;
+                    }
+                }
+                return changed ? cur : null;
+            },
+        } : {}),
         ...(round.length > 0 ? { roundStart: round.length === 1 ? round[0] : chain(round) } : {}),
+        ...(before.length > 0 ? { setupBefore: (state: GameState, seat: Seat) => before.reduce((next, f) => f(next, seat), state) } : {}),
         ...(done.length > 0 ? { setupDone: (state: GameState, seat: Seat) => done.reduce((next, f) => f(next, seat), state) } : {}),
         ...(hasDecisions ? {
             choices: (state: GameState, seat: Seat, d: FactionDecision) => handlers[d.key]?.choices(state, seat, d) ?? [],
@@ -144,6 +172,9 @@ export function assemble(parts: ModulePart[]): Assembled {
                 return handler.apply(state, seat, args);
             },
         } : {}),
+        ...(parts.some((p) => p.palaceDraftExtra === true) ? { palaceDraftExtra: true } : {}),
+        ...(parts.some((p) => p.stackedBuild === true) ? { stackedBuild: true } : {}),
+        ...(parts.some((p) => p.stackedUpgrade === true) ? { stackedUpgrade: true } : {}),
         ...(statuses.length > 0 ? { status: (player: PlayerState) => mergeRows(statuses.flatMap((f) => f(player))) } : {}),
     };
 }

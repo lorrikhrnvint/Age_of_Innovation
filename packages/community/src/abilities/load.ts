@@ -74,14 +74,15 @@ export function abilityNameProblems(key: string | null, taken: (key: string) => 
 }
 
 /** 能力交出来的那一部分（ModulePart）里能写的几样。开局摆放（setup）是开局变体的事，能力文件不写 */
-const PART_FUNCTIONS = ["afterMove", "setupDone", "roundStart", "status"] as const;
-const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", ...PART_FUNCTIONS];
+const PART_FUNCTIONS = ["setupBefore", "afterMove", "spadeInstead", "setupDone", "roundStart", "status"] as const;
+const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "stackedBuild", "stackedUpgrade", ...PART_FUNCTIONS];
 
 /** 引擎让派系模块改的数（extension.ts 的 Modifiers）。写成表是为了引擎加了新的时这里编不过，提醒跟着加 */
 const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
     structurePower: true, cityMinBuildings: true, cityBridgePower: true, cityBridgeCount: true, sailingValue: true, canUpgrade: true,
     upgradeCost: true, trackCost: true, scholarLevels: true, powerActionCost: true, innovationCost: true,
-    leechDisabled: true, lockedHexes: true,
+    buildSpadeDiscount: true, leechDisabled: true, lockedHexes: true, scienceBonusLevels: true, cityTileOnCity: true,
+    canBuild: true, toolSpades: true,
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -155,6 +156,10 @@ function partProblems(part: unknown): string[] {
         }
     }
     for (const key of PART_FUNCTIONS) if (part[key] !== undefined && typeof part[key] !== "function") out.push(`${key} 要是函数`);
+    if (part.palaceDraftExtra !== undefined && typeof part.palaceDraftExtra !== "boolean") out.push("palaceDraftExtra 要是 true 或 false");
+    for (const flag of ["stackedBuild", "stackedUpgrade"] as const) {
+        if (part[flag] !== undefined && typeof part[flag] !== "boolean") out.push(`${flag} 要是 true 或 false`);
+    }
     const named = (field: "actions" | "decisions", need: readonly string[], text?: string) => {
         const group = part[field];
         if (group === undefined) return;

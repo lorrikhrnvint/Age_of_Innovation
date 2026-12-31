@@ -4,7 +4,7 @@
 import type { PalaceTileDef } from "./content/palaceTiles.js";
 import type { ScoreAction } from "./content/roundScores.js";
 import type { FactionAction, FactionChoice } from "./extension.js";
-import { activePalace } from "./palace.js";
+import { activePalace, palaceTilesOf } from "./palace.js";
 import { checkFreeAction, checkMainAction, type Applied } from "./turn.js";
 import type {
     Bridge, CompetencyId, Decision, GameEvent, GameState, HexId, Json, Move, PalaceTileId, PlayerState, ResourceBundle,
@@ -122,6 +122,17 @@ export function registeredPalaces(): PalaceTileId[] {
     return [...registry.keys()];
 }
 
+/** player 当前已建好且生效的所有自定义宫殿模块（支持女帝第二块宫殿板块） */
+export function activePalaceModules(p: PlayerState | undefined): PalaceModule[] {
+    if (registry.size === 0 || p === undefined) return [];
+    const out: PalaceModule[] = [];
+    for (const tile of palaceTilesOf(p)) {
+        const mod = registry.get(tile);
+        if (mod !== undefined) out.push(mod);
+    }
+    return out;
+}
+
 /** player 当前已建好且生效的宫殿模块；没建宫殿或用的是官方宫殿返回 undefined */
 export function activePalaceModule(p: PlayerState | undefined): PalaceModule | undefined {
     if (registry.size === 0 || p === undefined) return undefined;
@@ -134,9 +145,12 @@ export function activePalaceModule(p: PlayerState | undefined): PalaceModule | u
 export function palaceModified<K extends keyof PalaceModifiers>(
     point: K, player: PlayerState | undefined, base: Parameters<PalaceModifiers[K]>[0], ctx: Parameters<PalaceModifiers[K]>[1],
 ): Parameters<PalaceModifiers[K]>[0] {
-    const mod = activePalaceModule(player);
-    const f = mod?.modify?.[point] as ((b: typeof base, c: typeof ctx) => typeof base) | undefined;
-    return f === undefined ? base : f(base, ctx);
+    let val = base;
+    for (const mod of activePalaceModules(player)) {
+        const f = mod.modify?.[point] as ((b: typeof base, c: typeof ctx) => typeof base) | undefined;
+        if (f !== undefined) val = f(val, ctx);
+    }
+    return val;
 }
 
 // ---------- 流程钩子 ----------
@@ -148,11 +162,12 @@ export function palaceAfterMoveHooks(
     let next = state;
     const out: GameEvent[] = [];
     for (const seat of state.turnOrder) {
-        const mod = activePalaceModule(next.players[seat]);
-        const result = mod?.afterMove?.(next, seat, { before, actor, move, events });
-        if (result === undefined) continue;
-        next = result.state;
-        out.push(...result.events);
+        for (const mod of activePalaceModules(next.players[seat])) {
+            const result = mod.afterMove?.(next, seat, { before, actor, move, events });
+            if (result === undefined) continue;
+            next = result.state;
+            out.push(...result.events);
+        }
     }
     return { state: next, events: out };
 }
@@ -162,10 +177,12 @@ export function palaceRoundStartHooks(state: GameState): Applied {
     let next = state;
     const out: GameEvent[] = [];
     for (const seat of state.turnOrder) {
-        const result = activePalaceModule(next.players[seat])?.roundStart?.(next, seat);
-        if (result === undefined) continue;
-        next = result.state;
-        out.push(...result.events);
+        for (const mod of activePalaceModules(next.players[seat])) {
+            const result = mod.roundStart?.(next, seat);
+            if (result === undefined) continue;
+            next = result.state;
+            out.push(...result.events);
+        }
     }
     return { state: next, events: out };
 }
@@ -175,10 +192,12 @@ export function palaceAfterIncomeHooks(before: GameState, after: GameState): App
     let next = after;
     const out: GameEvent[] = [];
     for (const seat of after.turnOrder) {
-        const result = activePalaceModule(next.players[seat])?.afterIncome?.(before, next, seat);
-        if (result === undefined) continue;
-        next = result.state;
-        out.push(...result.events);
+        for (const mod of activePalaceModules(next.players[seat])) {
+            const result = mod.afterIncome?.(before, next, seat);
+            if (result === undefined) continue;
+            next = result.state;
+            out.push(...result.events);
+        }
     }
     return { state: next, events: out };
 }
@@ -188,10 +207,12 @@ export function palaceAfterScienceBonusHooks(before: GameState, after: GameState
     let next = after;
     const out: GameEvent[] = [];
     for (const seat of after.nextTurnOrder) {
-        const result = activePalaceModule(next.players[seat])?.afterScienceBonus?.(before, next, seat);
-        if (result === undefined) continue;
-        next = result.state;
-        out.push(...result.events);
+        for (const mod of activePalaceModules(next.players[seat])) {
+            const result = mod.afterScienceBonus?.(before, next, seat);
+            if (result === undefined) continue;
+            next = result.state;
+            out.push(...result.events);
+        }
     }
     return { state: next, events: out };
 }
@@ -203,7 +224,7 @@ function sameJson(a: Json | undefined, b: Json | undefined): boolean {
 }
 
 export function palaceActions(state: GameState, seat: Seat): FactionAction[] {
-    return activePalaceModule(state.players[seat])?.actions?.(state, seat) ?? [];
+    return activePalaceModules(state.players[seat]).flatMap((mod) => mod.actions?.(state, seat) ?? []);
 }
 
 export function validatePalaceAction(state: GameState, seat: Seat, action: string, args: Json | undefined): RuleError | null {
@@ -220,18 +241,34 @@ export function validatePalaceAction(state: GameState, seat: Seat, action: strin
 }
 
 export function applyPalaceAction(state: GameState, seat: Seat, action: string, args: Json | undefined): Applied {
-    const mod = activePalaceModule(state.players[seat]);
-    const found = palaceActions(state, seat).find((a) => a.action === action);
-    if (mod?.applyAction === undefined || found === undefined) throw new Error(`没有这个宫殿行动：${action}`);
-    const result = mod.applyAction(state, seat, action, args ?? null);
+    let found: FactionAction | undefined;
+    let owner: PalaceModule | undefined;
+    for (const mod of activePalaceModules(state.players[seat])) {
+        const a = (mod.actions?.(state, seat) ?? []).find((x) => x.action === action);
+        if (a !== undefined) {
+            found = a;
+            owner = mod;
+            break;
+        }
+    }
+    if (owner?.applyAction === undefined || found === undefined) throw new Error(`没有这个宫殿行动：${action}`);
+    const result = owner.applyAction(state, seat, action, args ?? null);
     if (!found.main || result.state.turn === null) return result;
     return { ...result, state: { ...result.state, turn: { ...result.state.turn, mainActionDone: true } } };
 }
 
 // ---------- 宫殿专属决策 ----------
 
+function palaceDecisionOwner(state: GameState, d: PalaceDecision): PalaceModule | undefined {
+    const mods = activePalaceModules(state.players[d.seat]);
+    // 优先找 text.decisions 里登记了这个 key 的模块，其次找能给出选项的模块，最后退回第一个有 applyChoice 的模块
+    return mods.find((m) => m.text.decisions !== undefined && d.key in m.text.decisions)
+        ?? mods.find((m) => (m.choices?.(state, d.seat, d) ?? []).length > 0)
+        ?? mods.find((m) => m.applyChoice !== undefined);
+}
+
 export function palaceChoices(state: GameState, d: PalaceDecision): FactionChoice[] {
-    return activePalaceModule(state.players[d.seat])?.choices?.(state, d.seat, d) ?? [];
+    return palaceDecisionOwner(state, d)?.choices?.(state, d.seat, d) ?? [];
 }
 
 export function validatePalaceChoice(state: GameState, seat: Seat, value: Json): RuleError | null {
@@ -243,7 +280,8 @@ export function validatePalaceChoice(state: GameState, seat: Seat, value: Json):
 
 export function applyPalaceChoice(state: GameState, seat: Seat, value: Json): Applied {
     const d = state.pending[0];
-    const mod = activePalaceModule(state.players[seat]);
-    if (d === undefined || d.kind !== "palace" || mod?.applyChoice === undefined) throw new Error("队列第一个不是宫殿的决策");
+    if (d === undefined || d.kind !== "palace") throw new Error("队列第一个不是宫殿的决策");
+    const mod = palaceDecisionOwner(state, d);
+    if (mod?.applyChoice === undefined) throw new Error("队列第一个不是宫殿的决策");
     return mod.applyChoice({ ...state, pending: state.pending.slice(1) }, seat, d, value);
 }

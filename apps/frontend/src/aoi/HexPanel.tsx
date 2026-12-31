@@ -58,7 +58,8 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
             </header>
 
             <p className="hexpanel-line">
-                {h.structure ? `${name(h.structure.owner)}的${STRUCTURE_NAME[h.structure.type]}`
+                {h.structure
+                    ? `${name(h.structure.owner)}的${h.structure.outpost ? "外派" : ""}${STRUCTURE_NAME[h.structure.type]}${h.second ? ` + ${name(h.second.owner)}的${h.second.outpost ? "外派" : ""}${STRUCTURE_NAME[h.second.type]}` : ""}`
                     : h.chrono !== undefined ? `${name(h.chrono)}的时间旅行板块（上面有 1 个学者；别人不能在这里改造、建造，${name(h.chrono)}在这里建了建筑就拿回学者）`
                         : h.travel !== undefined ? `${name(h.travel)}的时间旅行标记（${name(h.travel)}在这格建工坊得 1 金币、1 本任选颜色的书）`
                             : "空地"}
@@ -66,6 +67,12 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
             </p>
             {isHexLocked(state, hex) && (
                 <p className="hexpanel-line muted">领域封锁（无量空处）：本轮无法改造、新增建筑或放置附楼（不影响建筑升级与建桥）</p>
+            )}
+
+            {h.seer !== undefined && (
+                <p className="hexpanel-line muted">
+                    {name(h.seer)}的占卜师学者躺在这里（新的大轮开始时这一格变成{name(h.seer)}的原生地形；谁在这格建建筑——中立也算——或者放时间旅行板块 / 标记，学者就回到{name(h.seer)}的供应区）
+                </p>
             )}
 
             {/* 改造预览：从现在的地形开始，每多一铲变成什么，一直到正在查看的这位玩家的家园地形 */}

@@ -16,7 +16,8 @@ import { addBundles, gainResources, negateBundle, payResources } from "./resourc
 import { advanceScience } from "./science.js";
 import { shipSlots } from "./ships.js";
 import { advanceTrackFree } from "./tracks.js";
-import { structuresOn } from "./stack.js";
+import { allOwnStructures, ownBuildingCount, structuresOn } from "./stack.js";
+import { tradeStructureOf } from "./ships.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
     CONTRACT_VERSION,
@@ -38,8 +39,9 @@ export function innovationSpace(state: GameState, tile: InnovationId): Innovatio
 export function innovationCost(
     p: PlayerState, space: InnovationSpace, hexes?: GameState["hexes"],
 ): { books: Partial<Record<BookColor, number>>; coins: number } {
+    // 熊猫人多摆出来的那一块：费用就是这一格上写的（5 本任选颜色的书），不再加规划板那一格的书
     const extra = PLANNING_DISPLAYS[p.planning].innovationBooks[p.innovations.length] ?? 0;
-    const books = { ...space.books, gray: (space.books.gray ?? 0) + extra };
+    const books = { ...space.books, gray: (space.books.gray ?? 0) + (space.extra === true ? 0 : extra) };
     const hasPalace = p.buildingsLeft.palace === 0
         || (hexes !== undefined && Object.values(hexes).some((h) => h.structure?.owner === p.seat && h.structure.type === "palace"));
     const coins = hasPalace ? 0 : INNOVATION_COINS_WITHOUT_PALACE;
@@ -133,8 +135,8 @@ const SMALL_STRUCTURES: readonly StructureType[] = ["workshop", "guild", "school
 /** 数一数 seat 有几个 count（含义见 InnovationCount） */
 export function innovationCount(state: GameState, seat: Seat, count: InnovationCount): number {
     const own = structuresOf(state, seat);
-    // 拆过的格子（改造家）两座都算：按建筑数的几项都要摊开数，不能只数每格的第一座
-    const all = own.flatMap((h) => structuresOn(state.hexes[h]));
+    // 拆过的格子（改造家）两座都算，外派工坊归探险家自己，所以按主人摊开数
+    const all = allOwnStructures(state, seat).map((x) => x.structure);
     const p = state.players[seat];
     switch (count) {
         case "school":
@@ -171,18 +173,18 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             );
         case "edge": { // 船扩 26 / 拆城扩 27：建在版图边缘的格子上（一格两座都算）
             const geo = geometryOf(state);
-            return own.reduce((sum, hex) => sum + (isEdgeHex(geo, hex) ? structuresOn(state.hexes[hex]).length : 0), 0);
+            return Object.entries(state.hexes).reduce((sum, [hex, h]) => sum + (isEdgeHex(geo, hex) ? ownBuildingCount(h, seat) : 0), 0);
         }
         case "inland": { // 拆城扩 33 三线建设：建在内陆（不沿海，6 个邻居都在版图内）的格子上（一格两座都算）
             const geo = geometryOf(state);
-            return own.reduce((sum, hex) => sum + (isEdgeHex(geo, hex) ? 0 : structuresOn(state.hexes[hex]).length), 0);
+            return Object.entries(state.hexes).reduce((sum, [hex, h]) => sum + (isEdgeHex(geo, hex) ? 0 : ownBuildingCount(h, seat)), 0);
         }
         case "exemptMarks": // 船扩 26 小额豁免：自己压在"别人的工坊 / 行会 / 塔楼 / 学校"上的贸易标记
-            // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）
+            // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）；一格两座按最高级算
             return Object.values(state.hexes).reduce((sum, h) => {
                 const structure = h.structure;
                 if (structure === null || structure.owner === seat) return sum;
-                if (!SMALL_STRUCTURES.includes(structure.type)) return sum;
+                if (!SMALL_STRUCTURES.includes(tradeStructureOf(h))) return sum;
                 return sum + (h.marks ?? []).filter((m) => m === seat).length;
             }, 0);
         case "span": { // 船扩 27：自己最远的两座建筑之间要走几格
@@ -207,7 +209,7 @@ export function innovationPoints(state: GameState, seat: Seat, points: NonNullab
 
 /** 拆城扩 32 经贸合作：自己版图上每种建筑各几座，按表里写的分数加起来（中立的也算，拆过的格子两座都算） */
 export function structurePoints(state: GameState, seat: Seat, table: NonNullable<InnovationDef["pointsByStructure"]>): number {
-    const all = structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h]));
+    const all = allOwnStructures(state, seat).map((x) => x.structure);
     return all.reduce((sum, s) => sum + (table[s.type] ?? 0), 0);
 }
 
@@ -220,7 +222,7 @@ export function residentScholars(state: GameState, seat: Seat): number {
 
 /** seat 地图上有几种不同形状的建筑（建筑学）。中立建筑按它的形状算 */
 export function buildingShapes(state: GameState, seat: Seat): number {
-    return new Set(structuresOf(state, seat).flatMap((h) => structuresOn(state.hexes[h])).map((s) => s.type)).size;
+    return new Set(allOwnStructures(state, seat).map((x) => x.structure.type)).size;
 }
 
 /**
@@ -446,9 +448,8 @@ export function innovationPassVp(state: GameState, seat: Seat): number {
         }
         const pass = def.pass;
         if (pass === undefined) continue;
-        const count = structuresOf(state, seat)
-            .flatMap((h) => structuresOn(state.hexes[h]))
-            .filter((s) => s.type === pass.building).length;
+        const count = allOwnStructures(state, seat)
+            .filter(({ structure }) => structure.type === pass.building).length;
         vp += pass.each !== undefined ? count * pass.each : (pass.tiers!.find(([min]) => count >= min)?.[1] ?? 0);
     }
     return vp;

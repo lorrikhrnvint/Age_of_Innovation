@@ -535,11 +535,16 @@ export function withCustomFactions(entries: readonly FactionEntry[]): CodexCateg
     });
     const adopted = adoptedEntries.map((f): CodexItem => {
         const lines = factionAbilityLines(f.id as FactionId, { playerCount: 4 });
+        const owner = f.ownerName?.trim() || "";
+        // 优先显示该派系当前归属者的名字；没有归属者时，内置派系沿用出处说明，其余退回原创建者名
+        const creatorLine = owner !== ""
+            ? `${owner}在派系工坊里做的`
+            : (f.first?.author ?? f.author) === "内置"
+                ? "出自《DIY种族》，原来写在代码里，现在在派系工坊里改"
+                : `${f.first?.author || f.author || "有人"}在派系工坊里做的`;
         return {
             id: f.id, name: f.record.name,
-            // 野牛族、熔岩族（作者"内置"）：出自《DIY种族》，原来写在代码里，M7-3 搬进了派系工坊
-            // 作者看第一版的（改过的派系，最新那一份的作者是最后改它的人）
-            lines: [...lines, (f.first?.author ?? f.author) === "内置" ? "出自《DIY种族》，原来写在代码里，现在在派系工坊里改" : `${f.first?.author || f.author || "有人"}在派系工坊里做的`],
+            lines: [...lines, creatorLine],
             note: lines.length > 0 ? lines.join("；") : "没有特别的能力", img: assetUrl("factionCommunity", f.id),
             ...(f.record.art !== null ? { focus: f.record.art.avatar } : {}),
         };

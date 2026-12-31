@@ -4,8 +4,8 @@
 import {
     BOOK_ACTION_COST, BUILD_WORKSHOP_COST, COMPETENCIES, DISCIPLINES, LAST_ROUND,
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
-    activePalace, activePalaceModule, addBundles, bonusTileDef, palaceActions, palaceChoices, palaceModified, palaceTileDef, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
-    terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel,
+    activePalace, activePalaceModule, addBundles, bonusTileDef, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
+    terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel, factionModule, isStacked, stackedUpgradeTargets, shipsNextTo, scaleBundle,
     rebuildOf, shipsOf,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
@@ -88,11 +88,28 @@ export function myShips(state: GameState, seat: Seat): { ship: number; hex: HexI
 export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: HexId) => string = (id) => id): Choice[] {
     const h = state.hexes[hex];
     const p = state.players[seat];
-    if (h === undefined || p === undefined) return [];
+    if (p === undefined) return [];
 
     const d = state.pending[0];
     if (d !== undefined) {
         if (d.seat !== seat) return [];
+        if (d.kind === "faction") {
+            // 民间派系的专属决策：模块列出来的选项里，对着这一格的那几个（支持河流格，如机械师放塔）
+            return factionChoices(state, d)
+                .filter((c) => c.hex === hex)
+                .map((c) => choice(state, seat, c.label, { t: "decide", id: d.id, choice: { kind: "faction", value: c.value } }));
+        }
+        if (d.kind === "palace") {
+            return palaceChoices(state, d)
+                .filter((c) => c.hex === hex)
+                .map((c) => choice(state, seat, c.label, { t: "decide", id: d.id, choice: { kind: "palace", value: c.value } }));
+        }
+        if (d.kind === "shipPlace") {
+            // 船扩：新拿到的帆船放到码头旁边哪一个河流格
+            if (!d.options.includes(hex)) return [];
+            return [choice(state, seat, "这艘帆船在这里下水", { t: "decide", id: d.id, choice: { kind: "shipPlace", hex } })];
+        }
+        if (h === undefined) return [];
         if (d.kind === "initialWorkshop") {
             // 奥马尔一共放 3 次（2 座工坊、1 座中立塔），每次自己选放哪个；工坊放完了就只能放塔，塔放过了就只能放工坊
             const result: Choice[] = [];
@@ -142,13 +159,8 @@ export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (i
             if (!d.options.includes(hex)) return [];
             return [choice(state, seat, "码头标记放在这座临河建筑下面", { t: "decide", id: d.id, choice: { kind: "dock", hex } })];
         }
-        if (d.kind === "shipPlace") {
-            // 船扩：新拿到的帆船放到码头旁边哪一个河流格
-            if (!d.options.includes(hex)) return [];
-            return [choice(state, seat, "这艘帆船在这里下水", { t: "decide", id: d.id, choice: { kind: "shipPlace", hex } })];
-        }
         if (d.kind === "placeBuilding") {
-            const what = `${d.neutral === true ? "中立" : ""}${STRUCTURE_NAME[d.structure]}`;
+            const what = `${d.neutral === true ? "中立" : ""}${d.double === true ? " 2 座" : ""}${STRUCTURE_NAME[d.structure]}`;
             return [choice(state, seat, `在这里放${what}`, { t: "decide", id: d.id, choice: { kind: "placeBuilding", hex } })];
         }
         if (d.kind === "bridge") {
@@ -157,22 +169,12 @@ export function hexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (i
                 .map((o) => choice(state, seat, `和 ${hexName(o.a === hex ? o.b : o.a)} 之间建桥`,
                     { t: "decide", id: d.id, choice: { kind: "bridge", a: o.a, b: o.b } }));
         }
-        if (d.kind === "faction") {
-            // 民间派系的专属决策：模块列出来的选项里，对着这一格的那几个
-            return factionChoices(state, d)
-                .filter((c) => c.hex === hex)
-                .map((c) => choice(state, seat, c.label, { t: "decide", id: d.id, choice: { kind: "faction", value: c.value } }));
-        }
-        if (d.kind === "palace") {
-            return palaceChoices(state, d)
-                .filter((c) => c.hex === hex)
-                .map((c) => choice(state, seat, c.label, { t: "decide", id: d.id, choice: { kind: "palace", value: c.value } }));
-        }
         return [];
     }
     if (state.turn?.seat !== seat) return [];
+    // 河流格（h === undefined）仍可对应派系行动 / 宫殿行动（如机械师移塔、武僧放豆）
     return [
-        ...turnHexChoices(state, seat, hex, hexName),
+        ...(h === undefined ? [] : turnHexChoices(state, seat, hex, hexName)),
         ...factionActionChoices(state, seat).filter((c) => c.hex === hex),
         ...palaceActionChoices(state, seat).filter((c) => c.hex === hex),
     ];
@@ -220,7 +222,7 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     if (h.structure === null && ((h.chrono !== undefined && h.chrono !== seat) || isHexLocked(state, hex))) return toolBridgeChoices(state, seat, hex, hexName);
     if (h.structure === null) {
         const distance = terrainDistance(h.terrain, p.homeTerrain);
-        const discount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
+        const discount = buildSpadeDiscount(state, p, hex, true);
         const buildSpades = Math.max(0, distance - discount);
         const coinPrice = palaceModified("coinSpadePrice", p, null, { state, player: p });
         const result: Choice[] = [];
@@ -228,7 +230,8 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
             const after = terraformToward(h.terrain, p.homeTerrain, spades);
             const maxCs = coinPrice !== null ? spades : 0;
             for (let cs = 0; cs <= maxCs; cs++) {
-                const bd = paidSpadesBreakdown(state, p, spades, cs)!;
+                const bd = paidSpadesBreakdown(state, p, spades, cs);
+                if (bd === null) continue;
                 const tag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
                 result.push(choice(state, seat, `改造 ${spades} 铲，变成${TERRAIN_NAME[after]}${tag}`,
                     { t: "terraformAndBuild", hex, spades, build: false, ...(cs > 0 ? { coinSpades: cs } : {}) }, bd.cost));
@@ -236,9 +239,14 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
         }
         const maxBuildCs = coinPrice !== null ? buildSpades : 0;
         const hasShip = shipNextTo(state, seat, hex) !== null;
+        // 双筑人：一格一次放两座工坊（付两份建造费用；飞工坊/船只这类减费只减第一座，第二座照付，
+        // 第二座付了钱还能再用另一艘相邻的船殖民）
+        const stacked = factionModule(p.faction)?.stackedBuild === true && (p.buildingsLeft.workshop ?? 0) >= 2;
+        const nearShips = stacked ? shipsNextTo(state, seat, hex).length : 0;
         for (let cs = 0; cs <= maxBuildCs; cs++) {
-            const bd = paidSpadesBreakdown(state, p, buildSpades, cs)!;
-            const discountTag = discount > 0 && distance > 0 ? `（边缘格减 ${Math.min(distance, discount)} 铲）` : "";
+            const bd = paidSpadesBreakdown(state, p, buildSpades, cs);
+            if (bd === null) continue;
+            const discountTag = discount > 0 && distance > 0 ? `（减 ${Math.min(distance, discount)} 铲）` : "";
             const coinTag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
             const baseLabel = buildSpades === 0 ? `建工坊${discountTag}` : `改造 ${buildSpades} 铲并建工坊${discountTag}${coinTag}`;
             result.push(choice(state, seat, baseLabel,
@@ -251,6 +259,20 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
                     { t: "terraformAndBuild", hex, spades: buildSpades, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
                     bd.cost));
             }
+            if (!stacked) continue;
+            const twice = addBundles(bd.cost, scaleBundle(BUILD_WORKSHOP_COST, 2));
+            const dense = buildSpades === 0 ? `建 2 座工坊${discountTag}` : `改造 ${buildSpades} 铲并建 2 座工坊${discountTag}${coinTag}`;
+            result.push(choice(state, seat, dense, { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, ...(cs > 0 ? { coinSpades: cs } : {}) }, twice));
+            if (nearShips >= 1) {
+                result.push(choice(state, seat, `${dense}：退 1 艘帆船，免掉第一座的 1 工具、2 金币（第二座照付）`,
+                    { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
+                    addBundles(bd.cost, BUILD_WORKSHOP_COST)));
+            }
+            if (nearShips >= 2) {
+                result.push(choice(state, seat, `${dense}：退 2 艘帆船，两座的 1 工具、2 金币都免掉`,
+                    { t: "terraformAndBuild", hex, spades: buildSpades, build: true, double: true, shipPay: true, shipPay2: true, ...(cs > 0 ? { coinSpades: cs } : {}) },
+                    bd.cost));
+            }
         }
         return [...result, ...flightChoices(state, seat, hex, result), ...tunnelChoices(state, seat, hex, result), ...toolBridgeChoices(state, seat, hex, hexName)];
     }
@@ -258,22 +280,31 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
     const result: Choice[] = [];
     if (!h.structure.neutral) {
         const from = h.structure.type;
-        // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
-        for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
-            result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
+        // 双筑人：一格两座同类建筑只能两座一起升（一次付两座的钱）；探险家外派工坊在第二座时不挡主建筑单升
+        if (isStacked(h) && !hasOutpost(h) && factionModule(p.faction)?.stackedUpgrade === true) {
+            for (const [to, second] of stackedUpgradeTargets(state, seat, hex)) {
+                const two = to === second ? `2 座${STRUCTURE_NAME[to]}` : `1 ${STRUCTURE_NAME[to]} + 1 ${STRUCTURE_NAME[second]}`;
+                result.push(choice(state, seat, `两座一起升级成 ${two}`, { t: "upgrade", hex, to, second }, upgradeCost(state, seat, hex, to, second)));
+            }
+        } else {
+            // 能升成什么问引擎（M7-4）：官方路线以外，民间派系可以改（造物师的学校升宫殿、行会不能升宫殿）；没开船扩时不列船厂
+            for (const to of UPGRADE_TARGETS.filter((t) => (t !== "shipyard" || shipsOf(state)) && modified("canUpgrade", p, UPGRADE_FROM[t] === from, { state, player: p, hex, from, to: t }))) {
+                result.push(choice(state, seat, `升级成${STRUCTURE_NAME[to]}`, { t: "upgrade", hex, to }, upgradeCost(state, seat, hex, to)));
+            }
         }
     }
     // 手上有附楼才给这个按钮，免得每座建筑都多一个灰按钮
     if (p.annexes > 0 && !h.structure.annex) {
         result.push(choice(state, seat, `放附楼（手上还有 ${p.annexes} 个）`, { t: "placeAnnex", hex }));
     }
-    // 宫殿板块 3、4 的特殊行动对一座建筑做：只在对得上的建筑上给按钮
-    const palace = activePalace(p);
-    const building = palace === null ? undefined : palaceTileDef(palace, state.options).special?.building;
-    const target = building === "downgradeSchool" ? "school" : building === "upgradeWorkshop" ? "workshop" : null;
-    if (target !== null && h.structure.type === target && !h.structure.neutral) {
-        result.push(choice(state, seat, `宫殿特殊行动：${palaceEffect(palace!, state.options).replace(/^特殊行动：/, "")}`,
-            { t: "specialAction", source: `palace:${palace}`, hex }));
+    // 宫殿板块 3、4 的特殊行动对一座建筑做（支持女帝第二块宫殿板块）：只在对得上的建筑上给按钮
+    for (const palace of palaceTilesOf(p)) {
+        const building = palaceTileDef(palace, state.options).special?.building;
+        const target = building === "downgradeSchool" ? "school" : building === "upgradeWorkshop" ? "workshop" : null;
+        if (target !== null && h.structure.type === target && !h.structure.neutral) {
+            result.push(choice(state, seat, `宫殿特殊行动：${palaceEffect(palace, state.options).replace(/^特殊行动：/, "")}`,
+                { t: "specialAction", source: `palace:${palace}`, hex }));
+        }
     }
     return [...result, ...toolBridgeChoices(state, seat, hex, hexName)];
 }
@@ -336,16 +367,31 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     const distance = terrainDistance(h.terrain, p.homeTerrain);
     const move: Move = { t: "decide", id, choice: { kind: "spades", hex, build: false } };
     const free = d.freeWorkshop === true; // 蜥蜴组成城市以后的那一次：建工坊不花钱
+    // 双筑人：同一格可以一次放两座（第二座照付 1 工具 2 金币；旁边有船时第二座也能用船抵）
+    const stacked = factionModule(p.faction)?.stackedBuild === true && (p.buildingsLeft.workshop ?? 0) >= 2;
+    const shipsHere = stacked ? shipsNextTo(state, seat, hex).length : 0;
     const extra = d.firstHex !== undefined; // 第一格已经改成家园地形了：现在用的是多的铲子，或者只剩建不建
     if (extra && spades === 0) {
         // 铲子都用完了：只能在第一格建工坊（不建的按钮在提示栏里）；旁边有自己的帆船时也可退船免掉工坊花费
         if (hex !== d.firstHex) return [];
         const hasShip = !free && shipNextTo(state, seat, hex) !== null;
         return [
-            choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, BUILD_WORKSHOP_COST),
+            choice(state, seat, "建工坊", { t: "decide", id, choice: { kind: "spades", hex, build: true } }, free ? {} : BUILD_WORKSHOP_COST),
             ...(hasShip ? [choice(state, seat,
                 "建工坊：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）",
                 { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true } })] : []),
+            ...(stacked ? [
+                choice(state, seat, "建 2 座工坊（第二座付 1 工具 2 金币）",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true } },
+                    addBundles(free ? {} : BUILD_WORKSHOP_COST, BUILD_WORKSHOP_COST)),
+                ...(hasShip ? [choice(state, seat, "建 2 座工坊：第一座退 1 艘帆船抵费（第二座照付）",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay: true } },
+                    BUILD_WORKSHOP_COST)] : []),
+                ...(free && shipsHere >= 1 ? [choice(state, seat, "建 2 座工坊：第二座退 1 艘帆船抵费",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true } })] : []),
+                ...(hasShip && shipsHere >= 2 ? [choice(state, seat, "建 2 座工坊：退 2 艘帆船，两座都免掉 1 工具 2 金币",
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay: true, shipPay2: true } })] : []),
+            ] : []),
         ];
     }
     if (distance === 0) {
@@ -354,7 +400,15 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，工坊放到任意一个空的家园地形格上，够不着的也行
         const label = d.anyHome === true ? (spades > 0 ? "不用免费铲子，把工坊放在这里（不花钱，不用在范围内）" : "把工坊放在这里（不花钱，不用在范围内）")
             : spades > 0 ? "放弃免费铲子，在这里建免费工坊（不花钱）" : "建免费工坊（不花钱）";
-        return [choice(state, seat, label, { t: "decide", id, choice: { kind: "spades", hex, build: true } })];
+        return [
+            choice(state, seat, label, { t: "decide", id, choice: { kind: "spades", hex, build: true } }),
+            ...(stacked ? [
+                choice(state, seat, `${label}，同格再放 1 座（第二座付 1 工具 2 金币）`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true } }, BUILD_WORKSHOP_COST),
+                ...(shipsHere >= 1 ? [choice(state, seat, `${label}，同格再放 1 座：第二座退 1 艘帆船抵费`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true } })] : []),
+            ] : []),
+        ];
     }
     if (spades === 0) return []; // 蜥蜴的铲子已经用掉（或者放弃）了，免费工坊只能建在家园地形上
     const most = Math.min(spades, distance);
@@ -375,14 +429,15 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         result.push(choice(state, seat, `只改造 ${k} 铲：变成${TERRAIN_NAME[after]}${leftText(k)}`, m));
     }
     const coinPrice = palaceModified("coinSpadePrice", p, null, { state, player: p });
-    const discount = palaceModified("buildSpadeDiscount", p, 0, { state, player: p, hex, build: true });
+    const discount = buildSpadeDiscount(state, p, hex, true);
     const buildNeeded = Math.max(0, distance - discount);
     // 付工具/金币直接改成家园地形、不建工坊：免费铲子不够时才有意义；开局、轮末学科奖励的铲子不行
     if (canBuild && distance > spades && !extra) {
         const paid = distance - spades;
         const maxCs = coinPrice !== null ? paid : 0;
         for (let cs = 0; cs <= maxCs; cs++) {
-            const bd = paidSpadesBreakdown(state, p, paid, cs)!;
+            const bd = paidSpadesBreakdown(state, p, paid, cs);
+            if (bd === null) continue;
             const tag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
             result.push(choice(state, seat, `付工具改成${TERRAIN_NAME[p.homeTerrain]}，不建工坊（另买 ${paid} 铲）${tag}`,
                 { t: "decide", id, choice: { kind: "spades", hex, build: false, toHome: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
@@ -393,10 +448,11 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
     if (canBuild && !extra && (distance >= spades || discount > 0)) {
         const bought = Math.max(0, buildNeeded - spades);
         const maxCs = coinPrice !== null ? bought : 0;
-        const discountTag = discount > 0 && distance > 0 ? `（边缘格减 ${Math.min(distance, discount)} 铲）` : "";
+        const discountTag = discount > 0 && distance > 0 ? `（减 ${Math.min(distance, discount)} 铲）` : "";
         const hasShip = !free && shipNextTo(state, seat, hex) !== null;
         for (let cs = 0; cs <= maxCs; cs++) {
-            const bd = paidSpadesBreakdown(state, p, bought, cs)!;
+            const bd = paidSpadesBreakdown(state, p, bought, cs);
+            if (bd === null) continue;
             const coinTag = cs > 0 ? `（其中 ${cs} 铲用 ${cs * coinPrice!} 金币买）` : "";
             const cost = addBundles(bd.cost, free ? {} : BUILD_WORKSHOP_COST);
             const baseLabel = `改成${TERRAIN_NAME[p.homeTerrain]}并建工坊${free ? "（工坊不花钱）" : ""}${discountTag}${bought > 0 ? `（另买 ${bought} 铲）` : ""}${coinTag}${rest}`;
@@ -407,6 +463,26 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
                 result.push(choice(state, seat,
                     `${baseLabel}：退 1 艘帆船，免掉工坊的 1 工具、2 金币（建完可选失 1 分换 1 箱）`,
                     { t: "decide", id, choice: { kind: "spades", hex, build: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    bd.cost));
+            }
+            if (!stacked) continue;
+            const two = addBundles(free ? {} : BUILD_WORKSHOP_COST, BUILD_WORKSHOP_COST);
+            result.push(choice(state, seat, `${baseLabel}，同格再放 1 座（第二座付 1 工具 2 金币）`,
+                { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                addBundles(bd.cost, two)));
+            if (hasShip) {
+                result.push(choice(state, seat, `${baseLabel}，同格再放 1 座：第一座退 1 艘帆船抵费（第二座照付）`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    addBundles(bd.cost, BUILD_WORKSHOP_COST)));
+            }
+            if (free && shipsHere >= 1) {
+                result.push(choice(state, seat, `${baseLabel}，同格再放 1 座：第二座退 1 艘帆船抵费`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay2: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
+                    bd.cost));
+            }
+            if (hasShip && shipsHere >= 2) {
+                result.push(choice(state, seat, `${baseLabel}，同格再放 1 座：退 2 艘帆船，两座都免掉工坊花费`,
+                    { t: "decide", id, choice: { kind: "spades", hex, build: true, double: true, shipPay: true, shipPay2: true, ...(cs > 0 ? { coinSpades: cs } : {}) } },
                     bd.cost));
             }
         }
@@ -428,8 +504,8 @@ export function decisionTargets(state: GameState, geo: MapGeometry, seat: Seat):
         return targets;
     }
     for (const h of geo.hexes) {
-        // 帆船下水点就是河流格，别的决策都只在陆地上点
-        if (h.river) continue;
+        // 帆船下水点就是河流格，派系/宫殿专属决策也可能指向河流格（如机械师开局放塔）
+        if (h.river && d.kind !== "faction" && d.kind !== "palace") continue;
         if (hexChoices(state, seat, h.id).some((c) => c.error === null)) targets.add(h.id);
     }
     return targets;
@@ -597,23 +673,24 @@ export function specialActionChoices(state: GameState, seat: Seat): Choice[] {
         result.push(choice(state, seat, `能力板块「${label.short}」：${label.text.replace(/^特殊行动：/, "")}`,
             { t: "specialAction", source: `competency:${c}` }));
     }
-    // 宫殿板块的特殊行动。3、4 要选一座建筑，在地图上点那座建筑做（hexChoices），这里不列
-    const palace = activePalace(p);
-    const palaceMod = activePalaceModule(p);
-    const palaceSpecial = palace === null ? undefined : palaceTileDef(palace, state.options).special;
-    if (palace !== null && palaceMod?.special !== undefined) {
-        const text = palaceEffect(palace, state.options).replace(/^.*特殊行动：/, "").replace(/；.*$/, "");
-        result.push(choice(state, seat, `${palaceName(palace)}：${text}`, { t: "specialAction", source: `palace:${palace}` }));
-    } else if (palaceSpecial?.orSailing !== undefined) {
-        // 二选一（宫殿板块 2 的 DIY 版）：两个按钮
-        const source = `palace:${palace}`;
-        result.push(
-            choice(state, seat, `宫殿板块 #${palace}：一次改造并建造，带 ${palaceSpecial.spades ?? 0} 把免费铲子`, { t: "specialAction", source, pick: "spades" }),
-            choice(state, seat, `宫殿板块 #${palace}：航行轨免费前进 ${palaceSpecial.orSailing} 格（照常拿奖励）`, { t: "specialAction", source, pick: "sailing" }),
-        );
-    } else if (palaceSpecial !== undefined && palaceSpecial.building === undefined) {
-        const text = palaceEffect(palace!, state.options).replace(/^特殊行动：/, "").replace(/；.*$/, "");
-        result.push(choice(state, seat, `${palaceName(palace!)}：${text}`, { t: "specialAction", source: `palace:${palace}` }));
+    // 宫殿板块的特殊行动（支持女帝第二块宫殿板块）。3、4 要选一座建筑，在地图上点那座建筑做（hexChoices），这里不列
+    for (const palace of palaceTilesOf(p)) {
+        const palaceMod = palaceModule(palace);
+        const palaceSpecial = palaceTileDef(palace, state.options).special;
+        if (palaceMod?.special !== undefined) {
+            const text = palaceEffect(palace, state.options).replace(/^.*特殊行动：/, "").replace(/；.*$/, "");
+            result.push(choice(state, seat, `${palaceName(palace)}：${text}`, { t: "specialAction", source: `palace:${palace}` }));
+        } else if (palaceSpecial?.orSailing !== undefined) {
+            // 二选一（宫殿板块 2 的 DIY 版）：两个按钮
+            const source = `palace:${palace}`;
+            result.push(
+                choice(state, seat, `宫殿板块 #${palace}：一次改造并建造，带 ${palaceSpecial.spades ?? 0} 把免费铲子`, { t: "specialAction", source, pick: "spades" }),
+                choice(state, seat, `宫殿板块 #${palace}：航行轨免费前进 ${palaceSpecial.orSailing} 格（照常拿奖励）`, { t: "specialAction", source, pick: "sailing" }),
+            );
+        } else if (palaceSpecial !== undefined && palaceSpecial.building === undefined) {
+            const text = palaceEffect(palace, state.options).replace(/^特殊行动：/, "").replace(/；.*$/, "");
+            result.push(choice(state, seat, `${palaceName(palace)}：${text}`, { t: "specialAction", source: `palace:${palace}` }));
+        }
     }
     for (const i of p.innovations) {
         if (innovationDef(i, state.options).special === undefined) continue;

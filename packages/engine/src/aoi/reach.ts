@@ -2,6 +2,7 @@
 import { FREE_TRACKS_SAILING } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { MAPS } from "./content/maps.js";
+import { bridgesFor } from "./beans.js";
 import { modified } from "./extension.js";
 import { hexesInReach, parseMap } from "./map.js";
 import type { GameState, HexId, MapGeometry, PlayerState, Seat } from "./types.js";
@@ -75,6 +76,7 @@ export function reachRange(p: PlayerState): number {
 
 interface ReachEntry {
     bridges: GameState["bridges"];
+    beans: GameState["beans"];
     reach: ReadonlySet<HexId>;
 }
 const reachCache = new WeakMap<GameState["hexes"], Map<string, ReachEntry>>();
@@ -89,10 +91,12 @@ export function reachSet(state: GameState, seat: Seat, extra = 0): ReadonlySet<H
         reachCache.set(state.hexes, byKey);
     }
     const hit = byKey.get(key);
-    if (hit !== undefined && hit.bridges === state.bridges) return hit.reach;
-    const ownBridges = state.bridges.filter((b) => b.owner === seat);
-    const reach = new Set(hexesInReach(geometryOf(state), reachOrigins(state, seat), range, ownBridges));
-    byKey.set(key, { bridges: state.bridges, reach });
+    if (hit !== undefined && hit.bridges === state.bridges && hit.beans === state.beans) return hit.reach;
+    const geo = geometryOf(state);
+    // 武僧的豆连出来的虚拟桥也算：有豆的河流格四周的地形格视为直接相邻
+    const ownBridges = bridgesFor(state, seat, geo);
+    const reach = new Set(hexesInReach(geo, reachOrigins(state, seat), range, ownBridges));
+    byKey.set(key, { bridges: state.bridges, beans: state.beans, reach });
     return reach;
 }
 

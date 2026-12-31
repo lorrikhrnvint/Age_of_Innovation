@@ -14,13 +14,13 @@ import { COMPETENCIES, competencyDef } from "./content/competencies.js";
 import { innovationDef, type InnovationDef } from "./content/innovations.js";
 import { palaceTileDef, type PalaceSpecial } from "./content/palaceTiles.js";
 import { factionOf } from "./faction.js";
-import { activePalace } from "./palace.js";
+import { palaceTilesOf } from "./palace.js";
 import { palaceModule, type PalaceModuleSpecial } from "./palaceExtension.js";
 import { LAST_ROUND } from "./constants.js";
 import { scienceBonusOf } from "./round.js";
 import { gainResources, scaleBundle } from "./resources.js";
 import { advanceTrackFree, trackRewards } from "./tracks.js";
-import { isStacked, structuresOn } from "./stack.js";
+import { canSingleUpgradeHex, structuresOn } from "./stack.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSkillAction } from "./shipSkills.js";
 import { swapBuildingOptions } from "./innovation.js";
@@ -40,16 +40,16 @@ function competencyOf(state: GameState, seat: Seat, source: string): CompetencyI
     return state.players[seat].competencies.find((c) => source === `competency:${c}`) ?? null;
 }
 
-/** source 是 "palace:板块编号"，而且是这位玩家已经建好的宫殿：返回这块宫殿板块的特殊行动，否则返回 undefined */
+/** source 是 "palace:板块编号"，而且是这位玩家已经建好的宫殿（女帝两块宫殿板块都算）：返回这块宫殿板块的特殊行动，否则返回 undefined */
 function palaceSpecialOf(state: GameState, seat: Seat, source: string): PalaceSpecial | undefined {
-    const tile = activePalace(state.players[seat]);
-    return tile !== null && source === `palace:${tile}` ? palaceTileDef(tile, state.options).special : undefined;
+    const tile = palaceTilesOf(state.players[seat]).find((t) => source === `palace:${t}`);
+    return tile === undefined ? undefined : palaceTileDef(tile, state.options).special;
 }
 
-/** source 是 "palace:板块编号"，且该宫殿登记了自定义特殊行动：返回它 */
+/** source 是 "palace:板块编号"，且该宫殿登记了自定义特殊行动：返回它（女帝两块宫殿板块都算） */
 function palaceModuleSpecialOf(state: GameState, seat: Seat, source: string): PalaceModuleSpecial | undefined {
-    const tile = activePalace(state.players[seat]);
-    return tile !== null && source === `palace:${tile}` ? palaceModule(tile)?.special : undefined;
+    const tile = palaceTilesOf(state.players[seat]).find((t) => source === `palace:${t}`);
+    return tile === undefined ? undefined : palaceModule(tile)?.special;
 }
 
 /** source 是 "innovation:板块编号"，而且这位玩家有这块：返回这块板块的特殊行动，否则返回 undefined */
@@ -105,8 +105,8 @@ function validateHex(state: GameState, seat: Seat, special: PalaceSpecial | unde
     if (hex === undefined) return building === "downgradeSchool" ? "bad-move" : null;
     const s = state.hexes[hex]?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
-    // 拆过的格子（改造家）永久不能升级、降级
-    if (isStacked(state.hexes[hex])) return "cannot-upgrade";
+    // 拆过的格子（改造家）永久不能升级、降级；外派工坊本身不能升，但不挡别人主建筑
+    if (!canSingleUpgradeHex(state.hexes[hex])) return "cannot-upgrade";
     if (s.neutral || s.type !== (building === "downgradeSchool" ? "school" : "workshop")) return "cannot-upgrade";
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;

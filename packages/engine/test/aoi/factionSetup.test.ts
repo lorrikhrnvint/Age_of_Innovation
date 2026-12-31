@@ -118,6 +118,37 @@ describe("开局摆放", () => {
         expect(s.players[omar].buildingsLeft.workshop).toBe(start.players[omar].buildingsLeft.workshop - 2);
         expect(s.pending).toEqual([{ id: `setup-university-${monks}`, seat: monks, kind: "placeBuilding", structure: "university" }]);
     });
+    it("塔提前放过以后，末尾那个塔位置直接跳过：不会排出没人能答的位置卡死", () => {
+        let s = start;
+        // 船扩：先各挑一块船厂技能板块（测试里一律挑第一个）
+        while (s.phase === "setup" && s.pending[0].kind === "shipSkill") {
+            const d = s.pending[0];
+            s = applyMove(s, d.seat, { t: "decide", id: d.id, choice: { kind: "shipSkill", tile: d.options[0] } }).state;
+        }
+        // 轮到奥马尔就放塔
+        while (s.phase === "setup" && s.pending[0].kind === "initialWorkshop") {
+            const d = s.pending[0];
+            if (d.seat !== omar) {
+                s = applyMove(s, d.seat, { t: "decide", id: d.id, choice: { kind: "initialWorkshop", hex: firstFreeHome(s, d.seat) } }).state;
+                continue;
+            }
+            expect(canPlaceSetupWorkshop(s, omar)).toBe(true);
+            s = applyMove(s, omar, { t: "decide", id: d.id, choice: { kind: "initialWorkshop", hex: firstFreeHome(s, omar), tower: true } }).state;
+            break;
+        }
+        // 后面的每一次问话都得有人能做
+        while (s.phase === "setup" && s.pending[0].kind === "initialWorkshop") {
+            const d = s.pending[0];
+            const moves = getLegalMoves(s, d.seat);
+            expect(moves.length).toBeGreaterThan(0);
+            s = applyMove(s, d.seat, moves[0]).state;
+        }
+        // 奥马尔还是 2 座工坊 + 1 座塔，工坊放完以后接着走僧侣的大学
+        expect(Object.values(s.hexes).filter((h) => h.structure?.owner === omar && h.structure.type === "tower")).toHaveLength(1);
+        expect(start.players[omar].buildingsLeft.workshop - s.players[omar].buildingsLeft.workshop).toBe(2);
+        expect(s.pending[0]).toMatchObject({ seat: monks, kind: "placeBuilding", structure: "university" });
+    });
+
     it("老存档：工坊放完以后用 setup-tower 决策放塔的老指令，重放时照样能放", () => {
         let s = start;
         for (let i = 0; i < 4; i++) {

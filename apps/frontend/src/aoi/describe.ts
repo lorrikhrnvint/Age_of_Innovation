@@ -2,7 +2,7 @@
 // labels.ts 放"一个 id 对应一个名字"的表，这里放"拼句子"的函数。
 import {
     DISCIPLINES, FUTURIST_INCOME_ROUNDS, INNOVATION_COINS_WITHOUT_PALACE, SCIENCE_KEY_THRESHOLD, SCIENCE_MAX, SHIP_EXCHANGES, SHIP_SKILLS,
-    activePalace, factionDef, factionModule, factionVersion, nextSetupPiece, palaceModule, palaceTileIncome, scienceCap, setupPieceChoices,
+    factionDef, factionModule, factionVersion, nextSetupPiece, palaceModule, palaceTileIncome, palaceTilesOf, scienceCap, setupPieceChoices,
     type ActionSpace, type FactionId, type FactionReward, type FactionRules, type FactionVersion, type GameState, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40, type LibellasTileId, type SetupOptions,
     type BonusTileId, type BookColor, type CompetencyId, type Decision, type DraftItem, type GameEvent, type HexId,
     type InnovationId, type Move, type PalaceTileId, type ResourceBundle, type Seat, type StructureType,
@@ -191,7 +191,9 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         case "spades": {
             // 蜥蜴 pyc 的那一次：可达范围 +N，接在说明后面
             const reach = (d.reach ?? 0) > 0 ? `（这一次可达范围 +${d.reach}）` : "";
-            return spadesText(d) + reach;
+            // 双筑人：同一格可以一次放两座（仅可建造的铲子决策才提示）
+            const double = "同一格可以一次放两座工坊（第二座照付 1 工具 2 金币）";
+            return spadesText(d) + (d.canBuild && isStackedFaction(state, d.seat) ? `；${double}` : "") + reach;
         }
         case "bridge": return d.id.startsWith("setup-bridge-") ? "河流守卫开局：免费建一座桥（用自己的桥），选择位置"
             : d.neutral === true ? "建一座白桥（创新板块「老桥」，不占自己 3 座桥的名额）：选择位置" : "选择桥的位置";
@@ -220,7 +222,7 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         case "neutralBuilding": return `放一座中立${STRUCTURE_NAME[d.structure]}（可以不放，不放的话以后也不能再放）`;
         case "placeBuilding": {
             const what = `${d.neutral === true ? "中立" : ""}${STRUCTURE_NAME[d.structure]}`;
-            return `把一座${what}放到任意一个空的家园地形格上（不用在范围内）`;
+            return `把${d.double === true ? "两座" : "一座"}${what}放到任意一个空的家园地形格上（不用在范围内）`;
         }
         case "swapTower": return "刚建了大学：可以把自己的一座塔和一座行会对调位置";
         case "split": {
@@ -269,8 +271,9 @@ export function describeDecision(d: Decision, name: (seat: Seat) => string, stat
         }
         case "palace": {
             const p = state?.players[d.seat];
-            const tile = p === undefined ? null : activePalace(p);
-            const title = tile === null ? undefined : palaceModule(tile)?.text.decisions?.[d.key];
+            const title = p === undefined
+                ? undefined
+                : palaceTilesOf(p).map((tile) => palaceModule(tile)?.text.decisions?.[d.key]).find((t) => t !== undefined);
             return title ?? "宫殿能力：选一项";
         }
         default: {
@@ -301,11 +304,15 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "terraformAndBuild": {
             const fly = m.flight ? "飞过去，" : m.tunnel ? "挖隧道过去，" : "";
-            const pay = m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
-            if (m.spades === 0) return `${fly}在 ${n.hex(m.hex)} 建工坊${pay}`;
-            return `${fly}改造 ${n.hex(m.hex)}（${m.spades} 铲）${m.build ? `并建工坊${pay}` : ""}`;
+            const pay = (m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "") + (m.shipPay2 === true ? "，再退 1 艘帆船免掉第二座" : "");
+            const count = m.double === true ? " 2 座工坊" : "工坊";
+            if (m.spades === 0) return `${fly}在 ${n.hex(m.hex)} 建${count}${pay}`;
+            return `${fly}改造 ${n.hex(m.hex)}（${m.spades} 铲）${m.build ? `并建${count}${pay}` : ""}`;
         }
-        case "upgrade": return `把 ${n.hex(m.hex)} 升级成${STRUCTURE_NAME[m.to]}`;
+        case "upgrade":
+            return m.second === undefined
+                ? `把 ${n.hex(m.hex)} 升级成${STRUCTURE_NAME[m.to]}`
+                : `把 ${n.hex(m.hex)} 的两座一起升级成${STRUCTURE_NAME[m.to]} + ${STRUCTURE_NAME[m.second]}`;
         case "advanceTrack": return `推进${m.track === "sailing" ? "航行" : "改造"}轨`;
         case "sendScholar":
             return m.space === "return"
@@ -342,13 +349,19 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
                 case "tradeBox": return c.accept ? "要这 1 个箱子（-1 分）" : "不要这个箱子";
                 case "shipPayBox": return c.accept ? "失 1 分，拿 1 个箱子（交易点）" : "不失分，也不要这个箱子";
                 case "spades": {
-                    const shipPayTag = !("skip" in c) && c.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "";
+                    const dbl = !("skip" in c) && c.double === true;
+                    const shipPayTag = !("skip" in c)
+                        ? c.shipPay === true && c.shipPay2 === true ? "，退 2 艘帆船免掉两座工坊花费"
+                            : c.shipPay === true ? "，退 1 艘帆船免掉工坊花费"
+                                : c.shipPay2 === true ? "，第二座退 1 艘帆船抵费" : ""
+                        : "";
+                    const ws = dbl ? " 2 座工坊" : "工坊";
                     // 多的铲子都用完以后的那一步（决策编号以 -build 结尾）：在第一格建工坊，或者不建
-                    if (m.id.endsWith("-build")) return "skip" in c ? "不建工坊" : `在 ${n.hex(c.hex)} 建工坊${shipPayTag}`;
+                    if (m.id.endsWith("-build")) return "skip" in c ? "不建工坊" : `在 ${n.hex(c.hex)} 建${ws}${shipPayTag}`;
                     if ("skip" in c) return "不用免费铲子";
                     // 蜥蜴的免费工坊直接放在家园地形上（没用铲子，或者铲子已经用在别的格子上了）：这一步没有改造
-                    if (c.build && events !== undefined && !events.some((e) => e.type === "terraformed")) return `直接在 ${n.hex(c.hex)} 建免费工坊`;
-                    return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? `并建工坊${shipPayTag}` : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
+                    if (c.build && events !== undefined && !events.some((e) => e.type === "terraformed")) return `直接在 ${n.hex(c.hex)} 建${dbl ? " 2 座工坊（第一座免费）" : "免费工坊"}${shipPayTag}`;
+                    return `${c.flight ? "飞过去，" : c.tunnel ? "挖隧道过去，" : ""}用免费铲子改造 ${n.hex(c.hex)}${c.build ? `并建${ws}${shipPayTag}` : c.toHome ? "（付工具改成家园地形）" : c.use !== undefined ? `（用 ${c.use} 把）` : ""}`;
                 }
                 case "bridge": return "skip" in c ? "放弃建桥" : `在 ${n.hex(c.a)} 和 ${n.hex(c.b)} 之间建桥`;
                 case "scienceLevels": return "skip" in c ? "放弃学科前进" : `选学科：${DISCIPLINE_NAME[c.discipline]}`;
@@ -396,6 +409,11 @@ const TILE_KIND: Record<Extract<GameEvent, { type: "tileTaken" }>["kind"], strin
 export function futuristSetupText(income: readonly FuturistIncomeId[], profit30: FuturistProfit30, profit40: FuturistProfit40): string {
     const rounds = income.map((id, i) => `第 ${FUTURIST_INCOME_ROUNDS[i]} 轮 ${FUTURIST_INCOME_LABEL[id].short}`).join("，");
     return `${rounds}；30 分：${FUTURIST_PROFIT_LABEL[profit30].short}；40 分：${FUTURIST_PROFIT_LABEL[profit40].short}`;
+}
+
+/** 这个座位是不是"一格能放两座"的派系（双筑人） */
+function isStackedFaction(state: GameState | undefined, seat: Seat): boolean {
+    return state !== undefined && factionModule(state.players[seat].faction)?.stackedBuild === true;
 }
 
 /** 免费铲子的决定写成一句话（不含可达范围 +N） */

@@ -14,7 +14,7 @@ import { addBundles, gainResources, scaleBundle } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { geometryOf } from "./reach.js";
 import { isRiverside } from "./roundScore.js";
-import { isStacked } from "./stack.js";
+import { canSingleUpgradeHex } from "./stack.js";
 import { terrainDistance } from "./terrain.js";
 import type { Applied } from "./turn.js";
 import type { CompetencyId, Decision, GameEvent, GameState, HexId, LibellasTileId, PlayerState, ResourceBundle, RuleError, Seat } from "./types.js";
@@ -304,7 +304,7 @@ export function upgradeWorkshopOptions(state: GameState, seat: Seat, schools = f
     if (state.players[seat].buildingsLeft.guild === 0) return [];
     return Object.keys(state.hexes).filter((h) => {
         const s = state.hexes[h].structure;
-        if (isStacked(state.hexes[h])) return false; // 拆过的格子不能升级
+        if (!canSingleUpgradeHex(state.hexes[h])) return false; // 拆过的格子或外派工坊不能升级
         return s !== null && s.owner === seat && !s.neutral && (s.type === "workshop" || (schools && s.type === "school"));
     }).sort();
 }
@@ -315,7 +315,7 @@ export function validateUpgradeWorkshop(state: GameState, seat: Seat, hex: HexId
     if (d.seat !== seat) return "not-your-decision";
     const s = state.hexes[hex]?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
-    if (isStacked(state.hexes[hex])) return "cannot-upgrade"; // 拆过的格子永久不能升级
+    if (!canSingleUpgradeHex(state.hexes[hex])) return "cannot-upgrade"; // 拆过的格子或外派工坊不能升级
     const school = s.type === "school" && d.schoolVp !== undefined;
     if (s.neutral || (s.type !== "workshop" && !school)) return "cannot-upgrade";
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";

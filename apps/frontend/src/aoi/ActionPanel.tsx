@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
+    DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, shipsNextTo, factionModule, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
     type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
     type GameState, type HexId, type Move, type OrderStep, type Seat,
 } from "@aoi/engine/aoi";
@@ -251,12 +251,19 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
             if (d.firstHex !== undefined) {
                 // 第一格已经改成家园地形了：多的铲子用在别的格子；行动阶段的铲子都用完了，就问要不要在第一格建工坊
                 if (d.spades === 0) {
-                    const hasShip = d.freeWorkshop !== true && shipNextTo(state, d.seat, d.firstHex) !== null;
+                    const free = d.freeWorkshop === true;
+                    const hasShip = !free && shipNextTo(state, d.seat, d.firstHex) !== null;
+                    const stacked = factionModule(state.players[d.seat].faction)?.stackedBuild === true && (state.players[d.seat].buildingsLeft.workshop ?? 0) >= 2;
+                    const shipsHere = stacked ? shipsNextTo(state, d.seat, d.firstHex).length : 0;
                     return (
                         <span className="prompt-buttons">
                             {hint(`铲子都用完了：要不要在 ${hexName(d.firstHex)} 建工坊？`)}
                             {option("build", { kind: "spades", hex: d.firstHex, build: true }, "建工坊", true)}
                             {hasShip && option("build-ship", { kind: "spades", hex: d.firstHex, build: true, shipPay: true }, "退 1 艘帆船建工坊", true)}
+                            {stacked && option("build-double", { kind: "spades", hex: d.firstHex, build: true, double: true }, "建 2 座工坊（第二座照付）", true)}
+                            {stacked && hasShip && option("build-double-ship1", { kind: "spades", hex: d.firstHex, build: true, double: true, shipPay: true }, "建 2 座工坊（退 1 船抵第一座）", true)}
+                            {stacked && free && shipsHere >= 1 && option("build-double-ship2", { kind: "spades", hex: d.firstHex, build: true, double: true, shipPay2: true }, "建 2 座工坊（退 1 船抵第二座）", true)}
+                            {stacked && hasShip && shipsHere >= 2 && option("build-double-ship12", { kind: "spades", hex: d.firstHex, build: true, double: true, shipPay: true, shipPay2: true }, "建 2 座工坊（退 2 船免两座）", true)}
                             {option("skip", { kind: "spades", skip: true }, "不建")}
                         </span>
                     );

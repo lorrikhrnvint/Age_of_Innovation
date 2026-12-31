@@ -8,9 +8,9 @@ import { describe, it, expect } from "vitest";
 import {
     CITY_TILES, COMPETENCIES, POWER_ACTION_COST, REBUILD_BOOK_ACTION_IDS, REBUILD_BONUS_TILE_IDS, REBUILD_COMPETENCY_IDS,
     actionPoints, applyBonusSwap, applyBookAction, applyCityTileCopy, applyDevelopInnovation, applyOrder, applyPowerAction,
-    applySpecialAction, applyTrackStep, bonusTileDef, bonusTilePassRewards, competencyScienceBonusLevels, innovationCost,
+    applySpecialAction, applyTrackStep, bonusTileDef, bonusTilePassRewards, competencyScienceBonusLevels, geometryOf, innovationCost,
     innovationCostVariants, innovationDef, innovationSpace, scienceBonusOf, sailingSkipConditions, spadeSkipConditions,
-    validateBookAction, validateOrder, validatePowerAction, validateSpecialAction,
+    validateBookAction, validateOrder, validatePowerAction, validateSpecialAction, neighbors,
     type GameState, type HexId, type Seat, type StructureType,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -205,6 +205,21 @@ describe("3. 能力板块 25~31", () => {
         const built = actionPoints(s1, [{ type: "built", seat: plains, hex: center, structure: "workshop" }]);
         // 相邻两名不同玩家（其中一位是白色/中立建筑）→ 2 分；自己的白色建筑不算人
         expect(built.state.players[plains].vp - v0).toBe(2);
+    });
+    it("29 附近得分：旁边有地图上没摆的格子（河道、版图缺口）时，建工坊不报错、只算真在场的邻居", () => {
+        const s0 = withPlayer(blank(), plains, { competencies: [nb("rebuildNearbyScore")] });
+        const center = "C6" as HexId;
+        const around = neighbors(geometryOf(s0), center).filter((n) => s0.hexes[n] !== undefined);
+        // 从这一局的 hexes 里拿掉一个邻居，模拟"地图上有这个位置、这一局没有这一格"
+        const gone = around[0];
+        const kept = around[1];
+        const hexes = { ...s0.hexes };
+        delete hexes[gone];
+        let s: GameState = { ...s0, hexes, phase: "actions" };
+        s = withStructure(s, kept, swamp, "workshop");
+        const v0 = s.players[plains].vp;
+        const built = actionPoints(s, [{ type: "built", seat: plains, hex: center, structure: "workshop" }]);
+        expect(built.state.players[plains].vp - v0).toBe(1);
     });
     it("30 / 31 跳过条件：五条全满足时各 5 条都算（每块 10 分）", () => {
         const s0 = blank();

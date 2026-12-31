@@ -2,7 +2,7 @@
 // 规则本身（邻接、可达范围）全部调用引擎函数，这里只负责换算成屏幕坐标。
 import type { CSSProperties } from "react";
 import {
-    MAPS, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, shipReachSet, terrainDistance, validateFlight, validateTunnel,
+    MAPS, bridgesFor, chronoHexesOf, hexesInReach, neighbors, occupiedError, parseMap, reachOrigins, reachRange, shipReachSet, terrainDistance, validateFlight, validateTunnel,
     type GameState, type HexId, type MapGeometry, type Seat,
 } from "@aoi/engine/aoi";
 
@@ -160,7 +160,7 @@ export interface ReachableHex {
 export function reachableEmpty(geo: MapGeometry, state: GameState, seat: Seat): ReachableHex[] {
     const p = state.players[seat];
     if (p === undefined) return [];   // 开局还没选完，玩家还不存在
-    const ownBridges = state.bridges.filter((b) => b.owner === seat);
+    const ownBridges = bridgesFor(state, seat, geo);
     // 空格：没有建筑，也没有别人的时间旅行板块（自己的板块上可以建）
     const empty = (id: HexId) => state.hexes[id] !== undefined && occupiedError(state, seat, id) === null;
     const spades = (id: HexId) => terrainDistance(state.hexes[id].terrain, p.homeTerrain);

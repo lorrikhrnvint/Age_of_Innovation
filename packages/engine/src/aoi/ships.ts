@@ -26,8 +26,10 @@ import { shipUseScience, tradeBoxes } from "./shipSkills.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import {
     CONTRACT_VERSION,
-    type GameEvent, type GameState, type HexId, type MapGeometry, type PlayerState, type RuleError, type Seat, type StructureType, type TurnInfo,
+    type GameEvent, type GameState, type HexId, type HexState, type MapGeometry, type PlayerState, type RuleError, type Seat, type Structure,
+    type StructureType, type TurnInfo,
 } from "./types.js";
+import { structuresOn } from "./stack.js";
 
 /**
  * 船扩：船在别人的建筑上换成贸易标记时，船的主人拿多少箱子与分。
@@ -48,6 +50,25 @@ export const TRADE_BONUS: Record<StructureType, { boxes: number; vp: number }> =
 
 /** 大建筑：大学 / 宫殿 / 船厂 / 纪念碑（船扩能力板块「贸易得分」在这上面放标记多拿分） */
 export const BIG_STRUCTURES: readonly StructureType[] = ["university", "palace", "shipyard", "monument"];
+
+/**
+ * 贸易标记放在这一格时按哪座建筑结算：一格只有一座就是它自己；
+ * 一格两座（改造家拆的、小人族再盖的、双筑人一次盖两座）取"最高级"的那座——大建筑优先，
+ * 其次行会 / 塔楼 / 学校，最后工坊；两座同档（都是工坊 / 行会）按前面的那座
+ */
+export function tradeStructureOf(h: HexState): StructureType {
+    const owner = h.structure?.owner;
+    const structures = structuresOn(h).filter((s) => s.owner === owner);
+    if (structures.length === 0) return h.structure!.type;
+    const rank = (s: Structure) => TRADE_BONUS[s.type] ?? { boxes: 0, vp: 0 };
+    let best = structures[0];
+    for (const s of structures.slice(1)) {
+        const a = rank(s);
+        const b = rank(best);
+        if (a.boxes > b.boxes || (a.boxes === b.boxes && a.vp > b.vp)) best = s;
+    }
+    return best.type;
+}
 
 /** 这一格是不是河流格（版图上画成水的那几格） */
 export function isRiver(state: GameState, hex: HexId): boolean {
@@ -157,6 +178,22 @@ export function shipNextTo(state: GameState, seat: Seat, hex: HexId): number | n
         if (geo.byId[s.hex]?.river === true && near.includes(s.hex)) return s.ship;
     }
     return null;
+}
+
+/**
+ * 这一格旁边自己有哪几艘船（按编号排）。双筑人一次建两座工坊时，每座都能各退一艘抵费：
+ * 第一座用 shipPay 那艘、第二座用 shipPay2 那艘
+ */
+export function shipsNextTo(state: GameState, seat: Seat, hex: HexId): number[] {
+    const p = state.players[seat];
+    if (p === undefined) return [];
+    const geo = geometryOf(state);
+    const near = around(geo, hex);
+    const out: number[] = [];
+    for (const s of shipsOnMap(p)) {
+        if (geo.byId[s.hex]?.river === true && near.includes(s.hex)) out.push(s.ship);
+    }
+    return out.sort((a, b) => a - b);
 }
 
 /**
@@ -438,7 +475,7 @@ export function applyShipMoveEnd(state: GameState, seat: Seat): Applied {
         // 只在"别人的建筑"上换标记；停在河里（包括自己建筑？自己建筑上不了船）的船留着
         if (h === undefined || h.structure === null || owner === seat) continue;
         if (marks <= 0) continue; // 兜底：不该发生（validateShipMove 已经挡住）
-        const structure = h.structure.type;
+        const structure = tradeStructureOf(h);
         const bonus = TRADE_BONUS[structure] ?? { boxes: 0, vp: 0 };
         // 船厂技能板块（船扩）：03 每次贸易多 1 箱
         const extraBoxes = tradeBoxes(p);

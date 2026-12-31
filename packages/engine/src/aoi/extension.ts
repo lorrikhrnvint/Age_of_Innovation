@@ -6,7 +6,7 @@
 //  - 开局：摆放单 setup（setup.ts 的放置顺序）、setupDone（开局摆放结束时）
 //  - 流程：afterMove（move.ts，每一步做完）、roundStart（round.ts，每轮发收入之前）
 //  - 专属行动 actions / applyAction（指令 factionAction）、专属决策 choices / applyChoice（决策 faction）
-//  - 数字 modify：建筑能量值、组城、航行、升级路线、几种费用（见 Modifiers，一共 11 个）
+//  - 数字 modify：建筑能量值、组城、航行、升级路线、几种费用（见 Modifiers，一共 12 个）
 import type { FactionDef } from "./content/factions.js";
 import { checkFreeAction, checkMainAction, type Applied } from "./turn.js";
 import type {
@@ -69,8 +69,30 @@ export interface Modifiers {
     upgradeCost(base: ResourceBundle, ctx: { state: GameState; player: PlayerState; hex: HexId; to: BuildingType }): ResourceBundle;
     /** 升航行轨、改造轨的费用 */
     trackCost(base: ResourceBundle, ctx: { player: PlayerState; track: "sailing" | "terraforming" }): ResourceBundle;
+    /**
+     * 铲并建造工坊时要几把铲子：减免几把（水行族：连着这一格的每座自己的桥减 1 把）。
+     * 宫殿板块（边D）那一层减免先算，这里拿到的 base 是减过一轮的数
+     */
+    buildSpadeDiscount(base: number, ctx: { state: GameState; player: PlayerState; hex: HexId; build: boolean }): number;
+    /**
+     * 这一格能不能建这种建筑（地质学家：工坊只能建在和自己地形环上 X 片相邻种类的地形上）。
+     * 只看"建"这一步，升级不看这个；开局的摆放也不看
+     */
+    canBuild(base: boolean, ctx: { state: GameState; player: PlayerState; hex: HexId; type: BuildingType }): boolean;
     /** 派一个学者前进几级 */
     scholarLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; space: number | "return" }): number;
+    /**
+     * 轮末科学奖励时，这一轮那门学科的等级加几级（可以是负数：博物学家把对应学科视为降 2 级）。
+     * 算的时候等级不低于 0，每 per 级给一份奖励
+     */
+    scienceBonusLevels(base: number, ctx: { state: GameState; player: PlayerState; discipline: Discipline; round: number }): number;
+    /** 组成城市时给不给城市奖励片（人鱼族：不给，改成按自己在版图上的建筑能量之和算） */
+    cityTileOnCity(base: boolean, ctx: { state: GameState; player: PlayerState; cityId: number }): boolean;
+    /**
+     * 能不能用工具买铲子（地质学家：永远不能，任何拿工具换铲子的路都拦掉）。
+     * 这里只拦"用工具买的铲子"，金币买的铲子（宫殿能力）不受影响
+     */
+    toolSpades(base: boolean, ctx: { state: GameState; player: PlayerState }): boolean;
     /** 能量行动花多少能量、得几分 */
     powerActionCost(base: { power: number; vp: number }, ctx: { state: GameState; player: PlayerState; id: PowerActionId }): { power: number; vp: number };
     /** 研发创新板块的费用 */
@@ -94,13 +116,35 @@ export interface FactionModule {
      * 都放在空的家园地形格上，不花钱、不吸能、不算回合计分
      */
     setup?: { main?: BuildingType[]; late?: BuildingType[] };
+    /** 开局摆放开始前（还没放任何人第一座建筑）：排自己的开局决策（女帝：从轮抽剩下的宫殿板块里再挑 1 块） */
+    setupBefore?(state: GameState, seat: Seat): GameState;
     /** 开局摆放结束时（已经进了第 1 轮的收入阶段，收入还没发）：排自己的开局决策、写自己的初始数据、改公共区 */
     setupDone?(state: GameState, seat: Seat): GameState;
+    /**
+     * 轮抽开局时，宫殿板块这一类多摆 1 块（女帝：轮抽池里额外放 1 个宫殿，
+     * 所有人抽完以后从剩下的宫殿板块里再拿 1 块）。固定组合开局不摆，不生效
+     */
+    palaceDraftExtra?: boolean;
+    /**
+     * 一格两座建筑（双筑人）：建工坊时可以一次在这一格建两座（terraformAndBuild 的 double），
+     * 两座都付工坊的钱；建完这一格就是 HexState.second 有两座的状态
+     */
+    stackedBuild?: boolean;
+    /**
+     * 一格两座建筑（双筑人）：自己一格上有两座同类建筑时可以对这两座同时升级（upgrade 的 second），
+     * 一次付两座的升级费用、算两次升级行动；别的派系一格两座的格子永久不能升级
+     */
+    stackedUpgrade?: boolean;
     /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */
     afterMove?(state: GameState, seat: Seat, step: { actor: Seat; move: Move; events: GameEvent[] }): Applied;
+    /**
+     * 排出来的"铲子"决策要不要换成别的（地质学家：拿到的铲子不拿，换成在地形环上放 / 取 X 片）。
+     * 返回 null 就照原样留给玩家；返回一个决策就整条换掉（只在算完这一局所有东西以后统一问一次，收入、轮末给的铲子也管）
+     */
+    spadeInstead?(state: GameState, seat: Seat, decision: Decision): Decision | null;
     /** 每轮开始、发收入之前。在这里排的决策，收入发完以后、行动阶段开始之前回应 */
     roundStart?(state: GameState, seat: Seat): Applied;
     /** 自己的回合里现在能做的专属行动。自由行动要有花费或者次数限制（电脑玩家看到能做的就可能一直做） */
@@ -203,6 +247,17 @@ export function setupLatePieces(def: FactionDef): readonly BuildingType[] {
     return factionModule(def.id)?.setup?.late ?? [];
 }
 
+/** 开局摆放开始前：按行动顺序问每个模块要不要先排自己的决策，返回更新后的局面（有没有排看 pending.length） */
+export function setupBeforeHooks(state: GameState): GameState {
+    if (registry.size === 0) return state;
+    let next = state;
+    for (const seat of state.turnOrder) {
+        const out = moduleOf(next, seat)?.setupBefore?.(next, seat);
+        if (out !== undefined) next = out;
+    }
+    return next;
+}
+
 /** 开局摆放结束：按行动顺序叫每个模块的 setupDone */
 export function setupDoneHooks(state: GameState): GameState {
     if (registry.size === 0) return state;
@@ -225,6 +280,23 @@ export function afterMoveHooks(state: GameState, actor: Seat, move: Move, events
         out.push(...result.events);
     }
     return { state: next, events: out };
+}
+
+/**
+ * 等着的"铲子"决策里，有没有派系要换成别的（地质学家：拿到的铲子换成在地形环上放 / 取 X 片）。
+ * 只换还没动过的（正式拿到的铲子；用到一半的不会在这里出现），换出来的决策排在原来的位置上
+ */
+export function spadeInsteadHooks(state: GameState): GameState {
+    if (registry.size === 0) return state;
+    let changed = false;
+    const pending = state.pending.map((d) => {
+        if (d.kind !== "spades" || d.spades <= 0 || d.firstHex !== undefined) return d;
+        const replaced = moduleOf(state, d.seat)?.spadeInstead?.(state, d.seat, d);
+        if (replaced === null || replaced === undefined) return d;
+        changed = true;
+        return d.pack !== undefined && replaced.pack === undefined ? { ...replaced, pack: d.pack } : replaced;
+    });
+    return changed ? { ...state, pending } : state;
 }
 
 /** 每轮开始、发收入之前：按行动顺序叫每个模块的 roundStart */

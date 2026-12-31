@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, activePalaceModule, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
+    BOT_ACTIONS_PER_ROUND, BONUS_TILES, DISCIPLINES, LAST_ROUND, activePalaceModules, addBundles, buildingPowerTotal, factionModule, factionOf, futuristIncome, incomeOf, largestArea, sailingLevel, sailingValue, scienceBonusOf, shipSkillIncome, toolsPerSpade,
     type GameState, type PlayerState, type ResourceBundle, type Seat,
 } from "@aoi/engine/aoi";
 import type { BotKind } from "../net.ts";
@@ -457,7 +457,7 @@ function Holdings({ p, color, status, on, timer, area, base, note, bonus, lastRo
         .flatMap(([vp, side]) => (side === null ? [] : [[vp, side] as const]));
     const factionStatus = [
         ...(factionModule(p.faction)?.status?.(p) ?? []),
-        ...(activePalaceModule(p)?.status?.(p) ?? []),
+        ...activePalaceModules(p).flatMap((m) => m.status?.(p) ?? []),
     ];
     const incomeTitle = lastRound
         ? "第 6 轮是最后一轮，没有下一轮收入"

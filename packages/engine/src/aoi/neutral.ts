@@ -4,7 +4,7 @@
 //  - 不是家园地形就先改造，铲子只能用工具买（价格看改造轨），不能用免费铲子
 //  - 放下算"建造"：邻居可以吸能，可以组成城市；不能升级
 //  - 能量值：塔楼 2、纪念碑 4，和玩家建筑同名的就用那种建筑的能量值（STRUCTURE_POWER）
-import { spadeCost } from "./build.js";
+import { spadeCost, toolSpadesAllowed } from "./build.js";
 import { occupiedError } from "./chrono.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { isInReach } from "./reach.js";
@@ -43,8 +43,11 @@ export function validateNeutralBuilding(state: GameState, seat: Seat, hex: HexId
     } else if (!isInReach(state, seat, hex) && !shipReachSet(state, seat).has(hex)) {
         return "not-in-reach";
     }
+    const p = state.players[seat];
+    const distance = terrainDistance(h.terrain, p.homeTerrain);
+    if (distance > 0 && !toolSpadesAllowed(state, p)) return "bad-move";
     const cost = addBundles(neutralBuildingCost(state, seat, hex), tunnel ? { tools: tunnelTools(state, seat) } : {});
-    if (payResources(state.players[seat], cost) === null) return "insufficient-resources";
+    if (payResources(p, cost) === null) return "insufficient-resources";
     return null;
 }
 
@@ -88,7 +91,10 @@ export function applyNeutralBuilding(state: GameState, seat: Seat, hex: HexId, f
             ...state,
             hexes: {
                 ...state.hexes,
+                // 只换地形和建筑，格子上原来别的记号（占卜师的学者 seer、时间旅行、贸易标记、改造家 second……）留着：
+                // 占卜师要靠格子上的 seer 把学者收回供应区，整格重写会把它悄悄抹掉
                 [hex]: {
+                    ...h,
                     terrain: p.homeTerrain,
                     structure: { owner: seat, type: d.structure, neutral: true, annex: false, city: null },
                 },

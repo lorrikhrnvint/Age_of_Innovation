@@ -68,4 +68,258 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
             template: null,
         },
     },
+    // ---------- PR #25 新增的 25 个 DIY 自制派系 ----------
+    {
+        from: "c-ranger",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "游侠", art: null,
+            start: {}, startScience: { medicine: 2 }, scienceChoices: 0, startAnnexes: 0, setup: "lateWorkshop",
+            abilities: [{ item: "cityTileWorkshop", params: { startTile: true } }],
+            template: null,
+        },
+    },
+    {
+        from: "c-treasure-vault",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "护宝人", art: null,
+            start: {}, startScience: { banking: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "treasureVault", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-halflings",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "小人族", art: null,
+            start: {}, startScience: { banking: 1, engineering: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "stackWorkshop", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-waterfolk",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "水行族", art: null,
+            start: {}, startScience: { law: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "waterfolk", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-sheriff",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "治安官", art: null,
+            start: {}, startScience: { banking: 1, law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "sheriff", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-octopus",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "章鱼人", art: null,
+            start: {}, startScience: { law: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "octopus", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-bounty-hunter",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "赏金猎人", art: null,
+            start: {}, startScience: { banking: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "bountyHunter", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-magician",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "魔术师", art: null,
+            start: {}, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [
+                { item: "magicianIncome", params: {} },
+                { item: "magicianLevel", params: {} },
+            ],
+            template: null,
+        },
+    },
+    {
+        from: "c-diviner",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "占卜师", art: null,
+            start: {}, startScience: { banking: 1, law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "divinerSeer", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-witch",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "女巫", art: null,
+            start: {}, startScience: { medicine: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "witchBoard", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-theologian",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "神学家", art: null,
+            start: {}, startScience: { law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "theologian", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-naturalist",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "博物学家", art: null,
+            start: {}, startScience: {}, scienceChoices: 2, startAnnexes: 0, setup: null,
+            abilities: [{ item: "naturalist", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-merfolk",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "人鱼族", art: null,
+            start: {}, startScience: { law: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "merfolk", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-monk",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "武僧", art: null,
+            start: { books: 1 }, startScience: { law: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: "lateUniversity",
+            abilities: [{ item: "monk", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-empress",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "女帝", art: null,
+            start: {}, startScience: { medicine: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "empress", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-double-builder",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "双筑人", art: null,
+            start: { tools: 1 }, startScience: { engineering: 2 }, scienceChoices: 0, startAnnexes: 0, setup: "stackedWorkshop",
+            abilities: [{ item: "doubleBuilder", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-mechanic",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "机械师", art: null,
+            start: { tools: 1 }, startScience: { banking: 1, engineering: 1 }, scienceChoices: 0, startAnnexes: 0, setup: "lateWorkshop",
+            abilities: [{ item: "mechanic", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-panda",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "熊猫人", art: null,
+            start: { books: 2 }, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "panda", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-butterfly-elf",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "蝶精灵", art: null,
+            start: {}, startScience: { law: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: "guildStart",
+            abilities: [{ item: "butterflyElf", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-shapeshifter",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "变形怪", art: null,
+            start: {}, startScience: { banking: 1, law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "shapeshifter", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-time-walker",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "时空行者", art: null,
+            start: {}, startScience: { banking: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "timeWalker", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-twin-elf",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "双子精灵", art: null,
+            start: {}, startScience: {}, scienceChoices: 2, startAnnexes: 0, setup: null,
+            abilities: [{ item: "twinElf", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-ghost",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "幽灵族", art: null,
+            start: {}, startScience: { banking: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "ghost", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-explorer",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "探险家", art: null,
+            start: {}, startScience: { banking: 1, engineering: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "explorer", params: {} }],
+            template: null,
+        },
+    },
+    {
+        from: "c-geologist",
+        avatar: { x: 0.5, y: 0.5 },
+        record: {
+            v: 1, name: "地质学家", art: null,
+            start: {}, startScience: { engineering: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "geologist", params: {} }],
+            template: null,
+        },
+    },
 ];

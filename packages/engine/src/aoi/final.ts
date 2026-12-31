@@ -7,6 +7,7 @@
 //  - 资源：金币、工具、书、学者、碗 III 里的能量各算 1 金币，每 5 金币 1 分
 // 双人局：中立派系也一起排名（区域按区域计分板块上的数字，学科按它的学科标记），但它自己不得分（twoPlayer.ts）
 import { AREA_SCORE_POINTS, COINS_PER_VP, DISCIPLINES, SCIENCE_SCORE_POINTS } from "./constants.js";
+import { bridgesFor } from "./beans.js";
 import { canFly } from "./flight.js";
 import { factionOf } from "./faction.js";
 import { flightFrom, groupHexes, hexDistance, isAdjacent, isEdgeHex, reachFrom, tunnelFrom } from "./map.js";
@@ -15,7 +16,7 @@ import { chronoPenalty } from "./chrono.js";
 import { chronoHexesOf, geometryOf, sailingValue, structuresOf } from "./reach.js";
 import { expansionOf } from "./rules.js";
 import { rankPoints } from "./scoring.js";
-import { buildingsOn, structuresOn } from "./stack.js";
+import { ownBuildingCount, ownStructuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type { FinalScore, GameEvent, GameState, HexId, PlayerState, Seat, SecondFinalScoreId, StructureType } from "./types.js";
 
@@ -33,7 +34,7 @@ export function areaComponents(state: GameState, seat: Seat): HexId[][] {
     const buildingSet = new Set(buildings);
     // 自己的时间旅行板块可以把两片建筑连起来，但它自己不算一座（过去与未来扩展）
     const own = [...buildings, ...chronoHexesOf(state, seat)];
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
     const sailing = sailingValue(state.players[seat]); // 能力板块"航运"的 +1 也算
     const fly = canFly(state.players[seat]);
     const tunnel = factionOf(state, seat).tunnel !== undefined;
@@ -55,7 +56,7 @@ export function areaComponents(state: GameState, seat: Seat): HexId[][] {
 export function largestArea(state: GameState, seat: Seat): number {
     return Math.max(
         0,
-        ...areaComponents(state, seat).map((group) => group.reduce((sum, h) => sum + buildingsOn(state.hexes[h]), 0)),
+        ...areaComponents(state, seat).map((group) => group.reduce((sum, h) => sum + ownBuildingCount(state.hexes[h], seat), 0)),
     );
 }
 
@@ -65,14 +66,14 @@ export function largestArea(state: GameState, seat: Seat): number {
  */
 export function secondFinalValue(state: GameState, seat: Seat, tile: SecondFinalScoreId): number {
     const geo = geometryOf(state);
-    const bridges = state.bridges.filter((b) => b.owner === seat);
+    const bridges = bridgesFor(state, seat, geo);
     switch (tile) {
         case "edge": {
             // 边地建筑数：单个相连建筑群内，位于版图边缘格的建筑总数（一格两座算两座）
             return Math.max(
                 0,
                 ...areaComponents(state, seat).map((comp) =>
-                    comp.reduce((sum, h) => sum + (isEdgeHex(geo, h) ? buildingsOn(state.hexes[h]) : 0), 0),
+                    comp.reduce((sum, h) => sum + (isEdgeHex(geo, h) ? ownBuildingCount(state.hexes[h], seat) : 0), 0),
                 ),
             );
         }
@@ -92,7 +93,7 @@ export function secondFinalValue(state: GameState, seat: Seat, tile: SecondFinal
             return Math.max(
                 0,
                 ...groupHexes(buildings, (a, b) => isAdjacent(geo, bridges, a, b)).map((cluster) =>
-                    cluster.reduce((sum, h) => sum + buildingsOn(state.hexes[h]), 0),
+                    cluster.reduce((sum, h) => sum + ownBuildingCount(state.hexes[h], seat), 0),
                 ),
             );
         }
@@ -113,7 +114,7 @@ export function secondFinalValue(state: GameState, seat: Seat, tile: SecondFinal
             let best = 0;
             for (const comp of areaComponents(state, seat)) {
                 const bigs = comp.filter((h) =>
-                    structuresOn(state.hexes[h]).some((s) => s.owner === seat && BIG_DISTANCE_TYPES.includes(s.type)),
+                    ownStructuresOn(state.hexes[h], seat).some((s) => BIG_DISTANCE_TYPES.includes(s.type)),
                 );
                 for (let i = 0; i < bigs.length; i++) {
                     for (let j = i + 1; j < bigs.length; j++) {
