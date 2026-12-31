@@ -48,11 +48,13 @@ describe("地图工坊服务端接口（/api/maps）", () => {
             const unauth = await srv.req("GET", "/api/maps");
             expect(unauth.status).toBe(401);
 
-            // 新建一张随机生成地图
-            const gen = generateRandomMap({ size: "base", riverMode: "official", seed: "api-test-1", name: "测试平衡图" });
+            // 新建一张随机生成基础地图
+            const gen = generateRandomMap({ size: "base", variant: "base", riverMode: "official", seed: "api-test-1", name: "测试平衡图" });
             const created = await srv.req<MapEntry>("POST", "/api/maps", aliceToken, { record: gen.record });
             expect(created.status).toBe(200);
             expect(created.data.id).toMatch(/^m-[0-9a-f]{16}$/);
+            expect(created.data.record.variant).toBe("base");
+            expect(created.data.record.canals).toEqual([]);
             expect(created.data.owner).toBe(alice.id);
             expect(created.data.adopted).toBe(false);
 
@@ -72,15 +74,16 @@ describe("地图工坊服务端接口（/api/maps）", () => {
             expect(adopted.data.adopted).toBe(true);
 
             // 别人不能替换修改
-            const editedRec = { ...gen.record, name: "测试平衡图改" };
+            const editedRec = { ...gen.record, name: "测试平衡图改", variant: "ships" as const };
             const bobEdit = await srv.req("POST", "/api/maps", bobToken, { record: editedRec, replaces: created.data.id });
             expect(bobEdit.status).toBe(403);
 
-            // 作者修改已收录地图：自动取消收录并标 readopt
+            // 作者修改已收录地图（同时切换为船扩地图）：自动取消收录并标 readopt
             const aliceEdit = await srv.req<MapEntry>("POST", "/api/maps", aliceToken, { record: editedRec, replaces: created.data.id });
             expect(aliceEdit.status).toBe(200);
             expect(aliceEdit.data.adopted).toBe(false);
             expect(aliceEdit.data.readopt).toBe(true);
+            expect(aliceEdit.data.record.variant).toBe("ships");
             expect(aliceEdit.data.id).not.toBe(created.data.id);
 
             // 日志里记录了新建、收录、改（含 diff）、取消收录
@@ -88,6 +91,7 @@ describe("地图工坊服务端接口（/api/maps）", () => {
             expect(log.status).toBe(200);
             const editItem = log.data.entries.find((e) => e.action === "edit");
             expect(editItem?.changes).toContain("改名：测试平衡图 → 测试平衡图改");
+            expect(editItem?.changes).toContain("类型：基础地图 → 船扩地图");
 
             // 非法地图拦截
             const broken = emptyMapRecord("base", "");

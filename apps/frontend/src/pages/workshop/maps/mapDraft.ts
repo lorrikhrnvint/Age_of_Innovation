@@ -114,8 +114,16 @@ export function backToMapWorkshop(): void {
     if (start?.kind === "new" && start.mapWorkshop !== undefined && start.options.customMap !== undefined) {
         const cm = start.options.customMap;
         const size = (cm.rows[0]?.length ?? 13) <= 10 ? "small" : "base";
+        const variant = start.options.ships === true ? "ships" : "base";
         setMapWorkshopDraft({
-            record: { version: 1, name: cm.name, size, rows: [...cm.rows], canals: (cm.canals ?? []).map(([a, b]) => [a, b]) },
+            record: {
+                version: 1,
+                name: cm.name,
+                size,
+                variant,
+                rows: [...cm.rows],
+                canals: variant === "ships" ? (cm.canals ?? []).map(([a, b]) => [a, b]) : [],
+            },
             base: start.mapWorkshop.base,
             key: null,
         });

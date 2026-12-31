@@ -6,6 +6,14 @@ import { sha256 } from "../record/sha256.js";
 /** DIY 地图支持的两种官方同规格画布：标准大地图（9×13）与紧凑小地图（9×10 去 E1/G1） */
 export type MapSize = "base" | "small";
 
+/** 地图适用版本：基础地图（常规/拆城扩等无船扩局）与船扩地图（支持船扩运河与航行布局） */
+export type MapVariant = "base" | "ships";
+
+export const MAP_VARIANT_LABEL: Record<MapVariant, string> = {
+    base: "基础地图",
+    ships: "船扩地图",
+};
+
 /** 随机地图河道生成模式：官方河道（仅重排 7 色）/ 精选河道模板 / 完全随机河道 */
 export type RiverMode = "official" | "preset" | "random";
 
@@ -27,6 +35,8 @@ export interface MapRecord {
     version: 1;
     name: string;
     size: MapSize;
+    /** 适用版本（缺省时按是否配置运河向后兼容推断：有运河→船扩地图，无运河→基础地图） */
+    variant?: MapVariant;
     rows: string[];
     canals: [HexId, HexId][];
     description?: string;
@@ -100,15 +110,22 @@ export function mapSizeOfDef(def: Pick<MapDef, "rows">): MapSize {
     return (def.rows[0]?.length ?? 13) <= 10 ? "small" : "base";
 }
 
+/** 推断一份地图记录属于基础地图还是船扩地图（向后兼容未写入 variant 字段的历史记录） */
+export function mapVariantOf(record: Pick<MapRecord, "variant" | "canals">): MapVariant {
+    if (record.variant === "ships" || record.variant === "base") return record.variant;
+    return Array.isArray(record.canals) && record.canals.length > 0 ? "ships" : "base";
+}
+
 /** 从官方同规格版图复制一份初始记录，方便作者打开编辑器立刻就能修改或试玩 */
-export function emptyMapRecord(size: MapSize = "base", name = "我的新地图"): MapRecord {
+export function emptyMapRecord(size: MapSize = "base", name = "我的新地图", variant: MapVariant = "base"): MapRecord {
     const base = MAPS[MAP_SPECS[size].baseMapId];
     return {
         version: 1,
         name,
         size,
+        variant,
         rows: [...base.rows],
-        canals: (base.canals ?? []).map(([a, b]) => [a, b]),
+        canals: variant === "ships" ? (base.canals ?? []).map(([a, b]) => [a, b]) : [],
         description: "",
     };
 }
@@ -116,11 +133,12 @@ export function emptyMapRecord(size: MapSize = "base", name = "我的新地图")
 /** 规范化一份地图记录：裁剪空白、排序运河、去掉多余字段，保证内容哈希与比较稳定 */
 export function normalizeMapRecord(raw: MapRecord): MapRecord {
     const size: MapSize = raw.size === "small" ? "small" : "base";
+    const variant: MapVariant = mapVariantOf(raw);
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
     const rows = Array.isArray(raw.rows) ? raw.rows.map((r) => (typeof r === "string" ? r.trim().toUpperCase() : "")) : [];
     const seen = new Set<string>();
     const canals: [HexId, HexId][] = [];
-    if (Array.isArray(raw.canals)) {
+    if (variant === "ships" && Array.isArray(raw.canals)) {
         for (const pair of raw.canals) {
             if (!Array.isArray(pair) || pair.length !== 2) continue;
             const a = String(pair[0] ?? "").trim().toUpperCase();
@@ -149,6 +167,7 @@ export function normalizeMapRecord(raw: MapRecord): MapRecord {
         version: 1,
         name,
         size,
+        variant,
         rows,
         canals,
         ...(description !== "" ? { description } : {}),
@@ -159,10 +178,13 @@ export function normalizeMapRecord(raw: MapRecord): MapRecord {
 /** 照地图记录内容算出稳定编号 m-<16位十六进制> */
 export function mapRecordId(record: MapRecord): CustomMapId {
     const norm = normalizeMapRecord(record);
+    const variant = mapVariantOf(norm);
+    // 兼容历史存档：当 variant 与“是否有运河”默认推断一致时不改变原有哈希；无运河的船扩地图额外带 variant 区分
     const canonical = JSON.stringify({
         v: norm.version,
         name: norm.name,
         size: norm.size,
+        ...(variant === "ships" && norm.canals.length === 0 ? { variant } : {}),
         rows: norm.rows,
         canals: norm.canals,
         description: norm.description ?? "",
@@ -189,6 +211,8 @@ export function mapRecordChanges(before: MapRecord, after: MapRecord): string[] 
     const out: string[] = [];
     if (a.name !== b.name) out.push(`改名：${a.name} → ${b.name}`);
     if (a.size !== b.size) out.push(`规格：${MAP_SPECS[a.size].label} → ${MAP_SPECS[b.size].label}`);
+    const va = mapVariantOf(a), vb = mapVariantOf(b);
+    if (va !== vb) out.push(`类型：${MAP_VARIANT_LABEL[va]} → ${MAP_VARIANT_LABEL[vb]}`);
     if ((a.description ?? "") !== (b.description ?? "")) out.push("修改了地图说明");
     if (a.size === b.size && a.rows.length === b.rows.length) {
         let landChanged = 0;

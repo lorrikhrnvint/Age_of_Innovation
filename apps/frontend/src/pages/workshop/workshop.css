@@ -293,7 +293,7 @@
 .cw-entry:hover { transform: translateY(-2px); border-color: var(--card-gold); box-shadow: 0 12px 28px rgba(0, 0, 0, .24); }
 .cw-entry-visual { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
 .cw-entry-factions { background-size: cover; background-position: center 22%; }
-.cw-entry-maps { display: grid; place-items: center; background: linear-gradient(135deg, #163d4f 0%, #24687d 100%); padding: 12px; }
+.cw-entry-maps { display: grid; place-items: center; background: linear-gradient(135deg, #279fc2 0%, #55daf5 100%); padding: 12px; }
 .cw-entry-map-svg { width: 100%; height: 100%; max-height: 186px; display: block; }
 .cw-entry-badge {
     position: absolute; top: 12px; left: 12px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
@@ -306,19 +306,28 @@
 .cw-entry-cta { margin-top: 4px; font-size: 13.5px; font-weight: 700; color: var(--accent); }
 
 /* ---------- 地图工坊列表与卡片（MapWorkshopHome.tsx） ---------- */
+.mw-filter-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
+.mw-filter-note { font-size: 12.5px; }
 .mw-grid { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)) !important; }
 .mw-card { position: relative; cursor: pointer; display: grid; grid-template-rows: auto 1fr; }
 .mw-card.is-selecting { cursor: default; }
 .mw-card.is-selected { border-color: #e06c5a; box-shadow: 0 0 0 2px rgba(224, 108, 90, .45); }
 .mw-card:disabled { opacity: .45; cursor: not-allowed; transform: none; }
-.mw-card-thumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; background: #18475a; overflow: hidden; }
+.mw-card-thumb { position: relative; display: block; width: 100%; aspect-ratio: 16 / 10; background: #38c7e8; overflow: hidden; }
 .mw-card-svg { width: 100%; height: 100%; display: block; }
-.mw-card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 5px; }
+.mw-card-tags { position: absolute; left: 8px; bottom: 8px; display: flex; flex-wrap: wrap; gap: 5px; }
 .mw-tag {
     font-style: normal; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px;
-    background: rgba(12, 18, 26, .78); color: #eef4f8; border: 1px solid rgba(255, 255, 255, .18);
+    background: rgba(12, 18, 26, .8); color: #eef4f8; border: 1px solid rgba(255, 255, 255, .2);
 }
+.mw-tag-base { background: rgba(18, 52, 42, .88); color: #a7f3d0; border-color: rgba(52, 211, 153, .5); }
+.mw-tag-ships { background: rgba(46, 26, 86, .9); color: #e9d5ff; border-color: rgba(192, 132, 252, .65); }
 .mw-tag-score { color: #f6df98; border-color: rgba(240, 207, 115, .45); }
+.mw-head-badge {
+    display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+}
+.mw-head-badge.is-base { background: rgba(52, 211, 153, .16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, .4); }
+.mw-head-badge.is-ships { background: rgba(167, 139, 250, .2); color: #ddd6fe; border: 1px solid rgba(167, 139, 250, .5); }
 
 /* ---------- 地图工坊编辑器（MapWorkshopEditor.tsx） ---------- */
 .mw-editor { display: grid; gap: 14px; }
@@ -336,11 +345,11 @@
 .mw-brush:disabled { opacity: .5; cursor: not-allowed; }
 .mw-brush small { opacity: .75; font-size: 11.5px; }
 .mw-swatch { width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .35); flex: none; display: inline-block; }
-.mw-swatch-river { background: linear-gradient(135deg, #3595ae, #1b5c73); }
+.mw-swatch-river { background: linear-gradient(135deg, #9bf6ff, #38c7e8); }
 .mw-swatch-canal { background: #8b5cf6; }
 .mw-tools-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 12.5px; }
 .mw-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--text-2); user-select: none; }
-.mw-canvas-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-strong); background: #164455; }
+.mw-canvas-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-strong); background: #31bada; }
 .mw-canvas-svg { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
 .mw-hex.is-interactive { cursor: pointer; }
 .mw-hex.is-interactive:hover polygon { filter: brightness(1.08); }
@@ -397,3 +406,5 @@ html[data-theme="winter"] .mw-check-list.is-error { background: rgba(254, 232, 2
 html[data-theme="winter"] .mw-check-list.is-warn { background: rgba(254, 243, 214, .92); color: #7a4608; border-color: rgba(201, 126, 16, .42); }
 html[data-theme="winter"] .mw-check-ok { color: #166534; }
 html[data-theme="winter"] .mw-canal-chip { background: rgba(124, 58, 237, .12); color: #5b21b6; border-color: rgba(124, 58, 237, .35); }
+html[data-theme="winter"] .mw-head-badge.is-base { background: rgba(22, 163, 74, .12); color: #166534; border-color: rgba(22, 163, 74, .35); }
+html[data-theme="winter"] .mw-head-badge.is-ships { background: rgba(124, 58, 237, .12); color: #5b21b6; border-color: rgba(124, 58, 237, .38); }

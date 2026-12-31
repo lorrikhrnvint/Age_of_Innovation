@@ -1,7 +1,7 @@
 // 地图缩略图与交互编辑画布组件（SVG）：
 //  - 缩略图模式（compact）：地图工坊卡片、开局设置选择器中毫秒级渲染（纯色六边形 + 水系轮廓 + 运河）
 //  - 编辑/大图模式（interactive / textured）：使用现有 7 种高清地形贴图 terrain/*.webp、坐标编号、架桥点预览、违例红线高亮、点击与拖拽刷格
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { parseMap, type HexId, type MapDef } from "@aoi/engine/aoi";
 import type { MapAnalysis } from "@aoi/community";
 import { TERRAIN_COLOR } from "../../../aoi/colors.ts";
@@ -40,6 +40,9 @@ export function MapPreviewSvg({
     onHexEnter,
     className,
 }: Props) {
+    const uid = useId().replace(/:/g, "");
+    const riverBgId = `mw-river-bg-${uid}`;
+    const riverCellId = `mw-river-cell-${uid}`;
     const geo = useMemo(() => {
         try {
             return parseMap(def);
@@ -88,18 +91,19 @@ export function MapPreviewSvg({
             onContextMenu={interactive ? (e) => e.preventDefault() : undefined}
         >
             <defs>
-                <linearGradient id="mw-river-bg" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#1b556b" />
-                    <stop offset="50%" stopColor="#26778f" />
-                    <stop offset="100%" stopColor="#1a4e63" />
+                <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#3bc8e8" />
+                    <stop offset="50%" stopColor="#62e3fa" />
+                    <stop offset="100%" stopColor="#2cb5d8" />
                 </linearGradient>
-                <linearGradient id="mw-river-cell" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#3595ae" />
-                    <stop offset="100%" stopColor="#1f6a82" />
+                <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#9bf6ff" />
+                    <stop offset="55%" stopColor="#63e5fa" />
+                    <stop offset="100%" stopColor="#38c7e8" />
                 </linearGradient>
             </defs>
 
-            <rect x={vbX} y={vbY} width={vbW} height={vbH} rx={textured ? 14 : 8} fill="url(#mw-river-bg)" />
+            <rect x={vbX} y={vbY} width={vbW} height={vbH} rx={textured ? 14 : 8} fill={`url(#${riverBgId})`} />
 
             {/* 底层：所有格子 */}
             <g>
@@ -126,19 +130,17 @@ export function MapPreviewSvg({
                                 <>
                                     <polygon
                                         points={pts}
-                                        fill="url(#mw-river-cell)"
-                                        stroke={isCanalStart ? "#e0b3ff" : riverIssue ? "#f59e0b" : "rgba(180,235,248,0.28)"}
-                                        strokeWidth={isCanalStart ? 3.5 : riverIssue ? 3 : 1.1}
+                                        fill={`url(#${riverCellId})`}
+                                        stroke={isCanalStart ? "#7c3aed" : riverIssue ? "#d97706" : "rgba(255,255,255,0.58)"}
+                                        strokeWidth={isCanalStart ? 4 : riverIssue ? 3.2 : 1.2}
                                     />
-                                    {textured && (
-                                        <path
-                                            d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 3).toFixed(1)} Q ${(c.x - 4).toFixed(1)} ${(c.y - 9).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 3).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 3).toFixed(1)}`}
-                                            fill="none"
-                                            stroke="rgba(210,245,255,0.22)"
-                                            strokeWidth={1.6}
-                                            strokeLinecap="round"
-                                        />
-                                    )}
+                                    <path
+                                        d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 4).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
+                                        fill="none"
+                                        stroke={textured ? "rgba(255,255,255,0.58)" : "rgba(255,255,255,0.52)"}
+                                        strokeWidth={textured ? 1.8 : 2.1}
+                                        strokeLinecap="round"
+                                    />
                                 </>
                             ) : (
                                 <>
@@ -180,7 +182,8 @@ export function MapPreviewSvg({
                                     y={c.y + 4}
                                     textAnchor="middle"
                                     fontSize={10}
-                                    fill={isCanalStart ? "#f3e8ff" : "rgba(215,244,255,0.55)"}
+                                    fontWeight={600}
+                                    fill={isCanalStart ? "#4c1d95" : "rgba(10,56,78,0.78)"}
                                     pointerEvents="none"
                                 >
                                     {h.id}
@@ -201,14 +204,21 @@ export function MapPreviewSvg({
                         const ca = hexCenter(ha.row, ha.col), cb = hexCenter(hb.row, hb.col);
                         const p1 = facingCorner(ca, cb), p2 = facingCorner(cb, ca);
                         return (
-                            <line
-                                key={`${a}-${b}`}
-                                x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
-                                stroke="rgba(255, 240, 175, 0.85)"
-                                strokeWidth={textured ? 4.2 : 2.6}
-                                strokeLinecap="round"
-                                strokeDasharray="5 4"
-                            />
+                            <g key={`${a}-${b}`}>
+                                <line
+                                    x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
+                                    stroke="rgba(14, 24, 36, 0.55)"
+                                    strokeWidth={textured ? 6.2 : 4}
+                                    strokeLinecap="round"
+                                />
+                                <line
+                                    x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y}
+                                    stroke="#fde047"
+                                    strokeWidth={textured ? 3.8 : 2.4}
+                                    strokeLinecap="round"
+                                    strokeDasharray="5 4"
+                                />
+                            </g>
                         );
                     })}
                 </g>

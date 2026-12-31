@@ -1281,6 +1281,7 @@ export class GameRoom extends Room<{ state: RoomMeta }> {
             const genSeed = msg.randomSeed?.trim() || seed.slice(0, 8);
             const generated = generateRandomMap({
                 size,
+                variant: ships ? "ships" : "base",
                 riverMode,
                 ...(msg.randomPresetId ? { presetId: msg.randomPresetId } : {}),
                 seed: genSeed,

@@ -2,7 +2,10 @@
 import "../../codex/codex.css";
 import "../workshop.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { analyzeMapDef, generateRandomMap, mapRecordToDef, type MapRecord } from "@aoi/community";
+import {
+    MAP_VARIANT_LABEL, analyzeMapDef, generateRandomMap, mapRecordToDef, mapVariantOf,
+    type MapRecord, type MapVariant,
+} from "@aoi/community";
 import { Shell } from "../../../app/Shell.tsx";
 import { requireLogin, useAccount } from "../../../app/account.ts";
 import { navigate } from "../../../app/router.ts";
@@ -29,6 +32,7 @@ function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick
     card: MapCard; selecting: boolean; selected: boolean; disabled: boolean; lockedTitle: string; onClick: () => void;
 }) {
     const record: MapRecord = card.kind === "server" ? card.entry.record : card.draft.record;
+    const variant = mapVariantOf(record);
     const def = useMemo(() => mapRecordToDef(record, card.id), [record, card.id]);
     const analysis = useMemo(() => {
         try { return analyzeMapDef(def, record.size); } catch { return null; }
@@ -60,6 +64,7 @@ function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick
             <span className="mw-card-thumb" aria-hidden>
                 <MapPreviewSvg def={def} className="mw-card-svg" />
                 <span className="mw-card-tags">
+                    <i className={`mw-tag ${variant === "ships" ? "mw-tag-ships" : "mw-tag-base"}`}>{MAP_VARIANT_LABEL[variant]}</i>
                     <i className="mw-tag">{record.size === "small" ? "小 9×10" : "大 9×13"}</i>
                     {analysis !== null && <i className="mw-tag mw-tag-score">平衡 {analysis.balanceScore}</i>}
                 </span>
@@ -71,7 +76,7 @@ function MapItemCard({ card, selecting, selected, disabled, lockedTitle, onClick
                 {analysis !== null && (
                     <small className="muted">
                         {analysis.landCount} 陆 / {analysis.riverCount} 河 · {analysis.bridgePairs.length} 架桥
-                        {record.canals.length > 0 ? ` · ${record.canals.length} 运河` : ""}
+                        {variant === "ships" && record.canals.length > 0 ? ` · ${record.canals.length} 运河` : ""}
                     </small>
                 )}
             </span>
@@ -89,15 +94,17 @@ export function MapWorkshopHome() {
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const [showLog, setShowLog] = useState(false);
+    const [variantFilter, setVariantFilter] = useState<"all" | MapVariant>("all");
 
     useEffect(() => { void loadCustomMaps(); }, []);
 
     const server = (list: MapEntry[]): MapCard[] => list.map((m) => ({ kind: "server", id: m.id, entry: m }));
+    const cardVariant = (c: MapCard): MapVariant => mapVariantOf(c.kind === "server" ? c.entry.record : c.draft.record);
     const readopt = account?.admin === true ? entries.filter((m) => m.readopt) : [];
     const rest = entries.filter((m) => !readopt.includes(m));
     const mine = account === null ? [] : rest.filter((m) => m.owner === account.id);
     const others = rest.filter((m) => !mine.includes(m));
-    const groups: { title: string; note?: string; cards: MapCard[] }[] = [
+    const rawGroups: { title: string; note?: string; cards: MapCard[] }[] = [
         { title: "改过、等再收录的", note: "收录过、作者改了一下变回了未收录。看过没问题就点开收录", cards: server(readopt) },
         { title: "我的", note: "服务器上你名下的自制地图，在开局设置“自制地图”里随时可用", cards: server(mine) },
         {
@@ -107,6 +114,12 @@ export function MapWorkshopHome() {
         { title: "收录的", note: "经管理员收录的精选社区地图，在开局设置“自制地图 → 已收录”中展示", cards: server(others.filter((m) => m.adopted)) },
         { title: "大家的", note: "别人存在服务器上的自制地图。点开能查看平衡体检、试玩、复制一份去改", cards: server(others.filter((m) => !m.adopted)) },
     ];
+    const allUnfiltered = rawGroups.flatMap((g) => g.cards);
+    const baseCount = allUnfiltered.filter((c) => cardVariant(c) === "base").length;
+    const shipsCount = allUnfiltered.filter((c) => cardVariant(c) === "ships").length;
+    const groups = variantFilter === "all"
+        ? rawGroups
+        : rawGroups.map((g) => ({ ...g, cards: g.cards.filter((c) => cardVariant(c) === variantFilter) }));
     const all = groups.flatMap((g) => g.cards);
     const lockedCard = (c: MapCard) => c.kind === "server" && (!writable || !canEditMap(c.entry, account));
 
@@ -123,12 +136,18 @@ export function MapWorkshopHome() {
         navigate({ name: "workshop", section: "maps", edit: true });
     };
 
-    const createRandom = () => {
+    const createRandom = (variant: MapVariant) => {
         setMapWorkshopNotice(null);
         const seed = `map-${Math.floor(Math.random() * 100000)}`;
-        const gen = generateRandomMap({ size: "base", riverMode: "official", seed });
+        const gen = generateRandomMap({ size: "base", variant, riverMode: "official", seed });
         setMapWorkshopDraft({ record: gen.record, base: null, key: null });
         navigate({ name: "workshop", section: "maps", edit: true });
+    };
+
+    const switchFilter = (next: "all" | MapVariant) => {
+        setVariantFilter(next);
+        setSelected([]);
+        setConfirming(false);
     };
 
     const stopSelecting = () => {
@@ -173,7 +192,20 @@ export function MapWorkshopHome() {
                         <h1>地图工坊</h1>
                     </div>
                     <div className="ws-home-buttons">
-                        <button type="button" className="ui-btn ui-btn-primary" onClick={createRandom}>新增 / 随机生成地图</button>
+                        <button
+                            type="button"
+                            className={variantFilter === "ships" ? "ui-btn" : "ui-btn ui-btn-primary"}
+                            onClick={() => createRandom("base")}
+                        >
+                            新增基础地图
+                        </button>
+                        <button
+                            type="button"
+                            className={variantFilter === "ships" ? "ui-btn ui-btn-primary" : "ui-btn"}
+                            onClick={() => createRandom("ships")}
+                        >
+                            新增船扩地图
+                        </button>
                         <button
                             type="button"
                             className={selecting ? "ui-btn ws-danger is-on" : "ui-btn ws-danger"}
@@ -185,6 +217,39 @@ export function MapWorkshopHome() {
                         <button type="button" className="ui-btn" onClick={() => setShowLog(true)}>修改记录</button>
                     </div>
                 </header>
+
+                <div className="mw-filter-bar">
+                    <div className="ui-seg" role="radiogroup" aria-label="按地图类型筛选">
+                        <button
+                            type="button" role="radio" aria-checked={variantFilter === "all"}
+                            className={variantFilter === "all" ? "on" : undefined}
+                            onClick={() => switchFilter("all")}
+                        >
+                            全部（{allUnfiltered.length}）
+                        </button>
+                        <button
+                            type="button" role="radio" aria-checked={variantFilter === "base"}
+                            className={variantFilter === "base" ? "on" : undefined}
+                            onClick={() => switchFilter("base")}
+                        >
+                            基础地图（{baseCount}）
+                        </button>
+                        <button
+                            type="button" role="radio" aria-checked={variantFilter === "ships"}
+                            className={variantFilter === "ships" ? "on" : undefined}
+                            onClick={() => switchFilter("ships")}
+                        >
+                            船扩地图（{shipsCount}）
+                        </button>
+                    </div>
+                    <small className="muted mw-filter-note">
+                        {variantFilter === "base"
+                            ? "基础地图：用于常规 / 过去与未来 / 拆城扩对局，不含船扩运河"
+                            : variantFilter === "ships"
+                                ? "船扩地图：支持配置船扩运河与航行布局，试玩自动开启船扩"
+                                : "基础地图用于常规与拆城扩对局；船扩地图支持船扩运河与航行布局"}
+                    </small>
+                </div>
 
                 {loaded && listError !== null && (
                     <p className="ui-notice ui-notice-error" role="alert">连不上游戏服务器（{listError}）：看不到服务器上的地图。草稿、随机生成与本地试玩照常能用</p>
@@ -242,7 +307,13 @@ export function MapWorkshopHome() {
                         </div>
                     </section>
                 ))}
-                {loaded && all.length === 0 && <p className="muted codex-empty">还没有自制地图。点“新增 / 随机生成地图”创作第一张吧！</p>}
+                {loaded && all.length === 0 && (
+                    <p className="muted codex-empty">
+                        {allUnfiltered.length === 0
+                            ? "还没有自制地图。点“新增基础地图”或“新增船扩地图”创作第一张吧！"
+                            : `当前分类下还没有${variantFilter === "ships" ? "船扩地图" : "基础地图"}，点右上角“新增${variantFilter === "ships" ? "船扩地图" : "基础地图"}”创作一张吧！`}
+                    </p>
+                )}
             </div>
             {showLog && <MapLogDialog onClose={() => setShowLog(false)} />}
         </Shell>

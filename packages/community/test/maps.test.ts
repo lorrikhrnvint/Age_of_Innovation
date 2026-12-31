@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MAPS, applyMove, createGame, getLegalMoves, invariantErrors } from "@aoi/engine/aoi";
 import {
     RIVER_PRESETS, analyzeMapDef, emptyMapRecord, generateRandomMap, mapRecordChanges, mapRecordId,
-    validateMapRecord,
+    mapVariantOf, normalizeMapRecord, validateMapRecord, type MapRecord,
 } from "../src/maps/index.js";
 
 describe("地图工坊：校验、精选河道模板与随机地图生成器", () => {
@@ -63,6 +63,65 @@ describe("地图工坊：校验、精选河道模板与随机地图生成器", (
         expect(mapRecordId(a)).toBe(mapRecordId(emptyMapRecord("base", "地图甲")));
         expect(mapRecordId(a)).not.toBe(mapRecordId(b));
         expect(mapRecordChanges(a, b)).toContain("改名：地图甲 → 地图乙");
+    });
+
+    it("区分基础地图与船扩地图：向后兼容老记录、哈希稳定、校验船扩河流下限且生成器按类型处理运河", () => {
+        const baseRec = emptyMapRecord("base", "官方基础", "base");
+        const shipsRec = emptyMapRecord("base", "官方船扩", "ships");
+        expect(mapVariantOf(baseRec)).toBe("base");
+        expect(baseRec.canals).toEqual([]);
+        expect(mapVariantOf(shipsRec)).toBe("ships");
+        expect(shipsRec.canals).toEqual([["D10", "F10"]]);
+
+        // 老记录（没有 variant 字段）：有运河推断为 ships，无运河推断为 base，且与显式 variant 哈希完全一致
+        const legacyWithCanal: MapRecord = {
+            version: 1,
+            name: "官方船扩",
+            size: "base",
+            rows: [...shipsRec.rows],
+            canals: [["D10", "F10"]],
+        };
+        const legacyNoCanal: MapRecord = {
+            version: 1,
+            name: "官方基础",
+            size: "base",
+            rows: [...baseRec.rows],
+            canals: [],
+        };
+        expect(mapVariantOf(legacyWithCanal)).toBe("ships");
+        expect(mapVariantOf(legacyNoCanal)).toBe("base");
+        expect(mapRecordId(legacyWithCanal)).toBe(mapRecordId(shipsRec));
+        expect(mapRecordId(legacyNoCanal)).toBe(mapRecordId(baseRec));
+
+        // 无运河的船扩地图与同地形的基础地图哈希不同，且改动摘要记录类型切换
+        const shipsNoCanal: MapRecord = { ...baseRec, variant: "ships", canals: [] };
+        expect(mapRecordId(shipsNoCanal)).not.toBe(mapRecordId(baseRec));
+        expect(mapRecordChanges(baseRec, shipsNoCanal)).toContain("类型：基础地图 → 船扩地图");
+
+        // 基础地图规范化会清理残留运河
+        const baseWithExtraCanal = normalizeMapRecord({ ...shipsRec, variant: "base" });
+        expect(baseWithExtraCanal.variant).toBe("base");
+        expect(baseWithExtraCanal.canals).toEqual([]);
+
+        // 船扩地图河流不足 5 格会触发硬错误拦截
+        const dryShips: MapRecord = {
+            ...baseRec,
+            name: "缺河船扩",
+            variant: "ships",
+            rows: baseRec.rows.map((r) => r.replace(/~/g, "D")),
+            canals: [],
+        };
+        const dryCheck = validateMapRecord(dryShips);
+        expect(dryCheck.ok).toBe(false);
+        expect(dryCheck.errors.some((e) => e.includes("船扩地图至少需要 5 格河流"))).toBe(true);
+
+        // 生成器按 variant 决定是否保留运河
+        const genBase = generateRandomMap({ size: "base", variant: "base", riverMode: "official", seed: "v-check" });
+        const genShips = generateRandomMap({ size: "base", variant: "ships", riverMode: "official", seed: "v-check" });
+        expect(genBase.record.variant).toBe("base");
+        expect(genBase.record.canals).toEqual([]);
+        expect(genShips.record.variant).toBe("ships");
+        expect(genShips.record.canals).toEqual([["D10", "F10"]]);
     });
 
     it("随机地图生成器具有 100% 确定性，且在大/小图与 3 种河道模式下均生成高质量平衡图", () => {

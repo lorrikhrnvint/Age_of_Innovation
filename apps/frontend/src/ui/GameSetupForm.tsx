@@ -4,8 +4,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SetupMode } from "@aoi/engine/aoi";
 import {
-    analyzeMapDef, generateRandomMap, isCustomMapId, isRandomMapId, mapRecordToDef, presetsForSize,
-    type MapSize, type RiverMode,
+    MAP_VARIANT_LABEL, analyzeMapDef, generateRandomMap, isCustomMapId, isRandomMapId, mapRecordToDef, mapVariantOf,
+    presetsForSize, type MapSize, type MapVariant, type RiverMode,
 } from "@aoi/community";
 import type { StartMode } from "../net.ts";
 import { href } from "../app/router.ts";
@@ -153,6 +153,7 @@ export function GameSetupForm({
     const isCustom = isCustomMapId(mapId);
     // 点“自制地图”时即使还没有选中具体 m-… 也展开自制列表面板
     const [pickingCustom, setPickingCustom] = useState(isCustom);
+    const [customVariantFilter, setCustomVariantFilter] = useState<"all" | MapVariant>("all");
     const showCustomPanel = isCustom || pickingCustom;
     useEffect(() => {
         if (isCustom) setPickingCustom(true);
@@ -171,11 +172,12 @@ export function GameSetupForm({
         if (!isRandom || !previewSeed) return null;
         return generateRandomMap({
             size: randomSize,
+            variant: rules.ships ? "ships" : "base",
             riverMode: randomRiverMode,
             ...(randomRiverMode === "preset" && randomPresetId ? { presetId: randomPresetId } : {}),
             seed: previewSeed,
         });
-    }, [isRandom, randomSize, randomRiverMode, randomPresetId, previewSeed]);
+    }, [isRandom, randomSize, rules.ships, randomRiverMode, randomPresetId, previewSeed]);
 
     const selectedCustom = useMemo(
         () => (isCustom ? customMaps.find((m) => m.id === mapId) ?? null : null),
@@ -199,9 +201,15 @@ export function GameSetupForm({
                 : "base";
     const nonBaseBlocked = disableSmallMap === true;
 
-    const adoptedMaps = customMaps.filter((m) => m.adopted);
-    const myUnadoptedMaps = account ? customMaps.filter((m) => !m.adopted && m.owner === account.id) : [];
-    const otherUnadoptedMaps = customMaps.filter((m) => !m.adopted && (!account || m.owner !== account.id));
+    const filteredCustomMaps = customVariantFilter === "all"
+        ? customMaps
+        : customMaps.filter((m) => mapVariantOf(m.record) === customVariantFilter);
+    const baseCustomCount = customMaps.filter((m) => mapVariantOf(m.record) === "base").length;
+    const shipsCustomCount = customMaps.filter((m) => mapVariantOf(m.record) === "ships").length;
+    const adoptedMaps = filteredCustomMaps.filter((m) => m.adopted);
+    const myUnadoptedMaps = account ? filteredCustomMaps.filter((m) => !m.adopted && m.owner === account.id) : [];
+    const otherUnadoptedMaps = filteredCustomMaps.filter((m) => !m.adopted && (!account || m.owner !== account.id));
+    const selectedCustomVariant = selectedCustom ? mapVariantOf(selectedCustom.record) : null;
 
     return (
         <div className="setup-form">
@@ -367,39 +375,80 @@ export function GameSetupForm({
                             </p>
                         ) : (
                             <>
-                                <div className="setup-map-picker">
-                                    {[
-                                        { label: "已收录", list: adoptedMaps },
-                                        { label: "我的未收录", list: myUnadoptedMaps },
-                                        { label: "大家的未收录", list: otherUnadoptedMaps },
-                                    ].filter((g) => g.list.length > 0).map((g) => (
-                                        <div key={g.label} className="setup-map-group">
-                                            <small className="muted">{g.label}（{g.list.length}）</small>
-                                            <div className="setup-map-chips">
-                                                {g.list.map((m) => (
-                                                    <button
-                                                        key={m.id}
-                                                        type="button"
-                                                        className={mapId === m.id ? "ui-btn ui-btn-sm ui-btn-primary" : "ui-btn ui-btn-sm"}
-                                                        title={`${m.record.name} · 作者：${m.first?.author || m.author || "匿名"} · ${m.record.size === "small" ? "小地图" : "大地图"}`}
-                                                        onClick={() => onMap(m.id)}
-                                                    >
-                                                        {m.record.name}
-                                                        <small> {m.record.size === "small" ? "小" : "大"}</small>
-                                                    </button>
-                                                ))}
-                                            </div>
-                                        </div>
-                                    ))}
+                                <div className="setup-map-row">
+                                    <span className="setup-map-label">类型</span>
+                                    <div className="ui-seg" role="radiogroup" aria-label="自制地图类型筛选">
+                                        <button
+                                            type="button" role="radio" aria-checked={customVariantFilter === "all"}
+                                            className={customVariantFilter === "all" ? "on" : undefined}
+                                            onClick={() => setCustomVariantFilter("all")}
+                                        >
+                                            全部（{customMaps.length}）
+                                        </button>
+                                        <button
+                                            type="button" role="radio" aria-checked={customVariantFilter === "base"}
+                                            className={customVariantFilter === "base" ? "on" : undefined}
+                                            onClick={() => setCustomVariantFilter("base")}
+                                        >
+                                            基础地图（{baseCustomCount}）
+                                        </button>
+                                        <button
+                                            type="button" role="radio" aria-checked={customVariantFilter === "ships"}
+                                            className={customVariantFilter === "ships" ? "on" : undefined}
+                                            onClick={() => setCustomVariantFilter("ships")}
+                                        >
+                                            船扩地图（{shipsCustomCount}）
+                                        </button>
+                                    </div>
                                 </div>
-                                {selectedCustom && selectedCustomDef && selectedCustomAnalysis && (
+                                {filteredCustomMaps.length === 0 ? (
+                                    <p className="muted setup-map-tip">
+                                        当前分类下还没有自制{customVariantFilter === "ships" ? "船扩地图" : "基础地图"}。
+                                    </p>
+                                ) : (
+                                    <div className="setup-map-picker">
+                                        {[
+                                            { label: "已收录", list: adoptedMaps },
+                                            { label: "我的未收录", list: myUnadoptedMaps },
+                                            { label: "大家的未收录", list: otherUnadoptedMaps },
+                                        ].filter((g) => g.list.length > 0).map((g) => (
+                                            <div key={g.label} className="setup-map-group">
+                                                <small className="muted">{g.label}（{g.list.length}）</small>
+                                                <div className="setup-map-chips">
+                                                    {g.list.map((m) => {
+                                                        const mv = mapVariantOf(m.record);
+                                                        return (
+                                                            <button
+                                                                key={m.id}
+                                                                type="button"
+                                                                className={mapId === m.id ? "ui-btn ui-btn-sm ui-btn-primary" : "ui-btn ui-btn-sm"}
+                                                                title={`${m.record.name} · ${MAP_VARIANT_LABEL[mv]} · 作者：${m.first?.author || m.author || "匿名"} · ${m.record.size === "small" ? "小地图" : "大地图"}`}
+                                                                onClick={() => onMap(m.id)}
+                                                            >
+                                                                {m.record.name}
+                                                                <small> {mv === "ships" ? "船扩" : "基础"}·{m.record.size === "small" ? "小" : "大"}</small>
+                                                            </button>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                                {selectedCustom && selectedCustomDef && selectedCustomAnalysis && selectedCustomVariant && (
                                     <div className="setup-map-preview">
                                         <MapPreviewSvg def={selectedCustomDef} className="setup-map-svg" />
                                         <div className="setup-map-meta">
                                             <b>{selectedCustom.record.name}</b>
                                             <small className="muted">
-                                                作者：{selectedCustom.first?.author || selectedCustom.author || "匿名"} · {selectedCustom.record.size === "small" ? "小地图 9×10" : "大地图 9×13"} · {selectedCustomAnalysis.landCount} 陆 / {selectedCustomAnalysis.riverCount} 河 · {selectedCustomAnalysis.bridgePairs.length} 架桥 · 平衡分 {selectedCustomAnalysis.balanceScore}
+                                                {MAP_VARIANT_LABEL[selectedCustomVariant]} · 作者：{selectedCustom.first?.author || selectedCustom.author || "匿名"} · {selectedCustom.record.size === "small" ? "小地图 9×10" : "大地图 9×13"} · {selectedCustomAnalysis.landCount} 陆 / {selectedCustomAnalysis.riverCount} 河 · {selectedCustomAnalysis.bridgePairs.length} 架桥 · 平衡分 {selectedCustomAnalysis.balanceScore}
                                             </small>
+                                            {selectedCustomVariant === "ships" && !rules.ships && (
+                                                <small className="muted">提示：这是一张船扩地图，开启下方「船扩」规则可启用其运河与航行玩法。</small>
+                                            )}
+                                            {selectedCustomVariant === "base" && rules.ships && (
+                                                <small className="muted">提示：这是一张基础地图（不含船扩运河），仍可在船扩对局中使用。</small>
+                                            )}
                                             {selectedCustom.record.description && <small className="muted">{selectedCustom.record.description}</small>}
                                         </div>
                                     </div>

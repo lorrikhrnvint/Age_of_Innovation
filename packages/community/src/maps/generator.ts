@@ -16,11 +16,13 @@ import {
     type HexId, type MapDef,
 } from "@aoi/engine/aoi";
 import { presetsForSize, riverPresetById } from "./presets.js";
-import { CODE_BY_TERRAIN, MAP_SPECS, mapRecordId, mapRecordToDef, type MapRecord, type MapSize, type RiverMode } from "./types.js";
+import { CODE_BY_TERRAIN, MAP_SPECS, mapRecordId, mapRecordToDef, type MapRecord, type MapSize, type MapVariant, type RiverMode } from "./types.js";
 import { analyzeMapDef, type MapAnalysis } from "./validate.js";
 
 export interface GenerateMapOptions {
     size: MapSize;
+    /** 地图适用版本：指定 "base" 时不带船扩运河；指定 "ships" 时保留河道骨架运河并标记为船扩地图 */
+    variant?: MapVariant;
     /** 河道模式：默认 "official"（官方河道，仅重排 7 色） */
     riverMode?: RiverMode;
     /** riverMode === "preset" 时可指定具体模板编号；不传则按种子随机挑选 */
@@ -532,14 +534,18 @@ export function generateRandomMap(options: GenerateMapOptions): GeneratedMapResu
     const skeleton = selectSkeleton({ ...options, riverMode, seed });
     const rows = colorTerrains(skeleton, size, seed);
 
+    const variant: MapVariant = options.variant ?? (skeleton.canals.length > 0 ? "ships" : "base");
+    const canals: [HexId, HexId][] = variant === "ships" ? skeleton.canals : [];
+
     const shortSeed = seed.length > 10 ? seed.slice(0, 10) : seed;
     const defaultName = `${size === "small" ? "随机小图" : "随机大图"}·${RIVER_MODE_LABEL[riverMode]}#${shortSeed}`;
     const record: MapRecord = {
         version: 1,
         name: options.name?.trim() || defaultName,
         size,
+        variant,
         rows,
-        canals: skeleton.canals,
+        canals,
         generator: {
             seed,
             riverMode,

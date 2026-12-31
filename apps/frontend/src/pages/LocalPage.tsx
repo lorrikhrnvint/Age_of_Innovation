@@ -52,6 +52,7 @@ function LocalStart() {
         if (isRandomMapId(mapId)) {
             const gen = generateRandomMap({
                 size: mapId === "random-small" ? "small" : "base",
+                variant: rules.ships ? "ships" : "base",
                 riverMode: randomRiverMode,
                 ...(randomRiverMode === "preset" && randomPresetId ? { presetId: randomPresetId } : {}),
                 seed: randomSeed.trim() || seed,

@@ -3,7 +3,7 @@ import {
     TERRAIN_WHEEL, bridgeSpots, isEdgeHex, neighbors, parseMap, terrainDistance,
     type HexId, type MapDef, type MapGeometry, type Terrain,
 } from "@aoi/engine/aoi";
-import { MAP_SPECS, mapRecordToDef, mapSizeOfDef, normalizeMapRecord, type MapRecord, type MapSize } from "./types.js";
+import { MAP_SPECS, mapRecordToDef, mapSizeOfDef, mapVariantOf, normalizeMapRecord, type MapRecord, type MapSize } from "./types.js";
 
 export interface MapAnalysis {
     size: MapSize;
@@ -277,6 +277,10 @@ export function validateMapRecord(raw: unknown): MapValidationResult {
             errors.push(`${TERRAIN_CN[t]}不足 2 格（当前 ${analysis.terrainCounts[t]} 格），开局放不下初始工坊`);
         }
     }
+    const variant = mapVariantOf(record);
+    if (variant === "ships" && analysis.riverCount < 5) {
+        errors.push(`船扩地图至少需要 5 格河流供码头停靠与帆船航行（当前 ${analysis.riverCount} 格）`);
+    }
     if (record.canals.length > 4) {
         errors.push(`运河最多配置 4 条（当前 ${record.canals.length} 条）`);
     }
@@ -292,7 +296,11 @@ export function validateMapRecord(raw: unknown): MapValidationResult {
         warnings.push(`存在 ${analysis.sameColorPairs.length} 处同色地形直接相邻（BGA 平衡规范要求为 0）`);
     }
     if (analysis.riverCount > 0 && analysis.riverComponents.length > 1) {
-        warnings.push(`河流分裂为 ${analysis.riverComponents.length} 段不连通水系（建议保持单一连通河网以兼容船扩）`);
+        warnings.push(
+            variant === "ships"
+                ? `河流分裂为 ${analysis.riverComponents.length} 段不连通水系（船扩帆船无法跨段航行，建议保持单一连通河网）`
+                : `河流分裂为 ${analysis.riverComponents.length} 段不连通水系（建议保持单一连通河网）`,
+        );
     }
     if (analysis.riverDegreeViolations.length > 0) {
         warnings.push(`有 ${analysis.riverDegreeViolations.length} 格河流的相邻河格数不在 1~3 之间（存在孤立水洼或过宽内陆湖）`);

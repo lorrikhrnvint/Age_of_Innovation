@@ -7,9 +7,9 @@ import "../workshop.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TERRAIN_WHEEL, parseMap, type HexId, type Terrain } from "@aoi/engine/aoi";
 import {
-    CODE_BY_TERRAIN, emptyMapRecord, generateRandomMap, mapRecordId, mapRecordToDef,
-    normalizeMapRecord, presetsForSize, validateMapRecord,
-    type MapRecord, type MapSize, type RiverMode,
+    CODE_BY_TERRAIN, MAP_VARIANT_LABEL, emptyMapRecord, generateRandomMap, mapRecordId, mapRecordToDef,
+    mapVariantOf, normalizeMapRecord, presetsForSize, validateMapRecord,
+    type MapRecord, type MapSize, type MapVariant, type RiverMode,
 } from "@aoi/community";
 import { Shell } from "../../../app/Shell.tsx";
 import { requireLogin, useAccount } from "../../../app/account.ts";
@@ -70,6 +70,7 @@ export function MapWorkshopEditor() {
             setUndoStack([]);
             setRedoStack([]);
             setCanalFirst(null);
+            if (mapVariantOf(norm) === "base") setBrush((b) => (b === "canal" ? "desert" : b));
             if (norm.generator) {
                 setRiverMode(norm.generator.riverMode);
                 setPresetId(norm.generator.presetId ?? "");
@@ -78,6 +79,7 @@ export function MapWorkshopEditor() {
         }
     }, [draftKeySig, draft.record]);
 
+    const variant = mapVariantOf(record);
     const saved = useMemo(() => (draft.base ? entries.find((m) => m.id === draft.base) : undefined), [entries, draft.base]);
     const locked = saved !== undefined && !canEditMap(saved, account);
     const currentId = useMemo(() => mapRecordId(record), [record]);
@@ -163,11 +165,29 @@ export function MapWorkshopEditor() {
 
     const switchSize = (size: MapSize) => {
         if (locked || size === record.size) return;
-        const fresh = emptyMapRecord(size, record.name || (size === "small" ? "我的小地图" : "我的大地图"));
+        const fresh = emptyMapRecord(size, record.name || (size === "small" ? "我的小地图" : "我的大地图"), variant);
         setPresetId("");
         setCanalFirst(null);
         commit({ ...fresh, description: record.description });
         setMapWorkshopNotice({ text: `已切换为${size === "small" ? "小地图（9×10）" : "标准大地图（9×13）"}并载入官方初始格局` });
+    };
+
+    const switchVariant = (nextVariant: MapVariant) => {
+        if (locked || nextVariant === variant) return;
+        setCanalFirst(null);
+        if (nextVariant === "base") {
+            const hadCanals = record.canals.length > 0;
+            if (brush === "canal") setBrush("desert");
+            commit({ ...record, variant: "base", canals: [] });
+            setMapWorkshopNotice({
+                text: hadCanals
+                    ? "已切换为基础地图，并清空原有船扩运河（本地试玩将不开启船扩）"
+                    : "已切换为基础地图（不含船扩运河，本地试玩将不开启船扩）",
+            });
+            return;
+        }
+        commit({ ...record, variant: "ships" });
+        setMapWorkshopNotice({ text: "已切换为船扩地图：可使用「运河」画笔配置船扩运河，本地试玩将自动开启船扩" });
     };
 
     const runGenerate = (keepCurrentRiver: boolean, customSeed?: string) => {
@@ -176,10 +196,11 @@ export function MapWorkshopEditor() {
         setSeed(useSeed);
         const res = generateRandomMap({
             size: record.size,
+            variant,
             riverMode,
             ...(riverMode === "preset" && presetId ? { presetId } : {}),
             seed: useSeed,
-            ...(keepCurrentRiver ? { fixedRiverRows: record.rows, fixedCanals: record.canals } : {}),
+            ...(keepCurrentRiver ? { fixedRiverRows: record.rows, fixedCanals: variant === "ships" ? record.canals : [] } : {}),
             name: record.name.trim() || undefined,
         });
         setCanalFirst(null);
@@ -260,7 +281,7 @@ export function MapWorkshopEditor() {
                     setupMode: { kind: "sets" },
                     enhanced: true,
                     expansion: true,
-                    ships: record.canals.length > 0,
+                    ships: variant === "ships",
                 },
                 seed: `地图试玩-${Math.floor(Math.random() * 100000)}`,
                 mapWorkshop: { base: draft.base },
@@ -312,6 +333,7 @@ export function MapWorkshopEditor() {
                         <div className="ws-head-left">
                             <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => navigate({ name: "workshop", section: "maps" })}>← 地图工坊</button>
                             <h1>{record.name || "未命名地图"}</h1>
+                            <span className={`mw-head-badge ${variant === "ships" ? "is-ships" : "is-base"}`}>{MAP_VARIANT_LABEL[variant]}</span>
                         </div>
                         <small className="muted">
                             {saved !== undefined && !changed
@@ -404,19 +426,21 @@ export function MapWorkshopEditor() {
                                     <span>河流</span>
                                     {analysis && <small className="num">{analysis.riverCount}</small>}
                                 </button>
-                                <button
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={brush === "canal"}
-                                    className={`mw-brush${brush === "canal" ? " is-on" : ""}`}
-                                    disabled={locked}
-                                    onClick={() => { setBrush("canal"); setCanalFirst(null); }}
-                                    title="船扩运河：依次点两个河流格添加/移除运河连接"
-                                >
-                                    <i className="mw-swatch mw-swatch-canal" aria-hidden />
-                                    <span>运河</span>
-                                    <small className="num">{record.canals.length}</small>
-                                </button>
+                                {variant === "ships" && (
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={brush === "canal"}
+                                        className={`mw-brush${brush === "canal" ? " is-on" : ""}`}
+                                        disabled={locked}
+                                        onClick={() => { setBrush("canal"); setCanalFirst(null); }}
+                                        title="船扩运河：依次点两个河流格添加/移除运河连接"
+                                    >
+                                        <i className="mw-swatch mw-swatch-canal" aria-hidden />
+                                        <span>运河</span>
+                                        <small className="num">{record.canals.length}</small>
+                                    </button>
+                                )}
                             </div>
 
                             <div className="mw-tools-right">
@@ -480,6 +504,29 @@ export function MapWorkshopEditor() {
                                 />
                             </label>
                             <div className="field">
+                                <span>地图类型</span>
+                                <div className="ui-seg" role="radiogroup" aria-label="地图类型">
+                                    <button
+                                        type="button" role="radio" aria-checked={variant === "base"}
+                                        className={variant === "base" ? "on" : undefined}
+                                        disabled={locked}
+                                        title="常规基础 / 过去与未来 / 拆城扩对局用地图，不含船扩运河"
+                                        onClick={() => switchVariant("base")}
+                                    >
+                                        基础地图
+                                    </button>
+                                    <button
+                                        type="button" role="radio" aria-checked={variant === "ships"}
+                                        className={variant === "ships" ? "on" : undefined}
+                                        disabled={locked}
+                                        title="船扩对局专用地图，支持配置船扩运河，试玩自动开启船扩"
+                                        onClick={() => switchVariant("ships")}
+                                    >
+                                        船扩地图
+                                    </button>
+                                </div>
+                            </div>
+                            <div className="field">
                                 <span>版图规格（与官方桌面画布对齐）</span>
                                 <div className="ui-seg" role="radiogroup" aria-label="地图规格">
                                     <button type="button" role="radio" aria-checked={record.size === "base"} className={record.size === "base" ? "on" : undefined} disabled={locked} onClick={() => switchSize("base")}>
@@ -506,9 +553,9 @@ export function MapWorkshopEditor() {
                                 <button
                                     type="button"
                                     className="ui-btn ui-btn-sm ui-btn-quiet"
-                                    onClick={() => commit({ ...emptyMapRecord(record.size, record.name || "官方复位"), description: record.description })}
+                                    onClick={() => commit({ ...emptyMapRecord(record.size, record.name || "官方复位", variant), description: record.description })}
                                 >
-                                    重置为官方原版图
+                                    {variant === "ships" ? "重置为官方船扩图" : "重置为官方基础图"}
                                 </button>
                             )}
                         </section>
@@ -624,25 +671,29 @@ export function MapWorkshopEditor() {
                                 <p className="mw-check-ok">✓ 全部硬性校验与 BGA 平衡规范均已通过！</p>
                             )}
 
-                            {record.canals.length > 0 && (
+                            {variant === "ships" && (
                                 <div className="mw-canals">
                                     <small className="muted">船扩运河（{record.canals.length}）</small>
-                                    <div className="mw-canal-chips">
-                                        {record.canals.map(([a, b], i) => (
-                                            <span key={`${a}-${b}`} className="mw-canal-chip">
-                                                {a} ↔ {b}
-                                                {!locked && (
-                                                    <button
-                                                        type="button"
-                                                        aria-label={`删除运河 ${a}-${b}`}
-                                                        onClick={() => commit({ ...record, canals: record.canals.filter((_, k) => k !== i) })}
-                                                    >
-                                                        ×
-                                                    </button>
-                                                )}
-                                            </span>
-                                        ))}
-                                    </div>
+                                    {record.canals.length === 0 ? (
+                                        <small className="muted">暂未配置运河；选用左侧「运河」画笔依次点两格河流即可添加</small>
+                                    ) : (
+                                        <div className="mw-canal-chips">
+                                            {record.canals.map(([a, b], i) => (
+                                                <span key={`${a}-${b}`} className="mw-canal-chip">
+                                                    {a} ↔ {b}
+                                                    {!locked && (
+                                                        <button
+                                                            type="button"
+                                                            aria-label={`删除运河 ${a}-${b}`}
+                                                            onClick={() => commit({ ...record, canals: record.canals.filter((_, k) => k !== i) })}
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </section>
