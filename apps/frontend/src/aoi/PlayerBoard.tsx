@@ -193,6 +193,13 @@ function describeVault(vault: { coins: number; tools: number; scholars: number; 
     if (vault.scholars > 0) parts.push(`${vault.scholars} 学者`);
     return parts.join("、");
 }
+/** 变形怪（DIY）：天赋的塔放在地形环上自己原生地形那一格（记在 ext.shapeshifter.terrain 里）。不是变形怪就是 null */
+function shapeshifterTerrain(p: PlayerState): Terrain | null {
+    const raw = p.ext?.shapeshifter;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+    const terrain = (raw as Record<string, unknown>).terrain;
+    return typeof terrain === "string" && (TERRAIN_WHEEL as readonly string[]).includes(terrain) ? terrain as Terrain : null;
+}
 /** 博物学家（DIY）：开局额外抽到、摆在角色板旁边的那一块回合奖励板块（记在 ext.naturalist.tile 里） */
 function naturalistTile(p: PlayerState): BonusTileId | null {
     const raw = p.ext?.naturalist;
@@ -296,6 +303,19 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                         />
                     ));
                 })}
+
+                {/* 变形怪（DIY）：地形环上自己的原生地形那一格放 1 座塔（只是标记，不表示版图上的东西） */}
+                {(() => {
+                    const terrain = shapeshifterTerrain(p);
+                    if (terrain === null) return null;
+                    const pos = wheelPos(p.homeTerrain, terrain);
+                    return (
+                        <g className="pboard-shift-tower">
+                            <title>{`变形怪的塔：现在指着${TERRAIN_NAME[terrain]}（原生地形）。八边形特殊行动：付 3 能量可以把它换成另一种原生地形`}</title>
+                            <Piece type="tower" color={color} x={pos.x} y={pos.y + 4} scale={0.8} look="board" />
+                        </g>
+                    );
+                })()}
 
                 {/* 女巫（DIY）：升级时换下来、放在自己角色板上的建筑（最多 4 座，攒到 4 座可以换 1 个奖励） */}
                 {(() => {
