@@ -8,7 +8,6 @@ import { RoomChatPanel } from "../aoi/RoomChatAndNotes.tsx";
 
 const POLL_MS = 4000;
 const PAGE_LIMIT = 80;
-const OPEN_STORAGE_KEY = "aoi-global-chat-open";
 const GUEST_SEEN_KEY = "aoi-global-chat-seen-guest";
 const pad = (n: number) => String(n).padStart(2, "0");
 
@@ -46,23 +45,6 @@ function formatTime(iso: string): { text: string; full: string } | null {
         text: sameDay ? hm : sameYear ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`,
         full: `${d.getFullYear()}-${md} ${hm}:${pad(d.getSeconds())}`,
     };
-}
-
-function readSavedOpen(): boolean | null {
-    try {
-        const v = sessionStorage.getItem(OPEN_STORAGE_KEY);
-        if (v === "1") return true;
-        if (v === "0") return false;
-        return null;
-    } catch {
-        return null;
-    }
-}
-
-function saveOpen(open: boolean) {
-    try {
-        sessionStorage.setItem(OPEN_STORAGE_KEY, open ? "1" : "0");
-    } catch { /* ignore */ }
 }
 
 interface GlobalChatStore {
@@ -328,26 +310,42 @@ export function GlobalChatPanel() {
 export function GlobalChatDock() {
     const route = useRoute();
     const accountId = useAccount((s) => s.account?.id ?? null);
+    const roomId = useOnline((s) => s.room?.roomId ?? null);
     const inWaitingRoom = useOnline((s) => s.room !== null && s.meta?.phase === "waiting");
     const inPlayingRoom = useOnline((s) => s.room !== null && s.meta !== null && s.meta.phase !== "waiting") && route.name === "room";
     const roomChatCount = useOnline((s) => s.chat.length);
     const globalUnread = useGlobalChat((s) => s.unread);
 
-    const [open, setOpen] = useState<boolean>(() => readSavedOpen() ?? false);
+    // 默认贴边收起；进入房间或开局设置页时同样默认收起
+    const [open, setOpen] = useState<boolean>(false);
     const [tab, setTab] = useState<"global" | "room">(() => (inWaitingRoom ? "room" : "global"));
     const [seenRoomCount, setSeenRoomCount] = useState(roomChatCount);
     const prevWaitingRef = useRef(inWaitingRoom);
+    const prevRouteRef = useRef(route.name);
+    const prevRoomIdRef = useRef(roomId);
 
-    // 进/出等候室时自动切换默认页签
+    // 进/出等候室、进入房间或本地开局设置页时，自动切换默认页签并保持收起
     useEffect(() => {
-        if (inWaitingRoom && !prevWaitingRef.current) {
+        const enteredWaiting = inWaitingRoom && !prevWaitingRef.current;
+        const leftWaiting = !inWaitingRoom && prevWaitingRef.current;
+        const enteredRoomOrSetup =
+            (route.name === "room" && (prevRouteRef.current !== "room" || roomId !== prevRoomIdRef.current))
+            || (route.name === "local" && prevRouteRef.current !== "local");
+
+        if (enteredWaiting) {
             setTab("room");
-            if (readSavedOpen() === null) setOpen(true);
-        } else if (!inWaitingRoom && prevWaitingRef.current) {
+            setOpen(false);
+        } else if (leftWaiting) {
             setTab("global");
         }
+        if (enteredRoomOrSetup) {
+            setOpen(false);
+        }
+
         prevWaitingRef.current = inWaitingRoom;
-    }, [inWaitingRoom]);
+        prevRouteRef.current = route.name;
+        prevRoomIdRef.current = roomId;
+    }, [inWaitingRoom, route.name, roomId]);
 
     // 账户登录/切换时重置已上报游标，并立刻向服务端拉取离线未读数
     useEffect(() => {
@@ -433,64 +431,113 @@ export function GlobalChatDock() {
     const toggleOpen = () => {
         setOpen((prev) => {
             const next = !prev;
-            saveOpen(next);
+            if (next && inWaitingRoom && unreadRoom === 0 && unreadGlobal > 0) {
+                setTab("global");
+            }
             return next;
         });
     };
 
+    const openTab = (target: "room" | "global") => {
+        setTab(target);
+        setOpen(true);
+    };
+
+    const globalCollapsedTitle = unreadGlobal > 0 ? `全局聊天（有 ${unreadGlobal} 条新消息）` : "展开全局聊天";
+    const roomCollapsedTitle = unreadRoom > 0 ? `房间聊天（有 ${unreadRoom} 条新消息）` : "展开房间聊天";
+
     return (
         <aside
-            className={open ? "ui-panel global-chat-dock is-open" : "ui-panel global-chat-dock is-collapsed"}
+            className={open
+                ? "ui-panel global-chat-dock is-open"
+                : `ui-panel global-chat-dock is-collapsed${totalUnread > 0 ? " has-unread" : ""}`}
             aria-label={inWaitingRoom ? "房间与全局聊天" : "全局聊天"}
         >
-            <div className="global-chat-head">
-                {inWaitingRoom && open ? (
-                    <div className="global-chat-tabs" role="tablist" aria-label="聊天频道">
+            {open ? (
+                <>
+                    <div className="global-chat-head">
+                        {inWaitingRoom ? (
+                            <div className="global-chat-tabs" role="tablist" aria-label="聊天频道">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeTab === "room"}
+                                    className={activeTab === "room" ? "global-chat-tab is-on" : "global-chat-tab"}
+                                    onClick={() => setTab("room")}
+                                >
+                                    房间聊天
+                                    {unreadRoom > 0 ? <em className="is-unread">{unreadLabel(unreadRoom)}</em> : roomChatCount > 0 ? <em>{roomChatCount}</em> : null}
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeTab === "global"}
+                                    className={activeTab === "global" ? "global-chat-tab is-on" : "global-chat-tab"}
+                                    onClick={() => setTab("global")}
+                                >
+                                    全局聊天
+                                    {unreadGlobal > 0 && <em className="is-unread">{unreadLabel(unreadGlobal)}</em>}
+                                </button>
+                            </div>
+                        ) : (
+                            <button type="button" className="global-chat-title-btn" aria-expanded={open} onClick={toggleOpen}>
+                                <span className="global-chat-title">
+                                    全局聊天
+                                    {totalUnread > 0 && <em className="is-unread">{unreadLabel(totalUnread)}</em>}
+                                </span>
+                            </button>
+                        )}
                         <button
                             type="button"
-                            role="tab"
-                            aria-selected={activeTab === "room"}
-                            className={activeTab === "room" ? "global-chat-tab is-on" : "global-chat-tab"}
-                            onClick={() => setTab("room")}
+                            className="global-chat-toggle"
+                            aria-expanded={open}
+                            onClick={toggleOpen}
                         >
-                            房间聊天
-                            {unreadRoom > 0 ? <em className="is-unread">{unreadLabel(unreadRoom)}</em> : roomChatCount > 0 ? <em>{roomChatCount}</em> : null}
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === "global"}
-                            className={activeTab === "global" ? "global-chat-tab is-on" : "global-chat-tab"}
-                            onClick={() => setTab("global")}
-                        >
-                            全局聊天
-                            {unreadGlobal > 0 && <em className="is-unread">{unreadLabel(unreadGlobal)}</em>}
+                            收起 ▾
                         </button>
                     </div>
-                ) : (
-                    <button type="button" className="global-chat-title-btn" aria-expanded={open} onClick={toggleOpen}>
-                        <span className="global-chat-title">
-                            {inWaitingRoom ? "房间 / 全局聊天" : "全局聊天"}
-                            {totalUnread > 0 && <em className="is-unread">{unreadLabel(totalUnread)}</em>}
-                        </span>
-                    </button>
-                )}
-                {open && (
+
+                    <div className="global-chat-body">
+                        {activeTab === "room" ? <RoomChatPanel /> : <GlobalChatPanel />}
+                    </div>
+                </>
+            ) : inWaitingRoom ? (
+                <div className="global-chat-edge-split">
                     <button
                         type="button"
-                        className="global-chat-toggle"
-                        aria-expanded={open}
-                        onClick={toggleOpen}
+                        className="global-chat-edge-btn"
+                        aria-expanded={false}
+                        aria-label={roomCollapsedTitle}
+                        title={roomCollapsedTitle}
+                        onClick={() => openTab("room")}
                     >
-                        收起 ▾
+                        {unreadRoom > 0 && <i className="global-chat-dot" aria-hidden />}
+                        <span className="global-chat-edge-label">房间</span>
                     </button>
-                )}
-            </div>
-
-            {open && (
-                <div className="global-chat-body">
-                    {activeTab === "room" ? <RoomChatPanel /> : <GlobalChatPanel />}
+                    <button
+                        type="button"
+                        className="global-chat-edge-btn"
+                        aria-expanded={false}
+                        aria-label={globalCollapsedTitle}
+                        title={globalCollapsedTitle}
+                        onClick={() => openTab("global")}
+                    >
+                        {unreadGlobal > 0 && <i className="global-chat-dot" aria-hidden />}
+                        <span className="global-chat-edge-label">全局</span>
+                    </button>
                 </div>
+            ) : (
+                <button
+                    type="button"
+                    className="global-chat-edge-btn"
+                    aria-expanded={false}
+                    aria-label={globalCollapsedTitle}
+                    title={globalCollapsedTitle}
+                    onClick={() => openTab("global")}
+                >
+                    {unreadGlobal > 0 && <i className="global-chat-dot" aria-hidden />}
+                    <span className="global-chat-edge-label">全局聊天</span>
+                </button>
             )}
         </aside>
     );

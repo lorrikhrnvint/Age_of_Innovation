@@ -197,9 +197,34 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     color: var(--text);
     box-shadow: 0 18px 46px rgba(0, 0, 0, .55);
 }
-.global-chat-dock.is-collapsed { width: auto; min-width: 0; }
-.global-chat-dock.is-collapsed .global-chat-head { padding: 0 6px; }
-.global-chat-dock.is-collapsed .global-chat-title-btn { padding: 8px 10px; }
+.global-chat-dock.is-collapsed {
+    left: 0; bottom: 24px;
+    width: auto; min-width: 0;
+    border-left: 0; border-radius: 0 10px 10px 0;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .42);
+}
+.global-chat-dock.is-collapsed.has-unread { border-color: rgba(245, 196, 81, .58); }
+.global-chat-edge-split {
+    display: flex; flex-direction: column;
+}
+.global-chat-edge-split .global-chat-edge-btn + .global-chat-edge-btn {
+    border-top: 1px solid var(--line);
+}
+.global-chat-edge-btn {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    min-width: 30px; padding: 10px 7px 10px 6px;
+    border: 0; background: none; color: var(--text-2); cursor: pointer;
+    transition: padding-left .15s, color .15s, background .15s;
+}
+.global-chat-edge-btn:hover { color: var(--text); background: rgba(255, 255, 255, .06); padding-left: 9px; }
+.global-chat-edge-label {
+    writing-mode: vertical-rl; text-orientation: upright;
+    font: 600 12px/1.2 var(--sans); letter-spacing: 2px; white-space: nowrap;
+}
+.global-chat-dot {
+    width: 8px; height: 8px; flex: none; border-radius: 50%;
+    background: #F5C451; box-shadow: 0 0 8px rgba(245, 196, 81, .85);
+}
 .global-chat-head {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 0 10px 0 6px; min-height: 40px;
@@ -465,7 +490,13 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
         bottom: calc(12px + env(safe-area-inset-bottom));
         width: calc(100vw - 24px);
     }
-    .global-chat-dock.is-collapsed { width: auto; max-width: calc(100vw - 84px); }
+    .global-chat-dock.is-collapsed {
+        left: 0;
+        bottom: calc(20px + env(safe-area-inset-bottom));
+        width: auto;
+        border-left: 0;
+        border-radius: 0 10px 10px 0;
+    }
     .global-chat-body { height: min(56dvh, 340px); padding: 10px; }
     .global-chat-body .room-chat-input { font-size: 16px; min-height: 36px; max-height: 120px; padding: 7px 10px; line-height: 1.4; }
     .global-chat-body .room-chat-send { height: 36px !important; padding: 0 14px !important; font-size: 13px; }

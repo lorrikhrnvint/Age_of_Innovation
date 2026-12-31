@@ -145,20 +145,10 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
         if (sideTab === "log" || logCount < seen) setSeen(logCount);
     }, [sideTab, logCount, seen]);
     const unread = logCount - seen;
-    // 左下角面板（聊天 / 笔记）：展开状态记在浏览器里，默认展开；停在别的页签或收起时记未读条数
-    const [bottomOpen, setBottomOpen] = useState<boolean>(() => {
-        try {
-            return localStorage.getItem("aoi-side-bottom-open") !== "0";
-        } catch {
-            return true;
-        }
-    });
+    // 左下角面板（聊天 / 笔记）：进入房间与开局时默认收起；收起或停在别的页签时显示未读条数
+    const [bottomOpen, setBottomOpen] = useState<boolean>(false);
     const toggleBottomOpen = (next: boolean) => {
         setBottomOpen(next);
-        try {
-            if (next) localStorage.removeItem("aoi-side-bottom-open");
-            else localStorage.setItem("aoi-side-bottom-open", "0");
-        } catch { /* 浏览器不让存不影响当场用 */ }
     };
     const [bottomTab, setBottomTab] = useState<string>(() => sideBottomTabs[0]?.key ?? "");
     const [mobileBottomOpen, setMobileBottomOpen] = useState(false);

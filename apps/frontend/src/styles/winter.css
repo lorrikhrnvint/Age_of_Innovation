@@ -363,6 +363,23 @@ html[data-theme="winter"] .global-chat-dock {
     color: #13253A;
     box-shadow: 0 18px 46px rgba(18, 44, 76, .18);
 }
+html[data-theme="winter"] .global-chat-dock.is-collapsed {
+    box-shadow: 0 8px 22px rgba(18, 44, 76, .14);
+}
+html[data-theme="winter"] .global-chat-dock.is-collapsed.has-unread {
+    border-color: rgba(201, 126, 16, .62);
+}
+html[data-theme="winter"] .global-chat-edge-btn {
+    color: #2A435E;
+}
+html[data-theme="winter"] .global-chat-edge-btn:hover {
+    color: #0F2238;
+    background: rgba(27, 110, 194, .08);
+}
+html[data-theme="winter"] .global-chat-dot {
+    background: #E59B14;
+    box-shadow: 0 0 0 2px rgba(245, 184, 46, .3);
+}
 html[data-theme="winter"] .global-chat-tab:hover,
 html[data-theme="winter"] .global-chat-toggle:hover {
     background: rgba(27, 110, 194, .07);
