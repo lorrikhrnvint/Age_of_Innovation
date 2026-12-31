@@ -130,7 +130,7 @@ export default function ability(kit) {
                             /** @type {import("@aoi/engine/aoi").Decision[]} */
                             const asks = [];
                             for (let i = 0; i < n; i++) {
-                                asks.push({ id: `brick-${next.version}-panda-level-${i}`, seat, kind: "scienceLevels", levels: 1 });
+                                asks.push({ id: `pass-${next.version}-panda-level-${i}`, seat, kind: "scienceLevels", levels: 1 });
                             }
                             next = { ...next, pending: [...asks, ...next.pending] };
                             events.push({

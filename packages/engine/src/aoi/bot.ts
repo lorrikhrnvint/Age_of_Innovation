@@ -290,6 +290,8 @@ function isMeaningful(m: Move): boolean {
         case "bookAction":
         case "developInnovation":
         case "specialAction":
+        case "factionAction":
+        case "palaceAction":
             return true;
         default:
             return false;

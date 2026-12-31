@@ -188,22 +188,14 @@ export default function ability(kit) {
                     const events = [];
                     /** @type {Decision[]} */
                     const pending = [];
-                    // 1. 角色板旁边那块板块的 pass 奖励（和引擎给手上那块结算的是同一份算法）
-                    const settled = kit.engine.bonusTilePassRewards(state, seat, extra, `brick-${state.version}-naturalist-pass`);
+                    // 1. 角色板旁边那块板块的 pass 奖励（含 passTradeMarks；id 以 pass- 开头以便 passLowestScience 正确计分）
+                    const settled = kit.engine.bonusTilePassRewards(state, seat, extra, `pass-${state.version}-naturalist`);
                     let next = /** @type {GameState} */ ({
                         ...state,
                         players: state.players.map((q) => (q.seat === seat ? settled.player : q)),
                     });
                     events.push(...settled.events);
                     pending.push(...settled.decisions);
-                    // 板块上的"每几个贸易标记前进几级"（船扩）也一起算
-                    const marks = kit.engine.bonusTileDef(extra, state.options).passTradeMarks;
-                    if (marks !== undefined) {
-                        const levels = Math.floor(kit.engine.tradeMarksOnBoard(next, seat) / marks.per) * marks.levels;
-                        for (let i = 0; i < levels; i += 1) {
-                            pending.push({ id: `brick-${state.version}-naturalist-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
-                        }
-                    }
                     events.push({ type: "faction", seat, text: `博物学家：「${nameOf(extra)}」的 pass 奖励一起结算` });
                     // 2. 第 6 轮不换板块：这片就留在角色板旁边，游戏结束（别忘了保留刚结算出来的 pending 决策）
                     if (state.round >= kit.engine.LAST_ROUND) {

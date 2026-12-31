@@ -17,7 +17,7 @@
 
 /** 这一大轮收入选的学科（只前进 1 级那一步）：{ round, discipline } */
 const PICK = "magicianIncomePick";
-/** 这一大轮收入之前的学科等级快照：{ round, levels }。用来算"收入里到底涨了哪几门" */
+/** 这一大轮收入之前的学科等级快照：{ round, levels, gained? }。用来算"收入里到底涨了哪几门" */
 const SNAP = "magicianIncomeSnap";
 /** 这一大轮生效的持续效果：{ round, discipline } */
 const EFFECT = "magicianIncomeEffect";
@@ -77,12 +77,17 @@ export default function ability(kit) {
     };
 
     /**
-     * 这一轮收入里涨过的学科（照快照比，升了几级都算拿到过这一门）
+     * 这一轮收入里涨过的学科（若进入行动阶段时已冻结列表则直接用冻结值，防止行动阶段涨学科误算进收入）
      * @param {GameState} state
      * @param {Seat} seat
      * @returns {Discipline[]}
      */
     const gainedOf = (state, seat) => {
+        const stored = kit.ext.get(state.players[seat], SNAP);
+        if (roundOf(stored) === state.round) {
+            const frozen = /** @type {{ gained?: unknown }} */ (stored).gained;
+            if (Array.isArray(frozen)) return /** @type {Discipline[]} */ (frozen);
+        }
         const snap = snapOf(state, state.players[seat]);
         if (snap === null) return [];
         const science = state.players[seat].science;
@@ -265,9 +270,9 @@ export default function ability(kit) {
                             }
                         }
                     }
-                    // 收入结算完进入行动阶段、还没定效果：按"这轮收入拿到过的学科"立刻定下来（0 门则记 "none"，防止行动阶段再误触发）
+                    // 收入结算完进入行动阶段、还没定效果：按"这轮收入拿到过的学科"立刻定下来（0 门则记 "none"，1 门立刻生效，2 门以上冻结收入列表并轮到自己时发问）
                     const nowEffect = effectOf(next, next.players[seat]);
-                    if (nowEffect === null && next.phase === "actions" && next.pending.length === 0) {
+                    if (nowEffect === null && next.phase === "actions") {
                         const gained = gainedOf(next, seat);
                         if (gained.length === 0) {
                             next = withEffect(next, seat, "none");
@@ -277,16 +282,24 @@ export default function ability(kit) {
                                 next = withEffect(next, seat, only.discipline);
                                 events.push({ type: "faction", seat, text: `魔术师：这一大轮的持续效果——${only.name}：${only.short}` });
                             }
-                        } else if (next.turn?.seat === seat) {
-                            const asking = next.pending.some((d) => d.kind === "faction" && d.key === QUESTION && d.seat === seat);
-                            if (!asking) {
-                                next = {
-                                    ...next,
-                                    pending: [{
-                                        id: `brick-${next.version}-magicianEffect-${seat}`,
-                                        seat, kind: "faction", key: QUESTION, data: { round: next.round, gained },
-                                    }, ...next.pending],
-                                };
+                        } else {
+                            // 刚进行动阶段时先冻结收入涨过的学科列表，避免行动阶段里涨学科被误混入
+                            const snap = snapOf(next, next.players[seat]);
+                            const rawSnap = kit.ext.get(next.players[seat], SNAP);
+                            if (snap !== null && (rawSnap === null || typeof rawSnap !== "object" || Array.isArray(rawSnap) || !Array.isArray(/** @type {{ gained?: unknown }} */ (rawSnap).gained))) {
+                                next = kit.ext.set(next, seat, SNAP, { round: next.round, levels: snap, gained });
+                            }
+                            if (next.turn?.seat === seat) {
+                                const asking = next.pending.some((d) => d.kind === "faction" && d.key === QUESTION && d.seat === seat);
+                                if (!asking) {
+                                    next = {
+                                        ...next,
+                                        pending: [{
+                                            id: `brick-${next.version}-magicianEffect-${seat}`,
+                                            seat, kind: "faction", key: QUESTION, data: { round: next.round, gained },
+                                        }, ...next.pending],
+                                    };
+                                }
                             }
                         }
                     }

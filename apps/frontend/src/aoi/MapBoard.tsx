@@ -1,4 +1,5 @@
 import { allLockedHexes, dockHexes, shipsOf as shipsEnabledOf, type GameState, type HexId, type MapGeometry, type PlayerState, type Seat } from "@aoi/engine/aoi";
+import { beansOfState, seerOfHex, towersOfState } from "@aoi/community";
 import { TERRAIN_COLOR, shade } from "./colors.ts";
 import { assetUrl, reportMissing } from "./assets.ts";
 import { STRUCTURE_NAME, TERRAIN_NAME, BOOK_NAME } from "./labels.ts";
@@ -261,7 +262,7 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
             {/* 第 6.2c 层：占卜师（DIY）放在格子上的学者。躺下的学者，颜色是占卜师的颜色；这格上还没有建筑、没有别的标记 */}
             <g aria-hidden className="seer-tokens">
                 {land.map((h) => {
-                    const seat = state.hexes[h.id]?.seer;
+                    const seat = seerOfHex(state, h.id);
                     if (seat === undefined) return null;
                     const c = hexCenter(h.row, h.col);
                     // 学者贴图的中心在锚点上方 0.23 个图宽：先把中心摆到格子中心，再整体转 90 度躺下
@@ -279,7 +280,7 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
 
             {/* 第 6.2d 层：机械师（DIY）放在河流格上的塔。算城市里的 1 座建筑（2 点能量值），不挡航行和船只 */}
             <g aria-hidden className="river-towers">
-                {(state.towers ?? []).map((t) => {
+                {towersOfState(state).map((t) => {
                     const info = geo.byId[t.hex];
                     if (info === undefined) return null;
                     const c = hexCenter(info.row, info.col);
@@ -295,28 +296,31 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
             {/* 第 6.2e 层：武僧（DIY）放在河流格上的能量豆。画成这格河上的一本"付掉的那本书"（颜色就是付的书色），
                 底下垫一圈主人的颜色好认是谁的；老存档没有记颜色，就画成紫色的能量豆 */}
             <g aria-hidden className="river-beans">
-                {(state.beans ?? []).map((b, i) => {
-                    const info = geo.byId[b.hex];
-                    if (info === undefined) return null;
-                    const c = hexCenter(info.row, info.col);
-                    // 同一格上可能有好几个人的豆：并排错开摆
-                    const same = (state.beans ?? []).filter((x) => x.hex === b.hex);
-                    const dx = (same.indexOf(b) - (same.length - 1) / 2) * HEX_R * 0.34;
-                    const w = HEX_R * 0.52;
-                    const url = b.book === undefined ? null : assetUrl("book", b.book);
-                    const what = b.book === undefined ? "能量豆" : `${BOOK_NAME[b.book]}书变的能量豆`;
-                    // 河流格上的豆（武僧放的那种）会让四周的陆地格算直接相邻；地形格上的豆（双子精灵的）就只是标记
-                    const hint = info.river ? `（这格河让四周的陆地格对${name(b.seat)}视为直接相邻）` : "（标记）";
-                    return (
-                        <g key={`bean-${b.seat}-${b.hex}-${i}`} className={justChanged.has(b.hex) ? "piece-drop" : undefined}>
-                            <title>{`${name(b.seat)}的${what}：${labels[b.hex]}${hint}`}</title>
-                            <circle cx={c.x + dx} cy={c.y + 2.5} r={w * 0.6} fill={color(b.seat)} stroke="rgba(0,0,0,.5)" strokeWidth={1.2} />
-                            {url === null
-                                ? <ellipse cx={c.x + dx} cy={c.y + 1} rx={w * 0.42} ry={w * 0.32} fill="#7B4DB0" stroke="#21102F" strokeWidth={0.9} />
-                                : <image href={url} x={c.x + dx - w / 2} y={c.y - w / 2 + 2} width={w} height={w} onError={() => reportMissing(url)} />}
-                        </g>
-                    );
-                })}
+                {(() => {
+                    const beans = beansOfState(state);
+                    return beans.map((b, i) => {
+                        const info = geo.byId[b.hex];
+                        if (info === undefined) return null;
+                        const c = hexCenter(info.row, info.col);
+                        // 同一格上可能有好几个人的豆：并排错开摆
+                        const same = beans.filter((x) => x.hex === b.hex);
+                        const dx = (same.indexOf(b) - (same.length - 1) / 2) * HEX_R * 0.34;
+                        const w = HEX_R * 0.52;
+                        const url = b.book === undefined ? null : assetUrl("book", b.book);
+                        const what = b.book === undefined ? "能量豆" : `${BOOK_NAME[b.book]}书变的能量豆`;
+                        // 河流格上的豆（武僧放的那种）会让四周的陆地格算直接相邻；地形格上的豆（双子精灵的）就只是标记
+                        const hint = info.river ? `（这格河让四周的陆地格对${name(b.seat)}视为直接相邻）` : "（标记）";
+                        return (
+                            <g key={`bean-${b.seat}-${b.hex}-${i}`} className={justChanged.has(b.hex) ? "piece-drop" : undefined}>
+                                <title>{`${name(b.seat)}的${what}：${labels[b.hex]}${hint}`}</title>
+                                <circle cx={c.x + dx} cy={c.y + 2.5} r={w * 0.6} fill={color(b.seat)} stroke="rgba(0,0,0,.5)" strokeWidth={1.2} />
+                                {url === null
+                                    ? <ellipse cx={c.x + dx} cy={c.y + 1} rx={w * 0.42} ry={w * 0.32} fill="#7B4DB0" stroke="#21102F" strokeWidth={0.9} />
+                                    : <image href={url} x={c.x + dx - w / 2} y={c.y - w / 2 + 2} width={w} height={w} onError={() => reportMissing(url)} />}
+                            </g>
+                        );
+                    });
+                })()}
             </g>
 
             {/* 第 6.25 层：被派系领域能力（如无量空处）封锁的格子 */}

@@ -2,12 +2,59 @@
 // 能量行动"建桥"和回合奖励板块"免费建桥"都先排一个"建桥"决策，玩家在这里选桥架在哪，也可以放弃。
 // 没有地方能架、桥都建完了，也能做这两个行动（能量照样花掉），只是只能放弃建桥。
 // 鼹鼠另外有主行动"付 1 工具建桥"（toolBridge），这种桥可以跨过陆地格（M3-5）。
+import { modified } from "./extension.js";
 import { factionOf } from "./faction.js";
-import { bridgeSpots } from "./map.js";
+import { bridgeSpots, neighbors } from "./map.js";
 import { geometryOf, reachOrigins } from "./reach.js";
 import { payResources } from "./resources.js";
 import { checkMainAction, type Applied } from "./turn.js";
-import type { GameState, HexId, RuleError, Seat } from "./types.js";
+import type { Bridge, GameState, HexId, MapGeometry, RuleError, Seat } from "./types.js";
+
+/** @deprecated legacy <= 105：兼容老存档 state.beans 河流格虚拟桥（106 起由派系 modify.virtualBridges 提供） */
+function legacyBeanLinks(state: GameState, seat: Seat, geo: MapGeometry): Bridge[] {
+    const raw = state.beans;
+    if (raw === undefined || raw.length === 0) return [];
+    const rivers = raw.filter((b) => b.seat === seat && geo.byId[b.hex]?.river === true).map((b) => b.hex).sort();
+    if (rivers.length === 0) return [];
+    const riverSet = new Set(rivers);
+    const visited = new Set<HexId>();
+    const out: Bridge[] = [];
+    for (const start of rivers) {
+        if (visited.has(start)) continue;
+        const queue: HexId[] = [start];
+        visited.add(start);
+        const landSet = new Set<HexId>();
+        while (queue.length > 0) {
+            const cur = queue.shift()!;
+            for (const n of neighbors(geo, cur)) {
+                const info = geo.byId[n];
+                if (info === undefined) continue;
+                if (info.river === true) {
+                    if (riverSet.has(n) && !visited.has(n)) {
+                        visited.add(n);
+                        queue.push(n);
+                    }
+                } else {
+                    landSet.add(n);
+                }
+            }
+        }
+        const land = [...landSet].sort();
+        for (let i = 0; i < land.length; i += 1) {
+            for (let j = i + 1; j < land.length; j += 1) out.push({ owner: seat, a: land[i], b: land[j], virtual: true, bean: true });
+        }
+    }
+    return out;
+}
+
+/** 问相邻时该用的一组"桥"：自己真的桥 + 派系 virtualBridges 钩子提供的虚拟桥（兼老存档 state.beans 回退） */
+export function bridgesFor(state: GameState, seat: Seat, geo: MapGeometry): Bridge[] {
+    const own = state.bridges.filter((b) => b.owner === seat);
+    const legacy = legacyBeanLinks(state, seat, geo);
+    const base = legacy.length === 0 ? own : [...own, ...legacy];
+    const virtual = modified("virtualBridges", state.players[seat], [], { state, seat, geo });
+    return virtual.length === 0 ? base : [...base, ...virtual];
+}
 
 /** 两格之间已经有桥了吗（不管是谁的桥） */
 function hasBridge(state: GameState, a: HexId, b: HexId): boolean {

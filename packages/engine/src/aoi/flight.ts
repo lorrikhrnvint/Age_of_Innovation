@@ -5,7 +5,7 @@
 //  - 飞不飞自己选：航行够得着的格子也可以飞过去，为了那 5 分
 //  - 每次改造并建造最多飞一次；带免费铲子的改造并建造也能飞
 //  - 终局区域计分时，飞得到的建筑也算连在一起（final.ts）
-import { bridgesFor } from "./beans.js";
+import { bridgesFor } from "./bridge.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { flightFrom, isAdjacent } from "./map.js";
 import { palaceTilesOf } from "./palace.js";

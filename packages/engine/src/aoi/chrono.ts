@@ -10,8 +10,10 @@
 import { CHRONO_PENALTY, CHRONO_TOTAL } from "./constants.js";
 import { isHexLocked } from "./extension.js";
 import { chronoHexesOf, isInReach } from "./reach.js";
+import { gainResources } from "./resources.js";
+import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
-import type { Decision, GameEvent, GameState, HexId, RuleError, Seat } from "./types.js";
+import { CONTRACT_VERSION, type Decision, type GameEvent, type GameState, type HexId, type RuleError, type Seat } from "./types.js";
 
 /** 公共储备里还剩几个时间旅行板块：9 个减去版图上放着的 */
 export function chronoLeft(state: GameState): number {
@@ -26,6 +28,7 @@ export function occupiedError(state: GameState, seat: Seat, hex: HexId): RuleErr
     const h = state.hexes[hex];
     if (h.structure !== null) return "hex-occupied";
     if (h.chrono !== undefined && h.chrono !== seat) return "hex-occupied";
+    if (h.travel !== undefined && h.travel !== seat) return "hex-occupied";
     if (isHexLocked(state, hex)) return "hex-occupied";
     return null;
 }
@@ -46,7 +49,7 @@ function chronoSupplyError(state: GameState, seat: Seat): RuleError | null {
 function placeError(state: GameState, seat: Seat, hex: HexId): RuleError | null {
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move"; // 不存在的格子，或者是河流
-    if (h.structure !== null || h.chrono !== undefined || isHexLocked(state, hex)) return "hex-occupied";
+    if (h.structure !== null || h.chrono !== undefined || h.travel !== undefined || isHexLocked(state, hex)) return "hex-occupied";
     if (!isInReach(state, seat, hex)) return "not-in-reach";
     return chronoSupplyError(state, seat);
 }
@@ -85,24 +88,42 @@ export function applyChrono(state: GameState, seat: Seat, hex: HexId | null): Ap
 
 /**
  * 一步指令执行完以后：执行前放着时间旅行板块、现在建了建筑的格子，板块拿走，学者回到放的人手上。
+ * 拆城扩 35「时间旅行」（106 版起）：若持有该创新板块且在自己的时间旅行板块格上建出了工坊（含白色工坊），
+ * 额外得 1 分 + 1 本任选颜色的书。
  * 统一在 applyMove 里做，这样不管用哪种方式建的（改造并建造、免费铲子、中立建筑、放建筑……）都不会漏
  */
 export function resolveChronos(before: GameState, after: GameState): Applied {
     const events: GameEvent[] = [];
+    const pending: Decision[] = [];
     let hexes = after.hexes;
     let players = after.players;
+    const v106 = (after.contractVersion ?? CONTRACT_VERSION) >= 106;
     for (const [hex, h] of Object.entries(before.hexes)) {
         if (h.chrono === undefined) continue;
         const now = hexes[hex];
         if (now.structure === null) continue;
+        const owner = h.chrono;
         // 只去掉时间旅行板块这一项，别的照留（第二座建筑 second、登记派系放的 ext 都不能丢）
         const { chrono: _placed, ...rest } = now;
         hexes = { ...hexes, [hex]: rest };
-        players = players.map((p) => (p.seat === h.chrono ? { ...p, scholars: p.scholars + 1 } : p));
-        events.push({ type: "chronoResolved", seat: h.chrono, hex });
+        players = players.map((p) => (p.seat === owner ? { ...p, scholars: p.scholars + 1 } : p));
+        events.push({ type: "chronoResolved", seat: owner, hex });
+        // 拆城扩 35「时间旅行」被动：在自己的时间旅行板块格上建工坊（含白色工坊）时，额外得 1 分 + 1 本任选颜色的书
+        if (v106 && players[owner].innovations.includes("timeTravel")
+            && structuresOn(now).some((s) => s.type === "workshop" && s.owner === owner)) {
+            const gained = gainResources(players[owner], { vp: 1, books: { gray: 1 } });
+            players = players.map((p) => (p.seat === owner ? gained.player : p));
+            if (gained.bookChoices > 0) {
+                pending.push({ id: `timeTravel-${hex}-${after.version}`, seat: owner, kind: "bookColor", count: gained.bookChoices });
+            }
+            events.push({ type: "resources", seat: owner, delta: { vp: 1, books: { gray: 1 } }, reason: "timeTravel" });
+        }
     }
     if (events.length === 0) return { state: after, events };
-    return { state: { ...after, hexes, players }, events };
+    return {
+        state: { ...after, hexes, players, ...(pending.length > 0 ? { pending: [...pending, ...after.pending] } : {}) },
+        events,
+    };
 }
 
 /** 终局扣分：版图上每个还放着自己学者的时间旅行板块扣 5 分（返回正数，算分时减掉） */

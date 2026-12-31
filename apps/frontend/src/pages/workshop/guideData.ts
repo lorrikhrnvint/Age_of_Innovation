@@ -80,6 +80,7 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     canBuild: { what: "这一格能不能建这种建筑（只看建，升级和开局摆放不管）", shape: "base 是 true / false；ctx.hex 哪一格、ctx.type 建的是什么（平常就是 workshop）" },
     toolSpades: { what: "能不能用工具换铲子（金币买铲子那条路不看这个）", shape: "base 是 true / false；ctx.player 是这位玩家" },
     extraBonusTiles: { what: "除主回合奖励板块外额外生效的回合奖励板块列表（收入、特殊行动、航行、计分都生效）", shape: "base 是 BonusTileId[]；ctx.player 是这位玩家" },
+    extraPalaceTiles: { what: "除主宫殿板块外额外生效的宫殿板块列表（建出宫殿后收入、一次性奖励、特殊行动、计分都生效）", shape: "base 是 PalaceTileId[]；ctx.player 是这位玩家" },
     virtualBridges: { what: "问相邻、可达与组城时额外加入的虚拟桥（不算木桥数与桥收入）", shape: "base 是 Bridge[]；ctx.state、ctx.seat、ctx.geo" },
     virtualCityHexes: { what: "算城市时临时补进的虚拟建筑格视图（不写回 state.hexes）", shape: "base 是 Record<HexId, HexState>；ctx.state、ctx.seat、ctx.cities" },
     extraBuildings: { what: "建筑守恒检查时额外计入的该类型建筑数量（如暂存在 player.ext 中的建筑）", shape: "base 是数字；ctx.state、ctx.player、ctx.type" },
@@ -174,13 +175,34 @@ export const STATE_DOCS: Partial<Record<keyof GameState, string>> = {
 /** 引擎的函数和常数（kit.engine.名字）：挑写能力时用得着的 */
 export const ENGINE_DOCS: Partial<Record<keyof typeof Engine, { call: string; what: string }>> = {
     structuresOf: { call: "structuresOf(state, seat)", what: "这位玩家所有建筑所在的格子（中立建筑也算）" },
-    structurePower: { call: "structurePower(建筑, state)", what: "一座建筑的能量值" },
-    advanceScience: { call: "advanceScience(state, seat, 学科, 几级)", what: "一门学科直接前进几级。返回 { state, events }" },
+    structuresOn: { call: "structuresOn(hexState)", what: "这一格上的全部建筑（含一格两座与外派工坊）；数建筑或找邻居时优先用它" },
+    structurePower: { call: "structurePower(建筑, state)", what: "一座建筑的能量值（含附楼 +1 与派系修正）" },
+    occupiedError: { call: "occupiedError(state, seat, hex)", what: "这一格能不能落建筑/时间旅行板块（检查已有建筑、别人时间旅行板块、领域封锁；通过返回 null）" },
+    canBuildHere: { call: "canBuildHere(state, player, hex, type)", what: "按派系 canBuild 修正检查这一格能不能建指定类型建筑（例如地质学家地形环限制）" },
+    canSingleUpgradeHex: { call: "canSingleUpgradeHex(hexState)", what: "这一格的主建筑能不能按单座升级/降级（排除拆城两座和外派工坊，兼容带外派工坊的单主建筑）" },
+    isHexLocked: { call: "isHexLocked(state, hex)", what: "这一格当前是否被领域/能力封锁（封锁格禁止改造、新建建筑、放时间旅行板块和放附楼）" },
+    toolSpadesAllowed: { call: "toolSpadesAllowed(state, player)", what: "这位玩家能不能用工具买铲子（地质学家为 false）" },
+    isInReach: { call: "isInReach(state, seat, hex)", what: "这一格是否在航行/桥/时间旅行板块可达范围内（含虚拟桥）" },
+    shipReachSet: { call: "shipReachSet(state, seat)", what: "船扩中通过己方帆船额外可达的陆地格集合" },
+    bridgesFor: { call: "bridgesFor(state, seat, geo)", what: "这位玩家用于连通、可达与组城的桥列表（真桥 + 派系 virtualBridges 虚拟桥）" },
+    virtualCityView: { call: "virtualCityView(state, seat)", what: "算城市时的临时 hexes 视图（含派系 virtualCityHexes 虚拟建筑格）" },
+    isAdjacent: { call: "isAdjacent(geometryOf(state), bridgesFor(state, seat, geo), 格子甲, 格子乙)", what: "两格是不是直接相邻（挨着，或者有桥/虚拟桥连着）" },
+    geometryOf: { call: "geometryOf(state)", what: "这张地图的几何形状（邻居、河流、边缘等判断都传它）" },
+    isRiverside: { call: "isRiverside(geo, hex)", what: "这一陆地格是否临河（至少与 1 格河相邻）" },
+    isEdgeHex: { call: "isEdgeHex(geo, hex)", what: "这一陆地格是否在版图最外圈边缘" },
+    isRiverHex: { call: "isRiverHex(state, hex)", what: "这一格是不是河流格" },
+    riverHexes: { call: "riverHexes(state)", what: "版图上所有河流格的编号（已排序）" },
+    advanceScience: { call: "advanceScience(state, seat, 学科, 几级)", what: "一门学科直接前进几级（自动处理能量格与 7 级钥匙决策）。返回 { state, events }" },
     advanceTrackFree: { call: "advanceTrackFree(state, seat, \"sailing\", 几格, 编号)", what: "航行轨（\"terraforming\" 是改造轨）免费前进，那一格印的奖励照拿。返回 { state, events }" },
-    upgradeWorkshopOptions: { call: "upgradeWorkshopOptions(state, seat)", what: "现在能免费升成行会的工坊在哪几格（一座都没有是空的）" },
+    upgradeWorkshopOptions: { call: "upgradeWorkshopOptions(state, seat)", what: "现在能免费升成行会的工坊在哪几格（已走 canSingleUpgradeHex 与 canUpgrade 检查）" },
+    competencyOptions: { call: "competencyOptions(state, seat)", what: "现在能拿的能力板块列表（排除已拥有和被盖住的）" },
+    chronoDecision: { call: "chronoDecision(id, seat)", what: "构造标准时间旅行板块决策（需扣个人供应区学者、占格阻挡对手、终局 -5 分）" },
     updateCities: { call: "updateCities(state, seat)", what: "你的代码自己往版图上放了建筑、建了桥以后调一下，整理城市。返回 { state, events }" },
-    isAdjacent: { call: "isAdjacent(geometryOf(state), state.bridges, 格子甲, 格子乙)", what: "两格是不是直接相邻（挨着，或者有桥连着）" },
-    geometryOf: { call: "geometryOf(state)", what: "这张地图的形状，交给 isAdjacent 用" },
+    palaceTilesOf: { call: "palaceTilesOf(player)", what: "这位玩家建出宫殿后当前生效的全部宫殿板块（主板块 + extraPalaceTiles）" },
+    extraPalaceTilesOf: { call: "extraPalaceTilesOf(player)", what: "除主宫殿板块外额外持有的宫殿板块（如女帝第二块）" },
+    bonusTilesOf: { call: "bonusTilesOf(player)", what: "这位玩家当前持有的全部回合奖励板块（主板块 + extraBonusTiles）" },
+    bonusTilePassRewards: { call: "bonusTilePassRewards(state, seat, tile, idPrefix)", what: "按标准规则结算一块回合奖励板块的全部 pass 奖励（含船扩贸易标记、拆城扩航行/聚落分）" },
+    grantBonusTileIncome: { call: "grantBonusTileIncome(state, seat, tile, idPrefix)", what: "按标准规则发放一块回合奖励板块的全部收入（含资源、选色书、学科等级、帆船下水）" },
     DISCIPLINES: { call: "DISCIPLINES", what: "四门学科的名字：[\"banking\", \"law\", \"engineering\", \"medicine\"]（银行、法律、工程、医学）" },
     SCIENCE_MAX: { call: "SCIENCE_MAX", what: "学科最高几级（12）" },
     BUILDINGS_TOTAL: { call: "BUILDINGS_TOTAL", what: "每种建筑一共有几座：BUILDINGS_TOTAL.guild" },
@@ -188,11 +210,13 @@ export const ENGINE_DOCS: Partial<Record<keyof typeof Engine, { call: string; wh
 
 /** 引擎现成的决定：往 state.pending 里放一个，引擎会问玩家、照规矩做完 */
 export const DECISION_DOCS: Partial<Record<Decision["kind"], { write: string; what: string }>> = {
-    scienceLevels: { write: "{ id, seat, kind: \"scienceLevels\", levels: 2 }", what: "让玩家选一门学科前进 2 级（可以放弃）" },
+    scienceLevels: { write: "{ id, seat, kind: \"scienceLevels\", levels: 2 }", what: "让玩家选一门学科前进 2 级（可以放弃；pass 阶段发的请用 pass- 开头 id）" },
     spades: { write: "{ id, seat, kind: \"spades\", spades: 1, canBuild: true }", what: "给 1 把免费铲子去改造；canBuild 是 true 时改造完可以接着建工坊" },
+    placeBuilding: { write: "{ id, seat, kind: \"placeBuilding\", structure: \"workshop\" }", what: "在任意空的原生地形格免费放置一座建筑（走标准占格与 canBuild 校验）" },
     upgradeWorkshop: { write: "{ id, seat, kind: \"upgradeWorkshop\" }", what: "免费把自己的一座工坊升成行会（玩家选哪一座；吸能、算分、组城都照常）" },
+    chrono: { write: "kit.engine.chronoDecision(id, seat)", what: "拿 1 个标准时间旅行板块并放下（扣个人供应区学者，阻挡他人改造建造）" },
     bookColor: { write: "{ id, seat, kind: \"bookColor\", count: 1 }", what: "拿 1 本书，玩家选颜色。用 kit.give 给 { books: 1 } 时会自动排，不用自己写" },
-    faction: { write: "{ id, seat, kind: \"faction\", key: \"你的决定的名字\" }", what: "你自己的决定：选项和选了以后做什么，写在 decisions 里（看模板“让玩家从几样里选”）" },
+    faction: { write: "{ id, seat, kind: \"faction\", key: \"你的决定的名字\", data: {} }", what: "你自己的决定：选项和选了以后做什么，写在 decisions 里；附带数据放在 decision.data" },
 };
 
 /** 名词：说明里反复出现的几个词 */
@@ -267,7 +291,11 @@ ${want}
 - lines：能力说明，["一句话", …]，必须有，每句最多 300 个字。
 - modify：改引擎算出来的数，{ 名字: (base, ctx) => 新的数 }。只能改下面“能改的 ${Object.keys(MODIFY_DOCS).length} 个数”。
 - afterMove(state, seat, step)：任何人每走完一步以后。seat 是有这项能力的人；step.actor 是走这一步的人；step.events 是这一步里发生的事；step.move 是这一步的指令。返回 { state, events }。
+- spadeInstead(state, seat, decision)：（可选）把发给自己的免费铲子决策替换成别的效果/决策；不管时返回 null。
 - roundStart(state, seat)：每轮开始、发收入之前。返回 { state, events }。
+- setupBefore(state, seat) / setupDone(state, seat)：开局摆放前 / 摆放结束时的初始化钩子，返回新的 state。
+- draftExtra：（可选）轮抽开局时给某类多摆几块，例如 { palaceTile: 1 }。
+- spot：（可选）派系特殊行动八边形在角色卡上的位置 { x, y, d }（比例坐标）。
 - actions：专属行动，{ 行动的名字: { list(state, seat), apply(state, seat, args) } }。
   - list 现在能做就返回 { label: "按钮上的字", main: true 是主行动 / false 是自由行动, options?: [{ args, label }] }，不能做返回 null。
   - apply 返回 { state, events }。
@@ -293,7 +321,8 @@ ${want}
 
 【工具箱 kit 里别的东西】
 - kit.ext.get(player, "名字")、kit.ext.set(state, seat, "名字", 值)：在玩家身上读、写这项能力自己的数据（set 返回新的局面）。名字用自己的 key 开头。
-- kit.special.used(player)、kit.special.mark(state, seat, true)、...kit.special.common、kit.special.head(是不是主行动)：每轮一次的派系特殊行动用（见范例说明：占八边形的能力要写 usesSpecial: () => true，brick 返回的东西里展开 ...kit.special.common）。
+- kit.special.used(player)、kit.special.mark(state, seat, true)、...kit.special.common、kit.special.head(是不是主行动)：每轮一次的派系特殊行动用（以 player.specialsUsed 的 "faction" 为唯一事实源；占八边形的能力要写 usesSpecial: () => true，brick 返回的东西里展开 ...kit.special.common）。
+- kit.city.clusters / unmark / syncStacked / detach / settleDecision：移塔、拆桥、搬建筑、收工坊导致城市拆簇时共用的重整辅助函数。
 - kit.effect.describeGain({ coins: 3 })：把一份资源写成“3 金币”，写说明、按钮上的字时用。
 - kit.science.lower(state, seat, 学科, 几级)：学科下降（返回 { state, events }）；kit.science.label：{ banking: "银行", … }。
 - kit.engine：引擎的函数和常数，常用的见下面。

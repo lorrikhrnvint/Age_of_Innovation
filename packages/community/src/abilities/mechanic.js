@@ -13,6 +13,8 @@
 /** @typedef {import("@aoi/engine/aoi").HexId} HexId */
 /** @typedef {import("@aoi/engine/aoi").Seat} Seat */
 
+/** 记在玩家身上：河流塔所在格 */
+const TOWER_KEY = "mechanicTower";
 /** 塔一次最多走几格 */
 const STEPS = 3;
 /** 开局放塔 / 移塔后的专属决策（名字只在这里写一次） */
@@ -28,6 +30,105 @@ export default function ability(kit) {
     const engine = kit.engine;
 
     /**
+     * 场上所有河流塔（先读各玩家 ext.mechanicTower，兼容旧存档 state.towers）
+     * @param {GameState} state
+     * @returns {{ seat: Seat; hex: HexId }[]}
+     */
+    function allTowers(state) {
+        /** @type {{ seat: Seat; hex: HexId }[]} */
+        const out = [];
+        /** @type {Set<Seat>} */
+        const seats = new Set();
+        for (const p of state.players) {
+            const raw = kit.ext.get(p, TOWER_KEY);
+            if (typeof raw === "string" && raw.length > 0) {
+                seats.add(p.seat);
+                out.push({ seat: p.seat, hex: raw });
+            }
+        }
+        for (const t of state.towers ?? []) {
+            if (seats.has(t.seat)) continue;
+            seats.add(t.seat);
+            out.push({ seat: t.seat, hex: t.hex });
+        }
+        return out;
+    }
+
+    /**
+     * 某位玩家的河流塔落在哪一格
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @returns {HexId | undefined}
+     */
+    function towerHexOf(state, seat) {
+        return allTowers(state).find((t) => t.seat === seat)?.hex;
+    }
+
+    /**
+     * 某一河流格上放着哪几位玩家的塔
+     * @param {GameState} state
+     * @param {HexId} hex
+     * @returns {Seat[]}
+     */
+    function towersOn(state, hex) {
+        return allTowers(state).filter((t) => t.hex === hex).map((t) => t.seat);
+    }
+
+    /**
+     * 某格河流沿河流直接相邻的河流格（不过运河）
+     * @param {GameState} state
+     * @param {HexId} hex
+     * @returns {HexId[]}
+     */
+    function riverNeighbors(state, hex) {
+        const geo = engine.geometryOf(state);
+        return engine.neighbors(geo, hex).filter((n) => geo.byId[n]?.river === true);
+    }
+
+    /**
+     * 把塔沿河流最多走 maxSteps 格能停的空置河流格
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {number} maxSteps
+     * @returns {HexId[]}
+     */
+    function towerMoveSpots(state, seat, maxSteps) {
+        const from = towerHexOf(state, seat);
+        if (from === undefined) return [];
+        const occupied = new Set(allTowers(state).map((t) => t.hex));
+        /** @type {Map<HexId, number>} */
+        const dist = new Map([[from, 0]]);
+        const queue = [from];
+        for (let i = 0; i < queue.length; i += 1) {
+            const cur = queue[i];
+            const d = dist.get(cur) ?? 0;
+            if (d >= maxSteps) continue;
+            for (const next of riverNeighbors(state, cur)) {
+                if (dist.has(next)) continue;
+                dist.set(next, d + 1);
+                queue.push(next);
+            }
+        }
+        return [...dist.keys()].filter((hex) => hex !== from && !occupied.has(hex)).sort();
+    }
+
+    /**
+     * 把 seat 的河流塔写到 ext.mechanicTower（顺手清掉旧存档里该座位的 state.towers）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {HexId} hex
+     * @returns {GameState}
+     */
+    function setTowerHex(state, seat, hex) {
+        let next = state;
+        if (state.towers?.some((t) => t.seat === seat)) {
+            const rest = state.towers.filter((t) => t.seat !== seat);
+            next = { ...state, towers: rest.length > 0 ? rest : undefined };
+        }
+        return kit.ext.set(next, seat, TOWER_KEY, hex);
+    }
+
+    /**
      * 把塔从原来的河流格挪到 to：城市那边照规则处理，然后照常整理这座城市
      * @param {GameState} state
      * @param {Seat} seat
@@ -35,14 +136,13 @@ export default function ability(kit) {
      * @returns {import("@aoi/engine/aoi").Applied}
      */
     function moveTower(state, seat, to) {
-        const from = engine.towerHexOf(state, seat);
+        const from = towerHexOf(state, seat);
         if (from === undefined || from === to) return { state, events: [] };
-        if (!engine.towerMoveSpots(state, seat, STEPS).includes(to)) return { state, events: [] };
-        const towers = (state.towers ?? []).map((t) => (t.seat === seat ? { ...t, hex: to } : t));
+        if (!towerMoveSpots(state, seat, STEPS).includes(to)) return { state, events: [] };
         // 塔原来在那座城（自己的、编号记在 cities[].hexes 里）：先把它从城里拿出来
         const city = state.cities.find((c) => c.owner === seat && c.hexes.includes(from));
         /** @type {GameState} */
-        let next = { ...state, towers };
+        let next = setTowerHex(state, seat, to);
         /** @type {GameEvent[]} */
         const events = [
             /** @type {GameEvent} */
@@ -84,6 +184,27 @@ export default function ability(kit) {
                 ...kit.special.common,
                 // 派系板左下角橙色八边形（750 × 508 角色卡上量得）
                 spot: { x: 0.128, y: 0.776, d: 0.194 },
+                // 河流塔作为虚拟城市格（2 点能量值）接入引擎通用城市判定
+                modify: {
+                    virtualCityHexes(base, { state, seat, cities }) {
+                        const hex = towerHexOf(state, seat);
+                        if (hex === undefined || base[hex] !== undefined || !engine.isRiverHex(state, hex)) return base;
+                        const city = cities.find((c) => c.owner === seat && c.hexes.includes(hex));
+                        return {
+                            ...base,
+                            [hex]: {
+                                terrain: state.players[seat].homeTerrain,
+                                structure: {
+                                    owner: seat,
+                                    type: "tower",
+                                    neutral: false,
+                                    annex: false,
+                                    city: city === undefined ? null : city.id,
+                                },
+                            },
+                        };
+                    },
+                },
                 // 开局摆放结束：挑一格河流格放塔（排一个专属决策，回应完才开始第 1 轮收入）
                 setupDone(state, seat) {
                     if (engine.riverHexes(state).length === 0) return state;
@@ -107,7 +228,7 @@ export default function ability(kit) {
                         title: "机械师：挑一格河流格放塔",
                         choices(state, seat, decision) {
                             if (decision.key !== TOWER) return [];
-                            const free = engine.riverHexes(state).filter((hex) => engine.towersOn(state, hex).length === 0);
+                            const free = engine.riverHexes(state).filter((hex) => towersOn(state, hex).length === 0);
                             const list = free.length > 0 ? free : engine.riverHexes(state);
                             return list.map((hex) => ({ value: { hex }, label: `${hex}：在这里放塔`, hex }));
                         },
@@ -115,12 +236,11 @@ export default function ability(kit) {
                             if (decision.key !== TOWER) return { state, events: [] };
                             const hex = String((/** @type {{ hex?: unknown }} */ (value || {})).hex ?? "");
                             if (!engine.isRiverHex(state, hex)) return { state, events: [] };
-                            if ((state.towers ?? []).some((t) => t.seat === seat)) return { state, events: [] };
-                            if (engine.towersOn(state, hex).length > 0 && engine.riverHexes(state).some((h) => engine.towersOn(state, h).length === 0)) {
+                            if (towerHexOf(state, seat) !== undefined) return { state, events: [] };
+                            if (towersOn(state, hex).length > 0 && engine.riverHexes(state).some((h) => towersOn(state, h).length === 0)) {
                                 return { state, events: [] };
                             }
-                            const towers = [...(state.towers ?? []), { seat, hex }];
-                            const settled = engine.updateCities({ ...state, towers }, seat);
+                            const settled = engine.updateCities(setTowerHex(state, seat, hex), seat);
                             return {
                                 state: settled.state,
                                 events: [
@@ -139,7 +259,7 @@ export default function ability(kit) {
                     mechanicTowerMove: {
                         list(state, seat) {
                             if (kit.special.used(state.players[seat])) return null;
-                            const spots = engine.towerMoveSpots(state, seat, STEPS);
+                            const spots = towerMoveSpots(state, seat, STEPS);
                             if (spots.length === 0) return null;
                             return {
                                 label: `移动河流塔（一大轮 1 次，至多 ${STEPS} 格）`,
@@ -150,7 +270,7 @@ export default function ability(kit) {
                         apply(state, seat, args) {
                             if (kit.special.used(state.players[seat])) return { state, events: [] };
                             const hex = String((/** @type {{ hex?: unknown }} */ (args || {})).hex ?? "");
-                            const spots = engine.towerMoveSpots(state, seat, STEPS);
+                            const spots = towerMoveSpots(state, seat, STEPS);
                             if (!spots.includes(hex)) return { state, events: [] };
                             return moveTower(kit.special.mark(state, seat, true), seat, hex);
                         },

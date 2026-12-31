@@ -6,8 +6,8 @@ import {
     DISCIPLINES, FACTION_IDS, POWER_ACTION_COST,
     advance, advanceScience, applyMove, applyPickSet, bonusTilesOf, bridgesFor, canPlaceSetupWorkshop, clearFactions, createGame, factionActions, factionDef, factionModule,
     gainResources, geometryOf, getLegalMoves, incomeOf, initialWorkshopOrder, innovationCost, invariantErrors, leechAmounts, neighbors,
-    pickRandomMove, powerActionCost, reachRange, reachSet, registerFaction, registeredFactions, sailingValue, setupPlacementOrder, towerView, trackCost,
-    updateCities, upgradeCost, validateMove,
+    pickRandomMove, powerActionCost, reachRange, reachSet, registerFaction, registeredFactions, sailingValue, setupPlacementOrder, trackCost,
+    updateCities, upgradeCost, validateMove, virtualCityView,
     type BuildingType, type Decision, type Discipline, type FactionDef, type FactionId, type FactionModule, type GameEvent,
     type GameState, type HexId, type Json, type Move, type PlayerState, type Seat, type SetupMode,
 } from "../../src/aoi/index.ts";
@@ -904,7 +904,7 @@ describe("通用引擎钩子：extraBonusTiles、virtualBridges、virtualCityHex
         expect(reachSet(linked, seat).has(far)).toBe(true);
     });
 
-    it("virtualCityHexes 接入 towerView，extraBuildings / extraScholars 接入不变量守恒检查", () => {
+    it("virtualCityHexes 接入 virtualCityView，extraBuildings / extraScholars 接入不变量守恒检查", () => {
         registerFaction("c-vcity", mod("c-vcity", {
             modify: {
                 virtualCityHexes: (base, { state, seat }) => {
@@ -922,7 +922,7 @@ describe("通用引擎钩子：extraBonusTiles、virtualBridges、virtualCityHex
         const state = placeAll(picked(["c-vcity", "goblins", "moles"])).state;
         const seat = seatWith(state, "c-vcity");
         const river = geometryOf(state).hexes.find((h) => h.river)!.id;
-        expect(towerView(state, seat)[river]?.structure?.type).toBe("tower");
+        expect(virtualCityView(state, seat)[river]?.structure?.type).toBe("tower");
         // 暂存 1 座工坊与 1 名学者在 ext 里，不变量检查通过
         const p = state.players[seat];
         const parked = withPlayer(state, seat, {

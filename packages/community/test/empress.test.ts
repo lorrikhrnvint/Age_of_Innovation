@@ -2,7 +2,7 @@
 // 建出自己的宫殿以后，两块宫殿板块的效果一起生效（一次性奖励、收入、特殊行动、pass、行动得分……）。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    actionPoints, applyMove, clearFactions, createGame, factionModule, getLegalMoves, incomeOf, invariantErrors,
+    actionPoints, applyMove, clearFactions, createGame, extraPalaceTilesOf, factionModule, getLegalMoves, incomeOf, invariantErrors,
     palaceBonus, palacePassVp, palaceTilesOf,
     type Applied, type Decision, type DraftItem, type FactionId, type GameState, type Move, type PalaceTileId, type Seat,
 } from "@aoi/engine/aoi";
@@ -62,7 +62,7 @@ function palaceGame(first: PalaceTileId, second: PalaceTileId | null, palaceBuil
     const board = state.players[seat].buildingsLeft;
     state = withPlayer(state, seat, {
         palaceTile: first,
-        secondPalaceTile: second,
+        ext: { ...(state.players[seat].ext ?? {}), ...(second === null ? {} : { empress: { tile: second } }) },
         ...(palaceBuilt ? { buildingsLeft: { ...board, palace: 0 } } : {}),
         coins: 20, tools: 5, power: [0, 0, 0],
     });
@@ -100,7 +100,7 @@ describe("女帝：开局", () => {
         expect(moves.length).toBe(2);
         const chosen = leftover[0];
         const step = applyMove(drafted, seat, { t: "decide", id: decision!.id, choice: { kind: "faction", value: chosen } });
-        expect(step.state.players[seat].secondPalaceTile).toBe(chosen);
+        expect(extraPalaceTilesOf(step.state.players[seat])).toEqual([chosen]);
         expect(step.state.board.draft?.palaceTile).not.toContain(chosen);
         // 挑完接着放初始建筑
         expect(step.state.pending[0]?.kind).toBe("initialWorkshop");
@@ -139,14 +139,14 @@ describe("女帝：开局", () => {
         const moves = getLegalMoves(drafted, seat).filter((m) => m.t === "decide" && m.id === decision!.id);
         expect(moves.length).toBeGreaterThan(0);
         const picked = answerAll(placeAll(applyMove(drafted, seat, moves[0]).state).state).state;
-        expect(picked.players[seat].secondPalaceTile).not.toBeNull();
+        expect(extraPalaceTilesOf(picked.players[seat]).length).toBe(1);
         expect(invariantErrors(picked)).toEqual([]);
     });
 
     it("固定组合开局没有轮抽池：拿不到第二块，卡片上写着还没有", () => {
         const { state, seat } = palaceGame(1, null);
         const player = state.players[seat];
-        expect(player.secondPalaceTile ?? null).toBeNull();
+        expect(extraPalaceTilesOf(player)).toEqual([]);
         const status = factionModule(player.faction)?.status?.(player) ?? [];
         expect(status.map((s) => `${s.label}：${s.value}`).join("\n")).toContain("还没有");
     });
@@ -155,7 +155,7 @@ describe("女帝：开局", () => {
 describe("女帝：两块宫殿板块一起生效", () => {
     it("宫殿没建好时第二块不算：收入里没有它的那一份", () => {
         const { state, seat } = palaceGame(1, 12, false);
-        const before = incomeOf(withPlayer(state, seat, { secondPalaceTile: null }).players[seat], state.options, state.bridges, state.hexes);
+        const before = incomeOf(withPlayer(state, seat, { ext: {} }).players[seat], state.options, state.bridges, state.hexes);
         const after = incomeOf(state.players[seat], state.options, state.bridges, state.hexes);
         expect(after.power ?? 0).toBe(before.power ?? 0);
         expect(palaceTilesOf(state.players[seat])).toEqual([]);
@@ -163,7 +163,7 @@ describe("女帝：两块宫殿板块一起生效", () => {
 
     it("宫殿建好以后：收入里两块宫殿板块的钱都算（1 号 5 能量 + 12 号 8 能量）", () => {
         const { state, seat } = palaceGame(1, 12);
-        const before = incomeOf(withPlayer(state, seat, { secondPalaceTile: null }).players[seat], state.options, state.bridges, state.hexes);
+        const before = incomeOf(withPlayer(state, seat, { ext: {} }).players[seat], state.options, state.bridges, state.hexes);
         const after = incomeOf(state.players[seat], state.options, state.bridges, state.hexes);
         expect((after.power ?? 0) - (before.power ?? 0)).toBe(8);
         expect(palaceTilesOf(state.players[seat])).toEqual([1, 12]);
@@ -192,7 +192,7 @@ describe("女帝：两块宫殿板块一起生效", () => {
         let withSchools = state;
         for (let i = 0; i < 3; i += 1) withSchools = withStructure(withSchools, hexes[i], seat, "school");
         expect(palacePassVp(withSchools, seat)).toBe(3 * 3);
-        const none = withPlayer(withSchools, seat, { secondPalaceTile: null });
+        const none = withPlayer(withSchools, seat, { ext: {} });
         expect(palacePassVp(none, seat)).toBe(0);
     });
 
@@ -202,7 +202,7 @@ describe("女帝：两块宫殿板块一起生效", () => {
         const seat = seatOf(state, id);
         const bowls = state.players[seat].power;
         state = withPlayer(state, seat, {
-            palaceTile: 10, secondPalaceTile: 17, buildingsLeft: { ...state.players[seat].buildingsLeft, palace: 0 },
+            palaceTile: 10, ext: { empress: { tile: 17 } }, buildingsLeft: { ...state.players[seat].buildingsLeft, palace: 0 },
             power: [7, 0, 0], books: { banking: 0, law: 0, engineering: 0, medicine: 0 },
         });
         const step = palaceBonus(withStructure(state, firstFreeHome(state, seat), seat, "palace"), seat);
@@ -221,7 +221,7 @@ describe("女帝：两块宫殿板块一起生效", () => {
         const hex = Object.keys(state.hexes).find((id) => state.hexes[id].structure === null && state.hexes[id].terrain === state.players[seat].homeTerrain)!;
         const events = [{ type: "built" as const, seat, structure: "workshop" as const, hex }];
         const withExtra = actionPoints(state, events).state.players[seat].vp;
-        const plain = actionPoints(withPlayer(state, seat, { secondPalaceTile: null }), events).state.players[seat].vp;
+        const plain = actionPoints(withPlayer(state, seat, { ext: {} }), events).state.players[seat].vp;
         expect(withExtra - plain).toBe(2);
     });
 });

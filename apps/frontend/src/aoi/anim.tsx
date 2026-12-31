@@ -4,6 +4,7 @@
 // 系统设置里开了"减少动态效果"时，CSS 动画在 aoi.css 末尾统一关掉；这里的数字滚动也直接跳到新值。
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState, HexId } from "@aoi/engine/aoi";
+import { beansOfState, seerOfHex, towersOfState } from "@aoi/community";
 
 function reducedMotion(): boolean {
     return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -37,13 +38,13 @@ export function useChangedHexes(state: GameState): Set<HexId> {
             const s2a = a.second, s2b = b.second;
             const secondChanged = (s2a === undefined) !== (s2b === undefined)
                 || (s2a !== undefined && s2b !== undefined && (s2a.type !== s2b.type || s2a.owner !== s2b.owner || s2a.outpost !== s2b.outpost));
-            if (a.terrain !== b.terrain || structureChanged || secondChanged || a.chrono !== b.chrono || a.travel !== b.travel || a.seer !== b.seer) out.add(id);
+            if (a.terrain !== b.terrain || structureChanged || secondChanged || a.chrono !== b.chrono || a.travel !== b.travel || seerOfHex(prev, id) !== seerOfHex(state, id)) out.add(id);
         }
         // 机械师的河流塔、武僧/双子精灵的能量豆变化时也标出来播落子动画
-        const prevTowers = new Set((prev.towers ?? []).map((t) => `${t.seat}:${t.hex}`));
-        for (const t of state.towers ?? []) if (!prevTowers.has(`${t.seat}:${t.hex}`)) out.add(t.hex);
-        const prevBeans = new Set((prev.beans ?? []).map((b) => `${b.seat}:${b.hex}`));
-        for (const b of state.beans ?? []) if (!prevBeans.has(`${b.seat}:${b.hex}`)) out.add(b.hex);
+        const prevTowers = new Set(towersOfState(prev).map((t) => `${t.seat}:${t.hex}`));
+        for (const t of towersOfState(state)) if (!prevTowers.has(`${t.seat}:${t.hex}`)) out.add(t.hex);
+        const prevBeans = new Set(beansOfState(prev).map((b) => `${b.seat}:${b.hex}`));
+        for (const b of beansOfState(state)) if (!prevBeans.has(`${b.seat}:${b.hex}`)) out.add(b.hex);
         return out.size > 6 ? new Set<HexId>() : out;
     }, [state]);
     useEffect(() => {

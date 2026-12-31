@@ -1,7 +1,7 @@
 // “写法说明”里给新手的四栏（12-16）：上手、查表、报错对照、让 AI 帮你写。完整的参考还在 AbilityGuide.tsx。
 // 表里的东西都从 guideData.ts 和民间包里来（照引擎的类型写的），这里只管摆出来。
 import { useMemo, useState, type ReactNode } from "react";
-import { ABILITY_CATEGORIES, BROWSER_HELP, BUNDLE_KEYS, KIT, PROBLEM_HELP, problemHelp } from "@aoi/community";
+import { ABILITY_CATEGORIES, BROWSER_HELP, BUNDLE_KEYS, CATALOG, KIT, PROBLEM_HELP, categoryOf, problemHelp } from "@aoi/community";
 import {
     CANNOT, DECISION_DOCS, ENGINE_DOCS, EVENT_DOCS, GIVE_PAY_DOCS, MODIFY_DOCS, PLAYER_DOCS, RESOURCE_DOCS, STATE_DOCS, STRUCTURE_DOCS, TEMPLATES, WORDS, buildAiPrompt,
     type Template,
@@ -129,7 +129,7 @@ export function GuideTables() {
             </section>
 
             <section>
-                <h3>能改的 11 个数</h3>
+                <h3>能改的 {Object.keys(MODIFY_DOCS).length} 个数</h3>
                 <p>写成 <code>{"modify: { 名字: (base, ctx) => 新的数 }"}</code>。<code>base</code> 是引擎算出来的，<code>ctx</code> 里是当时的情况。不想改的时候把 <code>base</code> 原样返回。</p>
                 <Table wide rows={Object.entries(MODIFY_DOCS).map(([key, doc]) => [key, <>{doc.what}<br /><small className="muted">{doc.shape}</small></>])} />
             </section>
@@ -172,6 +172,34 @@ export function GuideTables() {
                 <h3>表单里放在哪一类</h3>
                 <p><code>category</code> 只能写下面的一个：</p>
                 <p>{ABILITY_CATEGORIES.map((c) => <span key={c.key} className="ac-pair"><code>{c.key}</code> {c.label}</span>)}</p>
+            </section>
+
+            <section>
+                <h3>全部已登记能力清单（共 {CATALOG.length} 项）</h3>
+                <p>列出当前派系工坊能力清单中的全部能力（含引擎内建项、通用积木与能力文件），按表单分类分组；写新能力前可以先查这里，避免重名或重复造轮子。</p>
+                {ABILITY_CATEGORIES.map((cat) => {
+                    const items = CATALOG.filter((item) => categoryOf(item) === cat.key);
+                    if (items.length === 0) return null;
+                    return (
+                        <details key={cat.key} open={cat.key === "opening"}>
+                            <summary>{cat.label}（<code>{cat.key}</code>，{items.length} 项）</summary>
+                            <Table
+                                wide
+                                rows={items.map((item): [string, ReactNode] => [
+                                    item.key,
+                                    <>
+                                        {item.label}
+                                        <br />
+                                        <small className="muted">
+                                            出处：{item.from} · 类型：{item.kind === "def" ? "引擎数值表（def）" : "能力积木/文件（code）"}
+                                            {item.usesSpecial !== undefined ? " · 占八边形特殊行动" : ""}
+                                        </small>
+                                    </>,
+                                ])}
+                            />
+                        </details>
+                    );
+                })}
             </section>
         </div>
     );

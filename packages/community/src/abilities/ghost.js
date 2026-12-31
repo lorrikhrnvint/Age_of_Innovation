@@ -90,6 +90,8 @@ export default function ability(kit) {
         const leftCity = [];
         /** 一共收回几个工坊（一格两座的算两个） */
         let count = 0;
+        /** 被收回的工坊上若有 #30 点豆宫殿永久学者附楼，需要把学者退回个人供应区 */
+        let returnedScholars = 0;
         for (const id of Object.keys(hexes).sort()) {
             if (!edgeLand(state, id)) continue;
             const h = hexes[id];
@@ -97,16 +99,17 @@ export default function ability(kit) {
             const second = h.second !== undefined && h.second.owner === seat && h.second.neutral !== true && h.second.outpost !== true && h.second.type === "workshop";
             if (!main && !second) continue;
             gone.push(id);
+            if (main && h.structure?.scholarAnnex === true) returnedScholars += 1;
+            if (second && h.second?.scholarAnnex === true) returnedScholars += 1;
             if (main && second) {
                 // 一格两座、都是自家工坊：两个都收回去
                 count += 2;
                 hexes[id] = { ...h, structure: null, second: undefined };
                 leftCity.push(id);
             } else if (main) {
-                // 只有第一座是自家工坊：第二座留着，但要顶到第一座的位置上（不然版图上会剩一座"第二座"）
+                // 只有第一座是自家工坊：无论第二座是外派工坊还是改造家拆出的另一座建筑，都顶到第一座的位置上
                 count += 1;
-                // 第二座是探险家的外派工坊时也照这个办法顶上（它自带 outpost 标记，还是不进城市）
-                const after = h.second === undefined ? { ...h, structure: null } : { ...engine.removeMain(h), second: undefined };
+                const after = h.second === undefined ? { ...h, structure: null } : { ...h, structure: h.second, second: undefined };
                 hexes[id] = after;
                 if (after.structure === null || after.structure.owner !== seat || after.structure.outpost === true) leftCity.push(id);
             } else {
@@ -139,6 +142,7 @@ export default function ability(kit) {
                 ? {
                     ...p,
                     coins: p.coins + count,
+                    scholarsInSupply: p.scholarsInSupply + returnedScholars,
                     buildingsLeft: { ...p.buildingsLeft, workshop: (p.buildingsLeft.workshop ?? 0) + count },
                 }
                 : p)),

@@ -33,7 +33,7 @@ export default function ability(kit) {
             const h = state.hexes[hex];
             const s = h.structure;
             if (s === null || s.owner !== seat || s.neutral || s.type !== "guild") continue;
-            if (kit.engine.isStacked(h)) continue; // 拆过的格子永久不能升级、降级
+            if (!kit.engine.canSingleUpgradeHex(h)) continue; // 拆过的格子永久不能升级、降级（带外派工坊的单主建筑照常可降）
             out.push(hex);
         }
         return out;

@@ -1,7 +1,8 @@
 import {
-    BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, bonusTileDef, bonusTilesOf, palaceIncomeLevels,
+    BUILDINGS_TOTAL, COMPETENCIES, DISCIPLINES, LAST_ROUND, MARKS_TOTAL, PLANNING_DISPLAYS, TERRAIN_WHEEL, TOOLS_PER_SPADE, addBundles, bonusTileDef, bonusTilesOf, extraPalaceTilesOf, palaceIncomeLevels,
     type BuildingType, type CompetencyId, type Discipline, type Move, type PlayerState, type ResourceBundle, type SetupOptions, type Terrain,
 } from "@aoi/engine/aoi";
+import { stashedBuildingsOf } from "@aoi/community";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatedNumber, usePrevious } from "./anim.tsx";
 import { PalaceActionHotSvg, PlayContext, SpecialHot, SpecialHotSvg, UsedX, UsedXSvg, specialUsed } from "./specials.tsx";
@@ -145,8 +146,7 @@ const STASH_SPOTS = (() => {
 })();
 /** 女巫角色板上放着哪几座建筑（按工坊、行会、学校排，最多 4 座） */
 function stashedOf(p: PlayerState): BuildingType[] {
-    const raw = p.stashed;
-    if (raw === undefined) return [];
+    const raw = stashedBuildingsOf(p);
     const out: BuildingType[] = [];
     for (const one of ["workshop", "guild", "school"] as BuildingType[]) {
         for (let i = 0; i < (raw[one] ?? 0); i += 1) out.push(one);
@@ -401,16 +401,20 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 })()}
 
                 {/* 女帝（DIY）：第二块宫殿板块压在角色板左下角；宫殿建好以后它的八边形也能点（和宫殿板块上的一样，各盖各的叉） */}
-                {p.secondPalaceTile != null && (
-                    <g>
-                        <title>{`女帝的第二块宫殿板块：${palaceTitle(p.secondPalaceTile, options)}`}</title>
-                        <image href={assetUrl(palaceArt(options, p.secondPalaceTile), p.secondPalaceTile)} {...xywh(SECOND_PALACE)} preserveAspectRatio="xMidYMid meet" />
-                        {specialUsed(p, palaceArt(options, p.secondPalaceTile), p.secondPalaceTile)
-                            && <UsedXSvg kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />}
-                        <SpecialHotSvg p={p} kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />
-                        <PalaceActionHotSvg p={p} kind={palaceArt(options, p.secondPalaceTile)} id={p.secondPalaceTile} box={SECOND_PALACE} />
-                    </g>
-                )}
+                {(() => {
+                    const secondPalace = extraPalaceTilesOf(p)[0];
+                    if (secondPalace === undefined) return null;
+                    return (
+                        <g>
+                            <title>{`女帝的第二块宫殿板块：${palaceTitle(secondPalace, options)}`}</title>
+                            <image href={assetUrl(palaceArt(options, secondPalace), secondPalace)} {...xywh(SECOND_PALACE)} preserveAspectRatio="xMidYMid meet" />
+                            {specialUsed(p, palaceArt(options, secondPalace), secondPalace)
+                                && <UsedXSvg kind={palaceArt(options, secondPalace)} id={secondPalace} box={SECOND_PALACE} />}
+                            <SpecialHotSvg p={p} kind={palaceArt(options, secondPalace)} id={secondPalace} box={SECOND_PALACE} />
+                            <PalaceActionHotSvg p={p} kind={palaceArt(options, secondPalace)} id={secondPalace} box={SECOND_PALACE} />
+                        </g>
+                    );
+                })()}
 
                 {/* 两条轨道上的标记：放在每级左边那一格（升到这一级拿的奖励）上；超过上限的（如航铲宫殿满级）放在宫殿板块上 */}
                 {(() => {

@@ -7,16 +7,18 @@ import { DISCIPLINES, INNOVATION_COINS_WITHOUT_PALACE, MAX_INNOVATIONS, SCIENCE_
 import { innovationDef, type InnovationCount, type InnovationDef } from "./content/innovations.js";
 import { innovationBookDiscountOf } from "./content/bonusTiles.js";
 import { PLANNING_DISPLAYS } from "./content/planning.js";
+import { bridgesFor } from "./bridge.js";
 import { structurePower } from "./city.js";
 import { dockHexes, dockOptions, dockRiverHexes } from "./docks.js";
 import { modified } from "./extension.js";
 import { groupHexes, hexDistance, isAdjacent, isEdgeHex } from "./map.js";
 import { geometryOf, structuresOf } from "./reach.js";
 import { addBundles, gainResources, negateBundle, payResources } from "./resources.js";
+import { isRiverside } from "./roundScore.js";
 import { advanceScience } from "./science.js";
 import { shipSlots } from "./ships.js";
 import { advanceTrackFree } from "./tracks.js";
-import { allOwnStructures, ownBuildingCount, structuresOn } from "./stack.js";
+import { allOwnStructures, canSingleUpgradeHex, ownBuildingCount, structuresOn } from "./stack.js";
 import { tradeStructureOf } from "./ships.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
@@ -152,14 +154,14 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             return state.bridges.filter((b) => b.owner === seat && (own.includes(b.a) || own.includes(b.b))).length;
         case "group": {
             const geo = geometryOf(state);
-            const bridges = state.bridges.filter((b) => b.owner === seat);
+            const bridges = bridgesFor(state, seat, geo);
             return groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).length;
         }
         case "building":
             return all.length;
         case "largestGroup": {
             const geo = geometryOf(state);
-            const bridges = state.bridges.filter((b) => b.owner === seat);
+            const bridges = bridgesFor(state, seat, geo);
             return Math.max(0, ...groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).map((g) => g.length));
         }
         case "power":
@@ -175,9 +177,13 @@ export function innovationCount(state: GameState, seat: Seat, count: InnovationC
             const geo = geometryOf(state);
             return Object.entries(state.hexes).reduce((sum, [hex, h]) => sum + (isEdgeHex(geo, hex) ? ownBuildingCount(h, seat) : 0), 0);
         }
-        case "inland": { // 拆城扩 33 三线建设：建在内陆（不沿海，6 个邻居都在版图内）的格子上（一格两座都算）
+        case "inland": { // 拆城扩 33 三线建设：106 版起按牌面「不临河」统计（!isRiverside）；<= 105 老存档兼容 !isEdgeHex
             const geo = geometryOf(state);
-            return Object.entries(state.hexes).reduce((sum, [hex, h]) => sum + (isEdgeHex(geo, hex) ? 0 : ownBuildingCount(h, seat)), 0);
+            const v106 = (state.contractVersion ?? CONTRACT_VERSION) >= 106;
+            return Object.entries(state.hexes).reduce((sum, [hex, h]) => {
+                const excluded = v106 ? isRiverside(geo, hex) : isEdgeHex(geo, hex);
+                return sum + (excluded ? 0 : ownBuildingCount(h, seat));
+            }, 0);
         }
         case "exemptMarks": // 船扩 26 小额豁免：自己压在"别人的工坊 / 行会 / 塔楼 / 学校"上的贸易标记
             // 和"贸易得分"那张能力板块的小建筑是同一组（ships.ts 的 TRADE_BONUS：能量值 1~2 的那四种）；一格两座按最高级算
@@ -390,8 +396,8 @@ export function applyScienceSwap(state: GameState, seat: Seat, a: Discipline, b:
 export function swapBuildingOptions(state: GameState, seat: Seat): [HexId, HexId][] {
     const single = (hex: HexId, type: string): boolean => {
         const h = state.hexes[hex];
-        const mine = structuresOn(h).filter((s) => s.owner === seat && s.type === type);
-        return mine.length === 1 && structuresOn(h).length === 1;
+        if (!canSingleUpgradeHex(h)) return false;
+        return h.structure !== null && h.structure.owner === seat && h.structure.type === type;
     };
     const palaces = structuresOf(state, seat)
         .filter((hex) => single(hex, "palace"));

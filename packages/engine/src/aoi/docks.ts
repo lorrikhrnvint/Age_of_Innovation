@@ -24,7 +24,7 @@ export function dockOptions(state: GameState, seat: Seat): HexId[] {
     if (!shipsOf(state)) return [];
     const result: HexId[] = [];
     for (const [hex, h] of Object.entries(state.hexes)) {
-        if (h.structure === null || h.structure.owner !== seat) continue;
+        if (h.structure === null || h.structure.owner !== seat || h.structure.outpost === true) continue;
         if (isCoastal(state, hex)) result.push(hex);
     }
     return result;
@@ -53,7 +53,7 @@ export function dockHexes(state: GameState, p: PlayerState): HexId[] {
     const marked = [...new Set([...(p.docks ?? []), ...(p.dock === undefined ? [] : [p.dock])])];
     const kept = marked.filter((hex) => {
         const h = state.hexes[hex];
-        return structuresOn(h).some((s) => s.owner === p.seat) && isCoastal(state, hex);
+        return structuresOn(h).some((s) => s.owner === p.seat && s.outpost !== true) && isCoastal(state, hex);
     });
     for (const yard of shipyardHexes(state, p.seat)) {
         if (isCoastal(state, yard) && !kept.includes(yard)) kept.push(yard);
@@ -174,7 +174,8 @@ export function syncDocks(state: GameState): Applied {
             const player = next.players[original.seat];
             const live = new Set(dockHexes(next, player));
             const marked = new Set([...new Set([...(player.docks ?? []), ...(player.dock === undefined ? [] : [player.dock])])].filter((hex) => live.has(hex)));
-            const options = dockOptions(next, original.seat).filter((hex) => !marked.has(hex));
+            const taken = needBase ? marked : live;
+            const options = dockOptions(next, original.seat).filter((hex) => !taken.has(hex));
             if (options.length === 0) break;
             const yard = shipyardHex(next, original.seat);
             const pick = yard !== undefined && options.includes(yard) ? yard : pickAmong(next, options);

@@ -27,12 +27,11 @@ export default function ability(kit) {
             const canLower = (player, track) => player[track] - DOWN >= floorOf(player, track);
             // 现在能不能把一座工坊免费升成行会：自己要有一座工坊，规划板上还要有行会
             const canGuild = (state, seat) => kit.engine.upgradeWorkshopOptions(state, seat).length > 0;
-            // 还有没有升得动的学科
+            // 还有没有升得动的学科（检查 12 级占位与钥匙上限）
             const canScience = (state, seat) => {
-                const p = state.players[seat];
                 const list = kit.engine.DISCIPLINES;
                 for (let i = 0; i < list.length; i += 1) {
-                    if (p.science[list[i]] < kit.engine.SCIENCE_MAX) return true;
+                    if (kit.science.canRise(state, seat, list[i])) return true;
                 }
                 return false;
             };

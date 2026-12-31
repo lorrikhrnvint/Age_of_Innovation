@@ -116,12 +116,13 @@ describe("2. 九个书本行动：每一个都能按下、扣对应的书、有�
         expect(spadeFirst.pending[0].kind).toBe("spades");
         expect(spadeFirst.pending[1].kind).toBe("bridge");
     });
-    it("17 时间旅行标记 + 4 能量：能量进碗 III，并排一个放标记的决策", () => {
+    it("17 时间旅行板块 + 4 能量：推进 4 能量并排标准 chrono 决策（v105 老存档兼容 travelMark）", () => {
         const s = withPlayer(blank(), plains, { books: booksOf(2), power: [4, 0, 0] });
         const { state } = applyBookAction(s, plains, nb("rebuildTravelPower"), booksOf(2));
-        // 拿到 4 能量（按引擎的能量规则进碗 I）
-        expect(state.players[plains].power).toEqual([0, 4, 0]); // 4 能量从碗 I 推进到碗 II
-        expect(state.pending[0].kind).toBe("travelMark");
+        expect(state.players[plains].power).toEqual([0, 4, 0]);
+        expect(state.pending[0].kind).toBe("chrono");
+        const legacy = applyBookAction({ ...s, contractVersion: 105 }, plains, nb("rebuildTravelPower"), booksOf(2));
+        expect(legacy.state.pending[0].kind).toBe("travelMark");
     });
     it("18 1 金币 + 1 侧楼：金币 +1、附楼 +1", () => {
         const s = withPlayer(blank(), plains, { books: booksOf(2), coins: 0, annexes: 0 });
@@ -343,7 +344,7 @@ describe("5. 创新板块（第一批 9 块）", () => {
         // 收入 2 能量 2 金币写在牌面 income 上，收入阶段由 income.ts 统一领取
         expect(innovationDef("lighthouse", s.options).income).toEqual({ power: 2, coins: 2 });
     });
-    it("35 时间旅行：它的效果在橙色八边形的特殊行动上（按了排一个放标记的决策）", () => {
+    it("35 时间旅行：它的效果在橙色八边形的特殊行动上（v106 起排标准 chrono 决策）", () => {
         const s0 = blank();
         const s: GameState = {
             ...withPlayer(s0, plains, { books: booksOf(9), coins: 30, innovations: [nb("timeTravel")] }),
@@ -352,7 +353,7 @@ describe("5. 创新板块（第一批 9 块）", () => {
         const source = "innovation:timeTravel";
         expect(validateSpecialAction(s, plains, source)).toBeNull();
         const { state } = applySpecialAction(s, plains, source);
-        expect(state.pending.some((d) => d.kind === "travelMark")).toBe(true);
+        expect(state.pending.some((d) => d.kind === "chrono")).toBe(true);
     });
 });
 

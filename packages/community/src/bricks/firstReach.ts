@@ -3,7 +3,7 @@
 //  - 达成的那一条马上给（要选的东西排进自己的决定里），记在玩家数据 ext.reached 里，以后掉下去再上来也不再给
 //  - 玩家卡片上几条合成一行：拿过的打 ✓，还没有的画 ○
 //  - 建筑数版图上自己的，中立的也算；城市数地图上自己的城市；附楼数版图上的
-import { DISCIPLINES, PLANNING_DISPLAYS, type GameState, type Json, type PlayerState, type Seat } from "@aoi/engine/aoi";
+import { DISCIPLINES, PLANNING_DISPLAYS, trackRewards, type GameState, type Json, type PlayerState, type Seat } from "@aoi/engine/aoi";
 import { reachKey, reachLabel, reachShort, type Params } from "../catalog/index.js";
 import { countOf, describeEffect2, effect2Of, giveEffect2 } from "./effects.js";
 import type { Brick } from "./part.js";
@@ -20,12 +20,13 @@ export function reaches(state: GameState, seat: Seat, what: string, n: number): 
     switch (what) {
         case "workshop": case "guild": case "school": case "university": case "palace": case "city": case "annex":
             return countOf(state, seat, what) >= n;
-        case "big": return countOf(state, seat, "palace") + countOf(state, seat, "university") >= n;
+        case "big": return countOf(state, seat, "palace") + countOf(state, seat, "university") + countOf(state, seat, "shipyard") >= n;
         case "anyScience": return DISCIPLINES.some((d) => p.science[d] >= n);
         case "allScience": return DISCIPLINES.every((d) => p.science[d] >= n);
         case "sailing": return p.sailing >= n;
         case "terraforming": return p.terraforming >= n;
-        case "tracksTop": return p.sailing >= display.sailingRewards.length - 1 && p.terraforming >= display.terraformingRewards.length - 1;
+        case "tracksTop": return p.sailing >= trackRewards(p, "sailing").length - 1
+            && p.terraforming >= trackRewards(p, "terraforming").length - 1;
         default: return false;
     }
 }

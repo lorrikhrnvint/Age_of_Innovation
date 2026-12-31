@@ -69,7 +69,7 @@ export const BOOK_ACTION_LABEL: Record<BookActionId, string> = {
     rebuildFreeWorkshop: "免费建 1 座工坊，缺的铲子按改造等级付工具补",
     rebuildTrackVp: "每 1 级航海等级、每 1 级改造等级各 1 分、1 金币",
     rebuildBridgeSpade: "1 座桥和 1 把免费铲子，先做哪件自己定",
-    rebuildTravelPower: "1 个时间旅行标记、4 能量",
+    rebuildTravelPower: "1 个时间旅行板块（需放 1 名学者）、4 能量",
     rebuildCoinAnnex: "1 金币和 1 个侧楼",
     rebuildCityCopy: "选 1 张自己的城市板块，领上面的分数减 2 和它的资源（不拿钥匙）",
     rebuildToolThree: "1 工具，3 门各不相同的学科各前进 1 级",
@@ -382,9 +382,9 @@ export const INNOVATION_LABEL: Record<InnovationId, { name: string; text: string
     relocation: { name: "迁都", text: "持有者：自己要塞（含白色要塞）所在的城市只要 3 个地形格（魔力还是 7），拿城市板块时额外 +2 分；特殊行动：把自己的一座要塞和一座工坊换个位置（不触发别人蹭魔力）" },
     // 拆城与重建扩展（自制，编号 27 ~ 35）新增的 4 块
     tradeCooperation: { name: "经贸合作", text: "立即：自己的宫殿、大学每座 6 分，行会每座 3 分" },
-    threeLine: { name: "三线建设", text: "立即：自己的内陆建筑（不沿海）4 / 5 / 6 座以上，得 12 / 18 / 24 分" },
+    threeLine: { name: "三线建设", text: "立即：自己的不临河建筑 4 / 5 / 6 座以上，得 12 / 18 / 24 分" },
     cityBuild: { name: "城市建设", text: "立即：1 个附楼、免费建 2 座桥（用自己的桥）；再挑一张自己已经拿到的城市板块，领它的分数和资源（不拿钥匙，也不触发任何关于建立城市的计分）" },
-    timeTravel: { name: "时间旅行", text: "特殊行动：拿 1 个时间旅行标记放到任意一格空的地形上；以后在这格建工坊（含白色工坊）时，得 1 金币和 1 本任选颜色的书" },
+    timeTravel: { name: "时间旅行", text: "特殊行动：拿 1 个时间旅行板块并放下（放 1 个学者上去）；以后在自己的任意时间旅行板块上建工坊（含白色工坊）时，额外得 1 分和 1 本任选颜色的书" },
 };
 
 /** 基础版（没开"DIY 平衡"时用）和 DIY 版不一样的：名字照基础版扫描图上印的，效果照引擎的 INNOVATIONS_BASE */

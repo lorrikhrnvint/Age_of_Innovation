@@ -71,7 +71,7 @@ export default function ability(kit) {
                 players: state.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] } : p)),
             });
 
-            // 自己的、非中立的、没拆过的某种建筑所在格子
+            // 自己的、非中立的、可单座升/降的某种建筑所在格子
             const ownBuildings = (state, seat, type) => {
                 const out = [];
                 const ids = Object.keys(state.hexes).sort();
@@ -80,15 +80,17 @@ export default function ability(kit) {
                     const cell = state.hexes[hex];
                     const s = cell.structure;
                     if (!s || s.owner !== seat || s.neutral === true || s.type !== type) continue;
-                    if (kit.engine.isStacked(cell)) continue;
+                    if (!kit.engine.canSingleUpgradeHex(cell)) continue;
                     out.push(hex);
                 }
                 return out;
             };
-            // 能升成学校的行会（规划板上还要有学校）
+            // 能升成学校的行会（规划板上还要有学校，且通过 canUpgrade 修正钩子）
             const upgradeSpots = (state, seat) => {
-                if (Number(state.players[seat].buildingsLeft?.school ?? 0) < 1) return [];
-                return ownBuildings(state, seat, "guild");
+                const p = state.players[seat];
+                if (Number(p.buildingsLeft?.school ?? 0) < 1) return [];
+                return ownBuildings(state, seat, "guild").filter((hex) =>
+                    kit.engine.modified("canUpgrade", p, true, { state, player: p, hex, from: "guild", to: "school" }));
             };
             // 能降成工坊的学校（规划板上还要有工坊）
             const downgradeSpots = (state, seat) => {
@@ -115,13 +117,16 @@ export default function ability(kit) {
                 const cell = state.hexes[hex];
                 const s = cell ? cell.structure : null;
                 if (!s || s.owner !== seat || s.neutral === true) return { state, events: [] };
-                if (kit.engine.isStacked(cell)) return { state, events: [] };
+                if (!kit.engine.canSingleUpgradeHex(cell)) return { state, events: [] };
                 const p = state.players[seat];
 
                 if (mode === "up") {
                     // 行会 → 学校（免费）：照普通升级的做法，不扣费用
                     if (s.type !== "guild") return { state, events: [] };
                     if (Number(p.buildingsLeft?.school ?? 0) < 1) return { state, events: [] };
+                    if (!kit.engine.modified("canUpgrade", p, true, { state, player: p, hex, from: "guild", to: "school" })) {
+                        return { state, events: [] };
+                    }
                     let next = {
                         ...state,
                         hexes: { ...state.hexes, [hex]: { ...cell, structure: { ...s, type: "school" } } },

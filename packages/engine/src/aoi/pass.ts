@@ -74,19 +74,11 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
     let player = p;
 
     // 1. pass 奖励
-    // 回合奖励板块自己的 pass 奖励（按建筑数得分 / 学科前进、每座桥几分、航行等级得分、聚落得分）
+    // 回合奖励板块自己的 pass 奖励（按建筑数得分 / 学科前进、每座桥几分、航行等级得分、聚落得分、船扩贸易标记前进学科）
     const settled = bonusTilePassRewards(state, seat, p.bonusTile, `pass-${state.version}`);
     player = settled.player;
     events.push(...settled.events);
     pending.push(...settled.decisions);
-    // 回合奖励板块"跳过信仰+船"（船扩）：版图上自己每 3 个贸易标记，任选学科前进 1 级
-    const perMarks = p.bonusTile === null ? undefined : bonusTileDef(p.bonusTile, state.options).passTradeMarks;
-    if (perMarks !== undefined) {
-        const levels = Math.floor(tradeMarksOnBoard(state, seat) / perMarks.per) * perMarks.levels;
-        for (let i = 0; i < levels; i++) {
-            pending.push({ id: `pass-${state.version}-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
-        }
-    }
     const fromCompetencies = competencyPassVp(state, seat) + competencySkipConditionsVp(state, seat);
     if (fromCompetencies > 0) {
         player = { ...player, vp: player.vp + fromCompetencies };

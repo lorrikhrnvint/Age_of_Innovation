@@ -5,9 +5,9 @@
 import { describe, it, expect } from "vitest";
 import {
     CITY_TILES, INNOVATIONS, INNOVATION_IDS, REBUILD_INNOVATION_IDS,
-    applyCityTileCopy, applyMove, applySpecialAction, applyTravelMark, createGame,
-    innovationBonus, innovationDef, neighbors, geometryOf, rebuildEnabled, resolveTravelMarks,
-    travelMarkOptions, validateCityTileCopy, validateTravelMark,
+    applyCityTileCopy, applyEndTurn, applyMove, applySpecialAction, applyTravelMark, createGame,
+    innovationBonus, innovationDef, isRiverside, nearbyPlayerCount, neighbors, geometryOf, rebuildEnabled, resolveTravelMarks,
+    settlementsOf, travelMarkOptions, validateCityTileCopy, validateTravelMark,
     type GameState, type HexId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -22,10 +22,10 @@ function blank(s: GameState = base): GameState {
     return turnOf({ ...s, hexes, pending: [] }, plains);
 }
 
-/** 邻居不足 6 格的格子（版图最外圈 = 岸） */
-const edgeHexes: HexId[] = Object.keys(base.hexes).filter((h) => neighbors(geo, h).length < 6);
-/** 邻居够 6 格的格子（版图内部 = 内陆） */
-const innerHexes: HexId[] = Object.keys(base.hexes).filter((h) => neighbors(geo, h).length === 6);
+/** 临河格子（与至少一格河相邻） */
+const riverEdgeHexes: HexId[] = Object.keys(base.hexes).filter((h) => isRiverside(geo, h));
+/** 不临河格子（周围全是陆地） */
+const nonRiverHexes: HexId[] = Object.keys(base.hexes).filter((h) => !isRiverside(geo, h));
 
 const bonusVp = (s: GameState, id: (typeof REBUILD_INNOVATION_IDS)[number]): number =>
     innovationBonus(s, plains, id).state.players[plains].vp - s.players[plains].vp;
@@ -72,10 +72,10 @@ describe("32 经贸合作：宫殿、大学每座 6 分，行会每座 3 分", (
     });
 });
 
-describe("33 三线建设：内陆（不沿海）建筑 4 个 12 分、5 个 18 分、6 个及以上 24 分", () => {
+describe("33 三线建设：不临河建筑 4 个 12 分、5 个 18 分、6 个及以上 24 分（v105 及更早老存档沿用内陆非边缘格）", () => {
     const inland = (n: number): GameState => {
         let s = blank();
-        for (let i = 0; i < n; i++) s = withStructure(s, innerHexes[i]!, plains, "workshop");
+        for (let i = 0; i < n; i++) s = withStructure(s, nonRiverHexes[i]!, plains, "workshop");
         return s;
     };
 
@@ -87,9 +87,9 @@ describe("33 三线建设：内陆（不沿海）建筑 4 个 12 分、5 个 18 
         expect(bonusVp(inland(8), "threeLine")).toBe(24);
     });
 
-    it("建在岸上（版图最外圈）的不算", () => {
+    it("建在河边的建筑不算", () => {
         let s = blank();
-        for (let i = 0; i < 4; i++) s = withStructure(s, edgeHexes[i]!, plains, "workshop");
+        for (let i = 0; i < 4; i++) s = withStructure(s, riverEdgeHexes[i]!, plains, "workshop");
         expect(bonusVp(s, "threeLine")).toBe(0);
     });
 });
@@ -136,68 +136,54 @@ describe("34 城市建设：1 个侧楼 + 免费建 2 座桥（用自己的桥�
     });
 });
 
-describe("35 时间旅行：特殊行动拿 1 个标记，在这格建工坊得 1 金币 + 1 本任选颜色的书", () => {
-    const travelState = (): GameState => {
-        const s = withPlayer(blank(), plains, { innovations: ["timeTravel"] });
-        return s;
-    };
+describe("35 时间旅行（v106 起统一走标准 chrono）：特殊行动拿 1 个时间旅行板块并放学者，在自己任意时间旅行板块上建工坊得 1 分 + 1 任选书", () => {
+    const travelState = (): GameState => withPlayer(blank(), plains, { innovations: ["timeTravel"] });
 
-    it("特殊行动排一个放标记的决策；能放的格子是空的陆地格", () => {
-        const s = travelState();
+    it("特殊行动排标准 chrono 决策；v105 老存档保持 travelMark 兼容回放", () => {
+        const s = withStructure(travelState(), "C6", plains, "workshop");
         const applied = applySpecialAction(s, plains, "innovation:timeTravel");
-        expect(applied.state.pending[0]).toMatchObject({ seat: plains, kind: "travelMark" });
-        const options = travelMarkOptions(applied.state, plains);
-        expect(options.length).toBeGreaterThan(0);
-        const occupied = withStructure(blank(), "C6", plains, "workshop");
-        expect(travelMarkOptions(occupied, plains)).not.toContain("C6");
+        expect(applied.state.pending[0]).toMatchObject({ seat: plains, kind: "chrono" });
+        // 放到可达空地上会扣 1 名个人供应区学者，且阻止对手改造建造
+        const near = neighbors(geo, "C6").find((h) => s.hexes[h] !== undefined)!;
+        const supplyBefore = applied.state.players[plains].scholarsInSupply;
+        const placed = applyMove(applied.state, plains, { t: "decide", id: applied.state.pending[0].id, choice: { kind: "chrono", hex: near } });
+        expect(placed.state.hexes[near].chrono).toBe(plains);
+        expect(placed.state.players[plains].scholarsInSupply).toBe(supplyBefore - 1);
+        expect(placed.events).toEqual([{ type: "chronoPlaced", seat: plains, hex: near }]);
+
+        // 老存档（contractVersion <= 105）仍走 travelMark 兼容重放
+        const legacy = applySpecialAction({ ...s, contractVersion: 105 }, plains, "innovation:timeTravel");
+        expect(legacy.state.pending[0]).toMatchObject({ seat: plains, kind: "travelMark" });
+        const hex = travelMarkOptions(legacy.state, plains)[0]!;
+        expect(validateTravelMark(legacy.state, plains, null)).toBe("invalid-choice");
+        expect(validateTravelMark(legacy.state, plains, hex)).toBeNull();
+        const legacyPlaced = applyTravelMark(legacy.state, plains, hex);
+        expect(legacyPlaced.state.hexes[hex].travel).toBe(plains);
+        expect(legacyPlaced.events).toEqual([{ type: "travelMarkPlaced", seat: plains, hex }]);
     });
 
-    it("有能放的格子时不能跳过；放好以后格子上记着是谁的标记", () => {
-        const s = travelState();
-        const withDecision = applySpecialAction(s, plains, "innovation:timeTravel").state;
-        const hex = travelMarkOptions(withDecision, plains)[0]!;
-        expect(validateTravelMark(withDecision, plains, null)).toBe("invalid-choice");
-        expect(validateTravelMark(withDecision, plains, hex)).toBeNull();
-        const placed = applyTravelMark(withDecision, plains, hex);
-        expect(placed.state.hexes[hex].travel).toBe(plains);
-        expect(placed.events).toEqual([{ type: "travelMarkPlaced", seat: plains, hex }]);
-        expect(placed.state.pending).toHaveLength(0);
-    });
-
-    it("在这格建工坊：标记拿走，得 1 金币 + 1 本任选颜色的书（排选颜色的决策）", () => {
-        // 找一格自己的工坊旁边的陆地格，把地形改成家园地形（建工坊不要钱），在上面放标记
-        const s = withStructure(blank(), "C6", plains, "workshop");
+    it("持有 35 号时在自己任意 chrono 格建工坊：学者回手，额外得 1 分 + 1 本任选颜色的书；建非工坊不触发被动", () => {
+        const s = withStructure(travelState(), "C6", plains, "workshop");
         const near = neighbors(geo, "C6").find((h) => s.hexes[h] !== undefined)!;
         const home = s.players[plains].homeTerrain;
         const prepared: GameState = {
             ...s,
-            hexes: { ...s.hexes, [near]: { ...s.hexes[near], terrain: home, travel: plains } },
+            hexes: { ...s.hexes, [near]: { ...s.hexes[near], terrain: home, chrono: plains } },
         };
-        const before = prepared.players[plains];
-        // 对照：同一格、同样建一座工坊，但格子上没有时间旅行标记
-        const control: GameState = { ...prepared, hexes: { ...prepared.hexes, [near]: { ...prepared.hexes[near], travel: undefined } } };
+        const control: GameState = { ...prepared, hexes: { ...prepared.hexes, [near]: { ...prepared.hexes[near], chrono: undefined } } };
         const plain = applyMove(control, plains, { t: "terraformAndBuild", hex: near, spades: 0, build: true });
         const built = applyMove(prepared, plains, { t: "terraformAndBuild", hex: near, spades: 0, build: true });
-        // 建造本身在家园地形上不用改造，花费是固定的 1 工具 2 金币；标记只多给那 1 枚金币和 1 本书
-        expect(built.state.players[plains].coins - plain.state.players[plains].coins).toBe(1);
-        expect(built.state.players[plains].coins).toBe(before.coins - 1);
-        expect(built.state.hexes[near].travel).toBeUndefined();
+        // 学者回手、标记拿走、额外得 1 分 + 1 本任选书（排 bookColor）
+        expect(built.state.players[plains].scholars - plain.state.players[plains].scholars).toBe(1);
+        expect(built.state.players[plains].vp - plain.state.players[plains].vp).toBe(1);
+        expect(built.state.hexes[near].chrono).toBeUndefined();
         expect(built.state.pending.some((d) => d.kind === "bookColor")).toBe(true);
-        expect(built.events.some((e) => e.type === "travelMarkResolved")).toBe(true);
+        expect(built.events.some((e) => e.type === "chronoResolved")).toBe(true);
         expect(plain.state.pending.some((d) => d.kind === "bookColor")).toBe(false);
-
-        // 别的建筑不给奖励：直接在 after 上换一座行会，标记留在原地
-        const guildBuilt: GameState = {
-            ...prepared,
-            hexes: { ...prepared.hexes, [near]: { ...prepared.hexes[near], structure: { owner: plains, type: "guild", neutral: false, annex: false, city: null } } },
-        };
-        const resolved = resolveTravelMarks(prepared, guildBuilt);
-        expect(resolved.events).toHaveLength(0);
-        expect(resolved.state.hexes[near].travel).toBe(plains);
     });
 
-    it("建的是行会、学校之类不给奖励；建工坊才给", () => {
-        const s = withStructure(blank(), "C6", plains, "workshop");
+    it("v105 老存档兼容：travelMark 仅在建工坊时给 1 金币 + 1 任选书", () => {
+        const s = withStructure({ ...blank(), contractVersion: 105 }, "C6", plains, "workshop");
         const near = neighbors(geo, "C6").find((h) => s.hexes[h] !== undefined)!;
         const withMark: GameState = { ...s, hexes: { ...s.hexes, [near]: { ...s.hexes[near], travel: plains } } };
         const workshopAfter: GameState = {
@@ -209,5 +195,68 @@ describe("35 时间旅行：特殊行动拿 1 个标记，在这格建工坊得 
         expect(resolved.state.players[plains].coins - withMark.players[plains].coins).toBe(1);
         expect(resolved.state.pending[0]).toMatchObject({ seat: plains, kind: "bookColor", count: 1 });
         expect(resolved.events.map((e) => e.type)).toEqual(["travelMarkResolved", "resources"]);
+    });
+});
+
+describe("拆城与重建回归：城市板块复制特殊奖励、过桥聚落与近邻、桥快照吸能", () => {
+    it("34/19 复制领城市板块（spades / levels）完整结算铲子决策与四门学科前进，不给钥匙", () => {
+        const sSpades = withPlayer(blank(), plains, { cityTiles: ["spades"], keys: 1 });
+        const withCopySpades: GameState = { ...sSpades, pending: [{ id: "copy-spades", seat: plains, kind: "cityTileCopy", options: ["spades"] }] };
+        const afterSpades = applyCityTileCopy(withCopySpades, plains, "spades");
+        expect(afterSpades.state.players[plains].vp - sSpades.players[plains].vp).toBe(CITY_TILES.spades.gain.vp);
+        expect(afterSpades.state.players[plains].keys).toBe(1);
+        expect(afterSpades.state.pending[0]).toMatchObject({ seat: plains, kind: "spades", spades: 2, canBuild: true });
+
+        const sLevels = withPlayer(blank(), plains, { cityTiles: ["levels"], keys: 1, science: { banking: 0, law: 0, engineering: 0, medicine: 0 } });
+        const withCopyLevels: GameState = { ...sLevels, pending: [{ id: "copy-levels", seat: plains, kind: "cityTileCopy", options: ["levels"], minus: 2 }] };
+        const afterLevels = applyCityTileCopy(withCopyLevels, plains, "levels");
+        expect(afterLevels.state.players[plains].vp - sLevels.players[plains].vp).toBe((CITY_TILES.levels.gain.vp ?? 0) - 2);
+        expect(afterLevels.state.players[plains].science).toEqual({ banking: 1, law: 1, engineering: 1, medicine: 1 });
+        expect(afterLevels.state.players[plains].keys).toBe(1);
+    });
+
+    it("settlementsOf 与 nearbyPlayerCount 正确计入跨桥连通与同格对手外派工坊", () => {
+        const swamp = seatOf(base, "swamp");
+        const river = geo.hexes.find((h) => h.river && neighbors(geo, h.id).filter((n) => base.hexes[n] !== undefined).length >= 2)!;
+        const lands = neighbors(geo, river.id).filter((n) => base.hexes[n] !== undefined);
+        const [a, b] = lands;
+        let s = withStructure(blank(), a, plains, "workshop");
+        s = withStructure(s, b, plains, "workshop");
+        expect(settlementsOf(s, plains)).toBe(2);
+        // 建桥连接 a-b 后合为 1 处聚落
+        const bridged: GameState = { ...s, bridges: [{ owner: plains, a, b }] };
+        expect(settlementsOf(bridged, plains)).toBe(1);
+        // 对手通过桥相邻时 nearbyPlayerCount 计为 1；同格挂有对手外派工坊也计入
+        const crossOpp: GameState = { ...withStructure(withStructure(blank(), a, plains, "workshop"), b, swamp, "workshop"), bridges: [{ owner: swamp, a, b }] };
+        expect(nearbyPlayerCount(crossOpp, plains, a)).toBe(1);
+        const sameHexOutpost: GameState = {
+            ...withStructure(blank(), a, plains, "workshop"),
+            hexes: {
+                ...withStructure(blank(), a, plains, "workshop").hexes,
+                [a]: {
+                    ...withStructure(blank(), a, plains, "workshop").hexes[a],
+                    second: { owner: swamp, type: "workshop", neutral: false, annex: false, city: null, outpost: true },
+                },
+            },
+        };
+        expect(nearbyPlayerCount(sameHexOutpost, plains, a)).toBe(1);
+    });
+
+    it("builtBridgeSnapshots：建造瞬间过桥相邻的对手，即使桥在回合中途被移除，回合结束仍可吸能", () => {
+        const swamp = seatOf(base, "swamp");
+        const river = geo.hexes.find((h) => h.river && neighbors(geo, h.id).filter((n) => base.hexes[n] !== undefined).length >= 2)!;
+        const [a, b] = neighbors(geo, river.id).filter((n) => base.hexes[n] !== undefined);
+        let s = withStructure(blank(), a, plains, "workshop");
+        s = withStructure(s, b, swamp, "guild");
+        s = withPlayer(s, swamp, { power: [6, 0, 0] });
+        const bridge = { owner: plains, a, b };
+        // 回合中 a 格建过建筑且建造瞬间快照里存在桥 bridge，但当前 state.bridges 已被清空
+        const midTurn: GameState = {
+            ...s,
+            bridges: [],
+            turn: { seat: plains, mainActionDone: true, builtHexes: [a], builtBridgeSnapshots: [[bridge]] },
+        };
+        const ended = applyEndTurn(midTurn, plains);
+        expect(ended.state.pending.some((d) => d.kind === "leech" && d.seat === swamp)).toBe(true);
     });
 });

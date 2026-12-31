@@ -150,7 +150,6 @@ describe("护宝人：收入时锁进藏宝库", () => {
         const after = locked.players[spot.seat];
         expect(after.scholars).toBe(before.scholars);           // 收入里那个学者还在手上
         expect(after.scholarsInSupply).toBe(before.scholarsInSupply - 1);
-        expect(after.lockedScholars).toBe(1);
         expect(vaultOf(locked, spot.seat)).toMatchObject({ scholars: 1 });
         expect(invariantErrors(locked)).toEqual([]);
     });
@@ -172,7 +171,6 @@ describe("护宝人：跳过行动之后取回（翻倍）", () => {
             books: { banking: 1, law: 0, engineering: 0, medicine: 0 },
             scholars: 2,
             scholarsInSupply: 4,
-            lockedScholars: 1,
             ext: { treasureVault: { coins: 2, tools: 1, scholars: 1, books: { law: 2 } } },
         });
         expect(invariantErrors(state)).toEqual([]);
@@ -184,7 +182,6 @@ describe("护宝人：跳过行动之后取回（翻倍）", () => {
         expect(after.books.banking).toBe(1);
         expect(after.scholars).toBe(2 + 1 + 1);
         expect(after.scholarsInSupply).toBe(3);
-        expect(after.lockedScholars).toBe(0);
         expect(vaultOf(result.state, spot.seat)).toEqual({ coins: 0, tools: 0, scholars: 0, books: {} });
         expect(invariantErrors(result.state)).toEqual([]);
     });
@@ -196,7 +193,6 @@ describe("护宝人：跳过行动之后取回（翻倍）", () => {
             tools: 0,
             scholars: 3,
             scholarsInSupply: 2,
-            lockedScholars: 2,
             ext: { treasureVault: { coins: 0, tools: 0, scholars: 2, books: {} } },
         });
         expect(invariantErrors(state)).toEqual([]);
@@ -204,7 +200,6 @@ describe("护宝人：跳过行动之后取回（翻倍）", () => {
         const after = result.state.players[spot.seat];
         expect(after.scholars).toBe(3 + 2 + 2);
         expect(after.scholarsInSupply).toBe(0);
-        expect(after.lockedScholars).toBe(0);
         expect(invariantErrors(result.state)).toEqual([]);
     });
 

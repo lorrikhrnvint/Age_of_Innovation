@@ -2,8 +2,9 @@
 // #21 SA、#30 点豆、#32 创新、#34 TP、#37 航铲、#38 钱铲、#39 盖FAV、#40 奖励板、#41 贴板
 import {
     DISCIPLINES, FINAL_ROUND_SCORES, LAST_ROUND, ROUND_SCORE_TILES, addBundles, advanceScience, advanceTrackFree,
-    bonusTileDef, competencyOptions, factionOf, gainResources, isHexLocked, isInReach, isStacked, negateBundle, occupiedError,
-    payResources, spadeCost, structuresOn, swapTowerOptions, terrainDistance,
+    bonusTilePassRewards, canBuildHere, canSingleUpgradeHex, competencyOptions, factionOf, gainResources,
+    grantBonusTileIncome, isHexLocked, isInReach, negateBundle, occupiedError, payResources, shipReachSet,
+    spadeCost, structuresOn, swapTowerOptions, terrainDistance, toolSpadesAllowed,
     type Applied, type BonusTileId, type CompetencyId, type Decision, type Discipline, type FactionChoice, type GameEvent,
     type GameState, type HexId, type PalaceModule, type PlayerState, type ResourceBundle, type Seat, type StructureType,
 } from "@aoi/engine/aoi";
@@ -80,10 +81,13 @@ export const PALACE_21_SA: PalaceModule = {
         const p = state.players[seat];
         const out: FactionChoice[] = [{ value: { skip: true }, label: "放弃建造大学" }];
         if (p.buildingsLeft.university === 0) return out;
+        const shipReach = shipReachSet(state, seat);
         for (const hex of Object.keys(state.hexes).sort()) {
             if (occupiedError(state, seat, hex) !== null) continue;
-            if (!isInReach(state, seat, hex)) continue;
+            if (!isInReach(state, seat, hex) && !shipReach.has(hex)) continue;
+            if (!canBuildHere(state, p, hex, "university")) continue;
             const distance = terrainDistance(state.hexes[hex].terrain, p.homeTerrain);
+            if (distance > 0 && !toolSpadesAllowed(state, p)) continue;
             const cost = spadeCost(p, distance);
             if (payResources(p, cost) === null) continue;
             const label = distance === 0
@@ -141,8 +145,8 @@ function queueScholarToBook(before: GameState, after: GameState, seat: Seat, id:
     const b = before.players[seat];
     const a = after.players[seat];
     if (b === undefined || a === undefined) return { state: after, events: [] };
-    // 只有真正从个人供应区拿到学者（供应区数量减少）才触发；供应区为 0 时不会减少
-    const gained = Math.min(b.scholarsInSupply - a.scholarsInSupply, a.scholars);
+    // 只有真正从个人供应区拿到手上的学者（供应区减少且手上增加）才触发；放置时间旅行板块/占卜师/护宝人等只减供应区的不误触发
+    const gained = Math.min(b.scholarsInSupply - a.scholarsInSupply, a.scholars - b.scholars);
     if (gained <= 0) return { state: after, events: [] };
     const decision: Decision = { id, seat, kind: "palace", key: "scholarToBook", data: { count: gained } };
     return { state: { ...after, pending: [decision, ...after.pending] }, events: [] };
@@ -174,7 +178,7 @@ export const PALACE_30_DIANDOU: PalaceModule = {
             .sort()
             .filter((hex) => {
                 const s = state.hexes[hex].structure;
-                return s !== null && s.owner === seat && !s.annex && !isHexLocked(state, hex);
+                return s !== null && s.owner === seat && s.outpost !== true && !s.annex && !isHexLocked(state, hex);
             })
             .map((hex) => ({
                 args: { hex },
@@ -304,7 +308,7 @@ function eligibleTpSchools(state: GameState, seat: Seat): HexId[] {
         .filter((hex) => {
             const h = state.hexes[hex];
             const s = h.structure;
-            return s !== null && s.owner === seat && !s.neutral && s.type === "school" && !isStacked(h);
+            return s !== null && s.owner === seat && !s.neutral && s.type === "school" && canSingleUpgradeHex(h);
         });
 }
 
@@ -538,34 +542,12 @@ export const PALACE_40_BONUS_SWAP: PalaceModule = {
         const newTile = (value as { tile: BonusTileId }).tile;
         const p = state.players[seat];
         const oldTile = p.bonusTile!;
-        let player = p;
         const events: GameEvent[] = [];
-        const nextPending: Decision[] = [];
 
-        // 1. 结算交还奖励板的 pass 奖励
-        const oldDef = bonusTileDef(oldTile, state.options);
-        if (oldDef.pass !== undefined) {
-            const count = Object.values(state.hexes)
-                .flatMap((h) => structuresOn(h))
-                .filter((s) => s.owner === seat && oldDef.pass!.buildings.some((t) => t === s.type)).length;
-            if (oldDef.pass.vp > 0 && count > 0) {
-                const vp = oldDef.pass.vp * count;
-                player = { ...player, vp: player.vp + vp };
-                events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
-            }
-            for (let i = 0; i < count * oldDef.pass.levels; i++) {
-                nextPending.push({ id: `${d.id}-pass-lvl-${i}`, seat, kind: "scienceLevels", levels: 1 });
-            }
-        }
-        const bridgeVp = oldDef.passBridgeVp ?? 0;
-        if (bridgeVp > 0) {
-            const bridges = state.bridges.filter((b) => b.owner === seat).length;
-            if (bridges > 0) {
-                const vp = bridgeVp * bridges;
-                player = { ...player, vp: player.vp + vp };
-                events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
-            }
-        }
+        // 1. 结算交还奖励板的 pass 奖励（复用引擎标准 bonusTilePassRewards，覆盖船扩与拆城扩所有 pass 项）
+        const passReward = bonusTilePassRewards(state, seat, oldTile, `${d.id}-pass`);
+        let player = passReward.player;
+        events.push(...passReward.events);
 
         // 2. 交换奖励板并拿取板上积攒的金币
         const picked = state.board.bonusTiles.find((t) => t.id === newTile);
@@ -575,26 +557,21 @@ export const PALACE_40_BONUS_SWAP: PalaceModule = {
         events.push({ type: "tileTaken", seat, tile: newTile, kind: "bonus" });
         if (boardCoins > 0) events.push({ type: "resources", seat, delta: { coins: boardCoins }, reason: "bonusTile" });
 
-        // 3. 获得拿取奖励板的收入
-        const newDef = bonusTileDef(newTile, state.options);
-        if (Object.keys(newDef.income).length > 0) {
-            const gained = gainResources(player, newDef.income);
-            player = gained.player;
-            events.push({ type: "resources", seat, delta: newDef.income, reason: "palaceAction" });
-            if (gained.bookChoices > 0) {
-                nextPending.push({ id: `${d.id}-books`, seat, kind: "bookColor", count: gained.bookChoices });
-            }
-        }
-        for (let i = 0; i < (newDef.incomeLevels ?? 0); i++) {
-            nextPending.push({ id: `${d.id}-inc-lvl-${i}`, seat, kind: "scienceLevels", levels: 1 });
-        }
+        // 3. 获得拿取奖励板的收入（复用引擎标准 grantBonusTileIncome，覆盖收入资源/书/学科/帆船）
+        const afterSwap: GameState = {
+            ...state,
+            players: state.players.map((q) => (q.seat === seat ? player : q)),
+            board: { ...state.board, bonusTiles: tiles },
+        };
+        const inc = grantBonusTileIncome(afterSwap, seat, newTile, `${d.id}-inc`);
+        events.push(...inc.events);
+        const nextPending = [...passReward.decisions, ...inc.decisions];
 
         return {
             state: {
-                ...state,
-                players: state.players.map((q) => (q.seat === seat ? player : q)),
-                board: { ...state.board, bonusTiles: tiles },
-                pending: [...nextPending, ...state.pending],
+                ...afterSwap,
+                players: afterSwap.players.map((q) => (q.seat === seat ? inc.player : q)),
+                pending: [...nextPending, ...afterSwap.pending],
             },
             events,
         };

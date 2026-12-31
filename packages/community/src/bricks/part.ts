@@ -28,8 +28,10 @@ export interface ModulePart {
     setupBefore?: FactionModule["setupBefore"];
     /** 开局摆放结束时（M7-4）：几块积木的按清单的顺序一块一块做 */
     setupDone?: FactionModule["setupDone"];
-    /** 轮抽开局时宫殿板块这一类多摆 1 块（女帝） */
+    /** 轮抽开局时宫殿板块这一类多摆 1 块（女帝，旧写法；优先用 draftExtra） */
     palaceDraftExtra?: boolean;
+    /** 轮抽开局时给某类多摆几块（如女帝 { palaceTile: 1 }） */
+    draftExtra?: FactionModule["draftExtra"];
     /** 建造时可以一次在一个地形格上放两座工坊（双筑人） */
     stackedBuild?: boolean;
     /** 一格两座自己同类建筑的格子，可以两座一起升级（双筑人） */
@@ -57,7 +59,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "stackedBuild" | "stackedUpgrade"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "draftExtra" | "stackedBuild" | "stackedUpgrade"> & {
     lines: string[];
     decisions: Record<string, string>;
     spot?: FactionText["spot"];
@@ -132,6 +134,13 @@ export function assemble(parts: ModulePart[]): Assembled {
     }
     const statuses = parts.map((p) => p.status).filter((f) => f !== undefined);
     const spot = parts.find((p) => p.spot !== undefined)?.spot;
+    const draftExtra: Partial<Record<keyof NonNullable<FactionModule["draftExtra"]>, number>> = {};
+    for (const p of parts) {
+        if (p.draftExtra === undefined) continue;
+        for (const [k, n] of Object.entries(p.draftExtra) as [keyof NonNullable<FactionModule["draftExtra"]>, number | undefined][]) {
+            if (typeof n === "number" && n > 0) draftExtra[k] = Math.max(draftExtra[k] ?? 0, n);
+        }
+    }
 
     return {
         lines,
@@ -178,6 +187,7 @@ export function assemble(parts: ModulePart[]): Assembled {
             },
         } : {}),
         ...(parts.some((p) => p.palaceDraftExtra === true) ? { palaceDraftExtra: true } : {}),
+        ...(Object.keys(draftExtra).length > 0 ? { draftExtra } : {}),
         ...(parts.some((p) => p.stackedBuild === true) ? { stackedBuild: true } : {}),
         ...(parts.some((p) => p.stackedUpgrade === true) ? { stackedUpgrade: true } : {}),
         ...(statuses.length > 0 ? { status: (player: PlayerState) => mergeRows(statuses.flatMap((f) => f(player))) } : {}),

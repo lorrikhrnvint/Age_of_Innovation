@@ -7,7 +7,7 @@ import {
     applyMove, clearFactions, factionDef, factionModule, invariantErrors,
     type BuildingType, type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { registerRecord, seerOfHex, stashedBuildingsOf, type FactionRecord } from "../src/index.ts";
 import { placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -43,7 +43,7 @@ function own(state: GameState, seat: Seat, hex: HexId, type: BuildingType): Game
 function empties(state: GameState, count: number): HexId[] {
     return Object.keys(state.hexes).sort()
         .filter((hex) => state.hexes[hex].structure === null
-            && state.hexes[hex].chrono === undefined && state.hexes[hex].seer === undefined
+            && state.hexes[hex].chrono === undefined && seerOfHex(state, hex) === undefined
             && state.hexes[hex].second === undefined)
         .slice(0, count);
 }
@@ -96,7 +96,7 @@ describe("女巫：升级时把换下来的建筑放到角色板上", () => {
         const p = kept.players[seat];
         expect(p.buildingsLeft.workshop).toBe(before.buildingsLeft.workshop); // 换下来的工坊没回规划板
         expect(p.buildingsLeft.guild).toBe(before.buildingsLeft.guild - 1);  // 行会照常从规划板上拿
-        expect(p.stashed).toEqual({ workshop: 1 });
+        expect(stashedBuildingsOf(p)).toEqual({ workshop: 1 });
         expect(invariantErrors(kept)).toEqual([]);
     });
 
@@ -109,7 +109,7 @@ describe("女巫：升级时把换下来的建筑放到角色板上", () => {
         const after = answerStash(upgradeStep(s, seat, hex, "guild"), seat, false);
         const p = after.players[seat];
         expect(p.buildingsLeft.workshop).toBe(before.buildingsLeft.workshop + 1);
-        expect(p.stashed).toBeUndefined();
+        expect(stashedBuildingsOf(p)).toEqual({});
         expect(invariantErrors(after)).toEqual([]);
     });
 
@@ -121,7 +121,7 @@ describe("女巫：升级时把换下来的建筑放到角色板上", () => {
         s = own(s, seat, hex, "workshop"); // 规划板上就少这一座
         const after = answerStash(upgradeStep(s, seat, hex, "guild"), seat, true);
         expect(after.players[seat].buildingsLeft.workshop).toBe(base - 1);
-        expect(after.players[seat].stashed).toEqual({ workshop: 1 });
+        expect(stashedBuildingsOf(after.players[seat])).toEqual({ workshop: 1 });
     });
 });
 
@@ -133,11 +133,11 @@ describe("女巫：攒够 4 座立刻结算，按能量等级之和选奖励", (
         const hexes = empties(s, 4);
         for (const hex of hexes) s = own(s, seat, hex, "workshop");
         for (let i = 0; i < 3; i += 1) s = answerStash(upgradeStep(s, seat, hexes[i], "guild"), seat, true);
-        expect(s.players[seat].stashed).toEqual({ workshop: 3 });
+        expect(stashedBuildingsOf(s.players[seat])).toEqual({ workshop: 3 });
         // 第 4 座：一放上去就立刻全部回规划板，并问奖励
         s = answerStash(upgradeStep(s, seat, hexes[3], "guild"), seat, true);
         const p = s.players[seat];
-        expect(p.stashed).toEqual({});
+        expect(stashedBuildingsOf(p)).toEqual({});
         expect(p.buildingsLeft.workshop).toBe(base); // 4 座工坊全回来了
         expect(p.buildingsLeft.guild).toBe(0);
         expect(s.pending[0]).toMatchObject({ kind: "faction", key: "witchBoardReward", data: { sum: 4 } });
@@ -181,7 +181,7 @@ describe("女巫：攒够 4 座立刻结算，按能量等级之和选奖励", (
         expect(d).toMatchObject({ kind: "placeBuilding", structure: "workshop" });
         const home = s.players[seat].homeTerrain;
         const spot = Object.keys(s.hexes).sort().find((hex) => s.hexes[hex].structure === null
-            && s.hexes[hex].terrain === home && s.hexes[hex].chrono === undefined && s.hexes[hex].seer === undefined);
+            && s.hexes[hex].terrain === home && s.hexes[hex].chrono === undefined && seerOfHex(s, hex) === undefined);
         expect(spot).toBeDefined();
         s = applyMove(s, seat, { t: "decide", id: d.id, choice: { kind: "placeBuilding", hex: spot! } }).state;
         expect(s.hexes[spot!].structure).toMatchObject({ owner: seat, type: "workshop" });

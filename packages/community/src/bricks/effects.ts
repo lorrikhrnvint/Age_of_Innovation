@@ -94,8 +94,9 @@ export function countOf(state: GameState, seat: Seat, what: string): number {
 export function othersAdjacent(state: GameState, seat: Seat, hex: HexId): boolean {
     const geo = geometryOf(state);
     return Object.entries(state.hexes).some(([id, h]) => {
-        const s = h.structure;
-        return s !== null && s.owner !== seat && state.players[s.owner] !== undefined && id !== hex && isAdjacent(geo, state.bridges, id, hex);
+        const hasOther = structuresOn(h).some((s) => s.owner !== seat && state.players[s.owner] !== undefined);
+        if (!hasOther) return false;
+        return id === hex || isAdjacent(geo, state.bridges, id, hex);
     });
 }
 

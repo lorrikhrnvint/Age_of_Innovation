@@ -5,7 +5,7 @@
 // 要选的都排在这座城市"选城市板块"的决策后面
 // 宫殿板块 11（建宫殿时免费拿一个城市板块）也算组成了一座城市（12-10）：和引擎给官方派系组城奖励的做法一样（palace.ts）。
 // 一个人只有一座宫殿、一块宫殿板块，所以一局最多一次，做过了记在 ext 里
-import { competencyOptions, palaceTileDef, type Decision, type GameEvent, type GameState, type Seat } from "@aoi/engine/aoi";
+import { competencyOptions, palaceTileDef, palaceTilesOf, type Decision, type GameEvent, type GameState, type Seat } from "@aoi/engine/aoi";
 import type { Params } from "../../catalog/index.js";
 import { afterCityTile, describeEffect, effectOf, giveEffect, isEmptyEffect, scaleEffect } from "../effects.js";
 import type { Brick } from "../part.js";
@@ -21,8 +21,8 @@ const PALACE_DONE = "cityExtraPalace";
  */
 function palaceCity(state: GameState, seat: Seat): boolean {
     const p = state.players[seat];
-    if (state.phase === "setup" || p.palaceTile === null || p.buildingsLeft.palace > 0 || p.ext?.[PALACE_DONE] === true) return false;
-    return palaceTileDef(p.palaceTile, state.options).bonusExtra === "cityTile";
+    if (state.phase === "setup" || p.buildingsLeft.palace > 0 || p.ext?.[PALACE_DONE] === true) return false;
+    return palaceTilesOf(p).some((tile) => palaceTileDef(tile, state.options).bonusExtra === "cityTile");
 }
 
 export const cityExtra: Brick = (p: Params) => {

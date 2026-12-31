@@ -1,5 +1,5 @@
 // 主行动"升级建筑"，以及升级成宫殿后的决策"选宫殿板块"。
-import { bridgesFor } from "./beans.js";
+import { bridgesFor } from "./bridge.js";
 import { competencyOptions } from "./competency.js";
 import { modified } from "./extension.js";
 import { factionOf, swapTowerOptions } from "./faction.js";

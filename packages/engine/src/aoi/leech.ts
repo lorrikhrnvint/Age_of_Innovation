@@ -158,9 +158,12 @@ export function recordBuilds(state: GameState): GameState {
     const turn = state.turn;
     if (turn === null) return state;
     const known = turn.builtBridges ?? [];
-    if (known.length === turn.builtHexes.length) return state;
+    const snaps = turn.builtBridgeSnapshots ?? [];
+    if (known.length === turn.builtHexes.length && snaps.length === turn.builtHexes.length) return state;
     const builtBridges = turn.builtHexes.map((_, i) => known[i] ?? state.bridges.length);
-    return { ...state, turn: { ...turn, builtBridges } };
+    const snapshot = [...state.bridges];
+    const builtBridgeSnapshots = turn.builtHexes.map((_, i) => snaps[i] ?? snapshot);
+    return { ...state, turn: { ...turn, builtBridges, builtBridgeSnapshots } };
 }
 
 export function validateLeech(state: GameState, seat: Seat): RuleError | null {

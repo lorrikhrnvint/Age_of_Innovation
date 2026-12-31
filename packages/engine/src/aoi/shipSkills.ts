@@ -212,8 +212,8 @@ export function validateShipSkillAction(state: GameState, seat: Seat): RuleError
         const gainError = shipGainError(state, seat);
         if (gainError !== null) return gainError;
     }
-    // 09：手上书够不够（颜色等一下自己挑）；10：得有一门学科够降 4 级
-    if (def.bookCost !== undefined && booksTotal(p) < def.bookCost.count) return "insufficient-resources";
+    // 09：手上书够不够（开了"无视资源"的电脑跳过书本检查）；10：得有一门学科够降 4 级
+    if (def.bookCost !== undefined && p.free?.resources !== true && booksTotal(p) < def.bookCost.count) return "insufficient-resources";
     if (def.dropLevels !== undefined && droppableDisciplines(p, def.dropLevels).length === 0) return "insufficient-resources";
     // 工具 / 金币 / 学者用真正付款试一次
     if (payResources(p, def.cost) === null) return "insufficient-resources";
@@ -252,7 +252,7 @@ export function applyShipSkillAction(state: GameState, seat: Seat): Applied {
     // 没选板块 / 付不起：什么都不做（正常流程 validate 会先拦掉，这里兜底）
     if (def === undefined || player === null) return { state, events: [] };
     const picks: Decision[] = [];
-    if (def.bookCost !== undefined) {
+    if (def.bookCost !== undefined && p.free?.resources !== true) {
         picks.push({ id: `shipSkill-${def.id}-books-${state.version}`, seat, kind: "bookPay", count: def.bookCost.count });
     }
     if (def.dropLevels !== undefined) {

@@ -13,7 +13,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { COMPETENCIES, competencyDef } from "./content/competencies.js";
 import { innovationDef, type InnovationDef } from "./content/innovations.js";
 import { palaceTileDef, type PalaceSpecial } from "./content/palaceTiles.js";
-import { bonusTilesOf } from "./extension.js";
+import { bonusTilesOf, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { palaceTilesOf } from "./palace.js";
 import { palaceModule, type PalaceModuleSpecial } from "./palaceExtension.js";
@@ -26,8 +26,9 @@ import { checkMainAction, type Applied } from "./turn.js";
 import { SHIP_SKILL_SOURCE, applyShipSkillAction, shipDecisions, validateShipSkillAction } from "./shipSkills.js";
 import { swapBuildingOptions } from "./innovation.js";
 import { travelMarkDecision } from "./rebuild.js";
-import type {
-    BonusTileId, CompetencyId, Decision, GameEvent, GameState, HexId, HexState, PlayerState, RuleError, Seat, SpecialPick, StructureType,
+import {
+    CONTRACT_VERSION,
+    type BonusTileId, type CompetencyId, type Decision, type GameEvent, type GameState, type HexId, type HexState, type PlayerState, type RuleError, type Seat, type SpecialPick, type StructureType,
 } from "./types.js";
 
 /** source 是 "bonus:板块编号"，而且正是这位玩家手上的某块（博物学家两块板都算）：返回板块编号，否则返回 null */
@@ -108,6 +109,10 @@ function validateHex(state: GameState, seat: Seat, special: PalaceSpecial | unde
     // 拆过的格子（改造家）永久不能升级、降级；外派工坊本身不能升，但不挡别人主建筑
     if (!canSingleUpgradeHex(state.hexes[hex])) return "cannot-upgrade";
     if (s.neutral || s.type !== (building === "downgradeSchool" ? "school" : "workshop")) return "cannot-upgrade";
+    if (building === "upgradeWorkshop") {
+        const p = state.players[seat];
+        if (!modified("canUpgrade", p, true, { state, player: p, hex, from: "workshop", to: "guild" })) return "cannot-upgrade";
+    }
     if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
@@ -297,8 +302,10 @@ export function applySpecialAction(state: GameState, seat: Seat, source: string,
         if (innovation.swapBuilding === true) {
             pending.push({ id, seat, kind: "swapBuilding", options: swapBuildingOptions(state, seat) });
         }
-        // 拆城扩创新板块 35 时间旅行：拿 1 个时间旅行标记，排一个放标记的决策（没有空陆地格时可以跳过）
-        if (innovation.travelMark === true) pending.push(travelMarkDecision(id, seat));
+        // 拆城扩创新板块 35 时间旅行：106 版起走标准 chrono 时间旅行板块（<= 105 老存档兼容旧 travelMark）
+        if (innovation.travelMark === true) {
+            pending.push((state.contractVersion ?? CONTRACT_VERSION) >= 106 ? chronoDecision(id, seat) : travelMarkDecision(id, seat));
+        }
         // 船扩创新板块 25 贸易船队：特殊行动＝做一次船只移动。它只盖自己的叉（innovation:tradeFleet），
         // 不再往 specialsUsed 里塞船厂那块八边形的 "shipyard"——三处船只移动是三个按钮，互不阻挡（用户的口径）
     }

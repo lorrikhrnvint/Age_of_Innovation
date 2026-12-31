@@ -147,7 +147,7 @@ export function collectIncome(state: GameState): GameState {
         // 船扩的回合奖励板块（跳过信仰+船、船只+移动）：收入 1 艘帆船，照通常规则下水（博物学家两块板都算）
         const bonusShips = bonusTilesOf(p).reduce((sum, tile) => sum + (bonusTileDef(tile, state.options).incomeShips ?? 0), 0);
         if (bonusShips > 0) {
-            pending.push(...shipDecisions({ ...state, players }, p.seat, bonusShips, `income-${state.round}-${p.seat}-bonusShip`));
+            pending.push(...shipDecisions({ ...state, players, pending }, p.seat, bonusShips, `income-${state.round}-${p.seat}-bonusShip`));
         }
         // 船厂技能板块（船扩）：05 每轮收入拿 2 艘帆船（下水），09 拿 1 本任选颜色的书
         const skill = shipSkillIncome(p);
@@ -155,7 +155,7 @@ export function collectIncome(state: GameState): GameState {
             pending.push({ id: `income-${state.round}-${p.seat}-shipSkill`, seat: p.seat, kind: "bookColor", count: skill.books });
         }
         if (skill.ships > 0) {
-            pending.push(...shipDecisions({ ...state, players }, p.seat, skill.ships, `income-${state.round}-${p.seat}-ship`));
+            pending.push(...shipDecisions({ ...state, players, pending }, p.seat, skill.ships, `income-${state.round}-${p.seat}-ship`));
         }
         players[seat] = player;
     }

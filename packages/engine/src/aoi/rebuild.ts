@@ -4,21 +4,23 @@
 //  - 领一张城市板块的分数和资源（34 城市建设）：挑自己已经拿到的一张，只领分数和资源
 //    （不拿钥匙，也不触发任何关于建立城市的计分项）
 // 别的 7 块（前哨、水路运输、科学交流、灯塔、迁都、经贸合作、三线建设）只用 innovation.ts 里既有的机制
-import { CITY_TILES } from "./content/cityTiles.js";
+import { grantCityTileRewards } from "./city.js";
+import { isHexLocked } from "./extension.js";
 import { gainResources } from "./resources.js";
 import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
 import type { CityTileId, Decision, GameState, HexId, RuleError, Seat } from "./types.js";
 
-// ---------- 时间旅行标记 ----------
+// ---------- 时间旅行标记（@deprecated legacy <= 105 回放兼容；106 版起 35 时间旅行与 17 书行动统一走标准 chrono） ----------
 
-/** 这格能不能放标记：是陆地格、没有建筑、没有时间旅行板块、没有别人的标记（自己的标记也不叠） */
+/** 这格能不能放标记：是陆地格、没有建筑、没有时间旅行板块、没有别人的标记、未被封锁 */
 function markError(state: GameState, seat: Seat, hex: HexId): RuleError | null {
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move"; // 不存在，或者是河流
     if (h.structure !== null) return "hex-occupied";
     if (h.chrono !== undefined) return "hex-occupied";
     if (h.travel !== undefined) return "hex-occupied";
+    if (isHexLocked(state, hex)) return "hex-occupied";
     return null;
 }
 
@@ -92,21 +94,14 @@ export function validateCityTileCopy(state: GameState, seat: Seat, tile: CityTil
 }
 
 /**
- * 领一张自己城市板块上的分数和资源：只给 CITY_TILES 里写的 gain（分数 + 资源 + 书），
+ * 领一张自己城市板块上的分数和全部牌面奖励（走标准 grantCityTileRewards：含资源、选色书、2 铲、四科各 +1、船扩帆船/航行），
  * 不拿钥匙、不加迁都的 2 分、也不触发任何建城相关的计分和组城（同一张片可以反复领，片本身不动）
  */
 export function applyCityTileCopy(state: GameState, seat: Seat, tile: CityTileId): Applied {
-    const def = CITY_TILES[tile];
     const d = state.pending[0];
-    // 拆城扩 19（书行动）：领「牌面分数 -2」以后的分数（不能成负数），资源照牌面给；
+    // 拆城扩 19（书行动）：领「牌面分数 -2」以后的分数（不能成负数），资源与特殊奖励照牌面给；
     // 34 城市建设（创新板块）没有这一项，照原分数给
     const minus = d?.kind === "cityTileCopy" ? d.minus ?? 0 : 0;
-    const gain = minus > 0 ? { ...def.gain, vp: Math.max(0, (def.gain.vp ?? 0) - minus) } : def.gain;
-    const { player, bookChoices } = gainResources(state.players[seat], gain);
-    const pending: Decision[] = state.pending.slice(1);
-    if (bookChoices > 0) pending.unshift({ id: `${state.pending[0].id}-books`, seat, kind: "bookColor", count: bookChoices });
-    return {
-        state: { ...state, players: state.players.map((q) => (q.seat === seat ? player : q)), pending },
-        events: [{ type: "resources", seat, delta: gain, reason: "cityBuild" }],
-    };
+    const base: GameState = { ...state, pending: state.pending.slice(1) };
+    return grantCityTileRewards(base, seat, tile, d.id, minus, "cityBuild");
 }

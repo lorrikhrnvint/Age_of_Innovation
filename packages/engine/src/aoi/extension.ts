@@ -10,8 +10,8 @@
 import type { FactionDef } from "./content/factions.js";
 import { checkFreeAction, checkMainAction, type Applied } from "./turn.js";
 import type {
-    BonusTileId, BookColor, Bridge, BuildingType, City, Decision, Discipline, FactionId, GameEvent, GameState, HexId, HexState, InnovationSpace,
-    Json, MapGeometry, Move, PlayerState, PowerActionId, ResourceBundle, RuleError, Seat, Structure, StructureType,
+    BonusTileId, BookColor, Bridge, BuildingType, City, Decision, Discipline, DraftCategory, FactionId, GameEvent, GameState, HexId, HexState, InnovationSpace,
+    Json, MapGeometry, Move, PalaceTileId, PlayerState, PowerActionId, ResourceBundle, RuleError, Seat, Structure, StructureType,
 } from "./types.js";
 
 /** 界面上用的文字 */
@@ -107,6 +107,8 @@ export interface Modifiers {
     lockedHexes(base: HexId[], ctx: { state: GameState; player: PlayerState }): HexId[];
     /** 除 player.bonusTile 外额外持有的回合奖励板块（如博物学家角色板旁边那块），同时完整参与收入、特殊行动、航行与计分 */
     extraBonusTiles(base: readonly BonusTileId[], ctx: { player: PlayerState }): readonly BonusTileId[];
+    /** 除 player.palaceTile 外额外持有的宫殿板块（如女帝压在角色板上的第二块宫殿板块），建出宫殿后同时完整生效 */
+    extraPalaceTiles(base: readonly PalaceTileId[], ctx: { player: PlayerState }): readonly PalaceTileId[];
     /** 问相邻时额外加入的虚拟桥（只参与连通/可达/组城，不计入木桥数、桥收入与老桥能量） */
     virtualBridges(base: readonly Bridge[], ctx: { state: GameState; seat: Seat; geo: MapGeometry }): readonly Bridge[];
     /** 算城市时额外补进临时 hexes 视图的虚拟格/虚拟建筑（如机械师河流塔；不写回 state.hexes） */
@@ -127,15 +129,14 @@ export interface FactionModule {
      * late：所有人的 main（和奥马尔的塔、僧侣的大学）都放完以后，按行动顺序再放什么。
      * 都放在空的家园地形格上，不花钱、不吸能、不算回合计分
      */
-    setup?: { main?: BuildingType[]; late?: BuildingType[] };
+    setup?: { main?: BuildingType[]; late?: BuildingType[]; lateDouble?: boolean };
     /** 开局摆放开始前（还没放任何人第一座建筑）：排自己的开局决策（女帝：从轮抽剩下的宫殿板块里再挑 1 块） */
     setupBefore?(state: GameState, seat: Seat): GameState;
     /** 开局摆放结束时（已经进了第 1 轮的收入阶段，收入还没发）：排自己的开局决策、写自己的初始数据、改公共区 */
     setupDone?(state: GameState, seat: Seat): GameState;
-    /**
-     * 轮抽开局时，宫殿板块这一类多摆 1 块（女帝：轮抽池里额外放 1 个宫殿，
-     * 所有人抽完以后从剩下的宫殿板块里再拿 1 块）。固定组合开局不摆，不生效
-     */
+    /** 轮抽开局时，各类轮抽池额外多摆几块（如女帝：{ palaceTile: 1 }）。固定组合开局不生效 */
+    draftExtra?: Partial<Record<DraftCategory, number>>;
+    /** @deprecated 请改用 draftExtra: { palaceTile: 1 }（保留以兼容旧模块） */
     palaceDraftExtra?: boolean;
     /**
      * 一格两座建筑（双筑人）：建工坊时可以一次在这一格建两座（terraformAndBuild 的 double），
@@ -308,12 +309,17 @@ export function afterMoveHooks(state: GameState, actor: Seat, move: Move, events
 export function spadeInsteadHooks(state: GameState): GameState {
     if (registry.size === 0) return state;
     let changed = false;
-    const pending = state.pending.map((d) => {
-        if (d.kind !== "spades" || d.spades <= 0 || d.firstHex !== undefined) return d;
+    const pending = state.pending.flatMap((d): Decision[] => {
+        if (d.kind !== "spades" || d.spades <= 0 || d.firstHex !== undefined) return [d];
         const replaced = moduleOf(state, d.seat)?.spadeInstead?.(state, d.seat, d);
-        if (replaced === null || replaced === undefined) return d;
+        if (replaced === null || replaced === undefined) return [d];
         changed = true;
-        return d.pack !== undefined && replaced.pack === undefined ? { ...replaced, pack: d.pack } : replaced;
+        const first = d.pack !== undefined && replaced.pack === undefined ? { ...replaced, pack: d.pack } : replaced;
+        // 若原铲子决策附带免费工坊（如 #27 铲D宫殿、章鱼哥、蜥蜴组城），替换铲子后保留免费建工坊决策（spades: 0）
+        if (d.freeWorkshop === true) {
+            return [first, { ...d, id: `${d.id}-build`, spades: 0 }];
+        }
+        return [first];
     });
     return changed ? { ...state, pending } : state;
 }

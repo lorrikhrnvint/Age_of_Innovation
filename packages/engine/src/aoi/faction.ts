@@ -10,6 +10,7 @@ import { BUILDINGS_TOTAL } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { innovationDef } from "./content/innovations.js";
 import { LIBELLAS_TILES, factionDef, type FactionDef } from "./content/factions.js";
+import { modified } from "./extension.js";
 import { addBundles, gainResources, scaleBundle } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { geometryOf } from "./reach.js";
@@ -301,11 +302,14 @@ export function applyLibellasTile(state: GameState, seat: Seat, tile: LibellasTi
  * 规划板上要还有行会
  */
 export function upgradeWorkshopOptions(state: GameState, seat: Seat, schools = false): HexId[] {
-    if (state.players[seat].buildingsLeft.guild === 0) return [];
+    const p = state.players[seat];
+    if (p.buildingsLeft.guild === 0) return [];
     return Object.keys(state.hexes).filter((h) => {
         const s = state.hexes[h].structure;
         if (!canSingleUpgradeHex(state.hexes[h])) return false; // 拆过的格子或外派工坊不能升级
-        return s !== null && s.owner === seat && !s.neutral && (s.type === "workshop" || (schools && s.type === "school"));
+        if (s === null || s.owner !== seat || s.neutral) return false;
+        if (s.type === "workshop") return modified("canUpgrade", p, true, { state, player: p, hex: h, from: "workshop", to: "guild" });
+        return schools && s.type === "school";
     }).sort();
 }
 
@@ -318,7 +322,9 @@ export function validateUpgradeWorkshop(state: GameState, seat: Seat, hex: HexId
     if (!canSingleUpgradeHex(state.hexes[hex])) return "cannot-upgrade"; // 拆过的格子或外派工坊不能升级
     const school = s.type === "school" && d.schoolVp !== undefined;
     if (s.neutral || (s.type !== "workshop" && !school)) return "cannot-upgrade";
-    if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
+    const p = state.players[seat];
+    if (s.type === "workshop" && !modified("canUpgrade", p, true, { state, player: p, hex, from: "workshop", to: "guild" })) return "cannot-upgrade";
+    if (p.buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
 

@@ -2,6 +2,7 @@ import {
     isHexLocked, neighbors, toolsPerSpade,
     type GameState, type HexId, type MapGeometry, type Move, type Seat,
 } from "@aoi/engine/aoi";
+import { seerOfHex } from "@aoi/community";
 import { describeBundle } from "./describe.ts";
 import { reasonText, STRUCTURE_NAME, TERRAIN_NAME } from "./labels.ts";
 import { boardLabels, boardOf, hexCenter } from "./mapView.ts";
@@ -69,11 +70,15 @@ export function HexPanel({ geo, state, hex, name, viewed, actor, send, onClose }
                 <p className="hexpanel-line muted">领域封锁（无量空处）：本轮无法改造、新增建筑或放置附楼（不影响建筑升级与建桥）</p>
             )}
 
-            {h.seer !== undefined && (
-                <p className="hexpanel-line muted">
-                    {name(h.seer)}的占卜师学者躺在这里（新的大轮开始时这一格变成{name(h.seer)}的原生地形；谁在这格建建筑——中立也算——或者放时间旅行板块 / 标记，学者就回到{name(h.seer)}的供应区）
-                </p>
-            )}
+            {(() => {
+                const seer = seerOfHex(state, hex);
+                if (seer === undefined) return null;
+                return (
+                    <p className="hexpanel-line muted">
+                        {name(seer)}的占卜师学者躺在这里（新的大轮开始时这一格变成{name(seer)}的原生地形；谁在这格建建筑——中立也算——或者放时间旅行板块 / 标记，学者就回到{name(seer)}的供应区）
+                    </p>
+                );
+            })()}
 
             {/* 改造预览：从现在的地形开始，每多一铲变成什么，一直到正在查看的这位玩家的家园地形 */}
             {h.structure === null && !isHexLocked(state, hex) && (h.chrono === undefined || h.chrono === viewed) && p !== undefined && h.terrain !== p.homeTerrain && (

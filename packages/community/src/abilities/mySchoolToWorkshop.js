@@ -14,11 +14,10 @@ export default function ability(kit) {
             const TRACK_STEPS = 1;
             const TOOLS = 2;
             const ANNEXES = 1;
-            // 这一格上的建筑是不是自己的学校（拆过的格子两座挤一格，不动它）
+            // 这一格上的建筑是不是自己的学校（拆过的格子两座挤一格不动它，带外派工坊的单主建筑照常可降）
             const isOwnSchool = (state, seat, hex) => {
                 const h = state.hexes[hex];
-                if (h === undefined) return false;
-                if (h.second !== undefined && h.second !== null) return false;
+                if (h === undefined || !kit.engine.canSingleUpgradeHex(h)) return false;
                 const s = h.structure;
                 return s !== null && s !== undefined && s.owner === seat && s.neutral !== true && s.type === "school";
             };
@@ -62,9 +61,6 @@ export default function ability(kit) {
                                 players: state.players.map((q) => (q.seat === seat
                                     ? { ...q, buildingsLeft: { ...q.buildingsLeft, school: q.buildingsLeft.school + 1, workshop: q.buildingsLeft.workshop - 1 } }
                                     : q)),
-                                turn: state.turn !== null && state.turn.seat === seat
-                                    ? { ...state.turn, builtHexes: [...state.turn.builtHexes, hex] }
-                                    : state.turn,
                             };
                             const marked = kit.special.mark(lowered, seat, true);
                             const events = [{ type: "downgraded", seat, hex, from: "school", to: "workshop" }];

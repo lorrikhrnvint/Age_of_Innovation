@@ -149,12 +149,12 @@ describe("改造家", () => {
         expect(validateMove(nextTurn, base.seat, { t: "placeAnnex", hex })).toBe("limit-reached");
     });
 
-    it("拆掉宫殿以后再建一座宫殿：板块不重新抽，建宫殿时的奖励再给一次", () => {
+    it("拆掉宫殿以后再建一座宫殿：板块不重新抽，v106 起 1x 建宫殿一次性奖励不再重复领取（v105 老存档仍兼容重放）", () => {
         const base = board(start());
         const seat = base.seat;
-        // 手上已经有 17 号宫殿板块（建宫殿时 10 分），宫殿建在这一格，另一格留着行会用来重建
+        // 手上已经有 17 号宫殿板块（建宫殿时 10 分，模拟首次建宫殿已领过），宫殿建在这一格，另一格留着行会用来重建
         let state = withPlayer(base.state, seat, {
-            palaceTile: 17, coins: 40, tools: 20,
+            palaceTile: 17, palaceBonusClaimed: [17], coins: 40, tools: 20,
             buildingsLeft: { ...base.state.players[seat].buildingsLeft, palace: 0 }, // 宫殿已经在版图上
         });
         state = withStructure(state, base.row[0], seat, "palace");
@@ -166,21 +166,23 @@ describe("改造家", () => {
         expect(split.players[seat].palaceTile).toBe(17);
         expect(split.hexes[base.row[0]].structure?.type).toBe("guild");
         expect(split.players[seat].buildingsLeft.palace).toBe(1);
-        // 下一回合把另一格的行会升成宫殿：板块还在手上，所以不用再选板块，建宫殿的奖励再给一次
+        // 下一回合把另一格的行会升成宫殿：板块还在手上，不重新抽板块，1x 建宫殿奖励不重复给
         const next = turnOf(split, seat);
         expect(validateMove(next, seat, { t: "upgrade", hex: base.row[1], to: "palace" })).toBeNull();
         const rebuiltMove = applyMove(next, seat, { t: "upgrade", hex: base.row[1], to: "palace" });
         const rebuilt = rebuiltMove.state;
         expect(rebuilt.hexes[base.row[1]].structure?.type).toBe("palace");
-        // 建宫殿的奖励要再给一次（17 号板块 10 分）。桌上那条回合计分板块照常另算（洗牌换了以后可能给分，
-        // 也可能不给），所以这里只盯 palaceBonus 那 10 分，再加上这一局实际给的计分
         const roundVp = rebuiltMove.events.reduce(
             (sum, e) => (e.type === "resources" && e.reason === "roundScore" ? sum + ((e.delta as { vp?: number }).vp ?? 0) : sum), 0,
         );
-        expect(rebuiltMove.events).toContainEqual({ type: "resources", seat, delta: { vp: 10 }, reason: "palaceBonus" });
-        expect(rebuilt.players[seat].vp).toBe(vp + 10 + roundVp);
-        expect(rebuilt.pending).toHaveLength(0); // 没有再排"选宫殿板块"的决策
-        expect(rebuilt.board.palaceTilesAvailable).toEqual(tiles); // 场上的板块没动
+        expect(rebuiltMove.events.some((e) => e.type === "resources" && e.reason === "palaceBonus")).toBe(false);
+        expect(rebuilt.players[seat].vp).toBe(vp + roundVp);
+        expect(rebuilt.pending).toHaveLength(0);
+        expect(rebuilt.board.palaceTilesAvailable).toEqual(tiles);
+
+        // v105 老存档回放仍兼容旧行为
+        const legacyRebuilt = applyMove({ ...next, contractVersion: 105 }, seat, { t: "upgrade", hex: base.row[1], to: "palace" });
+        expect(legacyRebuilt.events).toContainEqual({ type: "resources", seat, delta: { vp: 10 }, reason: "palaceBonus" });
     });
 });
 

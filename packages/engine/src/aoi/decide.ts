@@ -408,7 +408,6 @@ export function validateSpades(
     // 蜥蜴的铲子已经用在别的格子上了，剩下的免费工坊只能建在家园地形上（除非减铲后需求为 0）。
     // 拆城扩 14（书行动）：0 把免费铲、工坊免费时，缺的铲子按改造等级付工具补，所以这里放行
     const freeWorkshopTopUp = d.topUp === true;
-    if (d.spades === 0 && d.freeWorkshop === true && !freeWorkshopTopUp && distance > 0) return "invalid-choice";
     if (d.spades === 0 && needed > 0 && !freeWorkshopTopUp) return "invalid-choice";
     if (flight && tunnel) return "bad-move";
     if (!lastBuild) {

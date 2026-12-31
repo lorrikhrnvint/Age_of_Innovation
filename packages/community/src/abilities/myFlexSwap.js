@@ -35,26 +35,24 @@ export default function ability(kit) {
                     myFlexSwap: {
                         list(state, seat) {
                             const p = state.players[seat];
+                            if (p.free?.resources === true) return null;
                             if (countOf(p) >= PER_ROUND_MAX) return null;
-                            const hasVp = p.vp >= 1;
-                            const hasCoin = p.coins >= 1;
-                            const totalBook = p.books.banking + p.books.law + p.books.engineering + p.books.medicine;
-                            const hasBook = totalBook >= 1;
-                            const hasTool = p.tools >= 1;
-                            if (!hasVp && !hasCoin && !hasBook && !hasTool) return null;
+                            const options = [];
+                            if (getMaxForType(p, "vpToCoin") >= 1) options.push({ args: "vpToCoin", label: "分数 → 金币（1:1）" });
+                            if (getMaxForType(p, "coinToVp") >= 1) options.push({ args: "coinToVp", label: "金币 → 分数（1:1）" });
+                            if (getMaxForType(p, "bookToCoin") >= 1) options.push({ args: "bookToCoin", label: "书 → 每本 2 金币" });
+                            if (getMaxForType(p, "toolToCoin") >= 1) options.push({ args: "toolToCoin", label: "工具 → 每个 2 金币" });
+                            if (options.length === 0) return null;
                             return {
                                 label: "资源置换",
                                 main: false,
-                                options: [
-                                    { args: "vpToCoin", label: "分数 → 金币（1:1）" },
-                                    { args: "coinToVp", label: "金币 → 分数（1:1）" },
-                                    { args: "bookToCoin", label: "书 → 每本 2 金币" },
-                                    { args: "toolToCoin", label: "工具 → 每个 2 金币" }
-                                ]
+                                options,
                             };
                         },
                         apply(state, seat, args) {
                             const p = state.players[seat];
+                            if (p.free?.resources === true) return { state, events: [] };
+                            if (countOf(p) >= PER_ROUND_MAX) return { state, events: [] };
                             const maxAmt = getMaxForType(p, args);
                             if (maxAmt <= 0) return { state, events: [] };
                             const pendingItem = {
@@ -62,7 +60,7 @@ export default function ability(kit) {
                                 seat,
                                 kind: "faction",
                                 key: DEC_KEY,
-                                meta: { type: args, max: maxAmt }
+                                data: { type: args, max: maxAmt }
                             };
                             return { state: { ...state, pending: [pendingItem, ...state.pending] }, events: [] };
                         }
@@ -72,8 +70,8 @@ export default function ability(kit) {
                     [DEC_KEY]: {
                         title: "选择本次置换数量",
                         choices(state, seat, decision) {
-                            const m = decision.meta;
-                            const maxAmt = m.max;
+                            const m = decision.data ?? decision.meta ?? {};
+                            const maxAmt = Number(m.max ?? 0);
                             const candidates = [1, 3, 5, 10, 20];
                             const opts = [];
                             for (const n of candidates) {
@@ -83,8 +81,9 @@ export default function ability(kit) {
                             return opts;
                         },
                         apply(state, seat, decision, valueStr) {
-                            const type = decision.meta.type;
-                            const maxAmt = decision.meta.max;
+                            const m = decision.data ?? decision.meta ?? {};
+                            const type = m.type;
+                            const maxAmt = Number(m.max ?? 0);
                             const amount = valueStr === "all" ? maxAmt : Number(valueStr);
                             const versionId = `brick-${state.version}-swap`;
                             let paid, gained, text;

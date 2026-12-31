@@ -100,8 +100,7 @@ export default function ability(kit) {
                         const h = hexes[id];
                         hexes[id] = { ...h, structure: { ...(/** @type {Structure} */ (h.structure)), annex: true } };
                     }
-                    const beans = [...(state.beans ?? []), ...own.map((hex) => ({ seat, hex }))];
-                    return kit.ext.set({ ...state, hexes, beans }, seat, KEY, { hexes: own });
+                    return kit.ext.set({ ...state, hexes }, seat, KEY, { hexes: own });
                 },
                 status(player) {
                     const own = hexesOf(player);

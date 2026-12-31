@@ -13,6 +13,8 @@
 /** @typedef {import("@aoi/engine/aoi").PlayerState} PlayerState */
 /** @typedef {import("@aoi/engine/aoi").Seat} Seat */
 
+/** 记在玩家身上：角色板上暂存的建筑计数 { stashed: Partial<Record<BuildingType, number>> } */
+const EXT_KEY = "witchBoard";
 /** 专属决策的 key：要不要放到角色板上 */
 const CHOOSE = "witchBoardChoose";
 /** 专属决策的 key：4 座换 1 个奖励 */
@@ -38,6 +40,29 @@ export default function ability(kit) {
     const LEVEL = { workshop: 1, guild: 2, school: 2, university: 3, palace: 3, shipyard: 3 };
 
     /**
+     * 角色板上按建筑种类的计数（新存档读 ext.witchBoard.stashed，兼容旧存档 player.stashed）
+     * @param {PlayerState} player
+     * @returns {Partial<Record<BuildingType, number>>}
+     */
+    function stashRecordOf(player) {
+        const stored = kit.ext.get(player, EXT_KEY);
+        if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
+            const raw = /** @type {Record<string, unknown>} */ (stored).stashed;
+            if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+                /** @type {Partial<Record<BuildingType, number>>} */
+                const out = {};
+                for (const one of FROM) {
+                    const key = /** @type {BuildingType} */ (one);
+                    const n = Number(/** @type {Record<string, unknown>} */ (raw)[one] ?? 0);
+                    if (Number.isInteger(n) && n > 0) out[key] = n;
+                }
+                return out;
+            }
+        }
+        return player.stashed ? { ...player.stashed } : {};
+    }
+
+    /**
      * 角色板上放着哪几座（按种类重复，顺序无所谓）
      * @param {PlayerState} player
      * @returns {string[]}
@@ -45,8 +70,7 @@ export default function ability(kit) {
     function stashOf(player) {
         /** @type {string[]} */
         const out = [];
-        const raw = player.stashed;
-        if (raw === undefined) return out;
+        const raw = stashRecordOf(player);
         for (const one of FROM) {
             const n = raw[/** @type {BuildingType} */ (one)] ?? 0;
             for (let i = 0; i < n; i += 1) out.push(one);
@@ -55,7 +79,7 @@ export default function ability(kit) {
     }
 
     /**
-     * 把角色板上的建筑改成这几座
+     * 把角色板上的建筑改成这几座（写入 ext.witchBoard，同时清掉旧存档遗留的 player.stashed）
      * @param {GameState} state
      * @param {Seat} seat
      * @param {string[]} stash
@@ -68,10 +92,15 @@ export default function ability(kit) {
             const key = /** @type {BuildingType} */ (one);
             stashed[key] = (stashed[key] ?? 0) + 1;
         }
-        return {
+        const cleared = {
             ...state,
-            players: state.players.map((q) => (q.seat === seat ? { ...q, stashed } : q)),
+            players: state.players.map((q) => {
+                if (q.seat !== seat || q.stashed === undefined) return q;
+                const { stashed: _legacy, ...rest } = q;
+                return rest;
+            }),
         };
+        return kit.ext.set(cleared, seat, EXT_KEY, { stashed });
     }
 
     /**
@@ -133,6 +162,13 @@ export default function ability(kit) {
                     "角色板上的建筑攒到 4 座时，立刻把这 4 座放回规划板对应的槽位，并按这 4 座的能量等级之和拿 1 个奖励（可以选低一档）",
                     "4 点：1 本书；5 点：某 1 门学科 +3 级（同一门）；6 点：空降 1 座工坊到任意 1 格原生地形；7 点以上：1 张城市奖励片",
                 ],
+                modify: {
+                    extraBuildings(base, { player, type }) {
+                        // 旧存档若尚在 player.stashed 里，invariants.ts 已计入一次，避免重复累加
+                        if (player.stashed !== undefined && kit.ext.get(player, EXT_KEY) === undefined) return base;
+                        return base + (stashRecordOf(player)[type] ?? 0);
+                    },
+                },
                 // 升级：先问要不要把换下来的建筑放到角色板上
                 afterMove(state, seat, step) {
                     if (step.actor !== seat) return { state, events: [] };
@@ -245,7 +281,14 @@ export default function ability(kit) {
                                     }
                                     continue;
                                 }
-                                if (one.tier === "workshop" && state.players[seat].buildingsLeft.workshop === 0) continue;
+                                if (one.tier === "workshop") {
+                                    const p = state.players[seat];
+                                    const hasSpot = p.buildingsLeft.workshop > 0 && Object.keys(state.hexes).some((hex) =>
+                                        state.hexes[hex].terrain === p.homeTerrain
+                                        && kit.engine.occupiedError(state, seat, hex) === null
+                                        && kit.engine.canBuildHere(state, p, hex, "workshop"));
+                                    if (!hasSpot) continue;
+                                }
                                 if (one.tier === "cityTile"
                                     && kit.engine.ALL_CITY_TILE_IDS.every((t) => (state.board.cityTilesLeft[t] ?? 0) <= 0)) continue;
                                 out.push({ value: { tier: one.tier }, label: one.label });

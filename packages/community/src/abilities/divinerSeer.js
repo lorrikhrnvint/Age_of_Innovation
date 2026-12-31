@@ -37,31 +37,62 @@ export default function ability(kit) {
     };
 
     /**
-     * seat 放在版图上的学者在哪几格（照格号排；以格子上的 seer 为准）
+     * seat 放在版图上的学者在哪几格（照格号排；优先读 ext.divinerSeer，兼容旧存档 hex.seer）
      * @param {GameState} state
      * @param {Seat} seat
      * @returns {HexId[]}
      */
-    const seersOf = (state, seat) => Object.keys(state.hexes).filter((hex) => state.hexes[hex].seer === seat).sort();
+    const seersOf = (state, seat) => {
+        /** @type {Set<HexId>} */
+        const out = new Set();
+        const stored = kit.ext.get(state.players[seat], LIST);
+        if (Array.isArray(stored)) {
+            for (const hex of stored) if (typeof hex === "string") out.add(hex);
+        }
+        for (const hex of Object.keys(state.hexes)) {
+            if (state.hexes[hex].seer === seat) out.add(hex);
+        }
+        return [...out].sort();
+    };
 
     /**
-     * 改格子的 seer，同时把玩家身上的那份格号一起更新
+     * 这一格上有没有任何人的占卜师学者（新存档查全员 ext.divinerSeer，旧存档查 hex.seer）
+     * @param {GameState} state
+     * @param {HexId} hex
+     * @returns {boolean}
+     */
+    const anySeerOn = (state, hex) => {
+        if (state.hexes[hex]?.seer !== undefined) return true;
+        return state.players.some((p) => {
+            const stored = kit.ext.get(p, LIST);
+            return Array.isArray(stored) && stored.includes(hex);
+        });
+    };
+
+    /**
+     * 更新玩家 ext.divinerSeer（不再写 hex.seer；移除时顺手清掉旧存档遗留的 hex.seer）
      * @param {GameState} state
      * @param {Seat} seat
      * @param {HexId[]} add
      * @param {HexId[]} remove
      */
     const withSeers = (state, seat, add = [], remove = []) => {
-        const hexes = { ...state.hexes };
+        const cur = new Set(seersOf(state, seat));
+        for (const hex of remove) cur.delete(hex);
+        for (const hex of add) cur.add(hex);
+        const list = [...cur].sort();
+        let hexes = state.hexes;
+        let touched = false;
         for (const hex of remove) {
-            if (hexes[hex] === undefined) continue;
+            if (hexes[hex]?.seer !== seat) continue;
+            if (!touched) {
+                hexes = { ...state.hexes };
+                touched = true;
+            }
             const { seer: _seer, ...rest } = hexes[hex];
             hexes[hex] = rest;
         }
-        for (const hex of add) hexes[hex] = { ...hexes[hex], seer: seat };
-        const list = seersOf({ ...state, hexes }, seat);
-        const players = state.players.map((q) => (q.seat === seat ? { ...q, ext: { ...q.ext, [LIST]: list } } : q));
-        return { ...state, hexes, players };
+        return kit.ext.set(touched ? { ...state, hexes } : state, seat, LIST, list);
     };
 
     /**
@@ -75,11 +106,11 @@ export default function ability(kit) {
         const h = state.hexes[hex];
         if (h === undefined) return null;
         if (h.structure !== null) return null;
-        if (h.seer !== undefined || h.chrono !== undefined || h.travel !== undefined) return null;
+        if (anySeerOn(state, hex) || h.chrono !== undefined || h.travel !== undefined) return null;
         if (kit.engine.isHexLocked(state, hex)) return null;
         const home = state.players[seat].homeTerrain;
         if (h.terrain === home) return null; // 已经是自己的原生地形
-        if (!kit.engine.isInReach(state, seat, hex)) return null;
+        if (!kit.engine.isInReach(state, seat, hex) && !kit.engine.shipReachSet(state, seat).has(hex)) return null;
         return kit.engine.terrainDistance(h.terrain, home) * POWER_PER_SPADE;
     };
 
@@ -99,6 +130,13 @@ export default function ability(kit) {
                     "自己在这一格建了工坊：这个学者回到手上；别人在这一格建了工坊：这个学者回到自己的供应区。",
                     "这一格被任何人（中立建筑也算）建上建筑、或者被放了时间旅行板块 / 标记：学者也回到自己的供应区。",
                 ],
+                modify: {
+                    extraScholars(base, { state, player }) {
+                        const list = seersOf(state, player.seat);
+                        const legacy = list.filter((hex) => state.hexes[hex]?.seer === player.seat).length;
+                        return base + (list.length - legacy);
+                    },
+                },
                 // 开局：起始 4 点能量（直接进碗 III；走"获得能量"会先挪进碗 II，那样一点都用不了）
                 setupDone(state, seat) {
                     const p = state.players[seat];
@@ -106,10 +144,10 @@ export default function ability(kit) {
                     const power = [p.power[0], p.power[1], p.power[2] + START_POWER];
                     return { ...state, players: state.players.map((q) => (q.seat === seat ? { ...q, power } : q)) };
                 },
-                // 新的大轮开始（发收入之前）：学者所在的格子变成自己的原生地形
+                // 新的大轮开始（发收入之前）：学者所在的格子变成自己的原生地形（被锁定的地形格跳过）
                 roundStart(state, seat) {
                     const home = state.players[seat].homeTerrain;
-                    const changed = seersOf(state, seat).filter((hex) => state.hexes[hex].terrain !== home);
+                    const changed = seersOf(state, seat).filter((hex) => state.hexes[hex].terrain !== home && !kit.engine.isHexLocked(state, hex));
                     if (changed.length === 0) return { state, events: [] };
                     const hexes = { ...state.hexes };
                     for (const hex of changed) hexes[hex] = { ...hexes[hex], terrain: home };
@@ -153,6 +191,15 @@ export default function ability(kit) {
                     // 一格两座（改造家、双筑人）会连报两次 built，同一格只算一次，不然学者会凭空多出来
                     const ownUnique = [...new Set(own)];
                     for (const hex of ownUnique) back.delete(hex);
+                    // 兜底：若其他派系通过移动建筑（如时间行者）等无标准 built 事件的路径占据了学者格，也立刻把学者退回供应区
+                    for (const hex of mine) {
+                        if (ownUnique.includes(hex) || back.has(hex)) continue;
+                        const h = state.hexes[hex];
+                        if (h === undefined) continue;
+                        if (h.structure !== null) back.set(hex, STRUCTURE_NAME[h.structure.type] ?? h.structure.type);
+                        else if (h.chrono !== undefined) back.set(hex, "时间旅行板块");
+                        else if (h.travel !== undefined) back.set(hex, "时间旅行标记");
+                    }
                     if (ownUnique.length === 0 && back.size === 0) return { state, events: [] };
                     let next = withSeers(state, seat, [], [...ownUnique, ...back.keys()]);
                     const player = next.players[seat];

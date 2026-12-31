@@ -232,7 +232,6 @@ export default function ability(kit) {
                 tools: q.tools - tools,
                 books: left,
                 scholarsInSupply: q.scholarsInSupply - scholars,
-                lockedScholars: (q.lockedScholars ?? 0) + scholars,
             };
         });
         const vault = vaultOf(p);
@@ -293,7 +292,7 @@ export default function ability(kit) {
                 books: booksNow,
                 scholars: q.scholars + locked + extra,
                 scholarsInSupply: q.scholarsInSupply - extra,
-                lockedScholars: Math.max(0, (q.lockedScholars ?? 0) - locked),
+                ...(q.lockedScholars === undefined ? {} : { lockedScholars: Math.max(0, q.lockedScholars - locked) }),
             };
         });
         const next = kit.ext.set({ ...state, players }, seat, VAULT, emptyVault());
@@ -322,6 +321,11 @@ export default function ability(kit) {
                     "学者也翻倍：锁着的那几个回来、能用了，再按同样数目从供应区补一份；供应区不够就有多少补多少。",
                     "第 6 大轮的收入阶段不再问（那一轮打完就终局）。",
                 ],
+                modify: {
+                    extraScholars(base, { player }) {
+                        return base + Math.max(0, vaultOf(player).scholars - (player.lockedScholars ?? 0));
+                    },
+                },
                 roundStart(state, seat) {
                     if (state.round === LAST_ROUND) return { state, events: [] };
                     if (!anyIncome(state, seat)) return { state, events: [] };

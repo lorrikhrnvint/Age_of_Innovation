@@ -14,11 +14,10 @@ export default function ability(kit) {
             const TRACK_STEPS = 1;
             const TOOLS = 2;
             const ANNEXES = 1;
-            // 这一格上的建筑是不是自己的学校（拆过的格子两座挤一格，不动它）
+            // 这一格上的建筑是不是自己的学校（拆过的格子两座挤一格不动它，带外派工坊的单主建筑照常可降）
             const isOwnSchool = (state, seat, hex) => {
                 const h = state.hexes[hex];
-                if (h === undefined) return false;
-                if (h.second !== undefined && h.second !== null) return false;
+                if (h === undefined || !kit.engine.canSingleUpgradeHex(h)) return false;
                 const s = h.structure;
                 return s !== null && s !== undefined && s.owner === seat && s.neutral !== true && s.type === "school";
             };

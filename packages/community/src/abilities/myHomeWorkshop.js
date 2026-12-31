@@ -18,13 +18,15 @@ export default function ability(kit) {
                 ...state,
                 players: state.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] } : p)),
             });
-            // 地图上还有没有空的、自己的家园地形格
+            // 地图上还有没有空的、合法的自己家园地形格
             const hasHomeSpot = (state, seat) => {
-                const home = state.players[seat].homeTerrain;
+                const player = state.players[seat];
+                const home = player.homeTerrain;
                 for (const hex of Object.keys(state.hexes)) {
                     const cell = state.hexes[hex];
                     if (cell.terrain !== home) continue;
-                    if (cell.structure) continue;
+                    if (kit.engine.occupiedError(state, seat, hex) !== null) continue;
+                    if (!kit.engine.canBuildHere(state, player, hex, "workshop")) continue;
                     return true;
                 }
                 return false;
@@ -40,21 +42,19 @@ export default function ability(kit) {
                     `${kit.special.head(MAIN)}：在一个空的、自己的家园地形格上免费建 1 座工坊，不需要在航行范围内。`,
                     "工坊从规划板上拿；这次建造照常算建造（邻居吸能、行动计分、组城都照常）。玩家也可以选择不建。",
                 ],
-                status(player) {
-                    return [{ label: "派系特殊行动", value: isUsed(player) ? "这一轮用过了" : "这一轮还能用" }];
-                },
+                ...kit.special.common,
                 actions: {
                     myHomeWorkshopPlace: {
                         list(state, seat) {
-                            if (isUsed(state.players[seat])) return null;
+                            if (kit.special.used(state.players[seat])) return null;
                             if (!canBuild(state, seat)) return null;
                             return { label: "免费建工坊", main: MAIN };
                         },
                         apply(state, seat) {
-                            if (isUsed(state.players[seat])) return { state, events: [] };
+                            if (kit.special.used(state.players[seat])) return { state, events: [] };
                             if (!canBuild(state, seat)) return { state, events: [] };
                             // 先记上这一轮的特殊行动已用（写进引擎的 specialsUsed，解锁系统才认得这个叉），再排引擎现成的“放建筑”决定，让玩家选家园地形空格
-                            const marked = markUsed(state, seat);
+                            const marked = kit.special.mark(state, seat, true);
                             const ask = {
                                 id: `brick-${state.version}-myHomeWorkshop`,
                                 seat,

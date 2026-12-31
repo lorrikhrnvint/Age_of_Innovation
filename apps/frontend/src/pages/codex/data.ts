@@ -536,11 +536,14 @@ export function withCustomFactions(entries: readonly FactionEntry[]): CodexCateg
     const adopted = adoptedEntries.map((f): CodexItem => {
         const lines = factionAbilityLines(f.id as FactionId, { playerCount: 4 });
         const owner = f.ownerName?.trim() || "";
-        // 优先显示该派系当前归属者的名字；没有归属者时，内置派系沿用出处说明，其余退回原创建者名
+        const legacyBuiltinNames = new Set(["野牛族", "熔岩族", "改造家"]);
+        // 优先显示该派系当前归属者的名字；没有归属者时，仅 3 个早期代码派系沿用旧出处说明，其余内置收录标明派系工坊收录
         const creatorLine = owner !== ""
             ? `${owner}在派系工坊里做的`
             : (f.first?.author ?? f.author) === "内置"
-                ? "出自《DIY种族》，原来写在代码里，现在在派系工坊里改"
+                ? (legacyBuiltinNames.has(f.record.name)
+                    ? "出自《DIY种族》，原来写在代码里，现在在派系工坊里改"
+                    : "派系工坊收录（内置）")
                 : `${f.first?.author || f.author || "有人"}在派系工坊里做的`;
         return {
             id: f.id, name: f.record.name,

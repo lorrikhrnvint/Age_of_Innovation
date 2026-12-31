@@ -11,7 +11,7 @@ export function validatePlaceAnnex(state: GameState, seat: Seat, hex: HexId): Ru
     if (error !== null) return error;
     if (state.players[seat].annexes === 0) return "insufficient-resources"; // 手上没有附楼
     const s = state.hexes[hex]?.structure;
-    if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
+    if (s === undefined || s === null || s.owner !== seat || s.outpost === true) return "no-own-building";
     if (s.annex) return "limit-reached"; // 已经有附楼了
     if (isHexLocked(state, hex)) return "hex-occupied"; // 领域封锁（如无量空处）禁止放附楼
     return null;

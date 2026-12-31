@@ -130,8 +130,8 @@ export function actionPoints(state: GameState, events: GameEvent[]): Applied {
                 }
             }
         }
-        // 拆城扩 29 附近得分：紧邻其他玩家的格子上建 / 升级建筑，按相邻的不同玩家数得分（和计分板无关）
-        if (hasNearbyScore(players[e.seat]) && (e.type === "built" || e.type === "upgraded")) {
+        // 拆城扩 29 附近得分：紧邻其他玩家的格子上建 / 升级（含学校降成行会）建筑，按相邻的不同玩家数得分（和计分板无关）
+        if (hasNearbyScore(players[e.seat]) && (e.type === "built" || e.type === "upgraded" || (e.type === "downgraded" && e.to === "guild"))) {
             const near = nearbyPlayerCount(state, e.seat, e.hex);
             if (near > 0) {
                 players = addVp(players, e.seat, near);

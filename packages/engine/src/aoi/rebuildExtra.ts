@@ -5,45 +5,36 @@
 // 别的（21 / 22 的特殊行动、24 起城得分、26 公共行动得豆、27 创新板块少书、13 / 15 / 17 / 18 / 19 书行动、
 // 3 个公共行动）都挂在既有机制上，见 content/ 里那几张表和各自的处理文件。
 import { BRIDGES_TOTAL, DISCIPLINES, SCIENCE_MAX } from "./constants.js";
+import { bridgesFor } from "./bridge.js";
+import { chronoDecision } from "./chrono.js";
 import { bonusTileDef } from "./content/bonusTiles.js";
 import { competencyPassConditions } from "./content/competencies.js";
 import { gainResources } from "./resources.js";
-import { geometryOf, sailingLevel, structuresOf } from "./reach.js";
+import { geometryOf, sailingLevel } from "./reach.js";
 import { advanceScience } from "./science.js";
+import { shipDecisions } from "./shipSkills.js";
 import { structuresOn } from "./stack.js";
 import { advanceTrackFree, type Track } from "./tracks.js";
 import type { Applied } from "./turn.js";
 import type {
     BonusTileId, Decision, Discipline, GameEvent, GameState, HexId, OrderStep, PlayerState, RuleError, Seat, StructureType,
 } from "./types.js";
-import { neighbors } from "./map.js";
+import { groupHexes, isAdjacent, neighbors } from "./map.js";
 
 // ---------- 版图上的数量：聚落、跳过条件的 5 条 ----------
 
 /**
- * 版图上自己的建筑分成几个聚落：直接相邻（共边 / 共角）的格子连成一堆，每堆算 1 个聚落。
- * 中立建筑（白色的）也算自己的（它们也属于这位玩家），所以能把这些建筑连起来
+ * 版图上自己的建筑分成几个聚落：直接相邻或由自己的桥（含虚拟桥）相连的格子连成一堆，每堆算 1 个聚落。
+ * 中立建筑（白色的）与探险家外派工坊均属于该玩家，照常计入
  */
 export function settlementsOf(state: GameState, seat: Seat): number {
     const geo = geometryOf(state);
-    const own = new Set<HexId>(structuresOf(state, seat));
-    const seen = new Set<HexId>();
-    let groups = 0;
-    for (const start of own) {
-        if (seen.has(start)) continue;
-        groups++;
-        const stack: HexId[] = [start];
-        seen.add(start);
-        while (stack.length > 0) {
-            const at = stack.pop()!;
-            for (const next of neighbors(geo, at)) {
-                if (!own.has(next) || seen.has(next)) continue;
-                seen.add(next);
-                stack.push(next);
-            }
-        }
-    }
-    return groups;
+    const own = Object.entries(state.hexes)
+        .filter(([, h]) => structuresOn(h).some((s) => s.owner === seat))
+        .map(([hex]) => hex);
+    if (own.length === 0) return 0;
+    const bridges = bridgesFor(state, seat, geo);
+    return groupHexes(own, (a, b) => isAdjacent(geo, bridges, a, b)).length;
 }
 
 /** 版图上自己某种建筑有几座（白色的也算，拆过的格子两座都算） */
@@ -111,14 +102,18 @@ export function competencySkipConditionsVp(state: GameState, seat: Seat): number
 }
 
 /**
- * 能力板块 29「附近得分」：在这格建 / 升级建筑时，紧邻的有几位不同的玩家
+ * 能力板块 29「附近得分」：在这格建 / 升级建筑时，直接相邻（含桥连接）或同格客居的不同其他玩家数
  * （按玩家数算，不按建筑数；自己的不算；白色的中立建筑属于它压着的那位玩家）
  */
 export function nearbyPlayerCount(state: GameState, seat: Seat, hex: HexId): number {
     const geo = geometryOf(state);
     const others = new Set<Seat>();
-    for (const next of neighbors(geo, hex)) {
-        // 地图记着的位置里，有些格（河道、角上）这一局没有 state.hexes 的条目，跳过就行
+    const nearHexes = new Set<HexId>([hex, ...neighbors(geo, hex)]);
+    for (const br of state.bridges) {
+        if (br.a === hex) nearHexes.add(br.b);
+        else if (br.b === hex) nearHexes.add(br.a);
+    }
+    for (const next of nearHexes) {
         const h = state.hexes[next];
         if (h === undefined) continue;
         for (const s of structuresOn(h)) {
@@ -180,7 +175,40 @@ export function bonusTilePassRewards(
             events.push({ type: "resources", seat, delta: { vp }, reason: "pass" });
         }
     }
+    // 船扩「跳过信仰+船」：版图上自己每 per 个贸易标记，任选学科前进 levels 级
+    if (def.passTradeMarks !== undefined) {
+        const marks = Object.values(state.hexes).reduce((sum, h) => sum + (h.marks ?? []).filter((m) => m === seat).length, 0);
+        const levels = Math.floor(marks / def.passTradeMarks.per) * def.passTradeMarks.levels;
+        for (let i = 0; i < levels; i++) {
+            decisions.push({ id: `${idPrefix}-marks-${i}`, seat, kind: "scienceLevels", levels: 1 });
+        }
+    }
     return { player, events, decisions };
+}
+
+/**
+ * 立即发放一块回合奖励板块上的全部收入奖励（固定资源、选色书、时间旅行标记、收入学科前进、船扩收入帆船）。
+ * 拆城扩能力板块 27（applyBonusSwap）与 DIY 宫殿 #40（奖励板宫殿）共用同一套标准管道
+ */
+export function grantBonusTileIncome(
+    state: GameState, seat: Seat, tile: BonusTileId, idPrefix: string,
+): { player: PlayerState; events: GameEvent[]; decisions: Decision[] } {
+    const def = bonusTileDef(tile, state.options);
+    const income = { ...def.income };
+    const gained = gainResources(state.players[seat], income);
+    const events: GameEvent[] = [];
+    const decisions: Decision[] = [];
+    if (Object.keys(income).length > 0) events.push({ type: "resources", seat, delta: income, reason: "bonusTile" });
+    if (gained.bookChoices > 0) decisions.push({ id: `${idPrefix}-books`, seat, kind: "bookColor", count: gained.bookChoices });
+    for (let i = 0; i < gained.chronos; i++) decisions.push(chronoDecision(`${idPrefix}-chrono-${i}`, seat));
+    for (let i = 0; i < (def.incomeLevels ?? 0); i++) {
+        decisions.push({ id: `${idPrefix}-levels-${i}`, seat, kind: "scienceLevels", levels: 1 });
+    }
+    if ((def.incomeShips ?? 0) > 0) {
+        const players = state.players.map((q) => (q.seat === seat ? gained.player : q));
+        decisions.push(...shipDecisions({ ...state, players }, seat, def.incomeShips!, `${idPrefix}-ship`));
+    }
+    return { player: gained.player, events, decisions };
 }
 
 // ---------- 能力板块 27：与公共区的回合奖励板块交换 ----------
@@ -223,27 +251,23 @@ export function applyBonusSwap(state: GameState, seat: Seat, tile: BonusTileId):
         decisions.push(...settled.decisions);
     }
 
-    // 2. 新板块当场拿金币（公共区积攒的）和收入奖励
+    // 2. 新板块当场拿金币（公共区积攒的）和完整收入奖励（含选色书、时间标记、收入学科前进、船扩收入帆船）
     const taken = state.board.bonusTiles.find((t) => t.id === tile);
     let tiles = state.board.bonusTiles.filter((t) => t.id !== tile);
     if (old !== null) tiles = [...tiles, { id: old, coins: 0 }];
-    const def = bonusTileDef(tile, state.options);
-    const income = { ...def.income };
-    const gained = gainResources(player, income);
-    player = { ...gained.player, bonusTile: tile };
+    const withSettled: GameState = {
+        ...state,
+        players: state.players.map((q) => (q.seat === seat ? { ...player, bonusTile: tile } : q)),
+        board: { ...state.board, bonusTiles: tiles },
+    };
+    const inc = grantBonusTileIncome(withSettled, seat, tile, `${d.id}-income`);
+    player = inc.player;
     if (taken !== undefined && taken.coins > 0) player = { ...player, coins: player.coins + taken.coins };
-    events.push({ type: "tileTaken", seat, tile, kind: "bonus" });
-    if (Object.keys(income).length > 0) events.push({ type: "resources", seat, delta: income, reason: "bonusTile" });
+    events.push({ type: "tileTaken", seat, tile, kind: "bonus" }, ...inc.events);
     if (taken !== undefined && taken.coins > 0) {
         events.push({ type: "resources", seat, delta: { coins: taken.coins }, reason: "bonusTile" });
     }
-    if (gained.bookChoices > 0) {
-        decisions.unshift({ id: `${d.id}-income-books`, seat, kind: "bookColor", count: gained.bookChoices });
-    }
-    // 收入里"任选学科前进几次"（incomeLevels）也当场拿
-    for (let i = 0; i < (def.incomeLevels ?? 0); i++) {
-        decisions.push({ id: `${d.id}-income-levels-${i}`, seat, kind: "scienceLevels", levels: 1 });
-    }
+    decisions.unshift(...inc.decisions);
 
     return {
         state: {

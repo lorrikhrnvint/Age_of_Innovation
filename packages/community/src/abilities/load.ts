@@ -75,14 +75,14 @@ export function abilityNameProblems(key: string | null, taken: (key: string) => 
 
 /** 能力交出来的那一部分（ModulePart）里能写的几样。开局摆放（setup）是开局变体的事，能力文件不写 */
 const PART_FUNCTIONS = ["setupBefore", "afterMove", "spadeInstead", "setupDone", "roundStart", "status"] as const;
-const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "stackedBuild", "stackedUpgrade", "spot", ...PART_FUNCTIONS];
+const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "draftExtra", "stackedBuild", "stackedUpgrade", "spot", ...PART_FUNCTIONS];
 
 /** 引擎让派系模块改的数（extension.ts 的 Modifiers）。写成表是为了引擎加了新的时这里编不过，提醒跟着加 */
 const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
     structurePower: true, cityMinBuildings: true, cityBridgePower: true, cityBridgeCount: true, sailingValue: true, canUpgrade: true,
     upgradeCost: true, trackCost: true, scholarLevels: true, powerActionCost: true, innovationCost: true,
     buildSpadeDiscount: true, leechDisabled: true, lockedHexes: true, scienceBonusLevels: true, cityTileOnCity: true,
-    canBuild: true, toolSpades: true, extraBonusTiles: true, virtualBridges: true, virtualCityHexes: true, extraBuildings: true, extraScholars: true,
+    canBuild: true, toolSpades: true, extraBonusTiles: true, extraPalaceTiles: true, virtualBridges: true, virtualCityHexes: true, extraBuildings: true, extraScholars: true,
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -157,6 +157,12 @@ function partProblems(part: unknown): string[] {
     }
     for (const key of PART_FUNCTIONS) if (part[key] !== undefined && typeof part[key] !== "function") out.push(`${key} 要是函数`);
     if (part.palaceDraftExtra !== undefined && typeof part.palaceDraftExtra !== "boolean") out.push("palaceDraftExtra 要是 true 或 false");
+    if (part.draftExtra !== undefined) {
+        const categories = ["planning", "faction", "palaceTile", "bonusTile"];
+        if (!isObject(part.draftExtra) || Object.entries(part.draftExtra).some(([k, v]) => !categories.includes(k) || !isInt(v, 1, 10))) {
+            out.push(`draftExtra 要写成 { 类别: 正整数 }（类别：${categories.join("、")}）`);
+        }
+    }
     for (const flag of ["stackedBuild", "stackedUpgrade"] as const) {
         if (part[flag] !== undefined && typeof part[flag] !== "boolean") out.push(`${flag} 要是 true 或 false`);
     }

@@ -5,7 +5,7 @@ import {
     CITY_TILES, applyMove, clearFactions, factionModule, roundStartHooks, type CityTileId, type FactionId,
     type GameState, type HexId, type Seat, type Structure, type StructureType,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { beansOfState, registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, seatOf, setsGame, turnOf } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -63,7 +63,7 @@ describe("双子精灵：开局", () => {
         expect(hexes).toHaveLength(2);
         for (const hex of hexes) {
             expect(state.hexes[hex].structure?.type).toBe("workshop");
-            expect((state.beans ?? []).some((b) => b.seat === seat && b.hex === hex)).toBe(true);
+            expect(beansOfState(state).some((b) => b.seat === seat && b.hex === hex)).toBe(true);
         }
     });
 });

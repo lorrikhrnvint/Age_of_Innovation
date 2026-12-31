@@ -111,14 +111,13 @@ export default function ability(kit) {
                 players: state.players.map((p) => (p.seat === seat ? { ...p, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] } : p)),
             });
 
-            // 能放附楼的格子：owner 是自己的建筑（中立建筑也算），还没有附楼
+            // 能放附楼的格子：owner 是自己的非外派建筑（中立建筑也算），还没有附楼，且该格未被封锁
             const openSpots = (state, seat) => {
                 const spots = [];
                 for (const hex of Object.keys(state.hexes)) {
                     const s = state.hexes[hex].structure;
-                    if (!s) continue;
-                    if (s.owner !== seat) continue;
-                    if (s.annex) continue;
+                    if (!s || s.owner !== seat || s.outpost === true || s.annex) continue;
+                    if (kit.engine.isHexLocked(state, hex)) continue;
                     if (!REWARDS[s.type]) continue;
                     spots.push(hex);
                 }
@@ -157,7 +156,8 @@ export default function ability(kit) {
                             const hex = typeof args === "string" ? args : "";
                             const cell = state.hexes[hex];
                             const s = cell ? cell.structure : null;
-                            if (!s || s.owner !== seat || s.annex) return { state, events: [] };
+                            if (!s || s.owner !== seat || s.outpost === true || s.annex) return { state, events: [] };
+                            if (kit.engine.isHexLocked(state, hex)) return { state, events: [] };
                             if (isUsed(state.players[seat])) return { state, events: [] };
                             const reward = REWARDS[s.type];
                             if (!reward) return { state, events: [] };
@@ -187,6 +187,7 @@ export default function ability(kit) {
                                     seat,
                                     kind: "spades",
                                     spades: reward.spades,
+                                    canBuild: true,
                                 };
                                 next = { ...next, pending: [ask, ...next.pending] };
                             }

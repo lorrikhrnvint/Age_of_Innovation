@@ -30,13 +30,15 @@ export function applyEndTurn(state: GameState, seat: Seat): Applied {
     let next = settled.state;
     // builtHexes 里一格出现几次，就是这一回合在这一格建造 / 升级了几次（比如先建工坊、组城后免费升成行会）：每次各发起一次吸能
     // 谁和这一格相邻，按那一次建造 / 升级时的桥算（turn.builtBridges 记着当时有几座）：同一回合后来才建的桥不算
-    const { builtHexes, builtBridges } = state.turn!;
+    const { builtHexes, builtBridges, builtBridgeSnapshots } = state.turn!;
     const times = new Map<HexId, number>();
     for (const [i, hex] of builtHexes.entries()) {
         const nth = times.get(hex) ?? 0;
         times.set(hex, nth + 1);
+        const snap = builtBridgeSnapshots?.[i];
         const then = builtBridges?.[i];
-        const result = leechDecisions(next, seat, hex, nth, then === undefined ? next.bridges : next.bridges.slice(0, then));
+        const bridges = snap ?? (then === undefined ? next.bridges : next.bridges.slice(0, then));
+        const result = leechDecisions(next, seat, hex, nth, bridges);
         next = result.state;
         events.push(...result.events);
     }

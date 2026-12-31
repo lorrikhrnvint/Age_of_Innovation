@@ -7,7 +7,7 @@
 //  - 资源：金币、工具、书、学者、碗 III 里的能量各算 1 金币，每 5 金币 1 分
 // 双人局：中立派系也一起排名（区域按区域计分板块上的数字，学科按它的学科标记），但它自己不得分（twoPlayer.ts）
 import { AREA_SCORE_POINTS, COINS_PER_VP, DISCIPLINES, SCIENCE_SCORE_POINTS } from "./constants.js";
-import { bridgesFor } from "./beans.js";
+import { bridgesFor } from "./bridge.js";
 import { canFly } from "./flight.js";
 import { factionOf } from "./faction.js";
 import { flightFrom, groupHexes, hexDistance, isAdjacent, isEdgeHex, reachFrom, tunnelFrom } from "./map.js";
@@ -29,7 +29,8 @@ const BIG_DISTANCE_TYPES: readonly StructureType[] = ["palace", "university", "s
  */
 export function areaComponents(state: GameState, seat: Seat): HexId[][] {
     const geo = geometryOf(state);
-    const buildings = structuresOf(state, seat);
+    // 外派工坊不作可达起点也不计入终局连片（即使主建筑被收走顶位到 h.structure）
+    const buildings = structuresOf(state, seat).filter((id) => state.hexes[id].structure?.outpost !== true);
     if (buildings.length === 0) return [];
     const buildingSet = new Set(buildings);
     // 自己的时间旅行板块可以把两片建筑连起来，但它自己不算一座（过去与未来扩展）

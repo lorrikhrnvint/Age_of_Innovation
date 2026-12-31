@@ -2,6 +2,7 @@
 // 付书时颜色随意，只要总数对。只要付得起就能做，拿到的效果可以放弃（免费升行会不填 hex，学科前进、铲子的决策选放弃）。
 // 机械人（DIY）的派系特殊行动：occupied 为真时做一个这轮已经有人做过的书本行动（书照付，每轮一次，和能量行动合起来算）。
 import { BOOK_ACTION_COST, DISCIPLINES } from "./constants.js";
+import { chronoDecision } from "./chrono.js";
 import { bonusTileDef, publicActionBonusOf } from "./content/bonusTiles.js";
 import { publicActionCoins } from "./content/competencies.js";
 import { bookActionDef } from "./content/tiles.js";
@@ -13,7 +14,7 @@ import { addBundles, gainResources, negateBundle, payResources, scaleBundle } fr
 import { occupiedSpecialError } from "./powerActions.js";
 import { shipDecisions } from "./shipSkills.js";
 import { allOwnStructures, canSingleUpgradeHex, isStacked } from "./stack.js";
-import { factionModule } from "./extension.js";
+import { factionModule, modified } from "./extension.js";
 import { upgradeCost } from "./upgrade.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import {
@@ -39,17 +40,18 @@ function validateFreeGuild(state: GameState, seat: Seat, hex: HexId | undefined)
     const s = h?.structure;
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
     if (s.neutral || s.type !== "workshop") return "cannot-upgrade";
+    const p = state.players[seat];
+    if (!modified("canUpgrade", p, true, { state, player: p, hex, from: "workshop", to: "guild" })) return "cannot-upgrade";
     // 拆过的格子（改造家、小人族）永久不能再升级；探险家外派工坊本身不能升，但坐在别人格子第二座时不挡主建筑升；
     // 双筑人一格两座工坊可以两座一起升，但"免费"只免第一座，第二座照常付钱（卡面上的口径）
     if (!canSingleUpgradeHex(h)) {
-        if (!isStacked(h) || factionModule(state.players[seat].faction)?.stackedUpgrade !== true) return "cannot-upgrade";
+        if (!isStacked(h) || factionModule(p.faction)?.stackedUpgrade !== true) return "cannot-upgrade";
         if (h.second === undefined || h.second.owner !== seat || h.second.neutral || h.second.type !== "workshop") return "cannot-upgrade";
-        const p = state.players[seat];
         if (p.buildingsLeft.guild < 2) return "limit-reached";
         if (payResources(p, upgradeCost(state, seat, hex, "guild")) === null) return "insufficient-resources";
         return null;
     }
-    if (state.players[seat].buildingsLeft.guild === 0) return "limit-reached";
+    if (p.buildingsLeft.guild === 0) return "limit-reached";
     return null;
 }
 
@@ -142,8 +144,12 @@ export function applyBookAction(
     if (id === "rebuildBridgeSpade") {
         pending.push({ id: `order-${state.version}`, seat, kind: "order", steps: ["bridge", { spade: 1 }] });
     }
-    // 拆城扩 17：1 个时间旅行标记（4 能量在 gain 里给）
-    if (id === "rebuildTravelPower") pending.push(travelMarkDecision(`travel-${state.version}`, seat));
+    // 拆城扩 17：1 个标准时间旅行板块（chrono，4 能量在 gain 里给；<= 105 老存档兼容旧 travelMark）
+    if (id === "rebuildTravelPower") {
+        pending.push((state.contractVersion ?? CONTRACT_VERSION) >= 106
+            ? chronoDecision(`chrono-${state.version}`, seat)
+            : travelMarkDecision(`travel-${state.version}`, seat));
+    }
     // 拆城扩 19：挑一张自己已经拿到的城市板块，领「牌面分数 -2」和它的资源（不拿钥匙、不触发建城计分）
     if (id === "rebuildCityCopy") {
         pending.push({ id: `cityCopy-${state.version}`, seat, kind: "cityTileCopy", options: [...player.cityTiles], minus: 2 });

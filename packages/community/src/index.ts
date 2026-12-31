@@ -26,3 +26,4 @@ export * from "./abilities/register.js";
 export * from "./abilities/trial.js";
 export * from "./abilities/help.js";
 export * from "./abilities/index.js";
+export * from "./overlays.js";

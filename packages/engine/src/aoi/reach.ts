@@ -2,7 +2,7 @@
 import { FREE_TRACKS_SAILING } from "./constants.js";
 import { COMPETENCIES } from "./content/competencies.js";
 import { MAPS } from "./content/maps.js";
-import { bridgesFor } from "./beans.js";
+import { bridgesFor } from "./bridge.js";
 import { bonusTilesOf, modified } from "./extension.js";
 import { hexesInReach, parseMap } from "./map.js";
 import type { GameState, HexId, MapGeometry, PlayerState, Seat } from "./types.js";
@@ -17,6 +17,17 @@ export function geometryOf(state: GameState): MapGeometry {
     return geometries.get(id)!;
 }
 
+/** 这一格是不是河流格（版图上有、而且是河流） */
+export function isRiverHex(state: GameState, hex: HexId): boolean {
+    const info = geometryOf(state).byId[hex];
+    return info !== undefined && info.river === true;
+}
+
+/** 版图上所有的河流格（按格号排序） */
+export function riverHexes(state: GameState): HexId[] {
+    return geometryOf(state).hexes.filter((h) => h.river).map((h) => h.id).sort();
+}
+
 /** 某位玩家所有建筑所在的格子（中立建筑也算，它们也属于这位玩家） */
 export function structuresOf(state: GameState, seat: Seat): HexId[] {
     return Object.keys(state.hexes).filter((id) => state.hexes[id].structure?.owner === seat);
@@ -28,13 +39,13 @@ export function chronoHexesOf(state: GameState, seat: Seat): HexId[] {
 }
 
 /**
- * 可达范围从哪些格子算起：自己的建筑，再加上自己的时间旅行板块（过去与未来扩展）。
+ * 可达范围从哪些格子算起：自己的非外派主建筑，再加上自己的时间旅行板块（过去与未来扩展）。
  * 改造并建造、免费铲子、中立建筑、飞行、挖隧道、建桥、放时间旅行板块都从这些格子算
  */
 export function reachOrigins(state: GameState, seat: Seat): HexId[] {
     return Object.keys(state.hexes).filter((id) => {
         const h = state.hexes[id];
-        return h.structure?.owner === seat || h.chrono === seat;
+        return (h.structure?.owner === seat && h.structure.outpost !== true) || h.chrono === seat;
     });
 }
 

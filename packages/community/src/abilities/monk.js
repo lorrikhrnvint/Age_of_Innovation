@@ -20,6 +20,8 @@
 
 /** 记在玩家身上：门槛、这片城市的能量和、已经发到第几档 */
 const KEY = "monk";
+/** 记在玩家身上：河流格上的能量豆 { hex, book? }[] */
+const BEANS_KEY = "monkBeans";
 /** 花 2 本书时"第 2 颗豆放哪一格"的决策（名字只在这里写一次） */
 const BEAN_NEXT = "monkBeanNext";
 
@@ -119,6 +121,82 @@ export default function ability(kit) {
     // ---------- 能量豆 ----------
 
     /**
+     * seat 放在河流格上的所有能量豆（先读 ext.monkBeans，兼容旧存档 state.beans）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @returns {{ hex: HexId; book?: Discipline }[]}
+     */
+    const monkBeansOf = (state, seat) => {
+        const geo = engine.geometryOf(state);
+        /** @type {{ hex: HexId; book?: Discipline }[]} */
+        const out = [];
+        const seen = new Set();
+        const stored = kit.ext.get(state.players[seat], BEANS_KEY);
+        if (Array.isArray(stored)) {
+            for (const entry of stored) {
+                if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+                const e = /** @type {Record<string, unknown>} */ (entry);
+                if (typeof e.hex !== "string" || geo.byId[e.hex]?.river !== true || seen.has(e.hex)) continue;
+                seen.add(e.hex);
+                const book = typeof e.book === "string" ? /** @type {Discipline} */ (e.book) : undefined;
+                out.push({ hex: e.hex, ...(book === undefined ? {} : { book }) });
+            }
+        }
+        for (const b of state.beans ?? []) {
+            if (b.seat !== seat || geo.byId[b.hex]?.river !== true || seen.has(b.hex)) continue;
+            seen.add(b.hex);
+            out.push({ hex: b.hex, ...(b.book === undefined ? {} : { book: b.book }) });
+        }
+        return out;
+    };
+
+    /**
+     * 把 seat 放在河流格上的能量豆转成引擎通用的虚拟桥（连成一片的豆把两岸陆地两两连通）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {import("@aoi/engine/aoi").MapGeometry} geo
+     * @returns {import("@aoi/engine/aoi").Bridge[]}
+     */
+    const monkBeanLinks = (state, seat, geo) => {
+        const riverSet = new Set(monkBeansOf(state, seat).map((b) => b.hex));
+        if (riverSet.size === 0) return [];
+        const seen = new Set();
+        /** @type {import("@aoi/engine/aoi").Bridge[]} */
+        const out = [];
+        const pairSeen = new Set();
+        for (const start of riverSet) {
+            if (seen.has(start)) continue;
+            const queue = [start];
+            seen.add(start);
+            /** @type {Set<HexId>} */
+            const lands = new Set();
+            for (let i = 0; i < queue.length; i += 1) {
+                const cur = queue[i];
+                for (const near of engine.neighbors(geo, cur)) {
+                    if (geo.byId[near]?.river === true) {
+                        if (riverSet.has(near) && !seen.has(near)) {
+                            seen.add(near);
+                            queue.push(near);
+                        }
+                    } else if (state.hexes[near] !== undefined) {
+                        lands.add(near);
+                    }
+                }
+            }
+            const list = [...lands].sort();
+            for (let i = 0; i < list.length; i += 1) {
+                for (let j = i + 1; j < list.length; j += 1) {
+                    const key = `${list[i]}-${list[j]}`;
+                    if (pairSeen.has(key)) continue;
+                    pairSeen.add(key);
+                    out.push({ owner: seat, a: list[i], b: list[j], virtual: true });
+                }
+            }
+        }
+        return out;
+    };
+
+    /**
      * 能不能把豆放在这格河上：得是河流格、自己没在这格放过豆，
      * 而且这格河和自己的建筑直接相邻（几何相邻，不隔着河），或者和已经有自己豆的河流格直接相邻
      * @param {GameState} state
@@ -128,10 +206,10 @@ export default function ability(kit) {
     const canPlaceBean = (state, seat, hex) => {
         const geo = engine.geometryOf(state);
         if (geo.byId[hex] === undefined || geo.byId[hex].river !== true) return false; // 河流格才放（河流格不在 hexes 里）
-        if (engine.beansOn(state, hex).includes(seat)) return false;
+        const ownRivers = new Set(monkBeansOf(state, seat).map((b) => b.hex));
+        if (ownRivers.has(hex)) return false;
         for (const near of engine.neighbors(geo, hex)) {
-            // 河流格不在 hexes 里，所以先看豆（只认河流格上的豆，避免双子精灵陆地标记豆干扰）、再看建筑
-            if (geo.byId[near]?.river === true && engine.beansOn(state, near).includes(seat)) return true;
+            if (ownRivers.has(near)) return true;
             if (state.hexes[near] === undefined) continue;
             if (state.hexes[near].structure?.owner === seat) return true;
         }
@@ -196,7 +274,7 @@ export default function ability(kit) {
         const own = state.cities.filter((c) => c.owner === seat);
         if (own.length < 2) return state;
         const geo = engine.geometryOf(state);
-        const links = engine.beanLinks(state, seat, geo);
+        const links = monkBeanLinks(state, seat, geo);
         if (links.length === 0) return state;
         /** 城市编号 → 这一格属于哪座城（自己所有建筑的格子，拆过的格子两座同城） */
         const owner = new Map();
@@ -255,7 +333,8 @@ export default function ability(kit) {
      * @returns {import("@aoi/engine/aoi").Applied}
      */
     const putBean = (state, seat, hex, book) => {
-        const withBean = { ...state, beans: [...(state.beans ?? []), { seat, hex, ...(book === undefined ? {} : { book }) }] };
+        const list = [...monkBeansOf(state, seat), { hex, ...(book === undefined ? {} : { book }) }];
+        const withBean = kit.ext.set(state, seat, BEANS_KEY, list);
         /** @type {GameEvent[]} */
         const events = [{ type: "faction", seat, text: `武僧：在河流格 ${hex} 上放 1 颗能量豆` }];
         const merged = engine.updateCities(withBean, seat);
@@ -271,7 +350,10 @@ export default function ability(kit) {
      * @param {HexId} hex
      * @returns {HexId[]}
      */
-    const spotsAfterFirst = (state, seat, hex) => beanSpots({ ...state, beans: [...(state.beans ?? []), { seat, hex }] }, seat);
+    const spotsAfterFirst = (state, seat, hex) => {
+        const list = [...monkBeansOf(state, seat), { hex }];
+        return beanSpots(kit.ext.set(state, seat, BEANS_KEY, list), seat);
+    };
 
     /**
      * 排一个"放第 2 颗豆"的决策（花 2 本书时用）：第 2 本书的颜色写在决策的 data 里
@@ -312,10 +394,14 @@ export default function ability(kit) {
                 ...kit.special.common,
                 // 派系板左下角橙色八边形（750 × 508 角色卡上量得）
                 spot: { x: 0.126, y: 0.829, d: 0.195 },
-                // 组成城市不给城市奖励片（改成按这片城市的能量和给）
+                // 组成城市不给城市奖励片（改成按这片城市的能量和给）；河流能量豆通过 virtualBridges 接入连通性
                 modify: {
                     cityTileOnCity() {
                         return false;
+                    },
+                    virtualBridges(base, { state, seat, geo }) {
+                        const links = monkBeanLinks(state, seat, geo);
+                        return links.length === 0 ? base : [...base, ...links];
                     },
                 },
                 // 自己动过以后看一眼：这片城市该拿几片、五档发到第几档，没给的一起补上

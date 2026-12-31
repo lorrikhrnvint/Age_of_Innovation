@@ -31,10 +31,5 @@ export const guildStart = (): ModulePart => ({
 
 export const stackedWorkshop = (): ModulePart => ({
     lines: ["开局：蛇形顺序里放 2 座工坊（少放 1 座），所有人放完以后再挑 1 格原生地形格放 2 座工坊"],
-    setup: { main: ["workshop", "workshop"] },
-    // 所有人都放完以后（finishSetup 的 setupDone 钩子）：选一格原生地形格，同一格放两座工坊，按两座建造算
-    setupDone: (state, seat) => ({
-        ...state,
-        pending: [...state.pending, { id: `stacked-workshop-${seat}-${state.version}`, seat, kind: "placeBuilding", structure: "workshop", double: true }],
-    }),
+    setup: { main: ["workshop", "workshop"], late: ["workshop"], lateDouble: true },
 });

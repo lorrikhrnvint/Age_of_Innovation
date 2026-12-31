@@ -5,11 +5,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 import {
     applyMove, clearFactions, factionActions, factionModule, geometryOf, isAdjacent, neighbors, updateCities, validateMove,
-    beanHexes, bridgesFor,
+    bridgesFor,
     type Decision, type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { beansOfState, registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
+
+const beanHexes = (state: GameState, seat: Seat): HexId[] => beansOfState(state).filter((b) => b.seat === seat).map((b) => b.hex);
 
 afterAll(() => clearFactions());
 
@@ -307,12 +309,12 @@ describe("武僧：特殊行动放能量豆", () => {
         const two = (listed?.options ?? []).find((o) => (o.args as { hex: HexId; count: number }).count === 2);
         if (two === undefined) throw new Error("这格河旁边放不下第 2 颗豆，测试的局面挑得不好");
         const after = applyMove(before, seat, { t: "factionAction", action: "monkBean", args: { hex: river, count: 2 } });
-        expect((after.state.beans ?? [])[0]?.book).toBe("law");
+        expect(beansOfState(after.state)[0]?.book).toBe("law");
         const ask = after.state.pending.find((d) => d.kind === "faction" && (d as { key?: string }).key === "monkBeanNext");
         expect(ask).toBeDefined();
         const choices = factionModule(before.players[seat].faction)?.choices?.(after.state, seat, ask as never) ?? [];
         const second = applyMove(after.state, seat, { t: "decide", id: ask!.id, choice: { kind: "faction", value: choices[0].value } }).state;
-        expect((second.beans ?? []).map((b) => b.book)).toEqual(["law", "medicine"]);
+        expect(beansOfState(second).map((b) => b.book)).toEqual(["law", "medicine"]);
     });
 
     it("书不够 1 本时列不出来", () => {

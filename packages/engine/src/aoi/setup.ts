@@ -153,14 +153,19 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
         const lay = <T>(ids: readonly T[], count: number): T[] => (all ? [...ids] : take(ids).slice(0, count));
         const planning = lay(PLANNING_IDS, DRAFT_PLANNING);
         const laidFactions = lay(factionPool, n + DRAFT_EXTRA.faction);
-        const bonusTile = lay(bonusPool, n + DRAFT_EXTRA.bonusTile);
-        // 女帝（DIY）：98 版起，这一局实际摆出来的派系里有"轮抽时宫殿板块多摆 1 块"的派系时，宫殿多摆 1 块（抽完剩下 2 块，让她再挑 1 块）
-        const extraPalace = contractVersion >= 98 && laidFactions.some((id) => factionModule(id)?.palaceDraftExtra === true) ? 1 : 0;
+        // 派系轮抽多摆（如女帝 draftExtra.palaceTile = 1，兼容旧 palaceDraftExtra）
+        const extraOf = (cat: DraftCategory) => (contractVersion >= 98
+            ? laidFactions.reduce((max, id) => {
+                const m = factionModule(id);
+                const n = m?.draftExtra?.[cat] ?? (cat === "palaceTile" && m?.palaceDraftExtra === true ? 1 : 0);
+                return Math.max(max, n);
+            }, 0)
+            : 0);
         draft = {
             planning,
             faction: laidFactions,
-            bonusTile,
-            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile + extraPalace),
+            bonusTile: lay(bonusPool, n + DRAFT_EXTRA.bonusTile + extraOf("bonusTile")),
+            palaceTile: lay(otherPalaces, n + DRAFT_EXTRA.palaceTile + extraOf("palaceTile")),
             // 船扩：这局翻开的船厂技能板块（2~4 人 5 块、5 人 6 块；全摆轮抽时 10 块全摆）也摆出来一起抽
             shipSkill: [...shipSkillPool],
             picks: Array.from({ length: n }, (): DraftPicks => ({
@@ -347,9 +352,11 @@ export function validateCustomBonusTiles(state: GameState, seat: Seat, bonusTile
     return null;
 }
 
-/** 应用房主自主设置的剩余回合奖励板块（每块初始放 1 金币），随后进入放初始工坊。调用前先用 validateCustomBonusTiles 检查 */
+/** 应用房主自主设置的剩余回合奖励板块（每块初始放 1 金币），同步更新 bonusTilesShown，随后进入放初始工坊。调用前先用 validateCustomBonusTiles 检查 */
 export function applyCustomBonusTiles(state: GameState, bonusTiles: BonusTileId[]): GameState {
-    const board = { ...state.board, bonusTiles: bonusTiles.map((id) => ({ id, coins: 1 })) };
+    const picked = state.players.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null);
+    const bonusTilesShown = [...new Set([...picked, ...bonusTiles])];
+    const board = { ...state.board, bonusTiles: bonusTiles.map((id) => ({ id, coins: 1 })), bonusTilesShown };
     return startInitialWorkshops({ ...state, board, pending: [] });
 }
 
@@ -1079,7 +1086,13 @@ function nextSetupBuilding(state: GameState): Decision | null {
         const late = setupLatePieces(faction);
         if (late.length === 0) continue;
         const done = piecesPlacedBy(state, seat) - setupMainPieces(faction).length - (faction.setup === "university" ? 1 : 0);
-        if (done < late.length) return { id: `setup-late-${seat}-${done}`, seat, kind: "placeBuilding", structure: late[done] };
+        const lateDouble = factionModule(faction.id)?.setup?.lateDouble === true;
+        if (done < late.length) {
+            return {
+                id: `setup-late-${seat}-${done}`, seat, kind: "placeBuilding", structure: late[done],
+                ...(lateDouble ? { double: true } : {}),
+            };
+        }
     }
     return null;
 }

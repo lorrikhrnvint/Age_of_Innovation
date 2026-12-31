@@ -145,8 +145,12 @@ function GuideReference({ sample }: { sample: string }) {
                         <tr><th><code>lines</code></th><td>能力说明，一行一句，照填的数写出来。必须有</td></tr>
                         <tr><th><code>modify</code></th><td>改引擎算出来的数：<code>{"{ 改哪个数: (原来的数, 上下文) => 新的数 }"}</code>。能改的数见下面</td></tr>
                         <tr><th><code>afterMove</code></th><td><code>(state, seat, step)</code>：任何人走完一步以后。<code>seat</code> 是有这项能力的人，<code>step.actor</code> 是走这一步的人，<code>step.move</code>、<code>step.events</code> 是这一步的指令和发生的事。在这里给奖励、排决定</td></tr>
+                        <tr><th><code>spadeInstead</code></th><td><code>(state, seat, decision)</code>：把发给自己的免费铲子决策替换成别的效果/决策；不管时返回 <code>null</code></td></tr>
                         <tr><th><code>roundStart</code></th><td><code>(state, seat)</code>：每轮开始、发收入之前</td></tr>
+                        <tr><th><code>setupBefore</code></th><td><code>(state, seat)</code>：轮抽完成、开局摆放开始前（如女帝再挑 1 块宫殿板块），返回新的局面</td></tr>
                         <tr><th><code>setupDone</code></th><td><code>(state, seat)</code>：开局摆放结束时，写自己的初始数据。返回新的局面</td></tr>
+                        <tr><th><code>draftExtra</code></th><td>轮抽开局给指定类别多摆几块，例如 <code>{"{ palaceTile: 1 }"}</code></td></tr>
+                        <tr><th><code>spot</code></th><td>派系特殊行动八边形在角色卡上的比例位置：<code>{"{ x, y, d }"}</code></td></tr>
                         <tr><th><code>actions</code></th><td>专属行动：<code>{"{ 行动的名字: { list, apply } }"}</code>。<code>list(state, seat)</code> 现在能做就返回 <code>{"{ label, main, options? }"}</code>，不能做返回 <code>null</code>；<code>apply(state, seat, args)</code> 做。自由行动要有花费或者次数限制，不然电脑会一直做</td></tr>
                         <tr><th><code>decisions</code></th><td>专属决定：<code>{"{ 决定的名字: { title, choices, apply } }"}</code>。往 <code>state.pending</code> 里排一个 <code>{"{ id, seat, kind: \"faction\", key: 决定的名字, data }"}</code>，轮到回应时 <code>choices</code> 列选项、<code>apply</code> 照选的做</td></tr>
                         <tr><th><code>status</code></th><td><code>(player)</code>：玩家卡片上显示的几行</td></tr>
@@ -212,7 +216,7 @@ function GuideReference({ sample }: { sample: string }) {
             <section>
                 <h3>一项能力能做什么，不能做什么</h3>
                 <ul>
-                    <li>能做的：上面 brick 返回的那几样。改那 11 个数、每一步做完以后给奖励或者排决定、加专属行动和专属决定、在玩家卡片上写几行。</li>
+                    <li>能做的：上面 brick 返回的那几样。改那 {Object.keys(MODIFY_DOCS).length} 个数、每一步做完以后给奖励或者排决定、加专属行动和专属决定、在玩家卡片上写几行。</li>
                     <li><b>不能改开局摆放</b>（不放工坊、换成放别的建筑这一类）。那是“开局变体”的事，一个派系只能有一个，在派系工坊表单的“开局变体”里选。文件里写了 <code>setup</code> 会被查出来。</li>
                     <li>不能改引擎本身的规则。引擎没留口子的地方（比如吸能怎么算、回合计分板块怎么给分）改不了；真要改，得先在引擎里加口子。</li>
                     <li><b>名字定了不能改</b>，表单里的那句话、参数的范围以后也不要改小：别人已经存好的派系是照原来的填的。</li>

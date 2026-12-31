@@ -4,19 +4,37 @@ import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { modified } from "./extension.js";
 import { palaceTilesOf } from "./palace.js";
-import { bridgesFor } from "./beans.js";
+import { bridgesFor } from "./bridge.js";
 import { groupHexes, isAdjacent, neighbors } from "./map.js";
-import { geometryOf } from "./reach.js";
+import { geometryOf, isRiverHex } from "./reach.js";
 import { gainResources } from "./resources.js";
 import { advanceScience } from "./science.js";
 import { shipDecisions, shipyardCity } from "./shipSkills.js";
 import { isOutpost, structuresOn } from "./stack.js";
-import { towerView } from "./towers.js";
 import { advanceTrackFree } from "./tracks.js";
 import { checkFreeAction, type Applied } from "./turn.js";
 import type {
-    Bridge, CityTileId, Decision, GameEvent, GameState, HexId, HexState, MapGeometry, PlayerState, RuleError, Seat, Structure,
+    Bridge, City, CityTileId, Decision, GameEvent, GameState, HexId, HexState, MapGeometry, PlayerState, RuleError, Seat, Structure,
 } from "./types.js";
+
+/**
+ * 算城市用的临时 hexes 视图：通过派系 virtualCityHexes 钩子补入虚拟建筑格（如机械师河流塔），不写回 state.hexes。
+ * 同时兼容老存档（<= 105）的 state.towers 字段
+ */
+export function virtualCityView(
+    state: GameState, seat: Seat, hexes: Record<HexId, HexState> = state.hexes, cities: readonly City[] = state.cities,
+): Record<HexId, HexState> {
+    let view = hexes;
+    const legacyHex = (state.towers ?? []).find((t) => t.seat === seat)?.hex;
+    if (legacyHex !== undefined && view[legacyHex] === undefined && isRiverHex(state, legacyHex)) {
+        const city = cities.find((c) => c.owner === seat && c.hexes.includes(legacyHex));
+        const structure: Structure = {
+            owner: seat, type: "tower", neutral: false, annex: false, city: city === undefined ? null : city.id,
+        };
+        view = { ...view, [legacyHex]: { terrain: state.players[seat].homeTerrain, structure } };
+    }
+    return modified("virtualCityHexes", state.players[seat], view, { state, seat, cities });
+}
 
 /** 一座建筑的能量值：附楼 +1。传了 state 时，登记的派系（M7-1）可以改这个数 */
 export function structurePower(s: Structure, state?: GameState): number {
@@ -43,8 +61,8 @@ function freeStructures(hexes: Record<HexId, HexState>, seat: Seat): HexId[] {
 
 /** 连着这组格子的桥：至少一头在这组里（另一头是空地也算） */
 export function bridgesWithin(bridges: Bridge[], group: HexId[]): Bridge[] {
-    // 武僧的豆连出来的虚拟桥不算：它只用来算"视为直接相邻"，不是真的桥（不算能量值、不算座数）
-    return bridges.filter((b) => b.bean !== true && (group.includes(b.a) || group.includes(b.b)));
+    // 虚拟桥不算：它只用来算"视为直接相邻"，不是真的桥（不算能量值、不算座数）
+    return bridges.filter((b) => b.virtual !== true && b.bean !== true && (group.includes(b.a) || group.includes(b.b)));
 }
 
 /** 组城时自己的每座桥算几点能量值：有创新板块"老桥"（过去与未来扩展）1，没有 0 */
@@ -164,7 +182,7 @@ export function riverCityOptions(state: GameState, seat: Seat): HexId[] {
     if (!river || state.phase !== "actions") return [];
     const geo = geometryOf(state);
     const bridges = bridgesFor(state, seat, geo);
-    const view = towerView(state, seat);
+    const view = virtualCityView(state, seat);
     const used = state.cities.map((c) => c.river);
     return geo.hexes
         .filter((h) => h.river && view[h.id] === undefined && !used.includes(h.id))
@@ -197,7 +215,7 @@ export function validateRiverCity(state: GameState, seat: Seat, river: HexId): R
 export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Applied {
     const geo = geometryOf(state);
     const bridges = bridgesFor(state, seat, geo);
-    const view = towerView(state, seat);
+    const view = virtualCityView(state, seat);
     const group = riverGroup(geo, view, bridges, seat, river)!;
     const id = state.cities.reduce((max, c) => Math.max(max, c.id), -1) + 1;
     const after: GameState = {
@@ -261,8 +279,8 @@ export function updateCities(state: GameState, seat: Seat): Applied {
     const linked = (a: HexId, b: HexId) => isAdjacent(geo, bridges, a, b);
     let hexes = state.hexes;
     let cities = state.cities;
-    // 算城市用的那份 hexes：机械师的河流塔在这里临时算成河流格上的一座建筑（2 点能量值、算 1 格），不写回局面
-    let view = towerView({ ...state, hexes, cities }, seat);
+    // 算城市用的那份 hexes：通过 virtualCityView 临时补入虚拟建筑格（如机械师河流塔），不写回局面
+    let view = virtualCityView({ ...state, hexes, cities }, seat);
     /** view 里自己的建筑（含河流塔，不含外派工坊）所在的格子 */
     const own = (hexesNow: Record<HexId, HexState>) =>
         Object.keys(hexesNow).filter((id) => {
@@ -277,7 +295,7 @@ export function updateCities(state: GameState, seat: Seat): Applied {
         if (cityId === undefined || cityId === null || joining.length === 0) continue;
         hexes = joinCity(hexes, joining, cityId);
         cities = cities.map((c) => (c.id === cityId ? { ...c, hexes: [...new Set([...c.hexes, ...joining])].sort() } : c));
-        view = towerView({ ...state, hexes, cities }, seat);
+        view = virtualCityView({ ...state, hexes, cities }, seat);
     }
 
     // 2. 组成新的城市
@@ -296,7 +314,7 @@ export function updateCities(state: GameState, seat: Seat): Applied {
         events.push({ type: "cityFounded", seat, cityId: id, hexes: group });
         const tile = cityTileDecision(state, seat, id);
         if (tile !== null) decisions.push(tile);
-        view = towerView({ ...state, hexes, cities }, seat);
+        view = virtualCityView({ ...state, hexes, cities }, seat);
         group = findCityCandidate(geo, view, bridges, seat, minPower, bridgePower, minBuildings, ext);
     }
 
@@ -314,44 +332,28 @@ export function validateCityTile(state: GameState, seat: Seat, tile: CityTileId)
 }
 
 /**
- * 拿城市板块：得分和资源、1 把钥匙；带铲子的排一个"免费铲子"决策（可以建工坊），
- * 任选颜色的书排一个选颜色的决策；船扩那两种发帆船 / 推进航行轨。都插在队列最前面。调用前先用 validateCityTile 检查
+ * 发放一张城市板块的牌面奖励（资源、选色书、免费铲子、下水帆船、四门学科各前进、航行轨前进）。
+ * 拿城市板块（applyCityTile）与复制领城市板块奖励（拆城扩 34 城市建设 / 19 书行动）共用同一套标准管道。
+ * vpMinus：拆城扩 19 书行动扣减牌面分数（不会扣成负数）
  */
-export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): Applied {
-    const d = state.pending[0];
-    if (d.kind !== "cityTile") throw new Error("队列第一个不是选城市板块");
+export function grantCityTileRewards(
+    state: GameState, seat: Seat, tile: CityTileId, idPrefix: string, vpMinus = 0,
+    reason: Extract<GameEvent, { type: "resources" }>["reason"] = "cityTile",
+): Applied {
     const def = CITY_TILES[tile];
-    const { player, bookChoices } = gainResources(state.players[seat], def.gain);
-    // 船扩创新板块 30 迁都：拿城市板块时额外 +2 分
-    const capitalVp = state.players[seat].innovations.includes("relocation") ? 2 : 0;
-    const after: PlayerState = {
-        ...player, keys: player.keys + 1, cityTiles: [...player.cityTiles, tile], vp: player.vp + capitalVp,
-    };
-
-    const players = state.players.map((q) => (q.seat === seat ? after : q));
+    const gain = vpMinus > 0 ? { ...def.gain, vp: Math.max(0, (def.gain.vp ?? 0) - vpMinus) } : def.gain;
+    const { player, bookChoices } = gainResources(state.players[seat], gain);
+    const players = state.players.map((q) => (q.seat === seat ? player : q));
     const extra: Decision[] = [];
-    if (def.spades !== undefined) extra.push({ id: `${d.id}-spades`, seat, kind: "spades", spades: def.spades, canBuild: true });
-    if (bookChoices > 0) extra.push({ id: `${d.id}-books`, seat, kind: "bookColor", count: bookChoices });
-    // 帆船：一艘一艘下水，每艘都要挑一个码头旁边的河格。供应堆里不够、没有码头、码头旁边没有河格，
-    // 就不排这个决策（规则允许照拿板块，只是拿不到那几艘船）
+    if (def.spades !== undefined) extra.push({ id: `${idPrefix}-spades`, seat, kind: "spades", spades: def.spades, canBuild: true });
+    if (bookChoices > 0) extra.push({ id: `${idPrefix}-books`, seat, kind: "bookColor", count: bookChoices });
+    // 帆船：一艘一艘下水，每艘都要挑一个码头旁边的河格。供应堆里不够、没有码头、码头旁边没有河格，就不排决策
     if (def.ships !== undefined) {
-        extra.push(...shipDecisions({ ...state, players }, seat, def.ships, `${d.id}-ship`));
+        extra.push(...shipDecisions({ ...state, players }, seat, def.ships, `${idPrefix}-ship`));
     }
-
-    const left = state.board.cityTilesLeft;
-    let next: GameState = {
-        ...state,
-        players,
-        cities: state.cities.map((c) => (c.id === d.cityId ? { ...c, tile } : c)),
-        board: { ...state.board, cityTilesLeft: { ...left, [tile]: (left[tile] ?? 0) - 1 } },
-        pending: [...extra, ...state.pending.slice(1)],
-    };
-    const events: GameEvent[] = [
-        { type: "tileTaken", seat, tile, kind: "city" },
-        { type: "resources", seat, delta: def.gain, reason: "cityTile" },
-    ];
-    if (capitalVp > 0) events.push({ type: "resources", seat, delta: { vp: capitalVp }, reason: "innovation" });
-    // 每门学科前进：钥匙已经先拿到了，所以这次就能用
+    let next: GameState = { ...state, players, pending: [...extra, ...state.pending] };
+    const events: GameEvent[] = [{ type: "resources", seat, delta: gain, reason }];
+    // 每门学科前进
     if (def.levels !== undefined) {
         for (const discipline of DISCIPLINES) {
             const result = advanceScience(next, seat, discipline, def.levels);
@@ -359,11 +361,43 @@ export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): A
             events.push(...result.events);
         }
     }
-    // 航行轨前进：照常拿这一格的奖励；已经到顶就不动（板块照样算拿到了）
+    // 航行轨前进：照常拿这一格的奖励；已经到顶就不动
     if (def.sailing !== undefined) {
-        const sailed = advanceTrackFree(next, seat, "sailing", def.sailing, `${d.id}-sailing`);
+        const sailed = advanceTrackFree(next, seat, "sailing", def.sailing, `${idPrefix}-sailing`);
         next = sailed.state;
         events.push(...sailed.events);
     }
     return { state: next, events };
+}
+
+/**
+ * 拿城市板块：得分和资源、1 把钥匙；带铲子的排一个"免费铲子"决策（可以建工坊），
+ * 任选颜色的书排一个选颜色的决策；船扩那两种发帆船 / 推进航行轨。都插在队列最前面。调用前先用 validateCityTile 检查
+ */
+export function applyCityTile(state: GameState, seat: Seat, tile: CityTileId): Applied {
+    const d = state.pending[0];
+    if (d.kind !== "cityTile") throw new Error("队列第一个不是选城市板块");
+    // 船扩创新板块 30 迁都：拿城市板块时额外 +2 分
+    const capitalVp = state.players[seat].innovations.includes("relocation") ? 2 : 0;
+    const p = state.players[seat];
+    // 先加钥匙和 cityTiles，这样随后四门学科前进（def.levels）就能立刻用上这把新钥匙
+    const updatedPlayer: PlayerState = {
+        ...p, keys: p.keys + 1, cityTiles: [...p.cityTiles, tile], vp: p.vp + capitalVp,
+    };
+    const left = state.board.cityTilesLeft;
+    const base: GameState = {
+        ...state,
+        players: state.players.map((q) => (q.seat === seat ? updatedPlayer : q)),
+        cities: state.cities.map((c) => (c.id === d.cityId ? { ...c, tile } : c)),
+        board: { ...state.board, cityTilesLeft: { ...left, [tile]: (left[tile] ?? 0) - 1 } },
+        pending: state.pending.slice(1),
+    };
+    const granted = grantCityTileRewards(base, seat, tile, d.id, 0, "cityTile");
+    const events: GameEvent[] = [
+        { type: "tileTaken", seat, tile, kind: "city" },
+        ...granted.events.slice(0, 1),
+        ...(capitalVp > 0 ? [{ type: "resources" as const, seat, delta: { vp: capitalVp }, reason: "innovation" as const }] : []),
+        ...granted.events.slice(1),
+    ];
+    return { state: granted.state, events };
 }

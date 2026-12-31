@@ -152,7 +152,7 @@ export function applyMove(before: GameState, seat: Seat, original: Move): Applie
     const palaceHooks = palaceAfterMoveHooks(before, hooks.state, seat, move, [...stepEvents, ...hooks.events]);
     // 等着的"选能力板块"、"学科钥匙"决策：这一步拿走的板块或用掉的钥匙，别的决策里不再有效。在自动推进之前清理
     const refreshed = refreshScienceKeyDecisions(refreshCompetencyDecisions(palaceHooks.state));
-    const points = actionPoints(refreshed, [...result.events, ...cities.events]);
+    const points = actionPoints(refreshed, [...result.events, ...cities.events, ...faction.events, ...hooks.events, ...palaceHooks.events]);
     // 未来人的利润板块：这一步里分数到了 30 / 40 分。先于自动推进检查（排出来的决策要在一轮结束、游戏结束之前做）；
     // 自动推进里也可能得分（收入给的分），推进完再查一次
     const profit = futuristProfits(points.state);

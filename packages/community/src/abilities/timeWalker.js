@@ -36,7 +36,7 @@ export default function ability(kit) {
      * @returns {HexId[]} */
     const movable = (state, seat) => Object.keys(state.hexes).sort().filter((id) => {
         const h = state.hexes[id];
-        if (h.structure === null || h.structure.owner !== seat || h.structure.neutral === true) return false;
+        if (h.structure === null || h.structure.owner !== seat || h.structure.neutral === true || h.structure.outpost === true) return false;
         if (h.structure.type === "tower") return false;
         return h.second === undefined;
     });

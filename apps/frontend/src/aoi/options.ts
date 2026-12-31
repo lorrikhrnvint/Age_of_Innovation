@@ -394,8 +394,10 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
             ] : []),
         ];
     }
-    if (distance === 0) {
-        // 蜥蜴的免费工坊：可以直接建在家园地形上；铲子还没用的话，等于放弃铲子
+    const discount = buildSpadeDiscount(state, p, hex, true);
+    const buildNeeded = Math.max(0, distance - discount);
+    if (distance === 0 || (spades === 0 && free && buildNeeded === 0)) {
+        // 蜥蜴的免费工坊（或边缘免铲减到 0 铲）：可以直接建在家园地形或免铲格上；铲子还没用的话，等于放弃铲子
         if (!free) return [choice(state, seat, "这里已经是家园地形，铲子用不上", move)];
         // 二选一的另一样（anyHome，蜥蜴 DIY@洛瑞）：不用铲子，工坊放到任意一个空的家园地形格上，够不着的也行
         const label = d.anyHome === true ? (spades > 0 ? "不用免费铲子，把工坊放在这里（不花钱，不用在范围内）" : "把工坊放在这里（不花钱，不用在范围内）")
@@ -410,7 +412,7 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
             ] : []),
         ];
     }
-    if (spades === 0) return []; // 蜥蜴的铲子已经用掉（或者放弃）了，免费工坊只能建在家园地形上
+    if (spades === 0) return []; // 蜥蜴的铲子已经用掉（或者放弃）了，免费工坊只能建在家园地形或免铲格上
     const most = Math.min(spades, distance);
     // 这一格改成家园地形了，多的才能用到下一格，不然作废
     const leftText = (used: number) => {
@@ -429,8 +431,6 @@ function spadeChoices(state: GameState, seat: Seat, hex: HexId, d: Extract<Decis
         result.push(choice(state, seat, `只改造 ${k} 铲：变成${TERRAIN_NAME[after]}${leftText(k)}`, m));
     }
     const coinPrice = palaceModified("coinSpadePrice", p, null, { state, player: p });
-    const discount = buildSpadeDiscount(state, p, hex, true);
-    const buildNeeded = Math.max(0, distance - discount);
     // 付工具/金币直接改成家园地形、不建工坊：免费铲子不够时才有意义；开局、轮末学科奖励的铲子不行
     if (canBuild && distance > spades && !extra) {
         const paid = distance - spades;

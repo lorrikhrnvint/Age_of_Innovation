@@ -7,7 +7,7 @@ import {
     applyMove, clearFactions, factionActions, factionDef, factionModule, invariantErrors, isInReach, terrainDistance, validateMove,
     type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { registerRecord, seerOfHex, type FactionRecord } from "../src/index.ts";
 import { placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -39,7 +39,7 @@ function target(state: GameState, seat: Seat, steps?: number): { hex: HexId; spa
     const home = state.players[seat].homeTerrain;
     const legal = Object.keys(state.hexes).sort()
         .filter((id) => state.hexes[id].structure === null
-            && state.hexes[id].seer === undefined && state.hexes[id].chrono === undefined
+            && seerOfHex(state, id) === undefined && state.hexes[id].chrono === undefined
             && state.hexes[id].terrain !== home
             && isInReach(state, seat, id))
         .map((id) => ({ hex: id, spades: terrainDistance(state.hexes[id].terrain, home) }))
@@ -69,7 +69,7 @@ describe("占卜师：特殊行动放学者", () => {
         const { hex, spades } = target(mine, seat);
         const before = mine.players[seat];
         const after = applyMove(mine, seat, PLACE(hex));
-        expect(after.state.hexes[hex].seer).toBe(seat);
+        expect(seerOfHex(after.state, hex)).toBe(seat);
         expect(after.state.players[seat].scholarsInSupply).toBe(before.scholarsInSupply - 1);
         expect(after.state.players[seat].power[2]).toBe(before.power[2] - spades * 2);
         expect(after.state.turn?.mainActionDone).toBe(true);
@@ -116,7 +116,7 @@ describe("占卜师：新的大轮开始时那格变成自己的原生地形", (
         const next = factionModule(id)!.roundStart!(placed, seat).state;
         expect(next.hexes[hex].terrain).toBe(next.players[seat].homeTerrain);
         expect(next.players[seat].power[2]).toBe(placed.players[seat].power[2]); // 不花能量
-        expect(next.hexes[hex].seer).toBe(seat); // 学者还在地上
+        expect(seerOfHex(next, hex)).toBe(seat); // 学者还在地上
     });
 });
 
@@ -130,7 +130,7 @@ describe("占卜师：学者回来", () => {
         const before = converted.players[seat];
         const built = applyMove(turnOf(converted, seat), seat, { t: "terraformAndBuild", hex, spades: 0, build: true }).state;
         expect(built.hexes[hex].structure).toMatchObject({ owner: seat, type: "workshop" });
-        expect(built.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(built, hex)).toBeUndefined();
         expect(built.players[seat].scholars).toBe(before.scholars + 1);
         expect(built.players[seat].scholarsInSupply).toBe(before.scholarsInSupply);
     });
@@ -166,7 +166,7 @@ describe("占卜师：学者回来", () => {
         const built = applyMove(turnOf(withPlayer(theirs, other, { coins: 20, tools: 10 }), other), other,
             { t: "terraformAndBuild", hex, spades: 0, build: true }).state;
         expect(built.hexes[hex].structure).toMatchObject({ owner: other, type: "workshop" });
-        expect(built.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(built, hex)).toBeUndefined();
         expect(built.players[seat].scholars).toBe(before.scholars);
         expect(built.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
     });
@@ -188,7 +188,7 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const filled = withStructure(placed, hex, other, "guild");
         const before = filled.players[seat];
         const after = handStep(filled, id, seat, other, [{ type: "built", seat: other, hex, structure: "guild" }]);
-        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(after, hex)).toBeUndefined();
         expect(after.players[seat].scholars).toBe(before.scholars);
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
     });
@@ -201,7 +201,7 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const filled = withStructure(placed, hex, other, "tower", { neutral: true });
         const before = filled.players[seat];
         const after = handStep(filled, id, seat, other, [{ type: "built", seat: other, hex, structure: "tower" }]);
-        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(after, hex)).toBeUndefined();
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
     });
 
@@ -218,7 +218,7 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const before = withDecision.players[seat];
         const after = applyMove(withDecision, seat, { t: "decide", id: "tower-test", choice: { kind: "neutralBuilding", hex } }).state;
         expect(after.hexes[hex].structure).toMatchObject({ type: "tower", neutral: true });
-        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(after, hex)).toBeUndefined();
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
         expect(invariantErrors(after)).toEqual([]);
     });
@@ -231,7 +231,7 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const marked: GameState = { ...placed, hexes: { ...placed.hexes, [hex]: { ...placed.hexes[hex], chrono: other } } };
         const before = marked.players[seat];
         const after = handStep(marked, id, seat, other, [{ type: "chronoPlaced", seat: other, hex }]);
-        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(after, hex)).toBeUndefined();
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
     });
 
@@ -243,7 +243,7 @@ describe("占卜师：这一格被占了（建筑 / 中立建筑 / 时间旅行�
         const marked: GameState = { ...placed, hexes: { ...placed.hexes, [hex]: { ...placed.hexes[hex], travel: other } } };
         const before = marked.players[seat];
         const after = handStep(marked, id, seat, other, [{ type: "travelMarkPlaced", seat: other, hex }]);
-        expect(after.hexes[hex].seer).toBeUndefined();
+        expect(seerOfHex(after, hex)).toBeUndefined();
         expect(after.players[seat].scholarsInSupply).toBe(before.scholarsInSupply + 1);
     });
 });

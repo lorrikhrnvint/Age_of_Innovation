@@ -7,6 +7,7 @@ import { canBuildHere } from "./build.js";
 import { occupiedError } from "./chrono.js";
 import { ALL_CITY_TILE_IDS } from "./content/cityTiles.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
+import { modified } from "./extension.js";
 import { palaceModule } from "./palaceExtension.js";
 import { competencyOptions } from "./competency.js";
 import { factionCityRewards } from "./faction.js";
@@ -14,8 +15,9 @@ import { gainResources } from "./resources.js";
 import { advanceTrackFree } from "./tracks.js";
 import { structuresOn } from "./stack.js";
 import type { Applied } from "./turn.js";
-import type {
-    BuildingType, Decision, GameEvent, GameState, HexId, PalaceTileId, PlayerState, RewardPackage, RuleError, Seat,
+import {
+    CONTRACT_VERSION,
+    type BuildingType, type Decision, type GameEvent, type GameState, type HexId, type PalaceTileId, type PlayerState, type RewardPackage, type RuleError, type Seat,
 } from "./types.js";
 
 /** 宫殿已经建好的话，返回宫殿板块编号；还没建好、还没有宫殿板块返回 null */
@@ -23,35 +25,45 @@ export function activePalace(p: PlayerState): PalaceTileId | null {
     return p.palaceTile !== null && p.buildingsLeft.palace === 0 ? p.palaceTile : null;
 }
 
-/** 女帝（DIY）：宫殿已经建好的话，返回压在角色板左下角的第二块宫殿板块；没有、还没建好返回 null */
-export function secondPalaceOf(p: PlayerState): PalaceTileId | null {
-    const tile = p.secondPalaceTile ?? null;
-    return tile !== null && p.buildingsLeft.palace === 0 ? tile : null;
-}
-
-/** 已经生效的宫殿板块（最多两块：自己的、女帝压在角色板上的），第一块在前。没建宫殿时是空的 */
-export function palaceTilesOf(p: PlayerState): PalaceTileId[] {
+/** 除 player.palaceTile 外，派系通过 extraPalaceTiles 钩子（或 <= 105 老存档 secondPalaceTile）额外持有的宫殿板块（无论宫殿是否已建） */
+export function extraPalaceTilesOf(p: PlayerState): PalaceTileId[] {
     const out: PalaceTileId[] = [];
-    const first = activePalace(p);
-    if (first !== null) out.push(first);
-    const second = secondPalaceOf(p);
-    if (second !== null && second !== first) out.push(second);
+    if (p.secondPalaceTile != null) out.push(p.secondPalaceTile);
+    for (const tile of modified("extraPalaceTiles", p, [], { player: p })) {
+        if (!out.includes(tile)) out.push(tile);
+    }
     return out;
 }
 
-/** 记下（或换掉、拿掉）女帝多拿的那块宫殿板块 */
-export function setSecondPalaceTile(state: GameState, seat: Seat, tile: PalaceTileId | null): GameState {
-    return { ...state, players: state.players.map((q) => (q.seat === seat ? { ...q, secondPalaceTile: tile } : q)) };
+/** 已经生效的宫殿板块（自己的 + extraPalaceTiles，第一块在前）。没建宫殿时是空的 */
+export function palaceTilesOf(p: PlayerState): PalaceTileId[] {
+    if (p.buildingsLeft.palace !== 0) return [];
+    const out: PalaceTileId[] = [];
+    if (p.palaceTile !== null) out.push(p.palaceTile);
+    for (const tile of extraPalaceTilesOf(p)) {
+        if (!out.includes(tile)) out.push(tile);
+    }
+    return out;
 }
 
 /**
- * 建宫殿时的奖励。宫殿还没建好、还没有宫殿板块时什么都不做。
- * 资源马上加；要做选择的排成决策，插在队列最前面。女帝两块宫殿板块的奖励都给（先给自己的那块）
+ * 建宫殿时的 1x 一次性奖励。宫殿还没建好、还没有宫殿板块时什么都不做。
+ * 资源马上加；要做选择的排成决策，插在队列最前面。多块宫殿板块（女帝）的奖励都会发放；
+ * 106 版起每块宫殿板块的 1x 建宫奖励整局仅领一次（拆宫殿后再建不重复发）
  */
 export function palaceBonus(state: GameState, seat: Seat): Applied {
     let next = state;
     const events: GameEvent[] = [];
+    const v106 = (state.contractVersion ?? CONTRACT_VERSION) >= 106;
     for (const tile of palaceTilesOf(state.players[seat])) {
+        const claimed = next.players[seat].palaceBonusClaimed ?? [];
+        if (v106 && claimed.includes(tile)) continue;
+        if (v106) {
+            next = {
+                ...next,
+                players: next.players.map((q) => (q.seat === seat ? { ...q, palaceBonusClaimed: [...claimed, tile] } : q)),
+            };
+        }
         const applied = palaceBonusOfTile(next, seat, tile);
         next = applied.state;
         events.push(...applied.events);

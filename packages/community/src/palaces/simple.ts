@@ -1,7 +1,7 @@
 // 《DIY宫殿能力板等202612》第 1 页 DIY 宫殿（基础/触发/修正类 12 块）：
 // #22 出城、#23 桥PASS、#24 女巫、#25 D信、#26 D PASS、#27 铲D、#28 流萤、#29 白建、#31 兑换、#33 边D、#35 钥匙、#36 吸魔
 import {
-    DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL, addBundles, advanceScience, gainResources, geometryOf, isBorder, structuresOn,
+    DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL, addBundles, advanceScience, canBuildHere, gainResources, geometryOf, isBorder, occupiedError, structuresOn,
     type Decision, type GameEvent, type GameState, type PalaceModule, type ResourceBundle,
 } from "@aoi/engine/aoi";
 
@@ -58,6 +58,14 @@ export const PALACE_24_WITCH: PalaceModule = {
         spot: { x: 0.751, y: 0.492, d: 0.361 },
     },
     special: {
+        canUse(state, seat) {
+            const p = state.players[seat];
+            if (p.buildingsLeft.workshop <= 0) return false;
+            return Object.keys(state.hexes).some((hex) =>
+                state.hexes[hex].terrain === p.homeTerrain
+                && occupiedError(state, seat, hex) === null
+                && canBuildHere(state, p, hex, "workshop"));
+        },
         apply(state, seat, id) {
             const decision: Decision = { id, seat, kind: "placeBuilding", structure: "workshop" };
             return { state: { ...state, pending: [decision, ...state.pending] }, events: [] };

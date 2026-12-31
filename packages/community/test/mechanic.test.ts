@@ -3,12 +3,29 @@
 // 从已拿城市奖励片的城把塔移走时可以挑一个聚落移出城市。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    CITY_TILES, applyMove, clearFactions, factionChoices, factionModule, gainPower, geometryOf, getLegalMoves, isRiverHex, neighbors,
-    roundStartHooks, riverHexes, riverNeighbors, towerHexOf, towerMoveSpots, updateCities, validateMove,
-    type CityTileId, type HexId, type Move, type Seat, type Structure,
+    CITY_TILES, applyMove, clearFactions, factionActions, factionChoices, factionModule, gainPower, geometryOf, getLegalMoves, isRiverHex, neighbors,
+    roundStartHooks, riverHexes, updateCities, validateMove,
+    type CityTileId, type GameState, type HexId, type Move, type Seat, type Structure,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { registerRecord, towerHexOfState, towersOfState, type FactionRecord } from "../src/index.ts";
 import { answerAll, placeAll, rowOf, seatOf, setsGame, turnOf, withPlayer } from "./helpers.ts";
+
+/** 测试辅助：某河流格直接相邻的河流格（不过运河） */
+function riverNeighborsOf(state: GameState, hex: HexId): HexId[] {
+    const geo = geometryOf(state);
+    return neighbors(geo, hex).filter((n) => geo.byId[n]?.river === true);
+}
+
+/** 测试辅助：列出当前局面机械师移塔行动给出的全部合法目标格 */
+function moveSpotsOf(state: GameState, seat: Seat): HexId[] {
+    const action = factionActions(state, seat).find((a) => a.action === "mechanicTowerMove");
+    return (action?.options ?? []).map((o) => (o.args as { hex: HexId }).hex);
+}
+
+/** 测试辅助：设置 seat 的河流塔（写入 ext.mechanicTower） */
+function withTower(state: GameState, seat: Seat, hex: HexId): GameState {
+    return withPlayer(state, seat, { ext: { ...(state.players[seat].ext ?? {}), mechanicTower: hex } });
+}
 
 afterAll(() => clearFactions());
 
@@ -66,10 +83,10 @@ describe("机械师：开局、收入", () => {
         const { state, seat } = make(ME);
         const own = Object.values(state.hexes).filter((h) => h.structure?.owner === seat && h.structure.type === "workshop");
         expect(own).toHaveLength(1);
-        expect(state.towers).toHaveLength(1);
-        expect(state.towers?.[0].seat).toBe(seat);
-        expect(isRiverHex(state, state.towers![0].hex)).toBe(true);
-        expect(towerHexOf(state, seat)).toBe(state.towers![0].hex);
+        expect(towersOfState(state)).toHaveLength(1);
+        expect(towersOfState(state)[0].seat).toBe(seat);
+        expect(isRiverHex(state, towersOfState(state)[0].hex)).toBe(true);
+        expect(towerHexOfState(state, seat)).toBe(towersOfState(state)[0].hex);
         // 1 工具、1 经济学 1 工程学
         expect(state.players[seat].tools).toBeGreaterThanOrEqual(1);
         expect(state.players[seat].science.banking).toBe(1);
@@ -96,7 +113,7 @@ describe("机械师：塔参与城市建设", () => {
         next = place(next, land[0], seat, "guild");
         next = place(next, land[1], seat, "guild");
         next = place(next, land[2], seat, "workshop");
-        next = { ...next, towers: [{ seat, hex: river }] };
+        next = withTower(next, seat, river);
         const settled = updateCities(next, seat).state;
         expect(settled.cities).toHaveLength(1);
         const city = settled.cities[0];
@@ -112,7 +129,7 @@ describe("机械师：塔参与城市建设", () => {
         let next = turnOf(state, seat);
         next = place(next, land[0], seat, "workshop");
         next = place(next, land[1], seat, "workshop");
-        next = { ...next, towers: [{ seat, hex: river }] };
+        next = withTower(next, seat, river);
         const settled = updateCities(next, seat).state;
         expect(settled.cities).toHaveLength(0);
     });
@@ -122,8 +139,8 @@ describe("机械师：特殊行动（移动河流塔）", () => {
     it("能移动到的只有 3 步以内、空置的河流格；移塔不算建造、没有建造记录", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
-        const next = turnOf({ ...state, towers: [{ seat, hex: river }] }, seat);
-        const spots = towerMoveSpots(next, seat, 3);
+        const next = turnOf(withTower(state, seat, river), seat);
+        const spots = moveSpotsOf(next, seat);
         expect(spots.length).toBeGreaterThan(0);
         expect(spots).not.toContain(river);
         for (const hex of spots) expect(isRiverHex(next, hex)).toBe(true);
@@ -131,7 +148,7 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         const moves = getLegalMoves(next, seat).filter((m): m is Extract<Move, { t: "factionAction" }> => m.t === "factionAction");
         expect(moves).toHaveLength(spots.length);
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: spots[0] } });
-        expect(done.state.towers?.[0].hex).toBe(spots[0]);
+        expect(towerHexOfState(done.state, seat)).toBe(spots[0]);
         expect(done.events.some((e) => e.type === "built")).toBe(false);
         expect(done.state.turn?.builtHexes).toEqual([]);
     });
@@ -139,8 +156,8 @@ describe("机械师：特殊行动（移动河流塔）", () => {
     it("橙色八边形：一大轮只能移动一次，做完盖叉、同时占掉这次主行动", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
-        const next = turnOf({ ...state, towers: [{ seat, hex: river }] }, seat);
-        const to = towerMoveSpots(next, seat, 3)[0];
+        const next = turnOf(withTower(state, seat, river), seat);
+        const to = moveSpotsOf(next, seat)[0];
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } }).state;
         // 盖叉：specialsUsed 记上派系特殊行动（前端照这个在橙色八边形上盖 x）
         expect(done.players[seat].specialsUsed).toContain("faction");
@@ -167,20 +184,20 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         expect(isRiverHex(state, "F10")).toBe(true);
         expect(neighbors(geo, "D10")).not.toContain("F10");
         // 塔沿河走：运河那一对不算相邻，只能顺河流绕过去
-        expect(riverNeighbors(state, "D10")).not.toContain("F10");
-        expect(riverNeighbors(state, "F10")).not.toContain("D10");
-        const next = turnOf({ ...state, towers: [{ seat, hex: "D10" }] }, seat);
-        expect(towerMoveSpots(next, seat, 1)).toEqual(riverNeighbors(state, "D10").filter((hex) => hex !== "D10"));
-        expect(towerMoveSpots(next, seat, 3)).not.toContain("F10");
+        expect(riverNeighborsOf(state, "D10")).not.toContain("F10");
+        expect(riverNeighborsOf(state, "F10")).not.toContain("D10");
+        const next = turnOf(withTower(state, seat, "D10"), seat);
+        for (const near of riverNeighborsOf(state, "D10")) expect(moveSpotsOf(next, seat)).toContain(near);
+        expect(moveSpotsOf(next, seat)).not.toContain("F10");
     });
 
     it("不能移到陆地格，也不能移到 3 步以外的河流格", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
-        const next = turnOf({ ...state, towers: [{ seat, hex: river }] }, seat);
+        const next = turnOf(withTower(state, seat, river), seat);
         const land = Object.keys(next.hexes)[0];
         expect(validateMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: land } })).not.toBeNull();
-        const far = riverHexes(next).find((id) => !towerMoveSpots(next, seat, 3).includes(id) && id !== river);
+        const far = riverHexes(next).find((id) => !moveSpotsOf(next, seat).includes(id) && id !== river);
         if (far !== undefined) {
             expect(validateMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: far } })).not.toBeNull();
         }
@@ -197,12 +214,11 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         next = place(next, row[1], seat, "guild", 0);
         next = place(next, land[0], seat, "guild", 0);
         const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
-        next = {
+        next = withTower({
             ...next,
-            towers: [{ seat, hex: river }],
             cities: [{ id: 0, owner: seat, hexes: [row[0], row[1], land[0], river], tile: cityTile }],
-        };
-        const to = towerMoveSpots(next, seat, 3)[0];
+        }, seat, river);
+        const to = moveSpotsOf(next, seat)[0];
         expect(to).toBeDefined();
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } });
         const ask = done.state.pending[0];
@@ -237,9 +253,9 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         let next = turnOf(state, seat);
         for (const hex of row) next = place(next, hex, seat, "guild", 0);
         const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
-        next = { ...next, towers: [{ seat, hex: river }], cities: [{ id: 0, owner: seat, hexes: [...row, river], tile: cityTile }] };
+        next = withTower({ ...next, cities: [{ id: 0, owner: seat, hexes: [...row, river], tile: cityTile }] }, seat, river);
         const before = next.players[seat].cityTiles.length;
-        const to = towerMoveSpots(next, seat, 3)[0];
+        const to = moveSpotsOf(next, seat)[0];
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } });
         // 剩下 4 座行会还连在一起：不弹选项、不重新选片，这座城照旧
         expect(done.state.pending.some((d) => d.kind === "faction" && d.key === "mechanicSettle")).toBe(false);
@@ -259,12 +275,11 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         next = place(next, row[0], seat, "guild", 0);
         next = place(next, row[1], seat, "guild", 0);
         next = place(next, land[0], seat, "guild", 0);
-        next = {
+        next = withTower({
             ...next,
-            towers: [{ seat, hex: river }],
             cities: [{ id: 0, owner: seat, hexes: [row[0], row[1], land[0], river], tile: null }],
-        };
-        const to = towerMoveSpots(next, seat, 3)[0];
+        }, seat, river);
+        const to = moveSpotsOf(next, seat)[0];
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } });
         expect(done.state.pending.some((d) => d.kind === "faction" && d.key === "mechanicSettle")).toBe(false);
         expect(done.state.cities[0].hexes).not.toContain(river);

@@ -76,6 +76,7 @@ export function invariantErrors(state: GameState): string[] {
     check(chronoLeft(state) >= 0, `时间旅行板块超过 ${CHRONO_TOTAL} 个`);
     for (const [id, h] of Object.entries(state.hexes)) {
         if (h.chrono !== undefined) check(h.structure === null, `${id} 上同时有时间旅行板块和建筑`);
+        if (h.seer !== undefined) check(h.structure === null && h.chrono === undefined && h.travel === undefined, `${id} 上同时有占卜师学者与建筑/时间标记`);
         if (h.structure?.outpost === true) check(h.structure.city === null, `${id} 上的外派工坊挂进了城市（它不该进城市）`);
         // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市。
         // 例外是探险家的外派工坊（outpost）：它坐在别人建筑的同一格上，主人和城市都跟主建筑不一样
