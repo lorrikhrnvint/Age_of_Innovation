@@ -5,7 +5,7 @@
 //  医学＝做公共能量行动少花 1 能量、得 2 分
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, factionDef, factionModule, geometryOf, isRiverside, powerActionCost, terrainDistance,
+    applyMove, clearFactions, factionDef, factionModule, geometryOf, getLegalMoves, isRiverside, powerActionCost, terrainDistance,
     type FactionId, type GameState, type HexId, type Seat,
 } from "@aoi/engine/aoi";
 import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
@@ -25,6 +25,7 @@ const MAGE: FactionRecord = {
 
 const register = (): FactionId => registerRecord(MAGE);
 const PICK = "magicianIncomePick";
+const EFFECT = "magicianIncomeEffect";
 
 /** 开一局、开局摆完，轮到自己，给足金币工具 */
 function board(): { state: GameState; seat: Seat; id: FactionId } {
@@ -34,9 +35,9 @@ function board(): { state: GameState; seat: Seat; id: FactionId } {
     return { state: turnOf(withPlayer(made, seat, { coins: 30, tools: 20 }), seat), seat, id };
 }
 
-/** 直接记上这一大轮选的学科（效果测试用；真的每次选项在"收入"那个测试里走一遍） */
+/** 直接记上这一大轮生效的效果（效果测试用；真的选那一步在"收入拿到几门学科"那些测试里走一遍） */
 const withPick = (state: GameState, seat: Seat, discipline: string | null): GameState =>
-    withPlayer(state, seat, { ext: { ...state.players[seat].ext, [PICK]: { round: state.round, discipline } } });
+    withPlayer(state, seat, { ext: { ...state.players[seat].ext, [EFFECT]: { round: state.round, discipline } } });
 
 /** 一格能直接建工坊的空地（不够就把地形改成自己的家园地形，摆场面用） */
 function ground(state: GameState, seat: Seat, want: (hex: HexId) => boolean): { state: GameState; hex: HexId } {
@@ -58,7 +59,7 @@ describe("魔术师：开局与收入选学科", () => {
         expect(made.players[seat].science).toEqual({ banking: 0, law: 0, engineering: 0, medicine: 0 });
     });
 
-    it("每轮开始排一个选学科的决策：选了那门 +1 级，并记上这一大轮的效果", () => {
+    it("每轮开始排一个选学科的决策：选了那门 +1 级", () => {
         const { state, seat, id } = board();
         const opened = factionModule(id)!.roundStart!(state, seat).state;
         const d = opened.pending[0];
@@ -71,7 +72,62 @@ describe("魔术师：开局与收入选学科", () => {
         expect(chosen.players[seat].science.law).toBe(1);
         expect(chosen.players[seat].ext?.[PICK]).toEqual({ round: chosen.round, discipline: "law" });
         const rows = factionModule(id)?.status?.(chosen.players[seat]) ?? [];
-        expect(rows.find((r) => r.label === "本轮学科")?.value).toContain("法律学");
+        expect(rows.find((r) => r.label === "本轮收入学科")?.value).toContain("法律学");
+    });
+
+    it("收入只拿到一门学科：轮到自己行动时自动生效，并写进对话", () => {
+        const { state, seat, id } = board();
+        const opened = factionModule(id)!.roundStart!(state, seat).state;
+        // 收入阶段里选（这时还没进行动阶段，效果不会当场定）
+        const chosen = applyMove({ ...opened, phase: "income" } as GameState, seat, {
+            t: "decide", id: opened.pending[0].id, choice: { kind: "faction", value: { discipline: "engineering" } },
+        }).state;
+        expect(chosen.players[seat].ext?.[EFFECT] ?? null).toBeNull();
+        const myTurn = turnOf(chosen, seat);
+        const step = factionModule(id)!.afterMove!(myTurn, seat, { actor: seat, move: { t: "endTurn" } as never, events: [] });
+        expect(step.state.pending).toHaveLength(0); // 一门就自动定，不再问
+        expect(step.state.players[seat].ext?.[EFFECT]).toEqual({ round: step.state.round, discipline: "engineering" });
+        expect(step.events.some((e) => e.type === "faction" && e.text.includes("工程学"))).toBe(true);
+    });
+
+    it("收入拿到好几门：轮到自己时挑一项，选项只列这轮涨过的学科", () => {
+        const { state, seat, id } = board();
+        const opened = factionModule(id)!.roundStart!(state, seat).state;
+        const chosen = applyMove({ ...opened, phase: "income" } as GameState, seat, {
+            t: "decide", id: opened.pending[0].id, choice: { kind: "faction", value: { discipline: "law" } },
+        }).state;
+        // 收入里还拿了医学（能力板块、回合奖励板块那种）
+        const extra = withPlayer(chosen, seat, { science: { ...chosen.players[seat].science, medicine: chosen.players[seat].science.medicine + 1 } });
+        const myTurn = turnOf(extra, seat);
+        const asked = factionModule(id)!.afterMove!(myTurn, seat, { actor: seat, move: { t: "endTurn" } as never, events: [] }).state;
+        const d = asked.pending[0];
+        expect(d.kind).toBe("faction");
+        expect((d as { key: string }).key).toBe("magicianIncomeEffect");
+        const moves = getLegalMoves(asked, seat).filter((m) => m.t === "decide" && m.id === d.id);
+        const picked = moves.map((m) => (m as { choice: { kind: string; value?: { discipline?: string } } }).choice.value?.discipline);
+        expect(picked.sort()).toEqual(["law", "medicine"]); // 只有这轮涨过的两门
+        // 挑医学：效果按医学生效（少花 1 能量、得 2 分）
+        const done = applyMove(asked, seat, {
+            t: "decide", id: d.id, choice: { kind: "faction", value: { discipline: "medicine" } },
+        });
+        expect(done.state.players[seat].ext?.[EFFECT]).toEqual({ round: done.state.round, discipline: "medicine" });
+        expect(done.events.some((e) => e.type === "faction" && e.text.includes("持续效果"))).toBe(true);
+        expect(powerActionCost({ ...done.state, pending: [] }, seat, "coins7")).toEqual({ power: 3, vp: 2 });
+    });
+
+    it("排决策时还升得动、回应时别人把 12 级占了：给一项“升不动”，不会一项都没有把局卡住", () => {
+        const { state, seat, id } = board();
+        const opened = factionModule(id)!.roundStart!(state, seat).state;
+        const d = opened.pending[0];
+        expect(d.kind).toBe("faction");
+        // 别人在这期间把四门的 12 级都占了：四门都到了顶
+        const capped = withPlayer(opened, seat, { science: { banking: 12, law: 12, engineering: 12, medicine: 12 } });
+        const moves = getLegalMoves(capped, seat).filter((m) => m.t === "decide" && m.id === d.id);
+        expect(moves).toHaveLength(1); // 只有“升不动”这一项
+        const done = applyMove(capped, seat, moves[0]);
+        expect(done.state.players[seat].ext?.[PICK]).toEqual({ round: done.state.round, discipline: null });
+        expect(done.state.players[seat].science).toEqual({ banking: 12, law: 12, engineering: 12, medicine: 12 });
+        expect(done.events.some((e) => e.type === "faction" && e.text.includes("升不动"))).toBe(true);
     });
 
     it("换到新一轮：上一轮的效果不再生效", () => {
