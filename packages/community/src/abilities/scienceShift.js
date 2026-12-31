@@ -85,6 +85,8 @@ export default function ability(kit) {
                 lines: [max === 1
                     ? `${kit.special.head(main)}：先把一门学科降 1 格，再把另一门学科升 1 格（可以不升）`
                     : `${kit.special.head(main)}：先把学科降 1~${max} 格（可以分在几门学科上），再把这一次没降过的学科升同样多格（可以少升）`],
+                // 伪装者角色卡上的橙色八边形位置（老版 617×413 卡按派系板 900×610 换算）
+                spot: { x: 0.1218, y: 0.547, d: 0.222 },
                 ...kit.special.common,
                 actions: {
                     scienceShift: {

@@ -48,6 +48,8 @@ export default function ability(kit) {
             };
             return {
                 lines: [`${kit.special.head(main)}：一门学科降 ${down} 级，另一门学科升 ${up} 级`],
+                // 御灵者角色卡上的橙色八边形位置（老版 617×413 卡按派系板 900×610 换算）
+                spot: { x: 0.1226, y: 0.366, d: 0.206 },
                 ...kit.special.common,
                 actions: {
                     scienceSwap: {
