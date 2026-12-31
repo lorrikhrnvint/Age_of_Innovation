@@ -158,6 +158,12 @@ export interface FactionModule {
      */
     stackedUpgrade?: boolean;
     /**
+     * 外派工坊（探险家）：建工坊时可以挑一格"已经有别人（或别人摆的白色）一座建筑"的地形格，
+     * 把自己的工坊当成这一格的第二座建筑放上去（terraformAndBuild 的 outpost）：不付铲子、不改地形，工坊的钱照付。
+     * 这座工坊以后不能升级，也不进城市，但照常算一座建筑、照常有能量值
+     */
+    outpostBuild?: boolean;
+    /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */

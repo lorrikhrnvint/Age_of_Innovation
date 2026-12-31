@@ -6,7 +6,7 @@ import {
     SCHOLAR_SPACE_LEVELS, SHIP_SKILL_SOURCE, UPGRADE_FROM,
     activePalace, activePalaceModule, addBundles, bonusTileDef, bonusTilesOf, bookActionCost, buildSpadeDiscount, hasOutpost, palaceActions, palaceChoices, palaceModified, palaceModule, palaceTileDef, palaceTilesOf, applyMove, competencyHasSpecial, innovationDef, bridgeOptions, canPlaceSetupTower, canPlaceSetupWorkshop, factionActions, factionChoices, factionOf, isHexLocked, modified, nextSetupPiece, paidSpadesBreakdown, setupPieceChoices, flightReward, hasOccupiedSpecial, neutralBuildingCost, powerActionCost, registeredPowerActions, scienceBonusOf, shipSkillDef, spadeCost, spadesBuildCost,
     terrainDistance, terraformToward, tunnelTools, upgradeCost, validateFlight, validateMove, validateTunnel, factionModule, isStacked, stackedUpgradeTargets, shipsNextTo, scaleBundle,
-    rebuildOf, shipsOf,
+    rebuildOf, shipsOf, canOutpostHere,
     shipNextTo, shipReach, shipStepCost, shipTargets, shipsOnMap,
     type BookActionId, type BookPayment, type Decision, type Discipline, type GameState, type HexId, type MapGeometry,
     type Move, type PlayerState, type PowerActionId, type ResourceBundle, type RuleError, type Seat, type Terrain,
@@ -275,7 +275,15 @@ function turnHexChoices(state: GameState, seat: Seat, hex: HexId, hexName: (id: 
         }
         return [...result, ...flightChoices(state, seat, hex, result), ...tunnelChoices(state, seat, hex, result), ...toolBridgeChoices(state, seat, hex, hexName)];
     }
-    if (h.structure.owner !== seat) return toolBridgeChoices(state, seat, hex, hexName);
+    if (h.structure.owner !== seat) {
+        // 探险家（DIY）：建工坊时可以把工坊当成"别人那一格的第二座建筑"放上去（不付铲子、不改地形，付 1 工具 2 金币）
+        const result: Choice[] = [];
+        if (factionModule(p.faction)?.outpostBuild === true && canOutpostHere(state, seat, hex)) {
+            result.push(choice(state, seat, "在这里建外派工坊（当这一格的第二座；不付铲子、不改地形）",
+                { t: "terraformAndBuild", hex, spades: 0, build: true, outpost: true }, BUILD_WORKSHOP_COST));
+        }
+        return [...result, ...toolBridgeChoices(state, seat, hex, hexName)];
+    }
     const result: Choice[] = [];
     if (!h.structure.neutral) {
         const from = h.structure.type;

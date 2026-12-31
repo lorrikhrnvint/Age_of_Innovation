@@ -303,6 +303,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
         case "riverCity": return `隔着 ${n.hex(m.river)}组成城市`;
         case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;
         case "terraformAndBuild": {
+            if (m.outpost === true) return `在 ${n.hex(m.hex)} 建外派工坊（别人建筑那一格的第二座，不付铲子、不改地形）`;
             const fly = m.flight ? "飞过去，" : m.tunnel ? "挖隧道过去，" : "";
             const pay = (m.shipPay === true ? "，退 1 艘帆船免掉工坊花费" : "") + (m.shipPay2 === true ? "，再退 1 艘帆船免掉第二座" : "");
             const count = m.double === true ? " 2 座工坊" : "工坊";

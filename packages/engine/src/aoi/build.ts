@@ -6,7 +6,8 @@ import { factionModule, modified } from "./extension.js";
 import { factionOf } from "./faction.js";
 import { payFlight, validateFlight } from "./flight.js";
 import { palaceModified } from "./palaceExtension.js";
-import { isInReach } from "./reach.js";
+import { isInReach, geometryOf } from "./reach.js";
+import { isAdjacent } from "./map.js";
 import { addBundles, gainResources, negateBundle, payResources, scaleBundle } from "./resources.js";
 import { shipNextTo, shipReachSet, shipSlots, shipsNextTo } from "./ships.js";
 import { addBoxes, shipPayBoxes, shipUseScience } from "./shipSkills.js";
@@ -98,15 +99,48 @@ function workshopCostOf(build: boolean, double: boolean, shipPay: boolean, shipP
     return saves === 0 ? total : addBundles(total, { tools: -saves, coins: -2 * saves });
 }
 
+/**
+ * 探险家（DIY）的外派工坊：这一格能不能把工坊当第二座建筑放上去。
+ * 要开了这一项能力（模块的 outpostBuild）、这一格上已经有别的玩家一座建筑（别人摆的白色建筑也算，
+ * 自己摆的白色建筑不算）、还没有第二座，并且和自己的一座建筑直接相邻（桥也算，引擎统一的相邻口径）
+ */
+export function outpostSpotOk(state: GameState, seat: Seat, hex: HexId): boolean {
+    const h = state.hexes[hex];
+    if (h === undefined || h.structure === null) return false;
+    // 自己的建筑（含自己摆的白色建筑）那一格不行；别人的建筑、别人摆的白色建筑都可以
+    if (h.structure.owner === seat) return false;
+    if (h.second !== undefined) return false;
+    const geo = geometryOf(state);
+    return Object.keys(state.hexes).some((id) => {
+        const other = state.hexes[id].structure;
+        return other !== null && other !== undefined && other.owner === seat && isAdjacent(geo, state.bridges, hex, id);
+    });
+}
+
+/** 这一格能不能放外派工坊（能力、格子的情况）——不看钱、不看主行动 */
+export function canOutpostHere(state: GameState, seat: Seat, hex: HexId): boolean {
+    if (factionModule(state.players[seat].faction)?.outpostBuild !== true) return false;
+    return outpostSpotOk(state, seat, hex);
+}
+
 export function validateTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
-    double = false, shipPay2 = false,
+    double = false, shipPay2 = false, outpost = false,
 ): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
     const p = state.players[seat];
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move";
+    if (outpost) {
+        // 外派工坊：不改造、不飞、不挖、不一次两座、不退船抵费（那几样都要动这一格的地形或这一格的船）
+        if (!build || spades !== 0 || flight || tunnel || double || shipPay || shipPay2 || coinSpades !== 0) return "bad-move";
+        if (!canOutpostHere(state, seat, hex)) return "bad-move";
+        if (!isInReach(state, seat, hex)) return "not-in-reach";
+        if (p.buildingsLeft.workshop === 0) return "limit-reached";
+        if (payResources(p, BUILD_WORKSHOP_COST) === null) return "insufficient-resources";
+        return null;
+    }
     const occupied = occupiedError(state, seat, hex); // 有建筑，或者有别人的时间旅行板块
     if (occupied !== null) return occupied;
     if (flight && tunnel) return "bad-move"; // 不能又飞又挖
@@ -217,10 +251,29 @@ export function applyShipPayWorkshop(
  */
 export function applyTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
-    double = false, shipPay2 = false,
+    double = false, shipPay2 = false, outpost = false,
 ): Applied {
     const p = state.players[seat];
     const h = state.hexes[hex];
+    // 探险家的外派工坊：不改造地形，工坊当成这一格的第二座建筑放上去（付工坊的钱，别的什么都不动）
+    if (outpost) {
+        const paid = payResources(p, BUILD_WORKSHOP_COST)!;
+        const player: PlayerState = { ...paid, buildingsLeft: { ...paid.buildingsLeft, workshop: paid.buildingsLeft.workshop - 1 } };
+        const structure: Structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: null, outpost: true };
+        const turn = state.turn!;
+        return {
+            state: {
+                ...state,
+                hexes: { ...state.hexes, [hex]: { ...h, second: structure } },
+                players: state.players.map((q) => (q.seat === seat ? player : q)),
+                turn: { ...turn, mainActionDone: true, builtHexes: [...turn.builtHexes, hex] },
+            },
+            events: [
+                { type: "built", seat, hex, structure: "workshop" },
+                { type: "resources", seat, delta: negateBundle(BUILD_WORKSHOP_COST), reason: "build" },
+            ],
+        };
+    }
     const distance = terrainDistance(h.terrain, p.homeTerrain);
     const breakdown = paidSpadesBreakdown(state, p, spades, coinSpades)!;
     // 用船付的时候那几座工坊不要钱：只有铲子（和隧道）的花费

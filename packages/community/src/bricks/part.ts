@@ -36,6 +36,8 @@ export interface ModulePart {
     stackedBuild?: boolean;
     /** 一格两座自己同类建筑的格子，可以两座一起升级（双筑人） */
     stackedUpgrade?: boolean;
+    /** 外派工坊（探险家）：建工坊时可以把工坊当别人那一格的第二座建筑放上去 */
+    outpostBuild?: boolean;
     roundStart?: FactionModule["roundStart"];
     /** 专属决策：决策的 key → 怎么列选项、怎么回应 */
     decisions?: Record<string, PartDecision>;
@@ -59,7 +61,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "draftExtra" | "stackedBuild" | "stackedUpgrade"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "draftExtra" | "stackedBuild" | "stackedUpgrade" | "outpostBuild"> & {
     lines: string[];
     decisions: Record<string, string>;
     spot?: FactionText["spot"];
@@ -190,6 +192,7 @@ export function assemble(parts: ModulePart[]): Assembled {
         ...(Object.keys(draftExtra).length > 0 ? { draftExtra } : {}),
         ...(parts.some((p) => p.stackedBuild === true) ? { stackedBuild: true } : {}),
         ...(parts.some((p) => p.stackedUpgrade === true) ? { stackedUpgrade: true } : {}),
+        ...(parts.some((p) => p.outpostBuild === true) ? { outpostBuild: true } : {}),
         ...(statuses.length > 0 ? { status: (player: PlayerState) => mergeRows(statuses.flatMap((f) => f(player))) } : {}),
     };
 }
