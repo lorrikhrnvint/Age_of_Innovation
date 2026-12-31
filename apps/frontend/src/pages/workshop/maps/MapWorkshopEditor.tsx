@@ -479,6 +479,7 @@ export function MapWorkshopEditor() {
                             <MapPreviewSvg
                                 def={def}
                                 textured={textured}
+                                riverTone="board"
                                 showLabels={showLabels}
                                 analysis={analysis}
                                 showBridges={showBridges}

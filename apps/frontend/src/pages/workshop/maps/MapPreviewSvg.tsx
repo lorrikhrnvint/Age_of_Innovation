@@ -14,6 +14,8 @@ interface Props {
     def: MapDef;
     /** true 时用 7 色高精度贴图（编辑器画布）；false 时用轻快色块（卡片缩略图） */
     textured?: boolean;
+    /** 河流配色："bright" 为缩略图高对比亮蓝；"board" 与试玩/对局棋盘（MapBoard）完全一致 */
+    riverTone?: "bright" | "board";
     /** 显示版图坐标编号（A1, A2…） */
     showLabels?: boolean;
     /** 体检结果：用于在编辑器里按开关高亮同色相邻红线、架桥点、河道违例 */
@@ -31,6 +33,7 @@ interface Props {
 export function MapPreviewSvg({
     def,
     textured = false,
+    riverTone = "bright",
     showLabels = false,
     analysis = null,
     showBridges = false,
@@ -43,6 +46,7 @@ export function MapPreviewSvg({
     const uid = useId().replace(/:/g, "");
     const riverBgId = `mw-river-bg-${uid}`;
     const riverCellId = `mw-river-cell-${uid}`;
+    const boardRiver = riverTone === "board";
     const geo = useMemo(() => {
         try {
             return parseMap(def);
@@ -91,16 +95,32 @@ export function MapPreviewSvg({
             onContextMenu={interactive ? (e) => e.preventDefault() : undefined}
         >
             <defs>
-                <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#3bc8e8" />
-                    <stop offset="50%" stopColor="#62e3fa" />
-                    <stop offset="100%" stopColor="#2cb5d8" />
-                </linearGradient>
-                <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#9bf6ff" />
-                    <stop offset="55%" stopColor="#63e5fa" />
-                    <stop offset="100%" stopColor="#38c7e8" />
-                </linearGradient>
+                {boardRiver ? (
+                    <>
+                        <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#1b4d5f" />
+                            <stop offset="50%" stopColor="#276e83" />
+                            <stop offset="100%" stopColor="#184556" />
+                        </linearGradient>
+                        <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#3595ae" />
+                            <stop offset="100%" stopColor="#216c84" />
+                        </linearGradient>
+                    </>
+                ) : (
+                    <>
+                        <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="#3bc8e8" />
+                            <stop offset="50%" stopColor="#62e3fa" />
+                            <stop offset="100%" stopColor="#2cb5d8" />
+                        </linearGradient>
+                        <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#9bf6ff" />
+                            <stop offset="55%" stopColor="#63e5fa" />
+                            <stop offset="100%" stopColor="#38c7e8" />
+                        </linearGradient>
+                    </>
+                )}
             </defs>
 
             <rect x={vbX} y={vbY} width={vbW} height={vbH} rx={textured ? 14 : 8} fill={`url(#${riverBgId})`} />
@@ -131,14 +151,18 @@ export function MapPreviewSvg({
                                     <polygon
                                         points={pts}
                                         fill={`url(#${riverCellId})`}
-                                        stroke={isCanalStart ? "#7c3aed" : riverIssue ? "#d97706" : "rgba(255,255,255,0.58)"}
-                                        strokeWidth={isCanalStart ? 4 : riverIssue ? 3.2 : 1.2}
+                                        stroke={
+                                            isCanalStart ? (boardRiver ? "#e0b3ff" : "#7c3aed")
+                                                : riverIssue ? (boardRiver ? "#f59e0b" : "#d97706")
+                                                    : boardRiver ? "rgba(190,238,248,0.22)" : "rgba(255,255,255,0.58)"
+                                        }
+                                        strokeWidth={isCanalStart ? (boardRiver ? 3.5 : 4) : riverIssue ? (boardRiver ? 3 : 3.2) : boardRiver ? 1.1 : 1.2}
                                     />
                                     <path
-                                        d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 4).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
+                                        d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 5).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
                                         fill="none"
-                                        stroke={textured ? "rgba(255,255,255,0.58)" : "rgba(255,255,255,0.52)"}
-                                        strokeWidth={textured ? 1.8 : 2.1}
+                                        stroke={boardRiver ? "rgba(215,248,255,0.22)" : textured ? "rgba(255,255,255,0.58)" : "rgba(255,255,255,0.52)"}
+                                        strokeWidth={boardRiver ? 1.5 : textured ? 1.8 : 2.1}
                                         strokeLinecap="round"
                                     />
                                 </>
@@ -183,7 +207,7 @@ export function MapPreviewSvg({
                                     textAnchor="middle"
                                     fontSize={10}
                                     fontWeight={600}
-                                    fill={isCanalStart ? "#4c1d95" : "rgba(10,56,78,0.78)"}
+                                    fill={isCanalStart ? (boardRiver ? "#f3e8ff" : "#4c1d95") : boardRiver ? "rgba(220,248,255,0.72)" : "rgba(10,56,78,0.78)"}
                                     pointerEvents="none"
                                 >
                                     {h.id}
