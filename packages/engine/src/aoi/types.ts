@@ -387,6 +387,11 @@ export interface Structure {
     scholarAnnex?: true;
     /** 所属城市编号；还没组成城市时为 null */
     city: number | null;
+    /**
+     * 探险家的外派工坊（DIY）：放在别人建筑同一格上的那座。它和这一格的主建筑不是同一个人的、
+     * 永远不进城市（city 恒为 null）、不能升级、不能被拆，但照常算 1 座建筑、照常算能量值
+     */
+    outpost?: true;
 }
 
 export interface HexState {

@@ -101,9 +101,8 @@ export default function ability(kit) {
             } else if (main) {
                 // 只有第一座是自家工坊：第二座留着，但要顶到第一座的位置上（不然版图上会剩一座"第二座"）
                 count += 1;
-                hexes[id] = h.second === undefined
-                    ? { ...h, structure: null }
-                    : { ...h, structure: h.second, second: undefined };
+                // 第二座是探险家的外派工坊时也照这个办法顶上（它自带 outpost 标记，还是不进城市）
+                hexes[id] = h.second === undefined ? { ...h, structure: null } : { ...engine.removeMain(h), second: undefined };
             } else {
                 count += 1;
                 hexes[id] = { ...h, second: undefined };

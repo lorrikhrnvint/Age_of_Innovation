@@ -212,7 +212,7 @@ export function applyRiverCity(state: GameState, seat: Seat, river: HexId): Appl
 
 // ---------- 组成城市、选城市板块 ----------
 
-/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标）。
+/** 把这些格子上的建筑都标成属于第 cityId 座城市（拆过的格子两座都标；探险家的外派工坊不算，它永远不进城市）。
  * 河流格（机械师的塔）不在 hexes 里：跳过它，城市的成员靠 cities[].hexes 记 */
 function joinCity(hexes: Record<HexId, HexState>, ids: HexId[], cityId: number): Record<HexId, HexState> {
     const result = { ...hexes };
@@ -223,7 +223,9 @@ function joinCity(hexes: Record<HexId, HexState>, ids: HexId[], cityId: number):
             continue;
         }
         const structure = { ...h.structure, city: cityId };
-        result[id] = h.second === undefined ? { ...h, structure } : { ...h, structure, second: { ...h.second, city: cityId } };
+        if (h.second === undefined) result[id] = { ...h, structure };
+        else if (h.second.outpost === true) result[id] = { ...h, structure };
+        else result[id] = { ...h, structure, second: { ...h.second, city: cityId } };
     }
     return result;
 }

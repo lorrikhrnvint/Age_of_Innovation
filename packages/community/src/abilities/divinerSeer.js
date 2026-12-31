@@ -149,20 +149,22 @@ export default function ability(kit) {
                             back.set(e.hex, e.type === "chronoPlaced" ? "时间旅行板块" : "时间旅行标记");
                         }
                     }
-                    if (own.length === 0 && back.size === 0) return { state, events: [] };
-                    let next = withSeers(state, seat, [], [...own, ...back.keys()]);
+                    // 一格两座（改造家、双筑人）会连报两次 built，同一格只算一次，不然学者会凭空多出来
+                    const ownUnique = [...new Set(own)];
+                    if (ownUnique.length === 0 && back.size === 0) return { state, events: [] };
+                    let next = withSeers(state, seat, [], [...ownUnique, ...back.keys()]);
                     const player = next.players[seat];
                     next = {
                         ...next,
                         players: next.players.map((q) => (q.seat === seat ? {
                             ...player,
-                            scholars: player.scholars + own.length,
+                            scholars: player.scholars + ownUnique.length,
                             scholarsInSupply: player.scholarsInSupply + back.size,
                         } : q)),
                     };
                     /** @type {GameEvent[]} */
                     const events = [];
-                    if (own.length > 0) events.push({ type: "faction", seat, text: `占卜师：你在 ${own.join("、")} 建了工坊，学者回到手上` });
+                    if (ownUnique.length > 0) events.push({ type: "faction", seat, text: `占卜师：你在 ${ownUnique.join("、")} 建了工坊，学者回到手上` });
                     for (const [hex, why] of back) {
                         events.push({ type: "faction", seat, text: `占卜师：${hex} 上放了${why}，学者回到你的供应区` });
                     }

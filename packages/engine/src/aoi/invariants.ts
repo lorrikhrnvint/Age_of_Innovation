@@ -64,11 +64,17 @@ export function invariantErrors(state: GameState): string[] {
     check(chronoLeft(state) >= 0, `时间旅行板块超过 ${CHRONO_TOTAL} 个`);
     for (const [id, h] of Object.entries(state.hexes)) {
         if (h.chrono !== undefined) check(h.structure === null, `${id} 上同时有时间旅行板块和建筑`);
-        // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市
+        // 拆过的格子（改造家）：两座一定是同一个人的、同属一座城市。
+        // 例外是探险家的外派工坊（outpost）：它坐在别人建筑的同一格上，主人和城市都跟主建筑不一样
         if (h.second !== undefined) {
             check(h.structure !== null, `${id} 上有第二座建筑，第一座却是空的`);
-            check(h.structure !== null && h.second.owner === h.structure.owner, `${id} 上两座建筑不是同一个人的`);
-            check(h.structure !== null && h.second.city === h.structure.city, `${id} 上两座建筑不在同一座城市里`);
+            if (h.second.outpost === true) {
+                check(h.second.city === null, `${id} 上的外派工坊挂进了城市（它不该进城市）`);
+                check(h.structure !== null && h.second.owner !== h.structure.owner, `${id} 上的外派工坊和主建筑是同一个人`);
+            } else {
+                check(h.structure !== null && h.second.owner === h.structure.owner, `${id} 上两座建筑不是同一个人的`);
+                check(h.structure !== null && h.second.city === h.structure.city, `${id} 上两座建筑不在同一座城市里`);
+            }
             // 一格最多一个附楼：拆出来的第二座不挂附楼（秋源 12-18 定）
             check(h.second.annex === false, `${id} 上的第二座建筑挂了附楼（一格只能有一个附楼）`);
         }

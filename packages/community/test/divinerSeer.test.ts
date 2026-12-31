@@ -135,6 +135,22 @@ describe("占卜师：学者回来", () => {
         expect(built.players[seat].scholarsInSupply).toBe(before.scholarsInSupply);
     });
 
+    it("一格两座：同一步连着报两次 built，学者只回 1 个（不多出来）", () => {
+        const { state, seat, id } = game();
+        const mine = turnOf(withPlayer(state, seat, { power: [5, 7, 6] }), seat);
+        const { hex } = target(mine, seat);
+        const placed = applyMove(mine, seat, PLACE(hex)).state;
+        const before = placed.players[seat];
+        const built = [
+            { type: "built" as const, seat, hex, structure: "workshop" as const },
+            { type: "built" as const, seat, hex, structure: "workshop" as const },
+        ];
+        const out = factionModule(id)!.afterMove!(placed, seat, { actor: seat, move: { t: "terraformAndBuild", hex, spades: 0, build: true, double: true }, events: built });
+        expect(out.state.players[seat].scholars).toBe(before.scholars + 1);
+        expect(out.state.players[seat].scholarsInSupply).toBe(before.scholarsInSupply);
+        expect(invariantErrors(out.state)).toEqual([]);
+    });
+
     it("别人在那格建了工坊：学者回到我的供应区", () => {
         const { state, seat, other } = game();
         const mine = turnOf(withPlayer(state, seat, { power: [5, 7, 6] }), seat);

@@ -824,6 +824,10 @@ export function initialWorkshopOrder(state: GameState): Seat[] {
  * 开局放置的顺序：放初始工坊的顺序（initialWorkshopOrder），后面再给奥马尔加一次（他一共放 3 次：2 座工坊、1 座中立塔）。
  * 奥马尔每次轮到都可以自己选这次放工坊还是放塔，塔占掉一次放置的机会
  */
+/**
+ * 开局放置的顺序：工坊的顺序，后面再给奥马尔一次（他的 3 次里塔占一次）。
+ * 注意：塔可能在他的前一次就放了，这时末尾那个位置没人能答，nextInitialWorkshop 会跳过这种位置
+ */
 export function setupPlacementOrder(state: GameState): Seat[] {
     const towers = state.turnOrder.filter((seat) => factionOf(state, seat).setup === "tower");
     return [...initialWorkshopOrder(state), ...towers];
@@ -835,9 +839,16 @@ function piecesPlacedBy(state: GameState, seat: Seat): number {
     return (Object.keys(BUILDINGS_TOTAL) as BuildingType[]).reduce((sum, type) => sum + BUILDINGS_TOTAL[type] - left[type], 0);
 }
 
-/** seat 已经放了几座初始工坊（登记的派系：摆放单 main 里已经放了几件） */
+/**
+ * seat 已经放了几座初始工坊（登记的派系：摆放单 main 里已经放了几件）。
+ * 数版图上自己的主建筑，不看规划板：开局时派系能力也可能从规划板上拿走建筑（探险家的外派工坊放在一格两座的 second 上），
+ * 那时候规划板少了不代表开局摆放放过了
+ */
 function workshopsPlacedBy(state: GameState, seat: Seat): number {
-    return Math.min(piecesPlacedBy(state, seat), setupMainPieces(factionOf(state, seat)).length);
+    const main: readonly StructureType[] = setupMainPieces(factionOf(state, seat));
+    const onBoard = Object.values(state.hexes).filter((h) => h.structure !== null && h.structure !== undefined
+        && h.structure.owner === seat && main.includes(h.structure.type)).length;
+    return Math.min(onBoard, main.length);
 }
 
 /**
@@ -874,9 +885,12 @@ function placementsDone(state: GameState): number {
 
 function nextInitialWorkshop(state: GameState): Decision | null {
     const order = setupPlacementOrder(state);
-    const k = placementsDone(state);
-    if (k >= order.length) return null;
-    return { id: `initialWorkshop-${k}`, seat: order[k], kind: "initialWorkshop" };
+    // 从已经放了几次的那一格往后找第一个还能动手的人：奥马尔提前把塔放了，末尾那个塔位置就没人能答，跳过它
+    for (let k = placementsDone(state); k < order.length; k++) {
+        const seat = order[k];
+        if (canPlaceSetupWorkshop(state, seat) || canPlaceSetupTower(state, seat)) return { id: `initialWorkshop-${k}`, seat, kind: "initialWorkshop" };
+    }
+    return null;
 }
 
 /** 未来人（过去与未来扩展）还没摆收入板块、利润板块：排一个摆板块的决策；不用摆返回 null */

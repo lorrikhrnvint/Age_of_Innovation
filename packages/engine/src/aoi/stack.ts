@@ -19,3 +19,24 @@ export function isStacked(h: HexState): boolean {
 export function buildingsOn(h: HexState): number {
     return h.second === undefined ? (h.structure === null ? 0 : 1) : 2;
 }
+
+/** 这一格上的第二座是探险家的外派工坊（主人和主建筑不是同一个人，不跟着主建筑进城市） */
+export function isOutpost(s: Structure | undefined): boolean {
+    return s !== undefined && s.outpost === true;
+}
+
+/** 这一格上有探险家的外派工坊 */
+export function hasOutpost(h: HexState): boolean {
+    return isOutpost(h.second);
+}
+
+/**
+ * 把这一格的主建筑拿走以后的样子。外派工坊会被顶到主建筑的位置上（否则这一格会剩下一座"第二座"）。
+ * 改造家拆出来的两座由调用方自己处理
+ */
+export function removeMain(h: HexState): HexState {
+    if (h.structure === null) return h;
+    if (!isOutpost(h.second)) return { ...h, structure: null };
+    // 外派工坊顶上来以后还是外派工坊（outpost 标记留着：照样不进城市、不能升级）
+    return { ...h, structure: h.second!, second: undefined };
+}

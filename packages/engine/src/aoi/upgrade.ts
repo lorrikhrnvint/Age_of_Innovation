@@ -10,7 +10,7 @@ import { palaceBonus } from "./palace.js";
 import { addBundles, negateBundle, payResources } from "./resources.js";
 import { shipsOf } from "./rules.js";
 import { isCoastal } from "./ships.js";
-import { isStacked } from "./stack.js";
+import { hasOutpost, isStacked } from "./stack.js";
 import { shipSkillOnShipyard } from "./shipSkills.js";
 import { checkMainAction, type Applied } from "./turn.js";
 import type {
@@ -131,8 +131,9 @@ export function validateUpgrade(state: GameState, seat: Seat, hex: HexId, to: Up
     if (s === undefined || s === null || s.owner !== seat) return "no-own-building";
     // 双筑人：一格两座一起升（两座都是自己的同类建筑时才行）
     if (second !== undefined) return validateStackedUpgrade(state, seat, hex, to as StackedTarget, second);
-    // 拆过的格子（改造家、小人族、双筑人建出来的两座）只有双筑人能一起升（second 那条），单升一律不行
-    if (state.hexes[hex] !== undefined && isStacked(state.hexes[hex])) return "cannot-upgrade";
+    // 拆过的格子（改造家、小人族、双筑人建出来的两座）只有双筑人能一起升（second 那条），单升一律不行。
+    // 例外：探险家的外派工坊（别人建筑同一格上多一座自己的工坊），那一格的主建筑照常能升级
+    if (state.hexes[hex] !== undefined && isStacked(state.hexes[hex]) && !hasOutpost(state.hexes[hex])) return "cannot-upgrade";
     const p = state.players[seat];
     // 船厂是船扩的建筑，且规则书规定只有沿河的行会才能升级为船厂（非沿河行会不能升船厂）
     if (to === "shipyard" && (!shipsOf(state) || !isCoastal(state, hex))) return "cannot-upgrade";
