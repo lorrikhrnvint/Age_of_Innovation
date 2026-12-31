@@ -4,8 +4,8 @@
 //    每个 1 金币，然后失去技能 A
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    applyMove, clearFactions, geometryOf, isEdgeHex, isInReach, isRiverHex, validateMove,
-    type GameState, type HexId, type Seat, type Terrain,
+    CITY_TILES, applyMove, clearFactions, geometryOf, isEdgeHex, isInReach, isRiverHex, neighbors, validateMove,
+    type CityTileId, type GameState, type HexId, type Seat, type Terrain,
 } from "@aoi/engine/aoi";
 import { CATALOG, defaultParams, registerRecord, type FactionRecord, type Params } from "../src/index.ts";
 import { answerAll, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure } from "./helpers.ts";
@@ -196,4 +196,87 @@ function kitSet(state: GameState, seat: Seat, value: { schools: number; lost: bo
         ...state,
         players: state.players.map((p) => (p.seat === seat ? { ...p, ext: { ...p.ext, ghost: value } } : p)),
     };
+}
+
+/** 版图边缘一格空的边缘地形格，和它两个互不相邻的陆地邻居（拆掉这一格，城就分成两簇） */
+function edgeSplit(state: GameState): { E: HexId; P: HexId; Q: HexId } {
+    const geo = geometryOf(state);
+    for (const id of Object.keys(state.hexes).sort()) {
+        if (isRiverHex(state, id) || !isEdgeHex(geo, id) || state.hexes[id].structure !== null) continue;
+        const land = neighbors(geo, id).filter((n) => state.hexes[n] !== undefined && !isRiverHex(state, n)
+            && state.hexes[n].structure === null && state.hexes[n].second === undefined);
+        if (land.length < 2) continue;
+        const [P, Q] = land;
+        if (neighbors(geo, P).includes(Q)) continue;
+        return { E: id, P, Q };
+    }
+    throw new Error("找不到能把城打散的边缘格");
+}
+
+/** 把技能 B 推到最后一步：进度写成 2 个学校，再建 1 个白色学校触发 */
+function triggerWithNeutralSchool(state: GameState, seat: Seat, used: HexId[]): GameState {
+    const next = turnOf(kitSet(state, seat, { schools: 2, lost: false }), seat);
+    const spot = Object.keys(next.hexes).sort().find((id) => !isRiverHex(next, id) && isInReach(next, seat, id)
+        && next.hexes[id].structure === null && next.hexes[id].second === undefined && !used.includes(id));
+    if (spot === undefined) throw new Error("找不到建白色学校的空位");
+    return {
+        ...next,
+        pending: [{ id: "ghost-split-neutral", seat, kind: "neutralBuilding", structure: "school" }, ...next.pending],
+    };
+}
+
+describe("幽灵族：技能 B 收走工坊以后，拿过片的城怎么算", () => {
+    it("分成 2 簇：弹选项，挑一簇算在这座城的范围里，其余脱开城市", () => {
+        const base = start();
+        const seat = base.seat;
+        const { E, P, Q } = edgeSplit(base.state);
+        const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
+        let state = ownWorkshop(base.state, seat, E);
+        state = withStructure(state, P, seat, "guild");
+        state = withStructure(state, Q, seat, "guild");
+        state = { ...state, cities: [{ id: 0, owner: seat, hexes: [E, P, Q], tile: cityTile }] };
+        state = triggerWithNeutralSchool(state, seat, [E, P, Q]);
+        const done = applyMove(state, seat, { t: "decide", id: "ghost-split-neutral", choice: { kind: "neutralBuilding", hex: spotOf(state, [E, P, Q]) } }).state;
+        expect(done.players[seat].ext?.ghost).toMatchObject({ schools: 3, lost: true });
+        expect(done.hexes[E].structure).toBeNull();
+        const ask = done.pending.find((d) => d.kind === "faction" && d.key === "ghostSettle");
+        expect(ask).toBeDefined();
+        const clusters = (ask as unknown as { data: { clusters: HexId[][] } }).data.clusters;
+        expect(clusters).toHaveLength(2);
+        // 挑 P 那一簇留在这座城里
+        const keepIdx = clusters.findIndex((c) => c.includes(P));
+        expect(keepIdx).toBeGreaterThanOrEqual(0);
+        const after = applyMove(done, seat, { t: "decide", id: ask!.id, choice: { kind: "faction", value: { cluster: keepIdx } } }).state;
+        const city = after.cities.find((c) => c.hexes.includes(P))!;
+        expect(city.tile).toBe(cityTile);
+        expect(city.hexes).toContain(P);
+        expect(city.hexes).not.toContain(Q);
+        expect(after.hexes[Q].structure?.city ?? null).toBeNull();
+    });
+
+    it("只剩一簇：不弹选项，这座城照旧留着那块城市奖励片", () => {
+        const base = start();
+        const seat = base.seat;
+        const { E, P } = edgeSplit(base.state);
+        const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
+        let state = ownWorkshop(base.state, seat, E);
+        state = withStructure(state, P, seat, "guild");
+        state = { ...state, cities: [{ id: 0, owner: seat, hexes: [E, P], tile: cityTile }] };
+        state = triggerWithNeutralSchool(state, seat, [E, P]);
+        const done = applyMove(state, seat, { t: "decide", id: "ghost-split-neutral", choice: { kind: "neutralBuilding", hex: spotOf(state, [E, P]) } }).state;
+        expect(done.pending.some((d) => d.kind === "faction" && d.key === "ghostSettle")).toBe(false);
+        const city = done.cities.find((c) => c.hexes.includes(P))!;
+        expect(city.tile).toBe(cityTile);
+        expect(city.hexes).toContain(P);
+        expect(city.hexes).not.toContain(E);
+    });
+});
+
+/** 建白色学校那一格（和 triggerWithNeutralSchool 里挑的是同一格） */
+function spotOf(state: GameState, used: HexId[]): HexId {
+    const seat = state.pending.find((d) => d.id === "ghost-split-neutral")!.seat;
+    const spot = Object.keys(state.hexes).sort().find((id) => !isRiverHex(state, id) && isInReach(state, seat, id)
+        && state.hexes[id].structure === null && state.hexes[id].second === undefined && !used.includes(id));
+    if (spot === undefined) throw new Error("找不到建白色学校的空位");
+    return spot;
 }

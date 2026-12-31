@@ -136,7 +136,7 @@ describe("时空行者：搬建筑", () => {
 
 describe("时空行者：搬走以后城市怎么算", () => {
     /** 从拿过城市奖励片的城里搬走一座：剩下的分成两块，排"挑一块移出" */
-    it("剩下的分成 2 块以上：排决策挑一块移出城市，移出来的部分能重新组城", () => {
+    it("剩下的分成 2 簇以上：排决策挑一簇算在这座城的范围里，其余的脱开城市能重新组城", () => {
         const { state, seat } = board();
         const row = rowOf(state);
         // 让 row[0]、row[1] 先落上城市，再单独找一块离它们远的陆地当第二块聚落
@@ -160,15 +160,18 @@ describe("时空行者：搬走以后城市怎么算", () => {
         expect((ask as unknown as { key: string }).key).toBe("timeWalkerSplit");
         const clusters = (ask as unknown as { data: { clusters: HexId[][] } }).data.clusters;
         expect(clusters.length).toBe(2);
-        // 挑第一块移出城市
+        // 挑第一簇算在这座城的范围里
+        const keep = clusters[0];
+        const out = clusters[1];
         const removed = applyMove(done, seat, { t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } } }).state;
-        for (const hex of clusters[0]) expect(removed.hexes[hex].structure?.city).toBeNull();
+        for (const hex of out) expect(removed.hexes[hex].structure?.city ?? null).toBeNull();
         const city = removed.cities.find((c) => c.id === 0)!;
-        for (const hex of clusters[0]) expect(city.hexes).not.toContain(hex);
+        for (const hex of keep) expect(city.hexes).toContain(hex);
+        for (const hex of out) expect(city.hexes).not.toContain(hex);
         expect(city.tile).toBe(cityTile);
     });
 
-    it("只剩一块：这一块脱开原来那片城市奖励片，重新过一遍组城判定，够条件就当场再选一片", () => {
+    it("只剩一簇：无事发生，这座城照旧留着那块城市奖励片", () => {
         const { state, seat } = board();
         const all = five(state);
         const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
@@ -180,23 +183,19 @@ describe("时空行者：搬走以后城市怎么算", () => {
         next = place(next, all[3], seat, "guild", 0);
         next = place(next, all[4], seat, "workshop", 0);
         next = { ...next, cities: [{ id: 0, owner: seat, hexes: [...all], tile: cityTile }] };
-        // 把工坊搬走：剩下 4 座行会还连在一起、能量 8 ≥ 7、4 座建筑，够组城
+        const before = next.players[seat].cityTiles.length;
+        // 把工坊搬走：剩下 4 座行会还连在一起
         const to = Object.keys(next.hexes).find((id) => next.hexes[id].structure === null
             && next.hexes[id].terrain === next.players[seat].homeTerrain && !all.includes(id))!;
         const picked = applyMove(next, seat, { t: "factionAction", action: "timeWalkerMove", args: { from: all[4] } }).state;
         const done = applyMove(picked, seat, { t: "decide", id: picked.pending[0].id, choice: { kind: "faction", value: { to } } });
-        const tileAsk = done.state.pending[0];
-        expect(tileAsk.kind).toBe("cityTile"); // 当场重新选一片城市奖励片
-        expect(done.events.some((e) => e.type === "faction" && e.text.includes("只剩一块"))).toBe(true);
-        // 选一片：玩家多拿一片城市奖励片
-        const tiles = chooses<{ kind: "cityTile"; tile: CityTileId }>(done.state, seat, tileAsk.id);
-        expect(tiles.length).toBeGreaterThan(0);
-        const pick = tiles[0].tile;
-        const before = done.state.players[seat].cityTiles.length;
-        const after = applyMove(done.state, seat, { t: "decide", id: tileAsk.id, choice: { kind: "cityTile", tile: pick } }).state;
-        expect(after.players[seat].cityTiles.length).toBe(before + 1);
-        // 新组起来的那座城不再是 0 号（老城已经脱开了）
-        const newCity = after.cities.find((c) => c.hexes.includes(all[0]))!;
-        expect(newCity.tile).toBe(pick);
+        // 不弹选项、不重新选片，这座城和它的奖励片照旧
+        expect(done.state.pending).toHaveLength(0);
+        expect(done.events.some((e) => e.type === "faction" && e.text.includes("一簇"))).toBe(true);
+        expect(done.state.players[seat].cityTiles.length).toBe(before);
+        const city = done.state.cities.find((c) => c.hexes.includes(all[0]))!;
+        expect(city.tile).toBe(cityTile);
+        expect(city.hexes).not.toContain(all[4]);
+        for (const hex of all.slice(0, 4)) expect(city.hexes).toContain(hex);
     });
 });

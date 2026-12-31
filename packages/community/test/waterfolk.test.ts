@@ -168,7 +168,7 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
         expect(factionActions(next, base.seat).map((a) => a.action)).not.toContain("waterfolkReturnBridge");
     });
 
-    it("拆的是撑着已拿片城市的那座桥：弹一个决定，挑一个聚落移出城市", () => {
+    it("拆的是撑着已拿片城市的那座桥：弹一个决定，挑一簇算在这座城的范围里，其余的脱开城市", () => {
         const base = start();
         const { a, b, a2, b2 } = bridgePair(base.state);
         // 两簇建筑，只靠这座桥算相邻：城市 0 号，已经拿过一块城市奖励片
@@ -177,25 +177,29 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
         for (const hex of hexes) state = withStructure(state, hex, base.seat, "workshop");
         state = asCity(state, base.seat, hexes);
         state = turnOf(withPlayer(putBridge(state, base.seat, a, b), base.seat, { bridges: 2 }), base.seat);
+        const tile = state.cities.find((c) => c.id === 0)!.tile;
         const after = applyMove(state, base.seat, MOVE("waterfolkReturnBridge", { a, b })).state;
         const ask = after.pending[0];
         expect(ask).toMatchObject({ kind: "faction", key: "waterfolkSettle", seat: base.seat });
         const clusters = (ask as Extract<Decision, { kind: "faction" }>).data as { clusters: HexId[][] };
         expect(clusters.clusters).toHaveLength(2);
-        // 挑第一簇移出城市
-        const gone = clusters.clusters[0];
+        // 挑第一簇算在这座城的范围里，另一簇脱开
+        const keep = clusters.clusters[0];
+        const out = clusters.clusters[1];
         const settled = applyMove(after, base.seat, {
             t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } },
         }).state;
-        for (const hex of gone) expect(settled.hexes[hex].structure?.city).toBeNull();
-        // 原来那座城只剩一簇两个工坊：不够重新组城，就只是一座普通建筑，不再挂着原来那片城市奖励片
-        expect(settled.cities.some((c) => c.id === 0)).toBe(false);
-        for (const hex of hexes.filter((id) => !gone.includes(id))) {
+        const city = settled.cities.find((c) => c.id === 0);
+        expect(city).toBeDefined();
+        expect(city!.tile).toBe(tile);
+        for (const hex of keep) expect(city!.hexes).toContain(hex);
+        for (const hex of out) {
+            expect(city!.hexes).not.toContain(hex);
             expect(settled.hexes[hex].structure?.city ?? null).toBeNull();
         }
     });
 
-    it("只剩一块：这一块脱开原来的城市奖励片，重新过组城判定，够条件就当场再选一片", () => {
+    it("拆的是城里那座单独的工坊的桥：挑那一大簇留下，这座城照旧留着片，单独的工坊脱开城市", () => {
         const base = start();
         const geo = geometryOf(base.state);
         const land = (id: HexId) => geo.byId[id] !== undefined && !geo.byId[id].river;
@@ -222,26 +226,28 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
         next = withStructure(next, b!, base.seat, "workshop");
         next = asCity(next, base.seat, hexes);
         next = turnOf(withPlayer(putBridge(next, base.seat, a!, b!), base.seat, { bridges: 2 }), base.seat);
+        const tile = next.cities.find((c) => c.id === 0)!.tile;
         const after = applyMove(next, base.seat, MOVE("waterfolkReturnBridge", { a: a!, b: b! })).state;
         const ask = after.pending[0] as Extract<Decision, { kind: "faction" }>;
         expect(ask.key).toBe("waterfolkSettle");
         const clusters = (ask.data as { clusters: HexId[][] }).clusters;
+        const big = clusters.findIndex((c) => c.length > 1);
         const lone = clusters.findIndex((c) => c.length === 1);
+        expect(big).toBeGreaterThanOrEqual(0);
         expect(lone).toBeGreaterThanOrEqual(0);
-        const before = after.players[base.seat].cityTiles.length;
         const settled = applyMove(after, base.seat, {
-            t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: lone } },
+            t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: big } },
         }).state;
-        // 剩下那四座行会够组城：当场排一次选片
-        expect(settled.pending[0]?.kind).toBe("cityTile");
-        const done = answerAll(settled).state;
-        expect(done.players[base.seat].cityTiles.length).toBe(before + 1);
-        const city = done.cities.find((c) => c.hexes.includes(a!))!;
-        expect(city.tile).not.toBeNull();
-        expect(city.hexes).not.toContain(b!);
+        // 四座行会那一簇照旧算在这座城里，片没动；单独的工坊脱开城市
+        const city = settled.cities.find((c) => c.id === 0);
+        expect(city).toBeDefined();
+        expect(city!.tile).toBe(tile);
+        for (const hex of clusters[big]) expect(city!.hexes).toContain(hex);
+        expect(city!.hexes).not.toContain(b!);
+        expect(settled.hexes[b!].structure?.city ?? null).toBeNull();
     });
 
-    it("撑着已拿片城市时没有「不动城市结构」这一项：只能挑一个聚落移出城市", () => {
+    it("撑着已拿片城市时没有「不动城市结构」这一项：只能挑一簇算在这座城里", () => {
         const base = start();
         const { a, b, a2, b2 } = bridgePair(base.state);
         const hexes = [a, a2, b, b2].sort();
@@ -256,12 +262,12 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
         expect(choices.some((v) => (v as { cluster: number }).cluster < 0)).toBe(false);
         // 想"只拆桥、不动城市"会被拦：这个值根本没列出来
         expect(validateMove(after, base.seat, { t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: -1 } } })).toBe("invalid-choice");
-        // 挑一个聚落：城市结构跟着变
-        const gone = ((ask.data as { clusters: HexId[][] }).clusters)[0];
+        // 挑一簇：城市结构跟着变
+        const out = ((ask.data as { clusters: HexId[][] }).clusters)[1];
         const settled = applyMove(after, base.seat, {
             t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } },
         }).state;
-        for (const hex of gone) expect(settled.hexes[hex].structure?.city).toBeNull();
-        expect(settled.cities.some((c) => c.id === 0)).toBe(false);
+        for (const hex of out) expect(settled.hexes[hex].structure?.city ?? null).toBeNull();
+        expect(settled.cities.some((c) => c.id === 0)).toBe(true);
     });
 });

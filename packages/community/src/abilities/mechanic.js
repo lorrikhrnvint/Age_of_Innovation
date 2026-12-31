@@ -73,31 +73,20 @@ export default function ability(kit) {
             if (rest.length === 0) {
                 cities = cities.filter((c) => c.id !== city.id);
             } else if (city.tile !== null) {
-                // 已经拿过城市奖励片的城：塔一走，城里可能分成好几块，挑一个聚落移出城市
+                // 已经拿过城市奖励片的城：塔一走，城里可能分成好几块
                 const clusters = engine.splitLandGroups({ ...state, towers, hexes, cities }, seat, rest);
+                cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
                 if (clusters.length > 1) {
-                    cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
+                    // 分成 2 块以上：挑一簇算在这座城的范围里，其余的脱开城市（以后可以自己重新建城）
                     ask = {
                         id: `mechanic-settle-${seat}-${state.version}`, seat, kind: "faction", key: SETTLE,
                         data: { cityId: city.id, clusters },
                     };
                 } else {
-                    // 只剩一块：这一块脱开原来那片城市奖励片，交给引擎重新过一遍组城判定（够条件就当场再选一片）
-                    cities = cities.filter((c) => c.id !== city.id);
-                    hexes = { ...hexes };
-                    for (const id of rest) {
-                        const h = hexes[id];
-                        if (h === undefined || h.structure === null) continue;
-                        // 一格两座的格子：两座的城市编号要一起清（引擎的检查项要求两座同属一座城）
-                        hexes[id] = {
-                            ...h,
-                            structure: { ...h.structure, city: null },
-                            ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
-                        };
-                    }
+                    // 只剩一簇：无事发生，这座城照旧留着这块城市奖励片
                     events.push(
                         /** @type {GameEvent} */
-                        ({ type: "faction", seat, text: `机械师：${rest.join("、")} 只剩一块，脱开原来那片城市奖励片，重新过一遍组城判定` }),
+                        ({ type: "faction", seat, text: `机械师：${rest.join("、")} 还是连在一起的一簇，${city.id} 号城照旧` }),
                     );
                 }
             } else {
@@ -124,7 +113,7 @@ export default function ability(kit) {
                     `特殊行动（派系板上的橙色八边形，一大轮 1 次、占一次主行动、做完盖叉）：把河流格上的塔沿河流（不算运河）移动至多 ${STEPS} 格，只能停在空置的河流格`,
                     "移塔不算建造行动：别人不会因为移塔吸到能量；塔不阻碍航行、也不阻碍任何人的船只停留",
                     "塔算城市建设里的一格建筑、2 点能量值（所以塔也算组城要求的那 4 座之一）",
-                    "从已经拿过城市奖励片的城市把塔移走时：剩下的分成 2 块以上，挑这个城市里的一个聚落移出城市（移出来的建筑以后可以参与新的城市奖励片）；只剩 1 块时，这一块脱开原来那片城市奖励片、重新过一遍组城判定，够条件就当场再选一片",
+                    "从已经拿过城市奖励片的城市把塔移走时：剩下的还是连在一起的一簇就无事发生，这座城照旧留着那块城市奖励片；剩下的分成 2 簇以上时，挑一簇算在这座城的范围里，其余的聚落脱开城市、以后可以自己重新建城",
                 ],
                 // 开局摆放结束：挑一格河流格放塔（排一个专属决策，回应完才开始第 1 轮收入）
                 setupDone(state, seat) {
@@ -170,28 +159,29 @@ export default function ability(kit) {
                             };
                         },
                     },
-                    // 移塔以后：挑一个聚落移出城市（也可以不移除）
+                    // 移塔以后：挑一簇算在这座城的范围里（其余的脱开城市，可以重新建城）
                     [SETTLE]: {
-                        title: "机械师：挑一个聚落移出这座城市",
+                        title: "机械师：挑一簇算在这座城的范围里（其余的脱开城市，以后可以重新建城）",
                         choices(state, seat, decision) {
                             if (decision.key !== SETTLE) return [];
-                            const clusters = /** @type {HexId[][]} */ (
-                                /** @type {{ clusters?: HexId[][] }} */ (decision.data || {}).clusters || []);
+                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
+                            const clusters = data.clusters || [];
                             if (clusters.length < 2) return [];
-                            return [
-                                ...clusters.map((c, i) => ({ value: { cluster: i }, label: `${c.join("、")}：移出这座城市` })),
-                                { value: { cluster: -1 }, label: "这次不移除" },
-                            ];
+                            return clusters.map((c, i) => ({
+                                value: { cluster: i },
+                                label: `${c.join("、")}：算作 ${data.cityId} 号城的范围（其余移出，可以重新建城）`,
+                            }));
                         },
                         apply(state, seat, decision, value) {
                             if (decision.key !== SETTLE) return { state, events: [] };
                             const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
                             const clusters = data.clusters || [];
                             const pick = /** @type {{ cluster?: number }} */ (value || {}).cluster;
-                            const gone = typeof pick === "number" ? clusters[pick] : undefined;
-                            if (gone === undefined) return { state, events: [] };
+                            const keep = typeof pick === "number" ? clusters[pick] : undefined;
+                            if (keep === undefined) return { state, events: [] };
+                            const out = clusters.filter((_, i) => i !== pick).flat();
                             const hexes = { ...state.hexes };
-                            for (const hex of gone) {
+                            for (const hex of out) {
                                 const h = hexes[hex];
                                 if (h === undefined) continue;
                                 hexes[hex] = {
@@ -200,16 +190,14 @@ export default function ability(kit) {
                                     ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
                                 };
                             }
-                            const cities = state.cities.map((c) => (c.id === data.cityId
-                                ? { ...c, hexes: c.hexes.filter((id) => !gone.includes(id)) }
-                                : c));
-                            // 移出来的部分照常整理城市：够组城条件的话，当场就能参与新的城市奖励片
+                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: [...keep] } : c));
+                            // 脱开的部分照常整理城市：够组城条件的话，当场就能拿新的城市奖励片
                             const settled = engine.updateCities({ ...state, hexes, cities }, seat);
                             return {
                                 state: settled.state,
                                 events: [
                                     /** @type {GameEvent} */
-                                    ({ type: "faction", seat, text: `机械师：${gone.join("、")} 移出城市（${data.cityId} 号城）` }),
+                                    ({ type: "faction", seat, text: `机械师：${keep.join("、")} 算作 ${data.cityId} 号城的范围，${out.join("、")} 脱开城市` }),
                                     ...settled.events,
                                 ],
                             };

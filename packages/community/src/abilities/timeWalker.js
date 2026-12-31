@@ -5,8 +5,9 @@
 //    把自己版图上的一座建筑搬到任意一格空置的原生地形格（不限可达、不花工具金币，建筑原样搬过去）。
 //    搬建筑不算建造行动：别的玩家不会吸到能量，也不留下建造记录。
 //  - 城市：从"已经拿过城市奖励片"的城市搬走一座建筑以后——
-//    · 剩下的分成 2 块以上：可以挑其中一块移出城市（移除的部分以后可以参与新的城市奖励片）
-//    · 只剩 1 块：这一块脱开原来那片城市奖励片，交给引擎重新过一遍组城判定，够条件就当场再排一次选片
+//    · 剩下的还是连在一起的一簇：无事发生，这座城照旧留着那片城市奖励片
+//    · 剩下的分成 2 簇以上：挑一簇算在这座城的范围里，其余的聚落脱开城市（清掉城市编号、交给引擎
+//      重新过组城判定，够条件就能拿新的城市奖励片）
 /** @typedef {import("@aoi/engine/aoi").GameEvent} GameEvent */
 /** @typedef {import("@aoi/engine/aoi").GameState} GameState */
 /** @typedef {import("@aoi/engine/aoi").HexId} HexId */
@@ -20,7 +21,7 @@ const SOURCE = "faction";
 const PICK = "timeWalkerPick";
 /** 挑搬到哪一格的专属决策 */
 const TARGET = "timeWalkerTarget";
-/** 一块城里分成好几块时，挑一块移出城市的专属决策 */
+/** 一块城里挑一簇留在这座城里的专属决策 */
 const SPLIT = "timeWalkerSplit";
 
 /** 建筑的中文名（八边形的说明里用） */
@@ -83,7 +84,7 @@ export default function ability(kit) {
                     "开局：2 经济学。",
                     `${kit.special.head(true)}：把自己版图上的一座建筑搬到任意一格空置的原生地形格上。不限可达范围、不花工具金币，建筑原样搬过去。`,
                     "搬建筑不算建造行动：别的玩家不会因此吸到能量，也不留下建造记录。",
-                    "从已经拿过城市奖励片的城市搬走一座建筑以后：剩下的分成 2 块以上时，可以挑其中一块移出城市（移除的部分以后可以参与新的城市奖励片）；只剩 1 块时，这一块脱开原来那片城市奖励片、重新过一遍组城判定，够条件就当场再选一片。",
+                    "从已经拿过城市奖励片的城市搬走一座建筑以后：剩下的还是连在一起的一簇就无事发生（这座城照旧留着那片城市奖励片）；分成 2 簇以上时，挑一簇算在这座城的范围里，其余的聚落脱开城市、以后可以自己重新建城（够条件当场就能拿新的城市奖励片）。",
                 ],
                 status(player) {
                     return [{ label: "派系特殊行动", value: isUsed(player) ? "这一轮用过了" : "这一轮还能用" }];
@@ -133,34 +134,36 @@ export default function ability(kit) {
                             return moveBuilding(state, seat, from, to);
                         },
                     },
-                    // 从拿过片的城里搬走以后，剩下的分成好几块：挑一块移出城市（也可以不移除）
+                    // 从拿过片的城里搬走以后，剩下的分成好几块：挑一簇算在这座城的范围里（其余脱开城市，可以重新建城）
                     [SPLIT]: {
-                        title: "时空行者：挑一块移出这座城（移除的部分以后可以参与新的城市奖励片）",
+                        title: "时空行者：挑一簇算在这座城的范围里（其余脱开城市，以后可以重新建城）",
                         choices(state, seat, decision) {
                             if (decision.key !== SPLIT) return [];
-                            const clusters = /** @type {HexId[][]} */ (/** @type {{ clusters?: HexId[][] }} */ (decision.data || {}).clusters || []);
+                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
+                            const clusters = data.clusters || [];
                             if (clusters.length < 2) return [];
-                            return [
-                                ...clusters.map((c, i) => ({ value: { cluster: i }, label: `${c.join("、")}：移出这座城` })),
-                                { value: { cluster: -1 }, label: "这次不移除" },
-                            ];
+                            return clusters.map((c, i) => ({
+                                value: { cluster: i },
+                                label: `${c.join("、")}：算作 ${data.cityId} 号城的范围（其余移出，可以重新建城）`,
+                            }));
                         },
                         apply(state, seat, decision, value) {
                             if (decision.key !== SPLIT) return { state, events: [] };
                             const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
                             const clusters = data.clusters || [];
                             const pick = /** @type {{ cluster?: number }} */ (value || {}).cluster;
-                            const gone = typeof pick === "number" ? clusters[pick] : undefined;
-                            if (gone === undefined) return { state, events: [] };
-                            const hexes = unmark(state, gone);
-                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: c.hexes.filter((id) => !gone.includes(id)) } : c));
-                            // 移出来的部分照常整理城市：够组城条件的话，当场就能拿新的城市奖励片
+                            const keep = typeof pick === "number" ? clusters[pick] : undefined;
+                            if (keep === undefined) return { state, events: [] };
+                            const out = clusters.filter((_, i) => i !== pick).flat();
+                            const hexes = unmark(state, out);
+                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: [...keep] } : c));
+                            // 脱开的部分照常整理城市：够组城条件的话，当场就能拿新的城市奖励片
                             const settled = kit.engine.updateCities({ ...state, hexes, cities }, seat);
                             return {
                                 state: settled.state,
                                 events: [
                                     /** @type {GameEvent} */
-                                    ({ type: "faction", seat, text: `时空行者：${gone.join("、")} 移出城市（${data.cityId} 号城）` }),
+                                    ({ type: "faction", seat, text: `时空行者：${keep.join("、")} 算作 ${data.cityId} 号城的范围，${out.join("、")} 脱开城市` }),
                                     ...settled.events,
                                 ],
                             };
@@ -185,6 +188,8 @@ export default function ability(kit) {
         const hexes = { ...state.hexes, [from]: { ...origin, structure: null } };
         hexes[to] = { ...hexes[to], structure: { ...building, city: null } };
         let cities = state.cities;
+        /** @type {GameEvent[]} */
+        const notes = [];
         /** @type {{ id: string; seat: Seat; kind: "faction"; key: string; data: import("@aoi/engine/aoi").Json } | null} */
         let ask = null;
         const city = typeof building.city === "number" ? cities.find((c) => c.id === building.city) : undefined;
@@ -195,26 +200,16 @@ export default function ability(kit) {
             } else if (city.tile !== null) {
                 // 拿过片的城：搬走这一座以后看看剩下的分成了几块（按搬完以后的局面算）
                 const clusters = kit.engine.splitLandGroups({ ...state, hexes, cities }, seat, rest);
+                cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
                 if (clusters.length > 1) {
-                    cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
+                    // 分成 2 块以上：挑一簇算在这座城的范围里，其余的脱开城市（以后可以自己重新建城）
                     ask = { id: `timewalker-split-${seat}-${state.version}`, seat, kind: "faction", key: SPLIT, data: { cityId: city.id, clusters } };
                 } else {
-                    // 只剩一块：这块脱开原来那片城市奖励片，交给引擎重新过一遍组城判定
-                    cities = cities.filter((c) => c.id !== city.id);
-                    const unmarked = unmark({ ...state, hexes }, rest);
-                    const settled = kit.engine.updateCities({ ...state, hexes: unmarked, cities }, seat);
-                    const players = settled.state.players.map((p) => (p.seat === seat
-                        ? { ...p, specialsUsed: [...(p.specialsUsed ?? []), SOURCE] } : p));
-                    return {
-                        state: { ...settled.state, players },
-                        events: [
-                            /** @type {GameEvent} */
-                            ({ type: "faction", seat, text: `时空行者：${STRUCTURE_NAME[building.type] ?? building.type} 从 ${from} 搬到 ${to}（不算建造，别人不吸能量）` }),
-                            /** @type {GameEvent} */
-                            ({ type: "faction", seat, text: `时空行者：${rest.join("、")} 只剩一块，脱开原来那片城市奖励片，重新过一遍组城判定` }),
-                            ...settled.events,
-                        ],
-                    };
+                    // 只剩一簇：无事发生，这座城照旧留着那块城市奖励片
+                    notes.push(
+                        /** @type {GameEvent} */
+                        ({ type: "faction", seat, text: `时空行者：${rest.join("、")} 还是连在一起的一簇，${city.id} 号城照旧` }),
+                    );
                 }
             } else {
                 cities = cities.map((c) => (c.id === city.id ? { ...c, hexes: rest } : c));
@@ -229,6 +224,7 @@ export default function ability(kit) {
             events: [
                 /** @type {GameEvent} */
                 ({ type: "faction", seat, text: `时空行者：${STRUCTURE_NAME[building.type] ?? building.type} 从 ${from} 搬到 ${to}（不算建造，别人不吸能量）` }),
+                ...notes,
                 ...settled.events,
             ],
         };

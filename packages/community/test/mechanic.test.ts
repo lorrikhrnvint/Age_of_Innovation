@@ -186,7 +186,7 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         }
     });
 
-    it("塔不走时，从已经拿过城市奖励片的城把塔移走：挑一个聚落移出城市，移出来的建筑能重新参与组城", () => {
+    it("从已经拿过城市奖励片的城把塔移走：挑一簇算在这座城的范围里，其余的脱开城市、能重新参与组城", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
         const land = neighbors(geometryOf(state), river).filter((n) => state.hexes[n] !== undefined);
@@ -209,21 +209,28 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         expect(ask.kind).toBe("faction");
         const clusters = (ask as Extract<typeof ask, { kind: "faction" }>).data as { clusters: HexId[][] };
         expect(clusters.clusters.length).toBeGreaterThanOrEqual(2);
-        // 挑第一块移出城市
+        // 每一簇各是一个选项（"算在这座城的范围里"），没有"不移除"这一项
         const choices = factionChoices(done.state, ask as never);
-        expect(choices.length).toBeGreaterThanOrEqual(3);
-        const gone = clusters.clusters[0];
+        expect(choices.length).toBe(clusters.clusters.length);
+        const keep = clusters.clusters[0];
+        const out = clusters.clusters.slice(1).flat();
         const removed = applyMove(done.state, seat, {
             t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } },
         }).state;
-        for (const hex of gone) expect(removed.hexes[hex].structure?.city).toBeNull();
         const city = removed.cities.find((c) => c.id === 0);
         expect(city).toBeDefined();
-        for (const hex of gone) expect(city!.hexes).not.toContain(hex);
+        // 选中的那一簇留在这座城里，城市奖励片不动
+        for (const hex of keep) expect(city!.hexes).toContain(hex);
+        expect(city!.tile).toBe(cityTile);
+        // 其余的脱开城市，以后可以自己重新建城
+        for (const hex of out) {
+            expect(city!.hexes).not.toContain(hex);
+            if (removed.hexes[hex].structure !== null) expect(removed.hexes[hex].structure?.city).toBeNull();
+        }
         expect(city!.hexes).not.toContain(river);
     });
 
-    it("只剩一块：这座城脱开原来那片城市奖励片，重新过一遍组城判定，够条件就当场再选一片", () => {
+    it("只剩一簇：无事发生，这座城照旧留着那块城市奖励片", () => {
         const { state, seat } = make(ME);
         const river = goodRiver(state);
         const row = rowOf(state);
@@ -231,25 +238,20 @@ describe("机械师：特殊行动（移动河流塔）", () => {
         for (const hex of row) next = place(next, hex, seat, "guild", 0);
         const cityTile = Object.keys(CITY_TILES)[0] as CityTileId;
         next = { ...next, towers: [{ seat, hex: river }], cities: [{ id: 0, owner: seat, hexes: [...row, river], tile: cityTile }] };
+        const before = next.players[seat].cityTiles.length;
         const to = towerMoveSpots(next, seat, 3)[0];
         const done = applyMove(next, seat, { t: "factionAction", action: "mechanicTowerMove", args: { hex: to } });
-        // 剩下 4 座行会还连着、能量 8 ≥ 7、建筑 4 座：够组城，当场排一次选片
-        const ask = done.state.pending[0];
-        expect(ask.kind).toBe("cityTile");
-        const tiles = getLegalMoves(done.state, seat)
-            .filter((m): m is Extract<Move, { t: "decide" }> => m.t === "decide" && m.id === ask.id)
-            .map((m) => m.choice).filter((c): c is { kind: "cityTile"; tile: CityTileId } => c.kind === "cityTile");
-        expect(tiles.length).toBeGreaterThan(0);
-        const pick = tiles[0].tile;
-        const before = done.state.players[seat].cityTiles.length;
-        const after = applyMove(done.state, seat, { t: "decide", id: ask.id, choice: { kind: "cityTile", tile: pick } }).state;
-        expect(after.players[seat].cityTiles.length).toBe(before + 1);
-        const city = after.cities.find((c) => c.hexes.includes(row[0]))!;
-        expect(city.tile).toBe(pick);
+        // 剩下 4 座行会还连在一起：不弹选项、不重新选片，这座城照旧
+        expect(done.state.pending.some((d) => d.kind === "faction" && d.key === "mechanicSettle")).toBe(false);
+        expect(done.state.pending.some((d) => d.kind === "cityTile")).toBe(false);
+        expect(done.state.players[seat].cityTiles.length).toBe(before);
+        const city = done.state.cities.find((c) => c.hexes.includes(row[0]))!;
+        expect(city.tile).toBe(cityTile);
         expect(city.hexes).not.toContain(river);
+        for (const hex of row) expect(city.hexes).toContain(hex);
     });
 
-    it("塔那座城还没拿城市奖励片：移塔不排“移出聚落”的决策", () => {        const { state, seat } = make(ME);
+    it("塔那座城还没拿城市奖励片：移塔不排“挑一簇”的决策", () => {        const { state, seat } = make(ME);
         const river = goodRiver(state);
         const row = rowOf(state);
         const land = neighbors(geometryOf(state), river).filter((n) => state.hexes[n] !== undefined);

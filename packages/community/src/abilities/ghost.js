@@ -5,7 +5,9 @@
 //      · 在版图边缘的地形格建自己颜色的工坊不付铲子，并且不会把这格改成自己的原生地形
 //      · 版图边缘地形格上的自己颜色工坊不能升级成行会（白色建筑照常付铲子、照常改地形）
 //  - 技能 B（一次性）：自己建出第 3 个学校时（白色学校也算），立刻把自己版图边缘地形格上的
-//    自己颜色工坊全部收回规划板，每收回 1 个得 1 金币，然后失去技能 A
+//    自己颜色工坊全部收回规划板，每收回 1 个得 1 金币，然后失去技能 A。
+//    收完以后一座拿过片的城：剩下的还连成一簇就无事发生；分成 2 簇以上就排一条 ghostSettle 决策，
+//    挑一簇留在这座城里，其余的脱开城市（清掉城市编号、交给引擎重新过组城判定，够条件就能拿新片）
 /** @typedef {import("@aoi/engine/aoi").GameEvent} GameEvent */
 /** @typedef {import("@aoi/engine/aoi").GameState} GameState */
 /** @typedef {import("@aoi/engine/aoi").HexId} HexId */
@@ -17,6 +19,8 @@
 const KEY = "ghost";
 /** 建出几个学校触发技能 B */
 const SCHOOLS = 3;
+/** 收走工坊把一座拿过片的城打散成好几簇时，挑一簇留在这座城里的专属决策 */
+const SETTLE = "ghostSettle";
 
 /**
  * @param {import("./kit.js").Kit} kit
@@ -76,7 +80,7 @@ export default function ability(kit) {
      * 把自己版图边缘地形格上的工坊全部收回规划板：每收回 1 个得 1 金币
      * @param {GameState} state
      * @param {Seat} seat
-     * @returns {{ state: GameState, events: GameEvent[], hexes: HexId[] }} */
+     * @returns {{ state: GameState, events: GameEvent[], hexes: HexId[], asks: import("@aoi/engine/aoi").Decision[] }} */
     function returnEdgeWorkshops(state, seat) {
         const hexes = { ...state.hexes };
         /** @type {HexId[]} */
@@ -105,12 +109,36 @@ export default function ability(kit) {
                 hexes[id] = { ...h, second: undefined };
             }
         }
-        if (count === 0) return { state, events: [], hexes: [] };
+        if (count === 0) return { state, events: [], hexes: [], asks: [] };
 
         // 收回去的工坊脱离了原来的城市：先从城市里去掉这几格，再按剩下的分组重新过组城判定
-        const cities = state.cities
-            .map((c) => (c.hexes.some((id) => gone.includes(id)) ? { ...c, hexes: c.hexes.filter((id) => !gone.includes(id)) } : c))
-            .filter((c) => c.hexes.length > 0);
+        /** @type {import("@aoi/engine/aoi").GameEvent[]} */
+        const notes = [];
+        /** @type {import("@aoi/engine/aoi").Decision[]} */
+        const asks = [];
+        let cities = state.cities;
+        for (const c of state.cities) {
+            if (!c.hexes.some((id) => gone.includes(id))) continue;
+            const rest = c.hexes.filter((id) => !gone.includes(id));
+            if (rest.length === 0) {
+                cities = cities.filter((x) => x.id !== c.id);
+                continue;
+            }
+            cities = cities.map((x) => (x.id === c.id ? { ...x, hexes: rest } : x));
+            // 没拿过城市奖励片的城：剩下的仍算这座城；拿过片的城要看剩下的是不是还连在一起
+            if (c.tile === null) continue;
+            const clusters = engine.splitLandGroups({ ...state, hexes }, seat, rest);
+            if (clusters.length > 1) {
+                // 分成 2 簇以上：挑一簇算在这座城的范围里，其余的脱开城市（以后可以自己重新建城）
+                asks.push({
+                    id: `brick-${state.version}-ghost-settle-${c.id}`, seat, kind: "faction", key: SETTLE,
+                    data: { cityId: c.id, clusters },
+                });
+            } else {
+                // 只剩一簇：无事发生，这座城照旧留着那块城市奖励片
+                notes.push({ type: "faction", seat, text: `幽灵族：${rest.join("、")} 还是连在一起的一簇，${c.id} 号城照旧` });
+            }
+        }
         /** @type {GameState} */
         let next = { ...state, hexes, cities };
         next = {
@@ -127,9 +155,13 @@ export default function ability(kit) {
         /** @type {GameEvent[]} */
         const events = [
             { type: "faction", seat, text: `幽灵族：把版图边缘地形格上的 ${count} 个工坊收回规划板（${gone.join("、")}），得 ${count} 金币，失去技能 A` },
+            ...notes,
             ...settled.events,
         ];
-        return { state: syncStackedCities(settled.state), events, hexes: gone };
+        const final = syncStackedCities(settled.state);
+        // 每座被打散的城市各排一个"挑一簇留下"的选项
+        const withAsks = asks.length === 0 ? final : { ...final, pending: [...asks, ...final.pending] };
+        return { state: withAsks, events, hexes: gone, asks };
     }
 
     /**
@@ -162,7 +194,54 @@ export default function ability(kit) {
                     "技能 A：你在版图边缘的地形格建造自己颜色的工坊时，不用付铲子，也不用把这格改成你的原生地形。",
                     "技能 A：版图边缘地形格上的自己颜色工坊不能升级成行会（建其他白色建筑照常付铲子、照常改造成对应地形）。",
                     `技能 B（一次性）：当你建出 ${SCHOOLS} 个学校时（白色学校也算），立刻把你版图边缘地形格上的所有自己颜色工坊收回规划板，每收回 1 个得 1 金币，然后失去技能 A。`,
+                    "技能 B 收回工坊时：一座已经拿过城市奖励片的城市里剩下的建筑还是连在一起的一簇，就无事发生（这座城照旧留着那片城市奖励片）；分成 2 簇以上时，挑一簇算在这座城的范围里，其余的聚落脱开城市、以后可以自己重新建城。",
                 ],
+                // 收走工坊把拿过片的城打散成 2 簇以上：挑一簇留在这座城里，其余脱开城市（以后可以重新建城）
+                decisions: {
+                    [SETTLE]: {
+                        title: "幽灵族：挑一簇算在这座城的范围里（其余脱开城市，以后可以重新建城）",
+                        choices(state, seat, decision) {
+                            if (decision.key !== SETTLE) return [];
+                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
+                            const clusters = data.clusters || [];
+                            if (clusters.length < 2) return [];
+                            return clusters.map((c, i) => ({
+                                value: { cluster: i },
+                                label: `${c.join("、")}：算作 ${data.cityId} 号城的范围（其余移出，可以重新建城）`,
+                            }));
+                        },
+                        apply(state, seat, decision, value) {
+                            if (decision.key !== SETTLE) return { state, events: [] };
+                            const data = /** @type {{ cityId?: number; clusters?: HexId[][] }} */ (decision.data || {});
+                            const clusters = data.clusters || [];
+                            const pick = /** @type {{ cluster?: number }} */ (value || {}).cluster;
+                            const keep = typeof pick === "number" ? clusters[pick] : undefined;
+                            if (keep === undefined) return { state, events: [] };
+                            const out = clusters.filter((_, i) => i !== pick).flat();
+                            const hexes = { ...state.hexes };
+                            for (const hex of out) {
+                                const h = hexes[hex];
+                                if (h === undefined) continue;
+                                hexes[hex] = {
+                                    ...h,
+                                    structure: h.structure === null ? null : { ...h.structure, city: null },
+                                    ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
+                                };
+                            }
+                            const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: [...keep] } : c));
+                            // 脱开的部分照常整理城市：够组城条件的话，当场就能拿新的城市奖励片
+                            const settled = engine.updateCities({ ...state, hexes, cities }, seat);
+                            return {
+                                state: syncStackedCities(settled.state),
+                                events: [
+                                    /** @type {GameEvent} */
+                                    ({ type: "faction", seat, text: `幽灵族：${keep.join("、")} 算作 ${data.cityId} 号城的范围，${out.join("、")} 脱开城市` }),
+                                    ...settled.events,
+                                ],
+                            };
+                        },
+                    },
+                },
                 // 技能 A 的两条：边缘地形格建工坊免铲子、边缘地形格上的自家工坊不能升行会
                 modify: {
                     buildSpadeDiscount(base, ctx) {
