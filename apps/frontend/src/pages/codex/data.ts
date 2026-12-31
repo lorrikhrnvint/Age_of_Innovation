@@ -441,7 +441,7 @@ const minusShip = (items: CodexItem[], ids: readonly string[]) => items.filter((
 
 export const CATEGORIES: CodexCategory[] = [
     {
-        id: "faction", name: "派系", note: "点开看完整的派系板", cols: 6, shape: { kind: "portrait" },
+        id: "faction", name: "派系", note: "点开看完整的派系板", cols: 8, shape: { kind: "portrait" },
         groups: [
             ...withExpansion("基础派系", factions, expansionFactions),
             { title: "过去与未来（DIY@洛瑞 改过的 2 个）", items: diyExpansionFactions, editions: ["diy"] },
@@ -449,17 +449,17 @@ export const CATEGORIES: CodexCategory[] = [
             { title: "民间派系", items: communityFactions, editions: ["community"] },
         ],
     },
-    { id: "planning", name: "规划板", note: "规划板决定家园地形", cols: 3, shape: { kind: "contain", ratio: 1400 / 734 }, groups: one(planning) },
+    { id: "planning", name: "规划板", note: "规划板决定家园地形", cols: 4, shape: { kind: "contain", ratio: 1400 / 734 }, groups: one(planning) },
     {
-        id: "palace", name: "宫殿板块", note: "#17 是固定组合开局时每局都在的那块", cols: 4, shape: { kind: "contain", ratio: 400 / 195 },
+        id: "palace", name: "宫殿板块", note: "#17 是固定组合开局时每局都在的那块", cols: 6, shape: { kind: "contain", ratio: 400 / 195 },
         groups: withExpansion("基础宫殿板块", palaces, EXPANSION_PALACES),
     },
     {
-        id: "innovation", name: "创新板块", note: "每局摆出一部分，付书研发", cols: 4, shape: { kind: "contain", ratio: 663 / 404 },
+        id: "innovation", name: "创新板块", note: "每局摆出一部分，付书研发", cols: 6, shape: { kind: "contain", ratio: 663 / 404 },
         groups: withExpansion("基础创新板块", innovations, EXPANSION_INNOVATIONS),
     },
     {
-        id: "competency", name: "能力板块", note: "学科前进到对应格子时拿；用扩展时 17 种里随机拿掉 5 种", cols: 6, shape: { kind: "contain", ratio: 260 / 251 },
+        id: "competency", name: "能力板块", note: "学科前进到对应格子时拿；用扩展时 17 种里随机拿掉 5 种", cols: 8, shape: { kind: "contain", ratio: 260 / 251 },
         groups: withExpansion("基础能力板块", competencies, EXPANSION_COMPETENCIES),
     },
     {
@@ -467,18 +467,18 @@ export const CATEGORIES: CodexCategory[] = [
         groups: withExpansion("基础回合奖励", bonuses, EXPANSION_BONUSES),
     },
     {
-        id: "round", name: "回合计分", note: "每局随机摆 6 块，加一块终局回合计分", cols: 4, shape: { kind: "contain", ratio: 360 / 194 },
+        id: "round", name: "回合计分", note: "每局随机摆 6 块，加一块终局回合计分", cols: 6, shape: { kind: "contain", ratio: 360 / 194 },
         groups: [
             { title: "回合计分板块", items: minusShip(roundScores, ROUND_SCORE_IDS_SHIP) },
             { title: "终局回合计分板块", items: minusShip(finalRounds, FINAL_ROUND_SCORE_IDS_SHIP) },
         ],
     },
     {
-        id: "city", name: "城市板块", note: "组成城市时拿", cols: 7, shape: { kind: "contain", ratio: 173 / 200 },
+        id: "city", name: "城市板块", note: "组成城市时拿", cols: 9, shape: { kind: "contain", ratio: 173 / 200 },
         groups: withExpansion("基础城市板块", minusShip(cities, SHIP_CITY_TILE_IDS), EXPANSION_CITIES),
     },
     {
-        id: "action", name: "公共行动", note: "地图下面那一排", cols: 4, shape: { kind: "contain", ratio: 377 / 191 },
+        id: "action", name: "公共行动", note: "地图下面那一排", cols: 6, shape: { kind: "contain", ratio: 377 / 191 },
         groups: [
             { title: "能量行动", items: minusShip(powerActions, [...SHIP_POWER_ACTIONS, ...registeredPowerActions("rebuild")]) },
             { title: "书本行动", items: minusShip(bookActions, SHIP_BOOK_ACTION_IDS) },
@@ -486,7 +486,7 @@ export const CATEGORIES: CodexCategory[] = [
         ],
     },
     {
-        id: "expansion", name: "扩展标记", note: "过去与未来扩展的新标记和派系专属板块", cols: 6, shape: { kind: "contain", ratio: 1 },
+        id: "expansion", name: "扩展标记", note: "过去与未来扩展的新标记和派系专属板块", cols: 8, shape: { kind: "contain", ratio: 1 },
         editions: EXP,
         groups: [
             { title: "时间旅行、解锁", items: EXPANSION_TOKENS },
@@ -496,25 +496,25 @@ export const CATEGORIES: CodexCategory[] = [
     },
     {
         // 船扩单独一类：船扩的所有组件都在这里，按类型分组；开局设置里「船扩」那个开关一开，这些就一起进这一局
-        id: "ships", name: "船扩", note: "船扩（Sails & Trade）的全部组件：开局设置里开了「船扩」才进这一局", cols: 6,
+        id: "ships", name: "船扩", note: "船扩（Sails & Trade）的全部组件：开局设置里开了「船扩」才进这一局", cols: 8,
         editions: ["ships"],
         shape: { kind: "contain", ratio: 663 / 404 },
         groups: [
-            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块", cols: 6, items: shipSkillItems },
-            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26", cols: 4, items: shipInnovations },
-            { id: "competency", tabLabel: "能力板块", title: "能力板块", cols: 6, items: shipCompetencies },
-            { id: "book", tabLabel: "书本行动", title: "书本行动", cols: 4, items: shipBookActions },
-            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块", cols: 4, items: shipRoundScores },
-            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块", cols: 4, items: shipFinalRounds },
-            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（可选）", cols: 6, items: shipSecondFinals },
+            { id: "skill", tabLabel: "船厂技能板块", title: "船厂技能板块", cols: 8, items: shipSkillItems },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 22~26", cols: 6, items: shipInnovations },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块", cols: 8, items: shipCompetencies },
+            { id: "book", tabLabel: "书本行动", title: "书本行动", cols: 6, items: shipBookActions },
+            { id: "round", tabLabel: "回合计分板块", title: "回合计分板块", cols: 6, items: shipRoundScores },
+            { id: "finalRound", tabLabel: "终局回合计分", title: "终局回合计分板块", cols: 6, items: shipFinalRounds },
+            { id: "secondFinal", tabLabel: "第 2 终局计分", title: "第 2 终局计分板块（可选）", cols: 8, items: shipSecondFinals },
             { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块", cols: 10, items: shipBonusItems },
-            { id: "city", tabLabel: "城市板块", title: "城市板块", cols: 7, items: shipCities },
-            { id: "power", tabLabel: "公共行动", title: "公共行动（各 4 能量）", cols: 4, items: shipPowerActions },
+            { id: "city", tabLabel: "城市板块", title: "城市板块", cols: 9, items: shipCities },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（各 4 能量）", cols: 6, items: shipPowerActions },
         ],
     },
     {
         // DIY 宫殿（《DIY宫殿能力板等202612》第 1 页的 21 块）单独一类：从 DIY@pyc 挪出来独立成一个版本页签
-        id: "diyPalaces", name: "DIY 宫殿", note: "出自《DIY宫殿能力板等202612》第 1 页的 21 块 DIY 宫殿板块：开局设置里开了「DIY 宫殿」并勾选后加入本局宫殿随机池", cols: 4,
+        id: "diyPalaces", name: "DIY 宫殿", note: "出自《DIY宫殿能力板等202612》第 1 页的 21 块 DIY 宫殿板块：开局设置里开了「DIY 宫殿」并勾选后加入本局宫殿随机池", cols: 6,
         shape: { kind: "contain", ratio: 400 / 195 }, editions: ["diyPalaces"],
         groups: [
             { title: null, items: [], editions: ["diyPalaces"] },
@@ -522,14 +522,14 @@ export const CATEGORIES: CodexCategory[] = [
     },
     {
         // 拆城与重建（自制纸质扩展）单独一类：夹在官方扩展、船扩和民间之间
-        id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 4,
+        id: "rebuild", name: "拆城与重建", note: "自制扩展《拆城与重建》的全部组件：开局设置里开了「拆城与重建」才进这一局", cols: 6,
         shape: { kind: "contain", ratio: 663 / 404 }, editions: ["rebuild"],
         groups: [
-            { id: "innovation", tabLabel: "创新板块", title: "创新板块 27~35（9 块）", cols: 4, items: rebuildInnovations, editions: ["rebuild"] },
-            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块 21~27（7 块）", cols: 7, items: rebuildBonusItems, editions: ["rebuild"] },
-            { id: "competency", tabLabel: "能力板块", title: "能力板块 25~31（7 块）", cols: 7, items: rebuildCompetencies, editions: ["rebuild"] },
-            { id: "book", tabLabel: "书本行动", title: "书本行动 13~21（9 个）", cols: 5, items: rebuildBookActions, editions: ["rebuild"] },
-            { id: "power", tabLabel: "公共行动", title: "公共行动（3 个，画在同一块板件上）", cols: 2, items: rebuildPowerStrip, editions: ["rebuild"] },
+            { id: "innovation", tabLabel: "创新板块", title: "创新板块 27~35（9 块）", cols: 6, items: rebuildInnovations, editions: ["rebuild"] },
+            { id: "bonus", tabLabel: "回合奖励板块", title: "回合奖励板块 21~27（7 块）", cols: 9, items: rebuildBonusItems, editions: ["rebuild"] },
+            { id: "competency", tabLabel: "能力板块", title: "能力板块 25~31（7 块）", cols: 8, items: rebuildCompetencies, editions: ["rebuild"] },
+            { id: "book", tabLabel: "书本行动", title: "书本行动 13~21（9 个）", cols: 6, items: rebuildBookActions, editions: ["rebuild"] },
+            { id: "power", tabLabel: "公共行动", title: "公共行动（3 个，画在同一块板件上）", cols: 3, items: rebuildPowerStrip, editions: ["rebuild"] },
         ],
     },
 ];

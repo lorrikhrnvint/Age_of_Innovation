@@ -79,7 +79,7 @@ export function CodexPage({ category, item }: { category: string | null; item: s
 
     return (
         <Shell>
-            <div className="codex">
+            <div className="codex codex-page">
                 <header className="codex-head">
                     <div>
                         <span className="ui-kicker">组件图鉴</span>

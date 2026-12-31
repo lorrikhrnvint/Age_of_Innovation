@@ -52,6 +52,7 @@
 .codex-group + .codex-group { margin-top: 20px; }
 .codex-group h3 { margin-bottom: 8px; font-size: 14px; color: var(--card-blue); }
 .codex-grid { display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 10px; }
+.codex-page .codex-grid { gap: 8px; }
 .codex-empty { padding: 40px 0; text-align: center; }
 .codex-login { margin: 4px 0 12px; }
 
@@ -69,20 +70,24 @@
 /* 派系：只截派系板中间的人物，16:11 */
 .ccard-portrait { aspect-ratio: 16 / 11; background: #3a2b25 53.6% 50% / 227% no-repeat; }
 /* 其他：整张图放进去，四周留一点深色的边 */
-.ccard-contain { display: grid; place-items: center; padding: 8px; background: #191518; }
-.ccard-contain img { display: block; max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
+.ccard-contain { display: flex; align-items: center; justify-content: center; padding: 8px; background: #191518; overflow: hidden; }
+.codex-page .ccard-contain { padding: 6px; max-height: 210px; }
+.ccard-contain img { display: block; max-width: 100%; max-height: 100%; width: 100%; height: 100%; min-height: 0; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
 .ccard-text { display: grid; gap: 3px; padding: 7px 9px 9px; }
+.codex-page .ccard-text { padding: 6px 8px 8px; }
 .ccard-text b { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.codex-page .ccard-text b { font-size: 13px; }
 .ccard-text small {
     font-size: 11.5px; line-height: 1.45; color: var(--card-muted);
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
+.codex-page .ccard-text small { font-size: 11px; line-height: 1.4; }
 .ccard-dot { display: inline-block; width: 10px; height: 10px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0, 0, 0, .4); }
 
 /* 大图：开局工具的对话框 */
 .cdetail {
     --card-ink: #f3e3cc; --card-muted: #b89f88; --card-gold: #e8c27a;
-    width: min(900px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 16px 18px 18px; overflow: auto;
+    width: min(700px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 14px 16px 16px; overflow: auto;
     color: var(--card-ink); background: #2a2020; border: 1px solid #b27c54; border-radius: 12px;
     box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
     font-family: "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
@@ -98,7 +103,7 @@
 .cbtn:hover { background: #3b2a25; color: #fff3db; }
 .cdetail-variants { margin-bottom: 10px; }
 .cdetail-art { position: relative; display: grid; place-items: center; padding: 10px; border: 1px solid #6b4c3c; border-radius: 8px; background: #191518; }
-.cdetail-art img { display: block; max-width: 100%; max-height: 62dvh; border-radius: 4px; animation: art-in .25s ease-out; }
+.cdetail-art img { display: block; max-width: 100%; max-height: 50dvh; border-radius: 4px; animation: art-in .25s ease-out; }
 @keyframes art-in { from { opacity: 0; } }
 .cdetail-nav {
     position: absolute; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; border-radius: 50%; cursor: pointer;
@@ -114,9 +119,11 @@
 
 @media (max-width: 1100px) {
     .codex-grid { grid-template-columns: repeat(min(var(--cols, 6), 4), minmax(0, 1fr)); }
+    .codex-page .codex-grid { grid-template-columns: repeat(min(var(--cols, 6), 5), minmax(0, 1fr)); }
 }
 @media (max-width: 720px) {
     .codex-head { flex-wrap: wrap; }
     .codex-search { width: 100%; }
     .codex-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .codex-page .codex-grid { grid-template-columns: repeat(min(var(--cols, 6), 3), minmax(0, 1fr)); }
 }
