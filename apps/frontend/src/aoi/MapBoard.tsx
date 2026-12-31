@@ -304,9 +304,11 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                     const w = HEX_R * 0.52;
                     const url = b.book === undefined ? null : assetUrl("book", b.book);
                     const what = b.book === undefined ? "能量豆" : `${BOOK_NAME[b.book]}书变的能量豆`;
+                    // 河流格上的豆（武僧放的那种）会让四周的陆地格算直接相邻；地形格上的豆（双子精灵的）就只是标记
+                    const hint = info.river ? `（这格河让四周的陆地格对${name(b.seat)}视为直接相邻）` : "（标记）";
                     return (
                         <g key={`bean-${b.seat}-${b.hex}-${i}`} className={justChanged.has(b.hex) ? "piece-drop" : undefined}>
-                            <title>{`${name(b.seat)}的${what}：${labels[b.hex]}（这格河让四周的陆地格对${name(b.seat)}视为直接相邻）`}</title>
+                            <title>{`${name(b.seat)}的${what}：${labels[b.hex]}${hint}`}</title>
                             <circle cx={c.x + dx} cy={c.y + 2.5} r={w * 0.6} fill={color(b.seat)} stroke="rgba(0,0,0,.5)" strokeWidth={1.2} />
                             {url === null
                                 ? <ellipse cx={c.x + dx} cy={c.y + 1} rx={w * 0.42} ry={w * 0.32} fill="#7B4DB0" stroke="#21102F" strokeWidth={0.9} />
