@@ -188,11 +188,57 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
             t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } },
         }).state;
         for (const hex of gone) expect(settled.hexes[hex].structure?.city).toBeNull();
-        const city = settled.cities.find((c) => c.id === 0)!;
-        expect(city.hexes).not.toContain(gone[0]);
-        expect(city.tile).toBe("tools"); // 剩下的那半座城市照样留着板块
-        // 移出去的那簇没有被并回原来的城市
-        expect(city.hexes.length).toBeLessThan(hexes.length);
+        // 原来那座城只剩一簇两个工坊：不够重新组城，就只是一座普通建筑，不再挂着原来那片城市奖励片
+        expect(settled.cities.some((c) => c.id === 0)).toBe(false);
+        for (const hex of hexes.filter((id) => !gone.includes(id))) {
+            expect(settled.hexes[hex].structure?.city ?? null).toBeNull();
+        }
+    });
+
+    it("只剩一块：这一块脱开原来的城市奖励片，重新过组城判定，够条件就当场再选一片", () => {
+        const base = start();
+        const geo = geometryOf(base.state);
+        const land = (id: HexId) => geo.byId[id] !== undefined && !geo.byId[id].river;
+        // 找一个'能架桥、旁边还有 3 个陆地邻居'的格子 a：四座行会围在 a 这一簇，b 那一格单独一个工坊，只靠 a ↔ b 这座桥连到城里
+        let a: HexId | undefined;
+        let b: HexId | undefined;
+        let near: HexId[] = [];
+        for (const id of Object.keys(base.state.hexes).sort()) {
+            if (!land(id)) continue;
+            const spot = bridgeSpots(geo, id).find(land);
+            const around = neighbors(geo, id).filter(land).slice(0, 3);
+            if (spot !== undefined && around.length === 3) {
+                a = id;
+                b = spot;
+                near = around;
+                break;
+            }
+        }
+        expect(a).toBeDefined();
+        const keep = [a!, ...near];
+        const hexes = [...keep, b!].sort();
+        let next = withPlayer(base.state, base.seat, { tools: 20, coins: 20 });
+        for (const hex of keep) next = withStructure(next, hex, base.seat, "guild");
+        next = withStructure(next, b!, base.seat, "workshop");
+        next = asCity(next, base.seat, hexes);
+        next = turnOf(withPlayer(putBridge(next, base.seat, a!, b!), base.seat, { bridges: 2 }), base.seat);
+        const after = applyMove(next, base.seat, MOVE("waterfolkReturnBridge", { a: a!, b: b! })).state;
+        const ask = after.pending[0] as Extract<Decision, { kind: "faction" }>;
+        expect(ask.key).toBe("waterfolkSettle");
+        const clusters = (ask.data as { clusters: HexId[][] }).clusters;
+        const lone = clusters.findIndex((c) => c.length === 1);
+        expect(lone).toBeGreaterThanOrEqual(0);
+        const before = after.players[base.seat].cityTiles.length;
+        const settled = applyMove(after, base.seat, {
+            t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: lone } },
+        }).state;
+        // 剩下那四座行会够组城：当场排一次选片
+        expect(settled.pending[0]?.kind).toBe("cityTile");
+        const done = answerAll(settled).state;
+        expect(done.players[base.seat].cityTiles.length).toBe(before + 1);
+        const city = done.cities.find((c) => c.hexes.includes(a!))!;
+        expect(city.tile).not.toBeNull();
+        expect(city.hexes).not.toContain(b!);
     });
 
     it("撑着已拿片城市时没有「不动城市结构」这一项：只能挑一个聚落移出城市", () => {
@@ -216,6 +262,6 @@ describe("水行族：八边形——拆回自己的一座桥", () => {
             t: "decide", id: ask.id, choice: { kind: "faction", value: { cluster: 0 } },
         }).state;
         for (const hex of gone) expect(settled.hexes[hex].structure?.city).toBeNull();
-        expect(settled.cities.find((c) => c.id === 0)!.hexes).not.toContain(gone[0]);
+        expect(settled.cities.some((c) => c.id === 0)).toBe(false);
     });
 });

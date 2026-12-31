@@ -73,7 +73,7 @@ export default function ability(kit) {
             return {
                 lines: [
                     "特殊行动（占主行动，一个大轮里轮到自己几个回合就能做几次）：付 1 学者建 1 座桥。桥照引擎的建桥规则架，从自己那 3 座里拿。",
-                    "派系特殊行动（每轮一次，占主行动）：把自己的一座木桥拆回供应堆。如果这座桥正撑着一座已经拿过城市奖励片的城市，就要挑这座城里的一个聚落（直接相邻的建筑群）移出城市；移出来的部分以后可以参与新的城市奖励片。",
+                    "派系特殊行动（每轮一次，占主行动）：把自己的一座木桥拆回供应堆。如果这座桥正撑着一座已经拿过城市奖励片的城市，就要挑这座城里的一个聚落（直接相邻的建筑群）移出城市；移出来的部分以后可以参与新的城市奖励片。移完之后原来那座城只剩一块聚落的话，这一块也脱开原来的城市奖励片、重新过一遍组城判定（够条件就当场再选一片）。",
                     "被动：铲并建造工坊时，连着这一格的每座自己的桥（白桥也算）各少 1 把铲（最多减到 0 把）。",
                 ],
                 // 被动：连着这一格的每座自己的桥各减 1 把铲（白桥也算；宫殿板块那一层减免先算，这里往上加）
@@ -167,6 +167,35 @@ export default function ability(kit) {
                                 };
                             }
                             const cities = state.cities.map((c) => (c.id === data.cityId ? { ...c, hexes: c.hexes.filter((id) => !gone.includes(id)) } : c));
+                            // 移走以后原来那座城只剩一个聚落（或一格都不剩）：这一块脱开原来那片城市奖励片，
+                            // 交给引擎重新过一遍组城判定（够条件就当场再选一片，不够就只是一座普通建筑）
+                            const rest = (state.cities.find((c) => c.id === data.cityId)?.hexes ?? []).filter((id) => !gone.includes(id));
+                            const left = splitGroups(state, seat, rest);
+                            if (left.length <= 1) {
+                                const hexes2 = { ...hexes };
+                                for (const id of rest) {
+                                    const h = hexes2[id];
+                                    if (h === undefined) continue;
+                                    hexes2[id] = {
+                                        ...h,
+                                        structure: h.structure === null || h.structure === undefined ? h.structure ?? null : { ...h.structure, city: null },
+                                        ...(h.second === undefined ? {} : { second: { ...h.second, city: null } }),
+                                    };
+                                }
+                                const settled = kit.engine.updateCities({
+                                    ...state,
+                                    hexes: hexes2,
+                                    cities: state.cities.filter((c) => c.id !== data.cityId),
+                                }, seat);
+                                return {
+                                    state: settled.state,
+                                    events: [
+                                        { type: "faction", seat, text: `${gone.join("、")} 移出城市（${data.cityId} 号城）` },
+                                        { type: "faction", seat, text: "原城只剩这一块聚落，脱开原来的城市奖励片，重新过组城判定" },
+                                        ...settled.events,
+                                    ],
+                                };
+                            }
                             // 移出来的部分照常整理城市：够组城条件的话，当场就能参与新的城市奖励片
                             const settled = kit.engine.updateCities({ ...state, hexes, cities }, seat);
                             return {
