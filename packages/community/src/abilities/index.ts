@@ -55,6 +55,7 @@ import spadesByScience from "./spadesByScience.js";
 import splitBuilding from "./splitBuilding.js";
 import stackWorkshop from "./stackWorkshop.js";
 import theologian from "./theologian.js";
+import timeOfficial from "./timeOfficial.js";
 import timeWalker from "./timeWalker.js";
 import treasureVault from "./treasureVault.js";
 import twinElf from "./twinElf.js";
@@ -66,7 +67,7 @@ import witchBoard from "./witchBoard.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, bountyHunter, butterflyElf, cityTileWorkshop, divinerSeer, doubleBuilder, empress, explorer, geologist, ghost, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, magicianLevel, mechanic, merfolk, monk, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFlexSwap, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, naturalist, octopus, panda, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, shapeshifter, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, timeWalker, treasureVault, twinElf, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, bountyHunter, butterflyElf, cityTileWorkshop, divinerSeer, doubleBuilder, empress, explorer, geologist, ghost, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, magicianLevel, mechanic, merfolk, monk, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFlexSwap, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, naturalist, octopus, panda, scholarExtra, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, shapeshifter, sheriff, spadesByScience, splitBuilding, stackWorkshop, theologian, timeOfficial, timeWalker, treasureVault, twinElf, waterfolk, witchBoard] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));
