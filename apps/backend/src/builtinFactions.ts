@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BUILTIN_RECORDS, artKind, normalizeRecord, recordId, validateRecord, type FactionRecord } from "@aoi/community";
+import { BUILTIN_RECORDS, artKind, catalogItem, normalizeRecord, recordId, validateRecord, type FactionRecord } from "@aoi/community";
 import { FACTION_LIMITS } from "./factionApi.js";
 import type { GameStore } from "./rooms/store.js";
 
@@ -71,7 +71,18 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
         if (store.getMeta(builtinMovedKey(from)) !== null) return false;
         return !(hasLegacyFlag && LEGACY_MOVED.has(from));
     });
-    if (pending.length === 0) return { moved: false, factions: [], notes: [] };
+    // 已搬过的内置派系若仍在使用已拆分的旧复合积木（legacy: true）且未被玩家认领/修改，启动时无损替换成原子化新版（旧编号保留供历史回放）
+    const active = store.listFactions();
+    const upgrades = BUILTIN_RECORDS.flatMap((entry) => {
+        if (pending.some((p) => p.from === entry.from)) return [];
+        const existing = active.find((f) => {
+            if (f.owner !== "" || f.author !== BUILTIN_AUTHOR) return false;
+            const rec = f.record as FactionRecord;
+            return rec.name === entry.record.name && rec.abilities.some((a) => catalogItem(a.item)?.legacy === true);
+        });
+        return existing === undefined ? [] : [{ entry, existing }];
+    });
+    if (pending.length === 0 && upgrades.length === 0) return { moved: false, factions: [], notes: [] };
     const report: MoveReport = { moved: true, factions: [], notes: [] };
     store.transaction(() => {
         const now = new Date().toISOString();
@@ -93,6 +104,17 @@ export function moveBuiltinFactions(store: GameStore, dirs: readonly string[] = 
             store.logFaction({ action: "create", by: BUILTIN_AUTHOR, factionId: id, name: full.name, record: full });
             store.setMeta(builtinMovedKey(from), now);
             report.factions.push({ from, id, name: full.name, art: typeof art === "string" ? null : art.file });
+        }
+        for (const { entry: { from, record }, existing } of upgrades) {
+            const oldRec = existing.record as FactionRecord;
+            const full: FactionRecord = normalizeRecord({ ...record, art: oldRec.art });
+            const errors = validateRecord(full);
+            if (errors.length > 0) throw new Error(`${record.name}的记录不合法：${errors.join("；")}`);
+            const id = recordId(full);
+            if (id === existing.id) continue;
+            store.saveFaction(id, full, BUILTIN_AUTHOR, existing.id, { owner: existing.owner, adopted: existing.adopted, readopt: existing.readopt });
+            store.logFaction({ action: "edit", by: BUILTIN_AUTHOR, factionId: id, name: full.name, previous: existing.id, record: full });
+            report.factions.push({ from, id, name: full.name, art: oldRec.art?.board ?? null });
         }
         store.setMeta(BUILTIN_MOVED, now);
     });

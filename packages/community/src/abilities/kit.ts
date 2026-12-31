@@ -63,6 +63,8 @@ export interface AbilityFile {
     groups?: CodeItem["groups"];
     /** 规整记录时把用不着的参数摆成固定的值 */
     tidy?: CodeItem["tidy"];
+    /** 兼容老存档/历史回放的旧复合积木：照常校验与运行，但不在工坊“添加清单”里展示 */
+    legacy?: boolean;
     /** 照填的参数生成这项能力：能力说明、改数、每一步做完以后、专属行动、专属决定…… */
     brick(params: Params): ModulePart;
 }

@@ -64,6 +64,7 @@ export default function ability(kit) {
         label: "开局 1 学者 1 本书并选 A 或 F 放标记；行动阶段每花 1 学者标记下移 1 格、每花 1 本书上移 1 格，每跨一道分区边界立刻拿那道边界的奖励",
         from: "神学家（DIY）",
         category: "opening",
+        legacy: true,
         params: [],
         brick() {
             return {

@@ -11,6 +11,7 @@ export default function ability(kit) {
         label: "每获得一块城市奖励片：当场免费在任意一个空的原生地放 1 座工坊（可以先放工坊，也可以先结算片的资源再放）",
         from: "游侠（DIY）",
         category: "city",
+        legacy: true,
         params: [{ key: "startTile", label: "开局也拿 1 块城市奖励片（游侠）", kind: "bool" }],
         brick(params) {
             const START_TILE = params.startTile === true;

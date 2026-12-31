@@ -5,10 +5,12 @@
 // 过了这一份，服务器才能把这些记录当成内置民间派系搬进存档。
 import { afterAll, describe, expect, it } from "vitest";
 import {
-    ALL_FACTION_IDS, applyMove, clearFactions, createGame, factionModule, getLegalMoves, pickRandomMove, validateMove,
+    ALL_FACTION_IDS, applyMove, clearFactions, createGame, factionModule, getLegalMoves, invariantErrors, pickRandomMove, validateMove,
     type FactionId, type GameState, type SetupMode, type SetupOptions,
 } from "@aoi/engine/aoi";
-import { BUILTIN_RECORDS, canonicalJson, recordToModule, registerCommunity, registerRecord, validateRecord } from "../src/index.ts";
+import {
+    BUILTIN_RECORDS, CATALOG, canonicalJson, catalogItem, categoryOf, recordToModule, registerCommunity, registerRecord, validateRecord,
+} from "../src/index.ts";
 import { FULL, answerAll, draftGame, placeAll, randomFrom, seatOf, setsGame, turnOf, withStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -18,6 +20,9 @@ describe("记录本身", () => {
         it(`${record.name}：记录合法，翻成模块正常（有代码版时与代码版一致）`, () => {
             registerCommunity();
             expect(validateRecord(record)).toEqual([]);
+            for (const a of record.abilities) {
+                expect(catalogItem(a.item)?.legacy, `${record.name} 不应继续使用旧复合积木 ${a.item}`).not.toBe(true);
+            }
             const made = recordToModule(record);
             const code = factionModule(from);
             if (code !== undefined) {
@@ -26,6 +31,38 @@ describe("记录本身", () => {
             }
         });
     }
+    it("开局清单与能力清单 group/category 完全对齐", () => {
+        for (const item of CATALOG) {
+            const isOpening = categoryOf(item) === "opening";
+            expect(item.group, `${item.key} 的 group 与 category 不一致`).toBe(isOpening ? "opening" : "ability");
+        }
+    });
+    it("原子化拆分后的 11 个 DIY 派系均可正常跑完整局且零不变量错误", () => {
+        registerCommunity();
+        const splitFroms = [
+            "c-ranger", "c-waterfolk", "c-theologian", "c-naturalist", "c-merfolk",
+            "c-monk", "c-empress", "c-mechanic", "c-panda", "c-shapeshifter", "c-twin-elf",
+        ];
+        for (const [idx, from] of splitFroms.entries()) {
+            const entry = BUILTIN_RECORDS.find((b) => b.from === from)!;
+            const id = registerRecord(entry.record);
+            const options: SetupOptions = {
+                playerCount: 2, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake", all: true },
+                expansion: true, communityFactions: [id],
+            };
+            let state = start(options, `atomic-${from}`, id);
+            const random = randomFrom((idx + 1) * 4099);
+            let steps = 0;
+            while (state.phase !== "ended" && steps < 4000) {
+                const seat = state.pending[0]?.seat ?? state.turn!.seat;
+                const move = pickRandomMove(state, getLegalMoves(state, seat), random);
+                state = applyMove(state, seat, move).state;
+                steps += 1;
+            }
+            expect(state.phase, `${entry.record.name} 未正常结束`).toBe("ended");
+            expect(invariantErrors(state), `${entry.record.name} 出现不变量错误`).toEqual([]);
+        }
+    }, 60_000);
 });
 
 /** 第一处不一样的地方（给报错看） */

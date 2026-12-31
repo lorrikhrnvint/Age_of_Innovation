@@ -150,6 +150,7 @@ export default function ability(kit) {
         label: "开局多拿 1 块本局没出现的回合奖励板块；每轮 pass 时 2 片换 2 片（两片的 pass 奖励都结算）；结算科学奖励时对应学科视为少 2 级",
         from: "博物学家（DIY）",
         category: "opening",
+        legacy: true,
         params: [],
         brick() {
             return {

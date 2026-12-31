@@ -86,6 +86,7 @@ export default function ability(kit) {
         label: "开局多加 1 级航海科技；不按城市拿城市奖励片，改成版图上建筑能量每满 7 点拿 1 片（建出宫殿板块 8 的宫殿后改成每 6 点，缺少的补足）",
         from: "人鱼族（DIY）",
         category: "opening",
+        legacy: true,
         params: [],
         brick() {
             return {

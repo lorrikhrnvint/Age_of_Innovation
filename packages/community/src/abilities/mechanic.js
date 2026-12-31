@@ -200,6 +200,7 @@ export default function ability(kit) {
         label: "开局少放 1 座工坊、在河流格上放 1 座塔；收入 2 金币 2 能量；八边形特殊行动一大轮 1 次、占主行动、做完盖叉：塔沿河流移动至多 3 格（过不了运河）",
         from: "机械师（DIY）",
         category: "city",
+        legacy: true,
         params: [],
         usesSpecial: () => true,
         brick() {

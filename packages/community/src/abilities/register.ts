@@ -22,7 +22,7 @@ export function registerAbility(file: AbilityFile, options: { trial?: boolean } 
     const trial = options.trial === true;
     if (trial && catalogItem(file.key) !== undefined && !TRIAL.has(file.key)) throw new Error(`清单里已经有“${file.key}”这一项，试跑的能力要换一个名字`);
     const { brick, category, ...item } = file;
-    addCatalogItem({ kind: "code", group: "ability", ...item }, category);
+    addCatalogItem({ kind: "code", group: category === "opening" ? "opening" : "ability", ...item }, category);
     addBrick(file.key, brick);
     if (trial) TRIAL.add(file.key);
     else TRIAL.delete(file.key);

@@ -41,6 +41,7 @@ export default function ability(kit) {
         label: "收入 2 能量 2 金币；八边形特殊行动一大轮 1 次、占主行动、做完盖叉：付 3 能量改变自己的原生地形（不能选别的玩家在用的），地形环上的塔跟着挪",
         from: "变形怪（DIY）",
         category: "action",
+        legacy: true,
         params: [],
         usesSpecial: () => true,
         brick() {

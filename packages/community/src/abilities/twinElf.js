@@ -75,6 +75,7 @@ export default function ability(kit) {
         label: "开局两座工坊各带 1 个侧楼、各放 1 颗豆；收入叠加：2 能量，两格都到行会 +2 工具，都到学校同一门学科 +2 级，都拿到城市奖励片 +4 分",
         from: "双子精灵（DIY）",
         category: "income",
+        legacy: true,
         params: [],
         brick() {
             return {

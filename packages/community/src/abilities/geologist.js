@@ -120,7 +120,7 @@ export default function ability(kit) {
 
     return {
         key: "geologist",
-        label: "起始 2 工程学 + 地形环上原生地形放 1 个 X 片；不能用工具换铲子；拿到的铲子改成在地形环上放 / 取 X 片；只能在和 X 片相邻种类的地形上建工坊，不用铲子",
+        label: "地形环原生地初始放 1 个 X 片；不能工具换铲，获得铲子改为放/取 X 片；只能在相邻 X 片的地形上免铲建工坊",
         from: "地质学家（DIY）",
         category: "build",
         params: [],

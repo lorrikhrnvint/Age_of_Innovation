@@ -60,7 +60,7 @@ export function build(name: string, setup: FactionRecord["setup"], random: () =>
         setup, abilities: [], template: null,
     };
     for (const item of CATALOG) {
-        if (!include(item)) continue;
+        if (item.legacy === true || !include(item)) continue;
         for (let attempt = 0; attempt < 30; attempt++) {
             // 拉满的派系第一次全取最大；不合法（比如和别的项抢位置）就改成随机再试
             const params = paramsOf(item, random, attempt === 0 ? pick : "random");

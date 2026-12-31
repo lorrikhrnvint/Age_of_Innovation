@@ -175,14 +175,14 @@ export function GuideTables() {
             </section>
 
             <section>
-                <h3>全部已登记能力清单（共 {CATALOG.length} 项）</h3>
-                <p>列出当前派系工坊能力清单中的全部能力（含引擎内建项、通用积木与能力文件），按表单分类分组；写新能力前可以先查这里，避免重名或重复造轮子。</p>
+                <h3>全部已登记清单（共 {CATALOG.filter((i) => i.legacy !== true).length} 项：开局清单与原子化能力清单）</h3>
+                <p>列出当前派系工坊开局清单与能力清单中的全部可用积木（含引擎内建项、通用积木与原子化能力文件；已拆分的旧复合兼容项不再列入），按分类分组；写新能力前可以先查这里，避免重名或重复造轮子。</p>
                 {ABILITY_CATEGORIES.map((cat) => {
-                    const items = CATALOG.filter((item) => categoryOf(item) === cat.key);
+                    const items = CATALOG.filter((item) => item.legacy !== true && categoryOf(item) === cat.key);
                     if (items.length === 0) return null;
                     return (
                         <details key={cat.key} open={cat.key === "opening"}>
-                            <summary>{cat.label}（<code>{cat.key}</code>，{items.length} 项）</summary>
+                            <summary>{cat.key === "opening" ? "开局清单" : cat.label}（<code>{cat.key}</code>，{items.length} 项）</summary>
                             <Table
                                 wide
                                 rows={items.map((item): [string, ReactNode] => [

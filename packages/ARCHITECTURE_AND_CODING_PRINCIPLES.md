@@ -9,7 +9,7 @@
 ```
 packages/
 ├── engine/      (@aoi/engine)     纯规则引擎与官方/船扩核心（零外部业务依赖）
-├── community/   (@aoi/community)  民间派系、能力清单/积木/能力文件、DIY 宫殿、社区扩展板块（按类别分目录）、前端只读投影
+├── community/   (@aoi/community)  民间派系、开局/能力清单与原子积木、DIY 宫殿、社区扩展板块（按类别分目录）、地图工坊、前端只读投影
 └── bot/         (@aoi/bot)        AI 决策策略（random / ai / plus / nn / nnExp 等）
 ```
 
@@ -72,8 +72,11 @@ packages/
 4. **只读前端投影（`packages/community/src/overlays.ts`）**
    - 前端地图与玩家板展示民间派系专有视觉元素（如能量豆、河流塔、占卜师学者、女巫角色板暂存建筑）时，统一调用 `@aoi/community` 导出的只读投影函数（`beansOfState`、`towersOfState`、`towerHexOfState`、`seerOfHex`、`seerHexesOf`、`stashedBuildingsOf`），同时自动兼容 `<= 105` 旧存档顶层字段。
 
-5. **派系身份与 ID 规范**
+5. **派系身份、开局/能力分离与能力原子化规范**
    - 所有通过派系工坊创作/收录的民间派系一律使用内容哈希 `u-<16位十六进制>` ID，通过 `BUILTIN_RECORDS` 与 `packages/community/src/abilities/` 管理；不再向 `COMMUNITY_FACTIONS` 新增 `c-` 硬编码派系。
+   - **开局与能力严格分离**：开局资源、起始学科、任选学科、附楼与开局变体一律填在派系记录标准开局字段（`start`、`startScience`、`scienceChoices`、`startAnnexes`、`setup`），不得在能力文件中硬编码发开局资源或在标题重复写起始学科；需要代码实现的开局效果一律拆成独立的 `category: "opening"`（自动归入 `group: "opening"`）开局积木，归入派系工坊「开局」区块的开局清单。
+   - **能力原子化与通用积木复用**：对局中生效的能力按单一职责原子化归入能力清单各分类；标准基础收入等已有通用积木（如 `income`）直接复用，禁止把多个独立效果或开局效果打包成单个大文件。
+   - **存量兼容（`legacy: true`）**：既有复合能力文件拆分后不得直接删除，保留并标记 `legacy: true` 供历史存档与回放兼容；工坊添加清单、能力查表与随机组合压测自动过滤 `legacy: true`，`BUILTIN_RECORDS` 禁止引用 `legacy` 积木（由单元测试强校验）。
 
 ---
 

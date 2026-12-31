@@ -163,7 +163,7 @@ export default function ability(kit) {
 
     return {
         key: "timeOfficial",
-        label: "起始 1 经济学 1 医学 + 2 个时间标记（上限 2）；花 1 个行动得 1 个时间标记；花 1 个时间标记这回合连着做 2 个行动，做完按这两步做了什么给奖励",
+        label: "自带 2 个时间标记（上限 2）；花 1 行动得 1 个标记；花 1 个标记本回合连做 2 个行动并按组合领奖",
         from: "时序官（DIY）",
         category: "action",
         params: [],

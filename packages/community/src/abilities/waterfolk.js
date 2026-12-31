@@ -47,6 +47,7 @@ export default function ability(kit) {
         label: "特殊行动：付 1 学者建 1 座桥（占主行动，一大轮里可多次）；八边形每轮一次：把自己的一座木桥拆回供应堆（撑着已拿片城市时必须把一个聚落移出城市）；连着这一格的每座自己的桥让铲并建造少 1 铲",
         from: "水行族（DIY）",
         category: "action",
+        legacy: true,
         params: [],
         usesSpecial: () => true,
         brick() {

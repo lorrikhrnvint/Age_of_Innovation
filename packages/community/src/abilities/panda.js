@@ -63,6 +63,7 @@ export default function ability(kit) {
         label: "开局 2 本书；开局多摆 1 块带中立建筑的创新板块（费用 5 本书，所有玩家都能研发）；研发带中立建筑的创新板块不付 5 金币、另得 2 铲 1 书；每次 pass 每座中立建筑 1 分 + 1 次任选学科前进 1 级",
         from: "熊猫人（DIY）",
         category: "opening",
+        legacy: true,
         params: [],
         brick() {
             return {

@@ -16,6 +16,7 @@ packages/community/
 │   ├── index.ts                包唯一入口：导出 registerCommunity() 及全部公开 API
 │   ├── builtin.ts              内置收录的民间派系记录列表（BUILTIN_RECORDS，统一 u-<hash> ID）
 │   ├── overlays.ts             前端只读状态投影（能量豆、河流塔、占卜师学者、女巫板暂存等，兼容 <= 105 旧存档）
+│   ├── maps/                   地图工坊核心（MapRecord 区分基础/船扩地图、BGA 风格平衡校验与确定性随机生成器）
 │   ├── factions/               极早期代码派系（bison / lava / reformer，保留作历史兼容；不再新增 c-* 派系）
 │   ├── palaces/                DIY 宫殿板块（simple.ts 简单数值型 / complex.ts 含钩子与专属决策型 / index.ts）
 │   ├── tiles/                  社区扩展板块（按类别划分，通过引擎 tileExtension.ts 5 类注册表注入）
@@ -77,6 +78,11 @@ packages/community/
 ### 3. 民间派系与能力文件（`src/abilities/` & `builtin.ts`）
 
 - **ID 规范**：所有新民间派系一律通过派系工坊记录（`BUILTIN_RECORDS`）管理，ID 由记录内容哈希自动生成 `u-<16位十六进制>`；禁止向 `src/factions/` 新增硬编码的 `c-*` 派系。
+- **开局与能力分离、能力原子化**：
+  - 标准开局资源、起始学科、任选学科、初始附楼与开局变体必须写在派系记录标准字段（`start` / `startScience` / `scienceChoices` / `startAnnexes` / `setup`），禁止在 `setupDone` 中私自发标准开局资源或在能力 `label` 里重复写「起始 X 学科 / 没有初始学科」。
+  - 需要代码实现的专属开局效果（如 `startCityTile`、`startTrack`、`startNeutralInnovation`、`startRiverTower`、`startWorkshopAnnex`、`extraBonusTile`、`empress`）一律作为独立 `category: "opening"` 文件登记（`registerAbility` 自动设置 `group: "opening"`），展示在派系工坊「开局」区块的**开局清单**中。
+  - 对局中生效的被动/收入/触发/行动能力按单一职责原子化拆入对应分类（`income` / `build` / `city` / `science` / `action` / `pass` 等），凡可用通用积木表达的效果（如每轮固定收入 `income`）直接复用，不再塞进单派系大包能力文件。
+  - **旧复合积木的兼容退场（`legacy: true`）**：拆分既有复合能力文件时，原文件不得直接删除，保留全部运行逻辑并标记 `legacy: true`（由 `load.ts` 放行校验），用于老存档校验与历史对局重放；派系工坊添加清单、`GuideParts.tsx` 文档查表与 `test/build.ts` 组合压测自动跳过 `legacy: true`；`BUILTIN_RECORDS` 严禁引用 `legacy` 积木（由 `test/builtin.test.ts` 强断言），服务端 `builtinFactions.ts` 在启动时对未认领且未修改的旧内置派系通过 `replaces` 自动无损升级至原子化新版。
 - **唯一状态容器（`kit.ext`）**：派系自定义运行时状态一律存入 `player.ext[key]`（通过 `kit.ext.get` / `kit.ext.set` 读写），禁止在引擎 `GameState` / `PlayerState` / `HexState` 上新增单派系顶层字段。
 - **唯一八边形状态源（`kit.special`）与热区归属**：派系特殊行动八边形是否已用统一通过 `kit.special.isUsed` / `kit.special.markUsed`（底层写入 `player.specialsUsed`）管理，自动兼容「过去与未来」扩展的解锁（Lock Breaker）与每轮清叉。八边形卡图热区（`spot`）挂在具体派系层（`FactionRecord.spot` / 派系装配层或单派系专属能力文件），**禁止**把某个具体派系的卡图坐标硬编码进通用可复用积木（如 `specialPick`、`specialRefill`、`scienceSwap`、`scienceShift`）。
 - **纯函数与沙箱限制**：能力 `.js` 文件必须通过 `abilityCheck`（`src/abilities/load.ts`）静态检查：

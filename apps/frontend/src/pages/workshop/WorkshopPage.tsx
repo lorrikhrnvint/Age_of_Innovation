@@ -339,6 +339,7 @@ export function WorkshopPage() {
     const [cropSrc, setCropSrc] = useState<string | null>(null);
     /** "添加一项能力"里点开的是哪一类；都没点开是 null */
     const [addCategory, setAddCategory] = useState<CategoryKey | null>(null);
+    const [addOpening, setAddOpening] = useState(false);
     /** "从几样里挑一样"点过"再加一样"以后摆几组（按能力在列表里的位置记；去掉能力时清空） */
     const [shownGroups, setShownGroups] = useState<Record<number, number>>({});
     const check = useSelfCheck();
@@ -577,8 +578,14 @@ export function WorkshopPage() {
     };
 
     const usedItems = record.abilities.map((a) => a.item);
-    /** 这一项还能不能再加：一般的项只能加一次；能选好几次的（"第一次达成时"）最多加到它的上限 */
-    const addable = (item: CatalogItem) => usedItems.filter((k) => k === item.key).length < (item.repeat?.max ?? 1);
+    /** 这一项还能不能再加：老复合兼容项（legacy）不再放进添加清单；一般项只能加一次，可重复项最多加到上限 */
+    const addable = (item: CatalogItem) =>
+        item.legacy !== true && usedItems.filter((k) => k === item.key).length < (item.repeat?.max ?? 1);
+    const indexedAbilities = record.abilities.map((ability, index) => ({ ability, index }));
+    const openingEntries = indexedAbilities.filter(({ ability }) => categoryOf({ key: ability.item }) === "opening");
+    const abilityEntries = indexedAbilities.filter(({ ability }) => categoryOf({ key: ability.item }) !== "opening");
+    const abilityCategories = ABILITY_CATEGORIES.filter((c) => c.key !== "opening");
+    const addableOpenings = CATALOG.filter((item) => categoryOf(item) === "opening" && addable(item));
     /** 成组的参数（"从几样里挑一样"）现在摆几组：至少 shown 组；填过的组都摆；点过"再加一样"的多摆 */
     const visibleGroups = (item: CatalogItem, params: Record<string, ParamValue | undefined>, index: number): number => {
         const g = item.groups;
@@ -589,6 +596,50 @@ export function WorkshopPage() {
     };
     const setAbility = (index: number, key: string, value: ParamValue) =>
         edit({ abilities: record.abilities.map((a, i) => (i === index ? { ...a, params: { ...a.params, [key]: value } } : a)) });
+
+    const renderAbilityCard = (ability: FactionRecord["abilities"][number], index: number) => {
+        const item = catalogItem(ability.item);
+        const shown = item === undefined ? 0 : visibleGroups(item, ability.params, index);
+        const hidden = new Set(item?.groups?.keys.slice(shown).flat() ?? []);
+        const lastGroup = item?.groups?.keys[shown - 1] ?? [];
+        return (
+            <div key={`${ability.item}-${index}`} className="ws-ability">
+                <header>
+                    <b>{item?.label ?? `清单里没有的一项：${ability.item}`}</b>
+                    {isTrialAbility(ability.item) && <span className="ui-tag ui-tag-gold ws-trial-tag" title="这是你在“能力代码”页试跑的能力，只在这个浏览器里有">试跑</span>}
+                    {item !== undefined && <small className="muted">出自{item.from}</small>}
+                    <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => { setShownGroups({}); edit({ abilities: record.abilities.filter((_, i) => i !== index) }); }}>去掉</button>
+                </header>
+                {item !== undefined && layoutOf(item.params.filter((spec) => !hidden.has(spec.key))).map((part, k) => {
+                    if (part.kind === "table") {
+                        return <BundleTable key={k} rows={part.rows} params={ability.params} onChange={(key, v) => setAbility(index, key, v)} />;
+                    }
+                    if (part.kind === "ints") {
+                        return (
+                            <div key={k} className="ws-nums">
+                                {part.specs.map((spec) => <Param key={spec.key} spec={spec} value={ability.params[spec.key]} onChange={(v) => setAbility(index, spec.key, v)} />)}
+                            </div>
+                        );
+                    }
+                    return <Param key={k} spec={part.spec} value={ability.params[part.spec.key]} onChange={(v) => setAbility(index, part.spec.key, v)} />;
+                })}
+                {item?.groups !== undefined && (
+                    <div className="ws-group-buttons">
+                        {shown < item.groups.keys.length && (
+                            <button type="button" className="ui-btn ui-btn-sm" onClick={() => setShownGroups({ ...shownGroups, [index]: shown + 1 })}>再加一样（最多 {item.groups.keys.length} 样）</button>
+                        )}
+                        {shown > item.groups.shown && (
+                            <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => {
+                                const defaults = defaultParams(item);
+                                setShownGroups({ ...shownGroups, [index]: shown - 1 });
+                                edit({ abilities: record.abilities.map((a, i) => (i === index ? { ...a, params: { ...a.params, ...Object.fromEntries(lastGroup.map((k) => [k, defaults[k]])) } } : a)) });
+                            }}>去掉最后一样</button>
+                        )}
+                    </div>
+                )}
+            </div>
+        );
+    };
 
     return (
         <Shell wide>
@@ -723,62 +774,48 @@ export function WorkshopPage() {
                                     {SETUP_VARIANTS.map((v) => <option key={v} value={v}>{SETUP_VARIANT_LABEL[v]}</option>)}
                                 </select>
                             </Row>
+                            {openingEntries.length > 0 && (
+                                <div className="ws-category">
+                                    <h4 className="ws-category-title">开局积木（{openingEntries.length}）</h4>
+                                    {openingEntries.map(({ ability, index }) => renderAbilityCard(ability, index))}
+                                </div>
+                            )}
+                            <div className="ws-add">
+                                <div className="ws-add-categories">
+                                    <button
+                                        type="button"
+                                        disabled={addableOpenings.length === 0}
+                                        className={`ui-btn ui-btn-sm ws-add-category${addOpening ? " is-on" : ""}`}
+                                        onClick={() => setAddOpening((v) => !v)}
+                                    >
+                                        添加开局积木<small>{addableOpenings.length}</small>
+                                    </button>
+                                </div>
+                                {addOpening && addableOpenings.length > 0 && (
+                                    <ul className="ws-add-items">
+                                        {addableOpenings.map((item) => (
+                                            <li key={item.key}>
+                                                <button type="button" onClick={() => edit({ abilities: [...record.abilities, { item: item.key, params: defaultParams(item) }] })}>
+                                                    <b>{item.label}{isTrialAbility(item.key) && <span className="ui-tag ui-tag-gold ws-trial-tag ws-trial-tag-after">试跑</span>}</b>
+                                                    <small className="muted">出自{item.from}</small>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
                         </section>
 
                         <section className="ui-panel ui-pad">
-                            <h3 className="ui-kicker">能力（{record.abilities.length}）</h3>
+                            <h3 className="ui-kicker">能力（{abilityEntries.length}）</h3>
                             {/* 选了的能力按分类排（什么时候生效：收入时、组成城市、pass……），一类一个小标题 */}
-                            {ABILITY_CATEGORIES.map((category) => {
-                                const here = record.abilities.map((ability, index) => ({ ability, index })).filter(({ ability }) => categoryOf({ key: ability.item }) === category.key);
+                            {abilityCategories.map((category) => {
+                                const here = abilityEntries.filter(({ ability }) => categoryOf({ key: ability.item }) === category.key);
                                 if (here.length === 0) return null;
                                 return (
                                     <div key={category.key} className="ws-category">
                                         <h4 className="ws-category-title">{category.label}</h4>
-                                        {here.map(({ ability, index }) => {
-                                            const item = catalogItem(ability.item);
-                                            // 成组的参数：没摆出来的那几组先不画
-                                            const shown = item === undefined ? 0 : visibleGroups(item, ability.params, index);
-                                            const hidden = new Set(item?.groups?.keys.slice(shown).flat() ?? []);
-                                            const lastGroup = item?.groups?.keys[shown - 1] ?? [];
-                                            return (
-                                                <div key={`${ability.item}-${index}`} className="ws-ability">
-                                                    <header>
-                                                        <b>{item?.label ?? `清单里没有的一项：${ability.item}`}</b>
-                                                        {isTrialAbility(ability.item) && <span className="ui-tag ui-tag-gold ws-trial-tag" title="这是你在“能力代码”页试跑的能力，只在这个浏览器里有">试跑</span>}
-                                                        {item !== undefined && <small className="muted">出自{item.from}</small>}
-                                                        <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => { setShownGroups({}); edit({ abilities: record.abilities.filter((_, i) => i !== index) }); }}>去掉</button>
-                                                    </header>
-                                                    {item !== undefined && layoutOf(item.params.filter((spec) => !hidden.has(spec.key))).map((part, k) => {
-                                                        if (part.kind === "table") {
-                                                            return <BundleTable key={k} rows={part.rows} params={ability.params} onChange={(key, v) => setAbility(index, key, v)} />;
-                                                        }
-                                                        if (part.kind === "ints") {
-                                                            return (
-                                                                <div key={k} className="ws-nums">
-                                                                    {part.specs.map((spec) => <Param key={spec.key} spec={spec} value={ability.params[spec.key]} onChange={(v) => setAbility(index, spec.key, v)} />)}
-                                                                </div>
-                                                            );
-                                                        }
-                                                        return <Param key={k} spec={part.spec} value={ability.params[part.spec.key]} onChange={(v) => setAbility(index, part.spec.key, v)} />;
-                                                    })}
-                                                    {item?.groups !== undefined && (
-                                                        <div className="ws-group-buttons">
-                                                            {shown < item.groups.keys.length && (
-                                                                <button type="button" className="ui-btn ui-btn-sm" onClick={() => setShownGroups({ ...shownGroups, [index]: shown + 1 })}>再加一样（最多 {item.groups.keys.length} 样）</button>
-                                                            )}
-                                                            {shown > item.groups.shown && (
-                                                                <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" onClick={() => {
-                                                                    // 去掉最后一样：这一组的参数恢复成默认，少摆一组
-                                                                    const defaults = defaultParams(item);
-                                                                    setShownGroups({ ...shownGroups, [index]: shown - 1 });
-                                                                    edit({ abilities: record.abilities.map((a, i) => (i === index ? { ...a, params: { ...a.params, ...Object.fromEntries(lastGroup.map((k) => [k, defaults[k]])) } } : a)) });
-                                                                }}>去掉最后一样</button>
-                                                            )}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
+                                        {here.map(({ ability, index }) => renderAbilityCard(ability, index))}
                                     </div>
                                 );
                             })}
@@ -786,7 +823,7 @@ export function WorkshopPage() {
                             <div className="ws-add">
                                 <span className="ws-add-title">添加一项能力：先选什么时候生效</span>
                                 <div className="ws-add-categories">
-                                    {ABILITY_CATEGORIES.map((category) => {
+                                    {abilityCategories.map((category) => {
                                         const left = CATALOG.filter((item) => categoryOf(item) === category.key && addable(item)).length;
                                         return (
                                             <button

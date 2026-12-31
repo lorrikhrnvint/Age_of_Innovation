@@ -378,6 +378,7 @@ export default function ability(kit) {
         label: "特殊行动（每轮一次）：花书放能量豆到自己建筑或豆旁的河流格；不按城拿城市奖励片，改成最大那座城市每满 7 点能量拿 1 片，并按 7/14/21/28/35 给五档奖励（宫殿板块 8 建成后改成 6/12/18/24/30）",
         from: "武僧（DIY）",
         category: "action",
+        legacy: true,
         params: [],
         usesSpecial: () => true,
         brick() {

@@ -129,7 +129,7 @@ export default function ability(kit) {
 
     return {
         key: "magicianIncome",
-        label: "没有初始学科。收入任选 1 门学科 +1 级；这一大轮的行动阶段按收入里拿到的学科取一项效果（拿到几门就挑一门）",
+        label: "收入任选 1 门学科 +1 级；这一大轮的行动阶段按收入里拿到的学科取一项效果（拿到几门就挑一门）",
         from: "魔术师（DIY）",
         category: "income",
         params: [],

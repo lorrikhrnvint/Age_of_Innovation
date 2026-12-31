@@ -100,6 +100,36 @@ describe("以后再启动", () => {
         expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
         expect(store.listFactions()).toEqual([]);
     });
+    it("已搬过的老内置派系仍用 legacy 复合积木且未被改动时，启动自动无损升级为原子化新版（旧编号保留供回放）", () => {
+        const store = new GameStore(":memory:");
+        const dir = artDir(Object.fromEntries(BUILTIN_RECORDS.map(({ from }) => [`${from}.webp`, WEBP])));
+        moveBuiltinFactions(store, [dir]);
+        const pandaNow = store.listFactions().find((f) => (f.record as FactionRecord).name === "熊猫人")!;
+        store.deleteFaction(pandaNow.id);
+        const legacyPanda: FactionRecord = {
+            v: 1, name: "熊猫人", art: (pandaNow.record as FactionRecord).art,
+            start: { books: 2 }, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "panda", params: {} }], template: null,
+        };
+        const legacyId = recordId(legacyPanda);
+        store.saveFaction(legacyId, legacyPanda, BUILTIN_AUTHOR);
+        store.setFactionAdopted(legacyId, true);
+
+        const upgraded = moveBuiltinFactions(store, [dir]);
+        expect(upgraded.moved).toBe(true);
+        expect(upgraded.factions.map((f) => f.name)).toEqual(["熊猫人"]);
+        const latest = store.listFactions().find((f) => (f.record as FactionRecord).name === "熊猫人")!;
+        expect(latest.id).not.toBe(legacyId);
+        expect(latest.adopted).toBe(true);
+        expect((latest.record as FactionRecord).art).toEqual(legacyPanda.art);
+        expect((latest.record as FactionRecord).abilities.map((a) => a.item)).toEqual([
+            "neutralInnovationBonus", "passPerNeutralGain", "startNeutralInnovation",
+        ]);
+        // 旧编号仍可读取供历史对局回放
+        expect(store.getFaction(legacyId)?.supersededBy).toBe(latest.id);
+        // 再启动不再重复升级
+        expect(moveBuiltinFactions(store, [dir]).moved).toBe(false);
+    });
 });
 
 describe("找不到图、图不对", () => {

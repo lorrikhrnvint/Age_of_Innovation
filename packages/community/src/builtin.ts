@@ -75,7 +75,10 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "游侠", art: null,
             start: {}, startScience: { medicine: 2 }, scienceChoices: 0, startAnnexes: 0, setup: "lateWorkshop",
-            abilities: [{ item: "cityTileWorkshop", params: { startTile: true } }],
+            abilities: [
+                { item: "startCityTile", params: {} },
+                { item: "cityTileFreeWorkshop", params: {} },
+            ],
             template: null,
         },
     },
@@ -105,7 +108,11 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "水行族", art: null,
             start: {}, startScience: { law: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "waterfolk", params: {} }],
+            abilities: [
+                { item: "bridgeSpadeDiscount", params: {} },
+                { item: "returnBridge", params: {} },
+                { item: "scholarBridge", params: {} },
+            ],
             template: null,
         },
     },
@@ -177,8 +184,8 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         avatar: { x: 0.5, y: 0.5 },
         record: {
             v: 1, name: "神学家", art: null,
-            start: {}, startScience: { law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "theologian", params: {} }],
+            start: { scholars: 1, books: 1 }, startScience: { law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
+            abilities: [{ item: "theologianTrack", params: {} }],
             template: null,
         },
     },
@@ -188,7 +195,10 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "博物学家", art: null,
             start: {}, startScience: {}, scienceChoices: 2, startAnnexes: 0, setup: null,
-            abilities: [{ item: "naturalist", params: {} }],
+            abilities: [
+                { item: "extraBonusTile", params: {} },
+                { item: "scienceBonusPenalty", params: { levels: 2 } },
+            ],
             template: null,
         },
     },
@@ -198,7 +208,10 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "人鱼族", art: null,
             start: {}, startScience: { law: 2 }, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "merfolk", params: {} }],
+            abilities: [
+                { item: "merfolkCity", params: {} },
+                { item: "startTrack", params: { track: "sailing", steps: 1 } },
+            ],
             template: null,
         },
     },
@@ -208,7 +221,10 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "武僧", art: null,
             start: { books: 1 }, startScience: { law: 1, medicine: 1 }, scienceChoices: 0, startAnnexes: 0, setup: "lateUniversity",
-            abilities: [{ item: "monk", params: {} }],
+            abilities: [
+                { item: "monkMainCity", params: {} },
+                { item: "riverBeans", params: {} },
+            ],
             template: null,
         },
     },
@@ -238,7 +254,11 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "机械师", art: null,
             start: { tools: 1 }, startScience: { banking: 1, engineering: 1 }, scienceChoices: 0, startAnnexes: 0, setup: "lateWorkshop",
-            abilities: [{ item: "mechanic", params: {} }],
+            abilities: [
+                { item: "income", params: { gain: { coins: 2, power: 2 } } },
+                { item: "riverTowerMove", params: {} },
+                { item: "startRiverTower", params: {} },
+            ],
             template: null,
         },
     },
@@ -248,7 +268,11 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "熊猫人", art: null,
             start: { books: 2 }, startScience: {}, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "panda", params: {} }],
+            abilities: [
+                { item: "neutralInnovationBonus", params: {} },
+                { item: "passPerNeutralGain", params: {} },
+                { item: "startNeutralInnovation", params: {} },
+            ],
             template: null,
         },
     },
@@ -268,7 +292,10 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "变形怪", art: null,
             start: {}, startScience: { banking: 1, law: 1 }, scienceChoices: 0, startAnnexes: 0, setup: null,
-            abilities: [{ item: "shapeshifter", params: {} }],
+            abilities: [
+                { item: "income", params: { gain: { coins: 2, power: 2 } } },
+                { item: "shapeshifterTerrain", params: {} },
+            ],
             template: null,
         },
     },
@@ -288,7 +315,11 @@ export const BUILTIN_RECORDS: readonly BuiltinRecord[] = [
         record: {
             v: 1, name: "双子精灵", art: null,
             start: {}, startScience: {}, scienceChoices: 2, startAnnexes: 0, setup: null,
-            abilities: [{ item: "twinElf", params: {} }],
+            abilities: [
+                { item: "income", params: { gain: { power: 2 } } },
+                { item: "startWorkshopAnnex", params: {} },
+                { item: "twinElfIncome", params: {} },
+            ],
             template: null,
         },
     },
