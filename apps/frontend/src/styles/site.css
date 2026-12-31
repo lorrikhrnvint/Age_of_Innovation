@@ -137,8 +137,8 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .35); color: var(--text); font: 500 14px var(--sans);
 }
 .field-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(92, 200, 240, .2); }
-.ui-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); }
-.ui-seg button { min-width: 64px; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; cursor: pointer; font-weight: 600; color: var(--text-2); background: transparent; }
+.ui-seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid var(--line); }
+.ui-seg button { min-width: 64px; height: 30px; padding: 0 12px; border: 0; border-radius: 7px; cursor: pointer; font-weight: 600; color: var(--text-2); background: transparent; white-space: nowrap; }
 .ui-seg button:hover:not(:disabled) { color: var(--text); }
 .ui-seg button:disabled { opacity: .45; cursor: not-allowed; }
 .ui-seg .on { color: #0B1018; background: var(--accent); }
@@ -347,24 +347,26 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .seats-title { margin-top: 10px; }
 .seats { list-style: none; display: grid; gap: 6px; }
 .seat {
-    display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px;
+    display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 12px; border-radius: 10px;
     border: 1px solid var(--line); background: rgba(255, 255, 255, .04);
     animation: seat-in .3s ease-out both;
 }
-.seat > i { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; color: #0B1018; background: var(--accent); }
+.seat-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0;
+}
+.seat-empty { flex-direction: row; align-items: center; gap: 10px; color: var(--text-3); border-style: dashed; background: transparent; animation: none; }
+.seat > i, .seat-head > i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 700; color: #0B1018; background: var(--accent); }
 .seat b { font-size: 15px; }
-.seat-empty { color: var(--text-3); border-style: dashed; background: transparent; animation: none; }
 .seat-empty > i { color: var(--text-3); background: rgba(255, 255, 255, .06); }
 .seat-offline { opacity: .6; }
 @keyframes seat-in { from { opacity: 0; transform: translateX(-8px); } }
-.waitroom-note { font-size: 12.5px; }
+.waitroom-note { font-size: 12.5px; line-height: 1.65; }
 .waitroom-sound { display: flex; align-items: center; }
 /* 旁观的人（M8-4）：几个人在看、都是谁；关了旁观时一个标签 */
 .waitroom-spectators { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; color: var(--text-2); }
-.seat-remove { margin-left: auto; height: 26px; padding: 0 10px; font-size: 12px; }
-/* 电脑的开关（无视资源、无视航行轨 / 改造轨）和强度：并排放在电脑名字右边，放不下就折到下一行 */
-.seat { flex-wrap: wrap; }
-.bot-switches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-left: 6px; }
+.seat-remove { margin-left: auto; height: 26px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.seat-bot-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.bot-switches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .bot-switch { position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .bot-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .bot-switch-track { position: relative; flex: none; width: 30px; height: 18px; border-radius: 9px; background: rgba(255, 255, 255, .12); border: 1px solid var(--line); transition: background .15s, border-color .15s; }
@@ -378,14 +380,15 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .waitroom-left > .add-bot { justify-self: start; }
 /* 加电脑的按钮（随机 / AI / AI+ / NN）与"AI玩家声明"并排；座位上的种类切换和强度一样小 */
 .add-bots { display: flex; flex-wrap: wrap; gap: 8px; justify-self: start; }
+.add-bots .ui-btn { white-space: nowrap; }
 .ai-declare-btn { border-color: rgba(245, 196, 81, .45); color: #FFE394; }
 .ai-declare-btn:hover:not(:disabled) { background: rgba(245, 196, 81, .14); border-color: #FFD978; }
 .ai-declare-dialog { width: min(560px, calc(100vw - 32px)); }
 .ai-declare-dialog a { color: var(--accent); text-decoration: underline; }
 .ai-author-yellow { color: #FFD978; font-weight: 700; }
-.bot-kind { margin-left: 4px; }
-.bot-kind button { min-width: 0; height: 24px; padding: 0 10px; font-size: 12px; }
-.bot-kind button:disabled { opacity: .38; cursor: not-allowed; }
+.bot-kind { display: inline-flex; flex-wrap: wrap; gap: 3px; width: fit-content; max-width: 100%; }
+.bot-kind button { flex: none; min-width: 0; height: 26px; padding: 0 9px; font-size: 12px; line-height: 1; white-space: nowrap; }
+.bot-kind button:disabled { opacity: .42; cursor: not-allowed; }
 .bot-speed { margin-top: 14px; display: grid; gap: 6px; justify-items: start; }
 .waitroom-left > .ui-btn-quiet { justify-self: start; }
 .waitroom-guest { display: grid; justify-items: center; gap: 10px; padding: 60px 20px; text-align: center; }
@@ -483,6 +486,11 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
     .waitroom-countdown { text-align: left; }
     .waitroom-guest { padding: 28px 14px; }
     .invite input { min-width: 0; }
+    .seat { padding: 9px 10px; }
+    .bot-kind { width: 100%; }
+    .bot-kind button { height: 28px; padding: 0 8px; font-size: 12px; }
+    .add-bots { gap: 6px; }
+    .add-bots .ui-btn { height: 32px; padding: 0 10px; font-size: 12.5px; }
 
     /* 全站左下角聊天框手机端（避让安全区与回放底部控制条，16px 输入防止 iOS 自动放大） */
     .global-chat-dock {

@@ -15,6 +15,7 @@ import { BOOK_NAME, DISCIPLINE_NAME, FUTURIST_PROFIT_LABEL, TERRAIN_NAME, factio
 import { Art, BridgeIcon, FactionToken, ScholarIcon, pieceSprite } from "./pieces.tsx";
 
 const TAKEOVER_AI_OPTIONS: { id: BotKind; name: string; disabled?: boolean; title?: string }[] = [
+    { id: "random", name: "随机电脑" },
     { id: "plus", name: "AI+" },
     { id: "nnBase", name: "NN-Base" },
     { id: "nnExp", name: "NN-Exp" },

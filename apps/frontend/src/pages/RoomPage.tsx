@@ -39,10 +39,9 @@ const AI_NN_BASE_TEXT = "NN-Base（baseLambda = 1 原味基线）：回合行动
 const AI_NN_EXP_TEXT = "NN-Exp（全图 Hex-GNN V2 · Gumbel-64 跨轮搜索）：在冻结 AoI-Value 底座上叠加 138 万参数 81 格全图图神经网络 + 4 人交叉注意力与跨轮次 Gumbel-64 MCTS；基础地图 2～4 人局支持全开关双轨接入（官方/自选派系走原生 G64，DIY 走近似 G64 + 专属动作 PK，船扩/拆城/民间派系走 TS 真实展开 + HexGNN-V2 批量估值）";
 const AI_FAST_V14_TEXT = "fast-v14（外置双权重主力）：纯神经宏动作策略+价值网络 + MaxN-PUCT 树搜索（独立异步 WASM 子进程），支持 2～5 人与大/小地图；基础局强于 AI+、弱于 NN-Base 与 NN-Exp，官方扩展「过去与未来」大幅强于 AI+、略高于 NN-Base、弱于 NN-Exp；遇到船扩 / DIY / 民间派系自动回退 NN-Base";
 const AI_VNEXT_V3_TEXT = "vnext-v3（正在优化中，暂未开放选择）：外置变长语义集合编码 Afterstate TD(λ) 价值集成实验性架构，正在优化推理耗时与表现";
-/** 电脑的种类：随机电脑、AI 电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（全图 Hex-GNN）、fast-v14、vnext-v3（优化中） */
+/** 电脑的种类：随机电脑、AI+（M9-7）、NN-Base（AoI-Value 纯原味）、NN-Exp（全图 Hex-GNN）、fast-v14、vnext-v3（优化中） */
 const BOT_KINDS: { id: BotKind; name: string; tag: string; text: string; disabled?: boolean; patch: { ai: boolean; plus?: boolean; nn?: boolean; nnBase?: boolean; nnExp?: boolean; fastV14?: boolean; vnextV3?: boolean } }[] = [
     { id: "random", name: "随机", tag: "随机走", text: RANDOM_BOT_TEXT, patch: { ai: false, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
-    { id: "ai", name: "AI", tag: "AI", text: AI_BOT_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
     { id: "plus", name: "AI+", tag: "AI+", text: AI_PLUS_TEXT, patch: { ai: true, plus: true, nn: false, nnBase: false, nnExp: false, fastV14: false, vnextV3: false } },
     { id: "nnBase", name: "NN-Base", tag: "NN-Base", text: AI_NN_BASE_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: true, nnExp: false, fastV14: false, vnextV3: false } },
     { id: "nnExp", name: "NN-Exp", tag: "NN-Exp", text: AI_NN_EXP_TEXT, patch: { ai: true, plus: false, nn: false, nnBase: false, nnExp: true, fastV14: false, vnextV3: false } },
@@ -122,8 +121,8 @@ function AiDeclarationDialog() {
                             </p>
                             <p>
                                 标准 4 人基础地图同桌换座实测强度排名：<br />
-                                • <strong>纯基础局</strong>：<code>AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp</code>（同桌均分约 <code>112.7 &lt; 165.0 &lt; 178.7 &lt; 193.6 VP</code>）<br />
-                                • <strong>官方扩展「过去与未来」</strong>：<code>AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp</code>（同桌均分约 <code>110.3 &lt; 168.8 ≤ 172.6 &lt; 186.8 VP</code>）<br />
+                                • <strong>纯基础局</strong>：<code>随机电脑 &lt; AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp</code>（后四者同桌均分约 <code>112.7 &lt; 165.0 &lt; 178.7 &lt; 193.6 VP</code>）<br />
+                                • <strong>官方扩展「过去与未来」</strong>：<code>随机电脑 &lt; AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp</code>（后四者同桌均分约 <code>110.3 &lt; 168.8 ≤ 172.6 &lt; 186.8 VP</code>）<br />
                                 • <code>vnext-v3</code> 为实验性架构（实测强度介于 <code>AI+</code> 与 <code>NN-Base</code> 之间，当前正在优化推理耗时与表现，暂未开放选择）。外置权重原生支持 2～5 人基础与官方扩展局，遇到船扩、DIY 或民间派系时自动平滑回退到 <code>NN-Base</code>。
                             </p>
                         </section>
@@ -142,7 +141,7 @@ const TIMEOUT_HELP = {
     items: [
         {
             name: "超时提醒",
-            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由 AI+、NN-Base、NN-Exp 或 fast-v14 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
+            text: "默认开启，提醒时间由房主设置（默认 3 分钟，可设 1～120 分钟）。对局中若当前轮到行动或决策的玩家超过该时间仍未操作，会在游戏页面显示超时提醒；房主可以在超时玩家的卡片上点击「AI 接替行动」，选择由随机电脑、AI+、NN-Base、NN-Exp 或 fast-v14 接替本次行动或持续接替（房主或该玩家本人可随时取消接替，玩家手动操作也会自动恢复控制）",
         },
     ],
 };
@@ -363,63 +362,67 @@ function WaitingRoom() {
                         const [id, p] = entry;
                         return (
                             <li key={id} className={p.connected ? "seat" : "seat seat-offline"}>
-                                <i>{i + 1}</i>
-                                <b>{p.nickname}</b>
-                                {/* 电脑的种类（M9-3、M9-7）：房主能切换随机 / AI / AI+，别人只看到是哪一种 */}
-                                {p.bot && !isHost && (() => {
-                                    const kindId = botKindOf(p);
-                                    const kind = BOT_KINDS.find((k) => k.id === kindId);
-                                    return <span className="ui-tag" title={kind?.text ?? AI_NN_BASE_TEXT}>{kind?.tag ?? "NN-Base"}</span>;
-                                })()}
+                                <div className="seat-head">
+                                    <i className="seat-num">{i + 1}</i>
+                                    <b>{p.nickname}</b>
+                                    {/* 电脑的种类（M9-3、M9-7）：非房主直接看到类型与开关标签 */}
+                                    {p.bot && !isHost && (() => {
+                                        const kindId = botKindOf(p);
+                                        const kind = BOT_KINDS.find((k) => k.id === kindId);
+                                        return <span className="ui-tag" title={kind?.text ?? (kindId === "ai" ? AI_BOT_TEXT : AI_NN_BASE_TEXT)}>{kind?.tag ?? (kindId === "ai" ? "AI" : "NN-Base")}</span>;
+                                    })()}
+                                    {p.bot && !isHost && p.freeResources && <span className="ui-tag" title={`${FREE_RESOURCES_TEXT}。${strengthText(p.strength as BotStrength)}`}>无视资源 · 强度{BOT_STRENGTHS.find((s) => s.id === p.strength)?.name ?? "中"}</span>}
+                                    {p.bot && !isHost && p.freeTracks && <span className="ui-tag" title={FREE_TRACKS_TEXT}>无视航行轨 / 改造轨</span>}
+                                    {id === meta.hostSessionId && <span className="ui-tag ui-tag-gold">房主</span>}
+                                    {id === room.sessionId && <span className="ui-tag ui-tag-accent">你</span>}
+                                    {!p.connected && <span className="ui-tag">离线</span>}
+                                    {p.bot && isHost && (
+                                        <button type="button" className="ui-btn ui-btn-quiet seat-remove" onClick={() => void removeBot(p.seat)} title={`把${p.nickname}移走`}>移走</button>
+                                    )}
+                                </div>
+                                {/* 房主可切换电脑类型与随机电脑的开关/强度 */}
                                 {p.bot && isHost && (
-                                    <span className="ui-seg bot-kind" role="radiogroup" aria-label={`${p.nickname}是哪种电脑`}>
-                                        {BOT_KINDS.map((k) => {
-                                            const on = botKindOf(p) === k.id;
-                                            return (
-                                                <button key={k.id} type="button" role="radio" aria-checked={on} className={on ? "on" : undefined}
-                                                    disabled={k.disabled && !on}
-                                                    title={k.text}
-                                                    onClick={() => { if (!k.disabled) void setBot(p.seat, k.patch); }}>{k.name}</button>
-                                            );
-                                        })}
-                                    </span>
-                                )}
-                                {/* 随机电脑的两个开关（开了"无视资源"再选强度）：房主能点，别人只看到开了哪几个。AI 电脑没有开关 */}
-                                {p.bot && isHost && !p.ai && (
-                                    <span className="bot-switches">
-                                        <label className="bot-switch" title={FREE_RESOURCES_TEXT}>
-                                            <input type="checkbox" role="switch" checked={p.freeResources} onChange={(e) => void setBot(p.seat, { freeResources: e.target.checked })} />
-                                            <span className="bot-switch-track" aria-hidden />
-                                            无视资源
-                                        </label>
-                                        <label className="bot-switch" title={FREE_TRACKS_TEXT}>
-                                            <input type="checkbox" role="switch" checked={p.freeTracks} onChange={(e) => void setBot(p.seat, { freeTracks: e.target.checked })} />
-                                            <span className="bot-switch-track" aria-hidden />
-                                            无视航行轨 / 改造轨
-                                        </label>
-                                        {p.freeResources && (
-                                            <span className="ui-seg bot-strength" role="radiogroup" aria-label={`${p.nickname}的强度`}>
-                                                {BOT_STRENGTHS.map((s) => (
-                                                    <button
-                                                        key={s.id} type="button" role="radio" aria-checked={p.strength === s.id}
-                                                        className={p.strength === s.id ? "on" : undefined} title={strengthText(s.id)}
-                                                        onClick={() => void setBot(p.seat, { strength: s.id })}
-                                                    >
-                                                        {s.name}
-                                                    </button>
-                                                ))}
+                                    <div className="seat-bot-controls">
+                                        <span className="ui-seg bot-kind" role="radiogroup" aria-label={`${p.nickname}是哪种电脑`}>
+                                            {BOT_KINDS.map((k) => {
+                                                const on = botKindOf(p) === k.id;
+                                                return (
+                                                    <button key={k.id} type="button" role="radio" aria-checked={on} className={on ? "on" : undefined}
+                                                        disabled={k.disabled && !on}
+                                                        title={k.text}
+                                                        onClick={() => { if (!k.disabled) void setBot(p.seat, k.patch); }}>{k.name}</button>
+                                                );
+                                            })}
+                                        </span>
+                                        {!p.ai && (
+                                            <span className="bot-switches">
+                                                <label className="bot-switch" title={FREE_RESOURCES_TEXT}>
+                                                    <input type="checkbox" role="switch" checked={p.freeResources} onChange={(e) => void setBot(p.seat, { freeResources: e.target.checked })} />
+                                                    <span className="bot-switch-track" aria-hidden />
+                                                    无视资源
+                                                </label>
+                                                <label className="bot-switch" title={FREE_TRACKS_TEXT}>
+                                                    <input type="checkbox" role="switch" checked={p.freeTracks} onChange={(e) => void setBot(p.seat, { freeTracks: e.target.checked })} />
+                                                    <span className="bot-switch-track" aria-hidden />
+                                                    无视航行轨 / 改造轨
+                                                </label>
+                                                {p.freeResources && (
+                                                    <span className="ui-seg bot-strength" role="radiogroup" aria-label={`${p.nickname}的强度`}>
+                                                        {BOT_STRENGTHS.map((s) => (
+                                                            <button
+                                                                key={s.id} type="button" role="radio" aria-checked={p.strength === s.id}
+                                                                className={p.strength === s.id ? "on" : undefined} title={strengthText(s.id)}
+                                                                onClick={() => void setBot(p.seat, { strength: s.id })}
+                                                            >
+                                                                {s.name}
+                                                            </button>
+                                                        ))}
+                                                    </span>
+                                                )}
                                             </span>
                                         )}
-                                    </span>
+                                    </div>
                                 )}
-                                {p.bot && !isHost && p.freeResources && <span className="ui-tag" title={`${FREE_RESOURCES_TEXT}。${strengthText(p.strength as BotStrength)}`}>无视资源 · 强度{BOT_STRENGTHS.find((s) => s.id === p.strength)?.name ?? "中"}</span>}
-                                {p.bot && !isHost && p.freeTracks && <span className="ui-tag" title={FREE_TRACKS_TEXT}>无视航行轨 / 改造轨</span>}
-                                {p.bot && isHost && (
-                                    <button type="button" className="ui-btn ui-btn-quiet seat-remove" onClick={() => void removeBot(p.seat)} title={`把${p.nickname}移走`}>移走</button>
-                                )}
-                                {id === meta.hostSessionId && <span className="ui-tag ui-tag-gold">房主</span>}
-                                {id === room.sessionId && <span className="ui-tag ui-tag-accent">你</span>}
-                                {!p.connected && <span className="ui-tag">离线</span>}
                             </li>
                         );
                     })}
@@ -428,15 +431,17 @@ function WaitingRoom() {
                     {isHost && seats.length < seatCap && (
                         <>
                             <button type="button" className="ui-btn add-bot"
-                                title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ 加一个 AI+</button>
+                                title={RANDOM_BOT_TEXT} onClick={() => void addBot("random")}>＋ 随机电脑</button>
                             <button type="button" className="ui-btn add-bot"
-                                title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ 加一个NN-Base</button>
+                                title={AI_PLUS_TEXT} onClick={() => void addBot("plus")}>＋ AI+</button>
                             <button type="button" className="ui-btn add-bot"
-                                title={AI_NN_EXP_TEXT} onClick={() => void addBot("nnExp")}>＋ 加一个NN-Exp</button>
+                                title={AI_NN_BASE_TEXT} onClick={() => void addBot("nnBase")}>＋ NN-Base</button>
                             <button type="button" className="ui-btn add-bot"
-                                title={AI_FAST_V14_TEXT} onClick={() => void addBot("fastV14")}>＋ 加一个 fast-v14</button>
+                                title={AI_NN_EXP_TEXT} onClick={() => void addBot("nnExp")}>＋ NN-Exp</button>
+                            <button type="button" className="ui-btn add-bot"
+                                title={AI_FAST_V14_TEXT} onClick={() => void addBot("fastV14")}>＋ fast-v14</button>
                             <button type="button" className="ui-btn add-bot" disabled
-                                title={AI_VNEXT_V3_TEXT}>＋ 加一个 vnext-v3（正在优化中）</button>
+                                title={AI_VNEXT_V3_TEXT}>＋ vnext-v3（优化中）</button>
                         </>
                     )}
                     <AiDeclarationDialog />
@@ -452,9 +457,9 @@ function WaitingRoom() {
                         "你在旁观：座位满了（或者你点的是“旁观”）。只能看，不能操作。"
                     ) : (
                         <>
-                            基础局强度：AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp
+                            基础局强度：随机电脑 &lt; AI+ &lt; fast-v14 &lt; NN-Base &lt; NN-Exp
                             <br />
-                            扩展局强度：AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp
+                            扩展局强度：随机电脑 &lt; AI+ &lt; NN-Base ≤ fast-v14 &lt; NN-Exp
                             <br />
                             注：vnext-v3 为实验性架构（正在优化中，暂未开放选择）
                         </>

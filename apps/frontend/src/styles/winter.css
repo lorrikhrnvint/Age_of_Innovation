@@ -301,7 +301,8 @@ html[data-theme="winter"] .room-code {
 html[data-theme="winter"] .seat {
     background: rgba(27, 75, 128, .045);
 }
-html[data-theme="winter"] .seat > i {
+html[data-theme="winter"] .seat > i,
+html[data-theme="winter"] .seat-head > i {
     color: #FFFFFF;
 }
 html[data-theme="winter"] .seat-empty {

@@ -18,6 +18,7 @@ import { Table, type ExtraSideTab } from "./Table.tsx";
  */
 /** "自动替我走"可选的 AI 玩家 */
 const AUTO_AI_OPTIONS: { id: BotKind; name: string; short: string; disabled?: boolean; title?: string }[] = [
+    { id: "random", name: "随机电脑", short: "随机电脑" },
     { id: "plus", name: "AI+", short: "AI+" },
     { id: "nnBase", name: "NN-Base", short: "NN-Base" },
     { id: "nnExp", name: "NN-Exp", short: "NN-Exp" },
