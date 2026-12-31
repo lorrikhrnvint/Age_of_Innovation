@@ -75,6 +75,37 @@ export default function ability(kit) {
     }
 
     /**
+     * 和塔相邻的陆地地形格（与河流格里的塔相邻的地形也视为与机械师直接相邻）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {import("@aoi/engine/aoi").MapGeometry} [geo]
+     * @returns {HexId[]}
+     */
+    function towerNeighbors(state, seat, geo) {
+        const hex = towerHexOf(state, seat);
+        if (hex === undefined) return [];
+        const g = geo ?? engine.geometryOf(state);
+        return engine.neighbors(g, hex).filter((n) => g.byId[n] !== undefined && g.byId[n].river !== true).sort();
+    }
+
+    /**
+     * 塔连出来的虚拟桥：塔旁边那几格陆地彼此视为直接相邻（不算座数、不算能量值，只用来问相邻）
+     * @param {GameState} state
+     * @param {Seat} seat
+     * @param {import("@aoi/engine/aoi").MapGeometry} geo
+     * @returns {import("@aoi/engine/aoi").Bridge[]}
+     */
+    function towerLinks(state, seat, geo) {
+        const land = towerNeighbors(state, seat, geo);
+        /** @type {import("@aoi/engine/aoi").Bridge[]} */
+        const out = [];
+        for (let i = 0; i < land.length; i += 1) {
+            for (let j = i + 1; j < land.length; j += 1) out.push({ owner: seat, a: land[i], b: land[j], virtual: true });
+        }
+        return out;
+    }
+
+    /**
      * 某格河流沿河流直接相邻的河流格（不过运河）
      * @param {GameState} state
      * @param {HexId} hex
@@ -186,6 +217,22 @@ export default function ability(kit) {
                 spot: { x: 0.128, y: 0.776, d: 0.194 },
                 // 河流塔作为虚拟城市格（2 点能量值）接入引擎通用城市判定
                 modify: {
+                    // 塔所在那一格也算可达范围的起点（塔旁边的地形格都够得着）
+                    reachOrigins(base, { state, player }) {
+                        const hex = towerHexOf(state, player.seat);
+                        if (hex === undefined || base.includes(hex) || !engine.isRiverHex(state, hex)) return base;
+                        return [...base, hex];
+                    },
+                    // 与塔相邻的地形格彼此视为直接相邻（虚拟桥：不算座数、不算能量值）
+                    virtualBridges(base, { state, seat, geo }) {
+                        return [...base, ...towerLinks(state, seat, geo)];
+                    },
+                    // 陆桥（船扩 / 拆城扩的 4 能量建桥）可以从塔旁边那几格陆地架出去；付工具建的桥不算
+                    bridgeAnchors(base, { state, player, geo, overLand, tool }) {
+                        if (tool === true || overLand !== true) return base;
+                        const out = towerNeighbors(state, player.seat, geo).filter((hex) => !base.includes(hex));
+                        return out.length === 0 ? base : [...base, ...out];
+                    },
                     virtualCityHexes(base, { state, seat, cities }) {
                         const hex = towerHexOf(state, seat);
                         if (hex === undefined || base[hex] !== undefined || !engine.isRiverHex(state, hex)) return base;

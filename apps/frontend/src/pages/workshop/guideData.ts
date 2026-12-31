@@ -85,6 +85,8 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     virtualCityHexes: { what: "算城市时临时补进的虚拟建筑格视图（不写回 state.hexes）", shape: "base 是 Record<HexId, HexState>；ctx.state、ctx.seat、ctx.cities" },
     extraBuildings: { what: "建筑守恒检查时额外计入的该类型建筑数量（如暂存在 player.ext 中的建筑）", shape: "base 是数字；ctx.state、ctx.player、ctx.type" },
     extraScholars: { what: "学者守恒检查时额外计入的学者数量（如暂存在 player.ext 中的学者）", shape: "base 是数字；ctx.state、ctx.player" },
+    reachOrigins: { what: "可达范围从哪些格子算起，额外再加几格（如机械师河流格上的塔）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player、ctx.geo" },
+    bridgeAnchors: { what: "建桥时桥的一头还可以是哪些格子，额外再加几格（只对可以跨过陆地格的陆桥，付工具建桥不算）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player、ctx.geo、ctx.overLand 是不是陆桥、ctx.tool 是不是付工具建桥" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

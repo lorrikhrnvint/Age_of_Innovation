@@ -113,6 +113,15 @@ export interface Modifiers {
     virtualBridges(base: readonly Bridge[], ctx: { state: GameState; seat: Seat; geo: MapGeometry }): readonly Bridge[];
     /** 算城市时额外补进临时 hexes 视图的虚拟格/虚拟建筑（如机械师河流塔；不写回 state.hexes） */
     virtualCityHexes(base: Record<HexId, HexState>, ctx: { state: GameState; seat: Seat; cities: readonly City[] }): Record<HexId, HexState>;
+    /** 可达范围从哪些格子算起，额外再加几格（机械师：河流格上的塔也算起点）。只加不减，重复的会去掉 */
+    reachOrigins(base: readonly HexId[], ctx: { state: GameState; player: PlayerState; geo: MapGeometry }): readonly HexId[];
+    /**
+     * 建桥时桥的一头还可以是哪些格子，额外再加几格（机械师：河流格上的塔旁边那几格陆地也能当桥头）。
+     * overLand：这次建的是不是"可以跨过陆地格"的桥（船扩与拆城扩的 4 能量陆桥）；tool：是不是"付工具建桥"（鼹鼠那种）
+     */
+    bridgeAnchors(base: readonly HexId[], ctx: {
+        state: GameState; player: PlayerState; geo: MapGeometry; overLand: boolean; tool: boolean;
+    }): readonly HexId[];
     /** 建筑守恒检查时额外计入的该类型建筑数量（如暂存在玩家 ext 里的建筑，无需新增核心字段） */
     extraBuildings(base: number, ctx: { state: GameState; player: PlayerState; type: BuildingType }): number;
     /** 学者守恒检查时额外计入的学者数量（如暂存在玩家 ext 里的学者，无需新增核心字段） */

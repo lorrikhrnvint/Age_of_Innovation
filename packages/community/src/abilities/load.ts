@@ -83,6 +83,7 @@ const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
     upgradeCost: true, trackCost: true, scholarLevels: true, powerActionCost: true, innovationCost: true,
     buildSpadeDiscount: true, leechDisabled: true, lockedHexes: true, scienceBonusLevels: true, cityTileOnCity: true,
     canBuild: true, toolSpades: true, extraBonusTiles: true, extraPalaceTiles: true, virtualBridges: true, virtualCityHexes: true, extraBuildings: true, extraScholars: true,
+    reachOrigins: true, bridgeAnchors: true,
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
