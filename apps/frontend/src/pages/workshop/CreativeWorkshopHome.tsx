@@ -1,7 +1,6 @@
 // 创意工坊首页（#/workshop）：聚合「派系工坊」与「地图工坊」两大创作入口。
 import "./workshop.css";
-import { useEffect, useMemo } from "react";
-import { generateRandomMap } from "@aoi/community";
+import { useEffect } from "react";
 import { Shell } from "../../app/Shell.tsx";
 import { useAccount } from "../../app/account.ts";
 import { navigate } from "../../app/router.ts";
@@ -10,7 +9,12 @@ import { loadCustomMaps, useCustomMaps } from "../../aoi/customMaps.ts";
 import { assetUrl } from "../../aoi/assets.ts";
 import { draftsOf, useWorkshopDraft } from "./draft.ts";
 import { mapDraftsOf, useMapWorkshopDraft } from "./maps/mapDraft.ts";
-import { MapPreviewSvg } from "./maps/MapPreviewSvg.tsx";
+
+/** 派系工坊入口展示的官方种族方形版图（5×2 排列） */
+const SHOWCASE_FACTIONS: readonly string[] = [
+    "inventors", "navigators", "felines", "moles", "monks",
+    "lizards", "philosophers", "goblins", "aristocrats", "futurists",
+];
 
 export function CreativeWorkshopHome() {
     const account = useAccount((s) => s.account);
@@ -23,11 +27,6 @@ export function CreativeWorkshopHome() {
         void loadCustomFactions();
         void loadCustomMaps();
     }, []);
-
-    const sampleMap = useMemo(
-        () => generateRandomMap({ size: "base", riverMode: "official", seed: "creative-hub" }).def,
-        [],
-    );
 
     const adoptedFactions = factions.filter((f) => f.adopted).length;
     const myFactions = account ? factions.filter((f) => f.owner === account.id).length : 0;
@@ -51,11 +50,16 @@ export function CreativeWorkshopHome() {
                         className="ui-panel cw-entry"
                         onClick={() => navigate({ name: "workshop", section: "factions" })}
                     >
-                        <div
-                            className="cw-entry-visual cw-entry-factions"
-                            style={{ backgroundImage: `url(${assetUrl("faction", "inventors")})` }}
-                            aria-hidden
-                        >
+                        <div className="cw-entry-visual cw-entry-factions" aria-hidden>
+                            <div className="cw-faction-mosaic">
+                                {SHOWCASE_FACTIONS.map((id) => (
+                                    <span
+                                        key={id}
+                                        className="cw-faction-tile"
+                                        style={{ backgroundImage: `url(${assetUrl("faction", id)})` }}
+                                    />
+                                ))}
+                            </div>
                             <span className="cw-entry-badge">派系 DIY</span>
                         </div>
                         <div className="cw-entry-body">
@@ -78,7 +82,12 @@ export function CreativeWorkshopHome() {
                         onClick={() => navigate({ name: "workshop", section: "maps" })}
                     >
                         <div className="cw-entry-visual cw-entry-maps" aria-hidden>
-                            <MapPreviewSvg def={sampleMap} className="cw-entry-map-svg" />
+                            <img
+                                className="cw-entry-map-img"
+                                src={assetUrl("board", "map")}
+                                alt=""
+                                decoding="async"
+                            />
                             <span className="cw-entry-badge">版图 DIY · 随机生成</span>
                         </div>
                         <div className="cw-entry-body">

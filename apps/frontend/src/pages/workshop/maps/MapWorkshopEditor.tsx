@@ -56,6 +56,7 @@ export function MapWorkshopEditor() {
     const [presetId, setPresetId] = useState<string>(() => record.generator?.presetId ?? "");
     const [seed, setSeed] = useState<string>(() => record.generator?.seed ?? `aoi-${Math.floor(Math.random() * 100000)}`);
     const importRef = useRef<HTMLInputElement>(null);
+    const strokePushedRef = useRef(false);
 
     useEffect(() => { void loadCustomMapsOnce(); }, []);
 
@@ -92,14 +93,18 @@ export function MapWorkshopEditor() {
     }, [def]);
     const presets = useMemo(() => presetsForSize(record.size), [record.size]);
 
+    const syncDraftRecord = (next: MapRecord) => {
+        setRecord(next);
+        setMapWorkshopDraft({ ...draft, record: next });
+        prevSig.current = `${draft.base ?? ""}|${draft.key ?? ""}|${mapRecordId(next)}`;
+    };
+
     const commit = (next: MapRecord, pushUndo = true) => {
         if (pushUndo) {
             setUndoStack((s) => [...s.slice(-39), record]);
             setRedoStack([]);
         }
-        setRecord(next);
-        setMapWorkshopDraft({ ...draft, record: next });
-        prevSig.current = `${draft.base ?? ""}|${draft.key ?? ""}|${mapRecordId(next)}`;
+        syncDraftRecord(next);
     };
 
     const undo = () => {
@@ -107,8 +112,9 @@ export function MapWorkshopEditor() {
         const prev = undoStack[undoStack.length - 1];
         setUndoStack((s) => s.slice(0, -1));
         setRedoStack((s) => [record, ...s]);
-        setRecord(prev);
-        setMapWorkshopDraft({ ...draft, record: prev });
+        setCanalFirst(null);
+        if (mapVariantOf(prev) === "base") setBrush((b) => (b === "canal" ? "desert" : b));
+        syncDraftRecord(prev);
     };
 
     const redo = () => {
@@ -116,13 +122,15 @@ export function MapWorkshopEditor() {
         const [next, ...rest] = redoStack;
         setRedoStack(rest);
         setUndoStack((s) => [...s, record]);
-        setRecord(next);
-        setMapWorkshopDraft({ ...draft, record: next });
+        setCanalFirst(null);
+        if (mapVariantOf(next) === "base") setBrush((b) => (b === "canal" ? "desert" : b));
+        syncDraftRecord(next);
     };
 
     /** 在指定格落笔（地形 / 河流 / 运河） */
     const paintHex = (id: HexId, isDrag: boolean) => {
         if (locked || geo === null) return;
+        if (!isDrag) strokePushedRef.current = false;
         const h = geo.byId[id];
         if (!h) return;
 
@@ -160,7 +168,9 @@ export function MapWorkshopEditor() {
         nextRows[h.row] = rowStr.slice(0, h.col) + ch + rowStr.slice(h.col + 1);
         // 若把某格河流改成陆地，自动移除指向它的运河
         const nextCanals = ch !== "~" ? record.canals.filter(([a, b]) => a !== id && b !== id) : record.canals;
-        commit({ ...record, rows: nextRows, canals: nextCanals }, !isDrag);
+        const pushUndo = !isDrag || !strokePushedRef.current;
+        strokePushedRef.current = true;
+        commit({ ...record, rows: nextRows, canals: nextCanals }, pushUndo);
     };
 
     const switchSize = (size: MapSize) => {
