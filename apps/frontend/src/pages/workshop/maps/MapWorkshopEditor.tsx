@@ -49,6 +49,8 @@ export function MapWorkshopEditor() {
     const [showLabels, setShowLabels] = useState(true);
     const [showBridges, setShowBridges] = useState(false);
     const [showIssues, setShowIssues] = useState(true);
+    const [canvasZoomed, setCanvasZoomed] = useState(false);
+    const [touchDrag, setTouchDrag] = useState(false);
     const [busy, setBusy] = useState(false);
 
     // 随机生成器状态（默认：官方河道仅重排 7 色）
@@ -456,6 +458,22 @@ export function MapWorkshopEditor() {
                             <div className="mw-tools-right">
                                 <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={locked || undoStack.length === 0} onClick={undo}>撤销</button>
                                 <button type="button" className="ui-btn ui-btn-sm ui-btn-quiet" disabled={locked || redoStack.length === 0} onClick={redo}>重做</button>
+                                <button
+                                    type="button"
+                                    className={`ui-btn ui-btn-sm mw-touch-only${canvasZoomed ? " ui-btn-primary" : " ui-btn-quiet"}`}
+                                    onClick={() => setCanvasZoomed((z) => !z)}
+                                >
+                                    {canvasZoomed ? "适屏" : "放大"}
+                                </button>
+                                {!locked && (
+                                    <button
+                                        type="button"
+                                        className={`ui-btn ui-btn-sm mw-touch-only${touchDrag ? " ui-btn-primary" : " ui-btn-quiet"}`}
+                                        onClick={() => setTouchDrag((d) => !d)}
+                                    >
+                                        {touchDrag ? "连涂中" : "连涂"}
+                                    </button>
+                                )}
                                 <label className="mw-toggle">
                                     <input type="checkbox" checked={textured} onChange={(e) => setTextured(e.target.checked)} />
                                     <span>地形贴图</span>
@@ -475,7 +493,7 @@ export function MapWorkshopEditor() {
                             </div>
                         </div>
 
-                        <div className="mw-canvas-wrap">
+                        <div className={canvasZoomed ? "mw-canvas-wrap is-zoomed" : "mw-canvas-wrap"}>
                             <MapPreviewSvg
                                 def={def}
                                 textured={textured}
@@ -485,6 +503,7 @@ export function MapWorkshopEditor() {
                                 showBridges={showBridges}
                                 showIssues={showIssues}
                                 canalFirst={canalFirst}
+                                touchDrag={touchDrag}
                                 onHexDown={locked ? undefined : (id) => paintHex(id, false)}
                                 onHexEnter={locked ? undefined : (id) => paintHex(id, true)}
                                 className="mw-canvas-svg"
@@ -495,7 +514,11 @@ export function MapWorkshopEditor() {
                                 ? "只读预览模式：点右上角「复制一份去改」可另存为你的地图进行编辑。"
                                 : brush === "canal"
                                     ? "运河模式：依次点击两格河流建立/取消船扩运河（开启船扩时帆船在两端 1 步直达）。"
-                                    : "提示：点击或按住左键拖拽即可连续绘制地形或河流；手绘河道后可点右侧「仅重排 7 色」自动平衡着色。"}
+                                    : touchDrag
+                                        ? "连涂模式：手指在地图上滑动可连续涂色；点「连涂中」切回点按（可滑动页面/平移画布）。"
+                                        : canvasZoomed
+                                            ? "放大模式：单指滑动可左右平移画布，轻点六边形即可精准涂色；点「适屏」恢复整图。"
+                                            : "提示：点击或拖拽绘制地形与河流（手机端点「放大」更易点选，点「连涂」可滑动连涂）；手绘河道后可点「仅重排 7 色」自动平衡着色。"}
                         </p>
                     </section>
 

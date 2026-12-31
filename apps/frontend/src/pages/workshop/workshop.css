@@ -285,7 +285,7 @@
 .ws-head-left h1 { margin: 0; }
 .cw-hub { display: grid; gap: 22px; }
 .cw-head p { margin: 6px 0 0; max-width: 720px; }
-.cw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+.cw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 20px; }
 .cw-entry {
     display: grid; grid-template-rows: 232px 1fr; padding: 0; overflow: hidden; text-align: left;
     cursor: pointer; color: inherit; font: inherit; transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
@@ -345,7 +345,7 @@
 /* ---------- 地图工坊列表与卡片（MapWorkshopHome.tsx） ---------- */
 .mw-filter-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; }
 .mw-filter-note { font-size: 12.5px; }
-.mw-grid { grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)) !important; }
+.mw-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 248px), 1fr)) !important; }
 .mw-card { position: relative; cursor: pointer; display: grid; grid-template-rows: auto 1fr; }
 .mw-card.is-selecting { cursor: default; }
 .mw-card.is-selected { border-color: #e06c5a; box-shadow: 0 0 0 2px rgba(224, 108, 90, .45); }
@@ -387,7 +387,14 @@
 .mw-tools-right { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 12.5px; }
 .mw-toggle { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; color: var(--text-2); user-select: none; }
 .mw-canvas-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid var(--line-strong); background: #1b4d5f; }
+.mw-canvas-wrap.is-zoomed { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 .mw-canvas-svg { width: 100%; height: auto; display: block; touch-action: none; user-select: none; }
+.mw-canvas-svg.is-touch-pan { touch-action: pan-x pan-y; }
+.mw-canvas-wrap.is-zoomed .mw-canvas-svg { width: 680px; min-width: 680px; }
+.mw-touch-only { display: none; }
+@media (pointer: coarse), (max-width: 768px) {
+    .mw-touch-only { display: inline-flex; }
+}
 .mw-hex.is-interactive { cursor: pointer; }
 .mw-hex.is-interactive:hover polygon { filter: brightness(1.08); }
 .mw-hex-label { fill: #fff; paint-order: stroke; stroke: rgba(15, 18, 22, .9); stroke-width: 3px; pointer-events: none; user-select: none; }
@@ -445,3 +452,53 @@ html[data-theme="winter"] .mw-check-ok { color: #166534; }
 html[data-theme="winter"] .mw-canal-chip { background: rgba(124, 58, 237, .12); color: #5b21b6; border-color: rgba(124, 58, 237, .35); }
 html[data-theme="winter"] .mw-head-badge.is-base { background: rgba(22, 163, 74, .12); color: #166534; border-color: rgba(22, 163, 74, .35); }
 html[data-theme="winter"] .mw-head-badge.is-ships { background: rgba(124, 58, 237, .12); color: #5b21b6; border-color: rgba(124, 58, 237, .38); }
+
+/* ---------- 手机端适配：创意工坊与地图工坊 ---------- */
+@media (max-width: 640px) {
+    .cw-hub { gap: 16px; }
+    .cw-grid { gap: 14px; }
+    .cw-entry { grid-template-rows: 184px 1fr; }
+    .cw-entry-body { padding: 14px 16px 16px; gap: 8px; }
+    .cw-entry-body h2 { font-size: 18px; }
+    .cw-entry-body p { font-size: 13px; }
+
+    .ws-home-head, .mw-editor .ws-head { gap: 10px; }
+    .ws-head-left h1 { font-size: 20px; }
+    .ws-home-buttons { width: 100%; gap: 6px; }
+    .ws-home-buttons .ui-btn { flex: 1 1 auto; justify-content: center; height: 34px; padding: 0 10px; font-size: 13px; }
+
+    .mw-filter-bar { gap: 8px; }
+    .mw-filter-bar .ui-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
+    .mw-filter-bar .ui-seg button { min-width: 0; padding: 0 6px; font-size: 12.5px; }
+    .mw-grid { grid-template-columns: minmax(0, 1fr) !important; }
+    .mw-card-tags { left: 6px; bottom: 6px; gap: 4px; }
+    .mw-tag { font-size: 10.5px; padding: 2px 6px; }
+
+    .mw-editor { gap: 12px; }
+    .mw-workspace { gap: 12px; }
+    .mw-canvas-pane.ui-pad, .mw-box.ui-pad { padding: 12px; }
+    .mw-toolbar { gap: 8px; }
+    .mw-brushes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; gap: 5px; }
+    .mw-brush { justify-content: center; gap: 4px; padding: 6px 4px; font-size: 12px; min-width: 0; }
+    .mw-brush small { font-size: 11px; }
+    .mw-swatch { width: 11px; height: 11px; }
+    .mw-tools-right { width: 100%; padding-top: 6px; border-top: 1px dashed var(--line); gap: 6px 8px; font-size: 12px; }
+    .mw-canvas-wrap { border-radius: 10px; }
+    .mw-canvas-tip { font-size: 12px; line-height: 1.5; }
+
+    .mw-side { gap: 12px; }
+    .mw-side .ui-seg { display: flex; width: 100%; }
+    .mw-side .ui-seg button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 12.5px; }
+    .mw-seed-row .ui-btn { flex: none; white-space: nowrap; }
+    .mw-gen-actions { gap: 6px; }
+    .mw-gen-actions .ui-btn { padding: 0 8px; font-size: 13px; }
+    .mw-metrics { gap: 5px 6px; font-size: 12px; }
+    .mw-metrics > div { padding: 4px 6px; min-width: 0; }
+    .mw-metrics dt, .mw-metrics dd { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mw-terrain-bars { gap: 4px 6px; font-size: 11.5px; }
+    .mw-tbar { padding: 3px 5px; gap: 4px; }
+}
+@media (max-width: 380px) {
+    .mw-brushes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .mw-gen-actions { grid-template-columns: 1fr; }
+}

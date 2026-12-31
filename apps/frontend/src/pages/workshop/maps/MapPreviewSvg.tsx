@@ -1,7 +1,7 @@
 // 地图缩略图与交互编辑画布组件（SVG）：
 //  - 缩略图模式（compact）：地图工坊卡片、开局设置选择器中毫秒级渲染（纯色六边形 + 水系轮廓 + 运河）
 //  - 编辑/大图模式（interactive / textured）：使用现有 7 种高清地形贴图 terrain/*.webp、坐标编号、架桥点预览、违例红线高亮、点击与拖拽刷格
-import { useId, useMemo } from "react";
+import { useId, useMemo, useRef, type PointerEvent } from "react";
 import { parseMap, type HexId, type MapDef } from "@aoi/engine/aoi";
 import type { MapAnalysis } from "@aoi/community";
 import { TERRAIN_COLOR } from "../../../aoi/colors.ts";
@@ -27,6 +27,8 @@ interface Props {
     /** 交互回调：点击或拖拽经过某格 */
     onHexDown?: (id: HexId) => void;
     onHexEnter?: (id: HexId) => void;
+    /** 触摸屏是否开启手指连续涂色（false 时单指点按涂色、滑动可滚动/平移画布；鼠标始终支持左键拖拽连涂） */
+    touchDrag?: boolean;
     className?: string;
 }
 
@@ -41,12 +43,18 @@ export function MapPreviewSvg({
     canalFirst = null,
     onHexDown,
     onHexEnter,
+    touchDrag = false,
     className,
 }: Props) {
     const uid = useId().replace(/:/g, "");
     const riverBgId = `mw-river-bg-${uid}`;
     const riverCellId = `mw-river-cell-${uid}`;
     const boardRiver = riverTone === "board";
+    // 触摸/鼠标连续涂色状态：使用 elementFromPoint 支持移动端跨格拖拽，点按模式下滑动超过阈值则判为滚动不误触
+    const dragRef = useRef<{ active: boolean; pointerId: number | null; lastHex: HexId | null }>({
+        active: false, pointerId: null, lastHex: null,
+    });
+    const tapRef = useRef<{ pointerId: number; hexId: HexId; x: number; y: number; moved: boolean } | null>(null);
     const geo = useMemo(() => {
         try {
             return parseMap(def);
@@ -86,13 +94,85 @@ export function MapPreviewSvg({
 
     const interactive = onHexDown !== undefined;
 
+    const hexFromTarget = (el: EventTarget | null): HexId | null => {
+        if (!(el instanceof Element)) return null;
+        const g = el.closest("[data-hex-id]");
+        return (g?.getAttribute("data-hex-id") as HexId | null) ?? null;
+    };
+
+    const hexAtPoint = (x: number, y: number): HexId | null => {
+        const el = document.elementFromPoint(x, y);
+        return hexFromTarget(el);
+    };
+
+    const endGesture = () => {
+        dragRef.current.active = false;
+        dragRef.current.pointerId = null;
+        dragRef.current.lastHex = null;
+        tapRef.current = null;
+    };
+
+    const handleSvgPointerDown = interactive ? (e: PointerEvent<SVGSVGElement>) => {
+        const isTouch = e.pointerType === "touch";
+        if (!isTouch && e.button !== 0) return;
+        const hexId = hexFromTarget(e.target);
+        if (hexId === null) return;
+        if (isTouch && !touchDrag) {
+            // 手机点按模式：不阻止浏览器原生滚动/平移，抬起时未滑动才落笔
+            tapRef.current = { pointerId: e.pointerId, hexId, x: e.clientX, y: e.clientY, moved: false };
+            return;
+        }
+        e.preventDefault();
+        dragRef.current = { active: true, pointerId: e.pointerId, lastHex: hexId };
+        onHexDown?.(hexId);
+    } : undefined;
+
+    const handleSvgPointerMove = interactive ? (e: PointerEvent<SVGSVGElement>) => {
+        const tap = tapRef.current;
+        if (tap !== null && tap.pointerId === e.pointerId) {
+            if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap.moved = true;
+            return;
+        }
+        const drag = dragRef.current;
+        if (!drag.active || drag.pointerId !== e.pointerId) return;
+        if (e.pointerType !== "touch" && (e.buttons & 1) === 0) {
+            endGesture();
+            return;
+        }
+        const hexId = e.pointerType === "touch" ? hexAtPoint(e.clientX, e.clientY) : hexFromTarget(e.target);
+        if (hexId !== null && hexId !== drag.lastHex) {
+            drag.lastHex = hexId;
+            onHexEnter?.(hexId);
+        }
+    } : undefined;
+
+    const handleSvgPointerUp = interactive ? (e: PointerEvent<SVGSVGElement>) => {
+        const tap = tapRef.current;
+        if (tap !== null && tap.pointerId === e.pointerId) {
+            if (!tap.moved) onHexDown?.(tap.hexId);
+            tapRef.current = null;
+        }
+        if (dragRef.current.pointerId === e.pointerId) endGesture();
+    } : undefined;
+
+    const svgClass = [
+        "map-svg-preview",
+        interactive && !touchDrag ? "is-touch-pan" : "",
+        className ?? "",
+    ].filter(Boolean).join(" ");
+
     return (
         <svg
-            className={className ? `map-svg-preview ${className}` : "map-svg-preview"}
+            className={svgClass}
             viewBox={`${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
             role="img"
             aria-label={`${def.name} 地图预览`}
             onContextMenu={interactive ? (e) => e.preventDefault() : undefined}
+            onPointerDown={handleSvgPointerDown}
+            onPointerMove={handleSvgPointerMove}
+            onPointerUp={handleSvgPointerUp}
+            onPointerCancel={interactive ? endGesture : undefined}
+            onPointerLeave={interactive ? (e) => { if (e.pointerType !== "touch") endGesture(); } : undefined}
         >
             <defs>
                 {boardRiver ? (
@@ -136,15 +216,8 @@ export function MapPreviewSvg({
                     return (
                         <g
                             key={h.id}
+                            data-hex-id={h.id}
                             className={interactive ? "mw-hex is-interactive" : "mw-hex"}
-                            onPointerDown={onHexDown ? (e) => {
-                                if (e.button !== 0) return;
-                                e.preventDefault();
-                                onHexDown(h.id);
-                            } : undefined}
-                            onPointerEnter={onHexEnter ? (e) => {
-                                if (e.buttons === 1) onHexEnter(h.id);
-                            } : undefined}
                         >
                             {h.river ? (
                                 <>

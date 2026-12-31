@@ -233,7 +233,7 @@ export function GameSetupForm({
             )}
             <section>
                 <h3 className="ui-kicker">地图</h3>
-                <div className="ui-seg" role="radiogroup" aria-label="地图">
+                <div className="ui-seg setup-map-tabs" role="radiogroup" aria-label="地图">
                     <button
                         type="button" role="radio" aria-checked={mapTab === "base"}
                         className={mapTab === "base" ? "on" : undefined}

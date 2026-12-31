@@ -602,4 +602,16 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .setup-map-picker { display: grid; gap: 8px; }
 .setup-map-group { display: grid; gap: 5px; }
 .setup-map-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.setup-map-chips button { max-width: 100%; }
 .setup-map-tip { margin: 0; font-size: 12.5px; }
+@media (max-width: 560px) {
+    .setup-map-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .setup-map-tabs button { min-width: 0; padding: 0 8px; }
+    .setup-map-sub { padding: 10px; gap: 9px; }
+    .setup-map-row { gap: 6px; }
+    .setup-map-row .ui-seg { flex: 1 1 220px; display: flex; width: 100%; }
+    .setup-map-row .ui-seg button { flex: 1 1 0; min-width: 0; padding: 0 6px; font-size: 12px; }
+    .setup-map-preview { flex-direction: column; align-items: stretch; gap: 8px; }
+    .setup-map-svg { width: 100%; max-width: 320px; margin: 0 auto; }
+    .setup-map-meta { flex: 1 1 auto; }
+}
