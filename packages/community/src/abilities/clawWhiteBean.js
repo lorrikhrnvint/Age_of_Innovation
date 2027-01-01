@@ -4,7 +4,7 @@
 //  - 白豆在碗 III 时，花 1 颗（它自己）算 3 点能量
 //  - 获得能量时，白豆优先往前走：在碗 I 就往碗 II 走，在碗 II 就往碗 III 走，走到碗 III 就不动了
 //  - 牺牲能量时，白豆也优先往碗 III 走；白豆永远不会被牺牲掉（移出游戏的那颗一定是普通豆）
-//  - 派系特殊行动（每轮一次，占派系板上的八边形）：直接得 1 颗能量豆放进碗 III，并再做一个主行动
+//  - 派系特殊行动（每轮一次，占派系板上的八边形）：直接得 1 颗能量豆放进碗 III（不是碗 I），并再做一个主行动
 //
 // 记在玩家 ext 里的只有一个数：白豆现在在哪个碗（1、2、3）。能量碗本身还是引擎的计数，
 // 白豆的"身份"只在这里；付能量、牺牲能量、获得能量这三处由引擎的
@@ -47,7 +47,7 @@ export default function ability(kit) {
 
     return {
         key: "clawWhiteBean",
-        label: "起始 1 颗白色能量豆（碗 I，在碗 III 时算 3 点能量、获得与牺牲时优先前进、永不被牺牲）；派系特殊行动：得 1 颗能量豆直接进碗 III 并再做一个主行动",
+        label: "起始 1 颗白色能量豆（碗 I，在碗 III 时算 3 点能量、获得与牺牲时优先前进、永不被牺牲）；派系特殊行动：得 1 颗能量豆直接进碗 III（不是碗 I）并再做一个主行动",
         from: "利爪族（DIY）",
         category: "action",
         params: [],
@@ -103,14 +103,14 @@ export default function ability(kit) {
                         list(state, seat) {
                             if (state.phase !== "actions" || state.turn?.seat !== seat) return null;
                             if (kit.special.used(state.players[seat])) return null;
-                            return { label: "派系特殊行动：从池外拿 1 颗能量豆放进碗 I，并再做一个主行动", main: false };
+                            return { label: "派系特殊行动：从池外拿 1 颗能量豆放进碗 III，并再做一个主行动", main: false };
                         },
                         apply(state, seat) {
                             const p = state.players[seat];
                             if (kit.special.used(p)) return { state, events: [] };
                             const [b1, b2, b3] = p.power;
-                            // 池外拿 1 颗，放进碗 I（不占供应堆的 12 颗，多了就是多一颗）
-                            const power = [b1 + 1, b2, b3];
+                            // 池外拿 1 颗，放进碗 III（不是碗 I；不占供应堆的 12 颗，多了就是多一颗）
+                            const power = [b1, b2, b3 + 1];
                             let next = /** @type {GameState} */ ({
                                 ...state,
                                 players: state.players.map((q) => (q.seat === seat ? { ...q, power } : q)),
@@ -121,7 +121,7 @@ export default function ability(kit) {
                             /** @type {GameEvent[]} */
                             const events = [
                                 /** @type {GameEvent} */
-                                ({ type: "faction", seat, text: "利爪族：从池外拿 1 颗能量豆放进碗 I，并再做一个主行动" }),
+                                ({ type: "faction", seat, text: "利爪族：从池外拿 1 颗能量豆放进碗 III，并再做一个主行动" }),
                             ];
                             return { state: next, events };
                         },
