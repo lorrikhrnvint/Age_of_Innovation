@@ -1540,12 +1540,14 @@ html[data-theme="winter"] .aoi-root .actions-mine .actions-title {
 }
 html[data-theme="winter"] .aoi-root .prompt-text strong,
 html[data-theme="winter"] .aoi-root .online-autoplay-opt-head b,
-html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption strong,
-html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-head strong {
+html[data-theme="winter"] .aoi-root.table-mobile .ships-mm-head strong {
     color: #0F2238;
 }
-html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-stats b,
-html[data-theme="winter"] .aoi-root .table-mobile .ships-mm-label {
+html[data-theme="winter"] .aoi-root.table-mobile .pboard-caption strong {
+    color: #000000;
+}
+html[data-theme="winter"] .aoi-root.table-mobile .ships-mm-stats b,
+html[data-theme="winter"] .aoi-root.table-mobile .ships-mm-label {
     color: #1B6EC2;
 }
 html[data-theme="winter"] .aoi-root .decision-tab {
@@ -1584,7 +1586,7 @@ html[data-theme="winter"] .aoi-root .online-autoplay-opt.on {
 html[data-theme="winter"] .aoi-root .online-autoplay-opt-head em,
 html[data-theme="winter"] .aoi-root .online-auto,
 html[data-theme="winter"] .aoi-root .setup-stamp,
-html[data-theme="winter"] .aoi-root .table-mobile .pboard-caption em {
+html[data-theme="winter"] .aoi-root.table-mobile .pboard-caption em {
     color: #FFFFFF;
     background: #1B6EC2;
 }
@@ -1730,7 +1732,7 @@ html[data-theme="winter"] .aoi-root .fs-stats-neg b {
     color: #C83228;
 }
 @media (max-width: 720px) {
-    html[data-theme="winter"] .aoi-root .table-mobile .fs-stats-metric {
+    html[data-theme="winter"] .aoi-root.table-mobile .fs-stats-metric {
         box-shadow: 2px 0 8px rgba(18, 44, 76, .10);
     }
 }

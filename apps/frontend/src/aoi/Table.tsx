@@ -599,31 +599,13 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
             ships={nextIncomeShips(state, viewedPlayer)} />;
 
     if (mobile) {
-        // 手机：一列往下排，顺序照 BGA：顶栏 → 玩家 → 行动（吸在顶上）→ 地图 → 规划板 → 公共版图 → 日志
+        // 手机：一列往下排，顺序：顶栏 → 聊天/笔记 → 玩家 → 行动（吸在顶上）→ 地图 → 规划板 → 公共版图 → 日志
         return (
             <PlayContext.Provider value={play}>
             <div className="aoi-root table table-mobile">
                 <PieceFilters />
                 {topbar}
                 {overlays}
-                <section className="panel m-players" aria-label="玩家">
-                    {players}
-                </section>
-                {/* 开局选组合、轮抽：选项放在地图上面，不用滚到下面去找；别的时候行动面板吸在顶上 */}
-                {choosingSetup
-                    ? <section className="panel m-board m-setup" aria-label="开局">{boardOrSetup}</section>
-                    : <div className="m-actions" ref={mobileBar}>{actionPanel}</div>}
-                {stage}
-                {!choosingSetup && <section className="panel m-board" aria-label="规划板">{boardOrSetup}</section>}
-                {state.phase === "setup" && <TerrainWheel />}
-                <div className="m-public">{publicSections}</div>
-                <details className="panel m-log" onToggle={(e) => setSideTab((e.currentTarget as HTMLDetailsElement).open ? "log" : "players")}>
-                    <summary>
-                        日志
-                        {unread > 0 && <i className="seg-count num">{unread}</i>}
-                    </summary>
-                    <div className="side-log">{logList}</div>
-                </details>
                 {sideBottomTabs.length > 0 && activeBottom !== undefined && (() => {
                     const totalUnread = sideBottomTabs.reduce(
                         (sum, t) => sum + (t.unread !== undefined ? t.unread : Math.max(0, (t.count ?? 0) - (bottomSeen[t.key] ?? (t.count ?? 0)))),
@@ -661,6 +643,24 @@ export function Table({ state: real, name, me, actAs, send, sendSeq, log, notice
                         </details>
                     );
                 })()}
+                <section className="panel m-players" aria-label="玩家">
+                    {players}
+                </section>
+                {/* 开局选组合、轮抽：选项放在地图上面，不用滚到下面去找；别的时候行动面板吸在顶上 */}
+                {choosingSetup
+                    ? <section className="panel m-board m-setup" aria-label="开局">{boardOrSetup}</section>
+                    : <div className="m-actions" ref={mobileBar}>{actionPanel}</div>}
+                {stage}
+                {!choosingSetup && <section className="panel m-board" aria-label="规划板">{boardOrSetup}</section>}
+                {state.phase === "setup" && <TerrainWheel />}
+                <div className="m-public">{publicSections}</div>
+                <details className="panel m-log" onToggle={(e) => setSideTab((e.currentTarget as HTMLDetailsElement).open ? "log" : "players")}>
+                    <summary>
+                        日志
+                        {unread > 0 && <i className="seg-count num">{unread}</i>}
+                    </summary>
+                    <div className="side-log">{logList}</div>
+                </details>
             </div>
             </PlayContext.Provider>
         );
