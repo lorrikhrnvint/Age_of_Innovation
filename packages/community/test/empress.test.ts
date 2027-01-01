@@ -6,7 +6,7 @@ import {
     palaceBonus, palacePassVp, palaceTilesOf,
     type Applied, type Decision, type DraftItem, type FactionId, type GameState, type Move, type PalaceTileId, type Seat,
 } from "@aoi/engine/aoi";
-import { registerRecord, type FactionRecord } from "../src/index.ts";
+import { registerCommunity, registerRecord, type FactionRecord } from "../src/index.ts";
 import { answerAll, draftGame, firstFreeHome, placeAll, seatOf, setsGame, turnOf, withPlayer, withStructure, withoutStructure } from "./helpers.ts";
 
 afterAll(() => clearFactions());
@@ -223,5 +223,20 @@ describe("女帝：两块宫殿板块一起生效", () => {
         const withExtra = actionPoints(state, events).state.players[seat].vp;
         const plain = actionPoints(withPlayer(state, seat, { ext: {} }), events).state.players[seat].vp;
         expect(withExtra - plain).toBe(2);
+    });
+
+    it("玩家卡片状态展示第二块宫殿板块名字而不是号码", () => {
+        const { state, seat } = palaceGame(1, 9);
+        const mod = factionModule(state.players[seat].faction)!;
+        const row = mod.status?.(state.players[seat]).find((r) => r.label === "第二块宫殿板块");
+        expect(row?.value).toContain("飞行");
+        expect(row?.value).not.toContain("9 号");
+
+        // DIY 宫殿同样展示登记中文名（如 21 号 SA宫殿）
+        registerCommunity();
+        const withDiy = withPlayer(state, seat, { ext: { empress: { tile: 21 } } });
+        const diyRow = mod.status?.(withDiy.players[seat]).find((r) => r.label === "第二块宫殿板块");
+        expect(diyRow?.value).toContain("SA宫殿");
+        expect(diyRow?.value).not.toContain("21 号");
     });
 });

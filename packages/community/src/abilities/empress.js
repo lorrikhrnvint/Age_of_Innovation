@@ -14,11 +14,35 @@ const KEY = "empress";
 /** 再挑一块宫殿板块的专属决策（名字只在这里写一次） */
 const PICK = "empressPick";
 
+/** 官方 1~20 号宫殿板块的简短中文名（与前端 labels.ts 对齐；DIY 宫殿直接读 palaceModule(tile).text.name） */
+/** @type {Record<number, string>} */
+const OFFICIAL_PALACE_NAME = {
+    1: "2工具", 2: "2铲建房", 3: "学校变行会", 4: "工坊升行会", 5: "免费能力",
+    6: "学科+2", 7: "pass学校分", 8: "6能组城", 9: "飞行", 10: "12能2书",
+    11: "免费城市", 12: "工坊+2分", 13: "行会+3分", 14: "跨河组城", 15: "2铲2桥2书",
+    16: "任意放行会", 17: "10分", 18: "学科每级1分", 19: "pass城市分", 20: "1学者学科+4",
+};
+/** @type {Record<number, string>} */
+const OFFICIAL_PALACE_NAME_DIY = {
+    2: "2铲/航行+1", 6: "学科+3", 15: "3铲2桥2书",
+};
+
 /**
  * @param {import("./kit.js").Kit} kit
  * @returns {import("./kit.js").AbilityFile}
  */
 export default function ability(kit) {
+    /**
+     * 宫殿板块中文名：DIY 宫殿取模块登记名，官方 1~20 号取对应简短中文名
+     * @param {number} tile
+     * @param {boolean} [diyTiles]
+     * @returns {string}
+     */
+    const tileName = (tile, diyTiles = false) =>
+        kit.engine.palaceModule(tile)?.text.name
+        ?? (diyTiles ? OFFICIAL_PALACE_NAME_DIY[tile] : undefined)
+        ?? OFFICIAL_PALACE_NAME[tile]
+        ?? `宫殿板块 #${tile}`;
     /**
      * 记在玩家身上的第二块宫殿板块（优先读 ext.empress.tile，兼容旧存档 player.secondPalaceTile）
      * @param {PlayerState} player
@@ -91,7 +115,8 @@ export default function ability(kit) {
                             if (secondOf(state.players[seat]) !== null) return [];
                             const left = leftoverPalaces(state);
                             if (left.length === 0) return [{ value: -1, label: "没有剩余宫殿板块，跳过" }];
-                            return left.map((tile) => ({ value: tile, label: `宫殿板块 ${tile}` }));
+                            const diy = state.options.diyTiles === true;
+                            return left.map((tile) => ({ value: tile, label: tileName(tile, diy) }));
                         },
                         apply(state, seat, _decision, value) {
                             if (typeof value !== "number" || value < 0 || !leftoverPalaces(state).includes(value)) return { state, events: [] };
@@ -99,7 +124,7 @@ export default function ability(kit) {
                             next = takeFromPool(next, value);
                             return {
                                 state: next,
-                                events: [{ type: "faction", seat, text: `女帝：再拿 1 块宫殿板块（${value} 号），压在角色板左下角` }],
+                                events: [{ type: "faction", seat, text: `女帝：再拿 1 块宫殿板块（${tileName(value, state.options.diyTiles === true)}），压在角色板左下角` }],
                             };
                         },
                     },
@@ -112,7 +137,7 @@ export default function ability(kit) {
                             label: "第二块宫殿板块",
                             value: second === null
                                 ? "还没有（固定组合开局没有轮抽池，暂时拿不到第二块）"
-                                : `${second} 号${built ? "（已生效，和自己的宫殿板块一起）" : "（宫殿还没建好，建好以后才生效）"}`,
+                                : `${tileName(second)}${built ? "（已生效，和自己的宫殿板块一起）" : "（宫殿还没建好，建好以后才生效）"}`,
                         },
                         {
                             label: "宫殿",

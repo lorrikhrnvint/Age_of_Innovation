@@ -1819,7 +1819,11 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 }
 /* 手机版规划板：独占整行，按自身宽高比 1400/734 撑满 */
 .table-mobile .pboard { container-type: normal; }
-.table-mobile .pboard-pair, .table-mobile .pboard-pair.solo { grid-column: 1 / -1; width: 100%; height: auto; display: flex; aspect-ratio: 1.9073; }
+.table-mobile .pboard-pair,
+.table-mobile .pboard-pair.solo,
+.table-mobile .pboard:has(.supply-special) .pboard-pair.solo {
+    grid-column: 1 / -1; width: 100%; height: auto; display: flex; aspect-ratio: 1.9073;
+}
 .table-mobile .pboard-pair .pboard-svg { grid-column: auto; width: 100%; height: 100%; }
 .table-mobile .mapboard { border-radius: 8px; filter: drop-shadow(0 8px 16px rgba(0, 0, 0, .5)); }
 /* 格子卡片、付书的小面板开着的时候：地图这一层提到下面规划板的上面（还在吸顶的行动面板下面） */
@@ -1856,7 +1860,8 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 .table-mobile .pboard-caption em { padding: 0 5px; border-radius: 3px; font: 11px var(--sans); font-style: normal; color: #0B1018; background: var(--accent); }
 .table-mobile .pboard-svg { grid-column: 1 / -1; width: 100%; height: auto; }
 .table-mobile .pboard-stack { grid-column: 1 / -1; }
-.table-mobile .pboard-supply {
+.table-mobile .pboard-supply,
+.table-mobile .pboard-supply:has(.supply-special) {
     grid-column: 1 / -1; max-width: none; padding: 6px 8px; gap: 5px 10px;
     flex-direction: row; flex-wrap: wrap; align-items: center;
 }
@@ -1866,7 +1871,8 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
 @media (min-width: 600px) {
     .table-mobile .pboard, .table-mobile .pboard:has(.supply-special) { grid-template-columns: minmax(0, 1fr) minmax(112px, 148px); }
     .table-mobile .pboard-stack { grid-column: 1; }
-    .table-mobile .pboard-supply { grid-column: 2; flex-direction: column; align-items: flex-start; gap: 6px; }
+    .table-mobile .pboard-supply,
+.table-mobile .pboard-supply:has(.supply-special) { grid-column: 2; flex-direction: column; align-items: flex-start; gap: 6px; }
 }
 /* 开局选组合、轮抽 */
 .m-setup { min-width: 0; }
