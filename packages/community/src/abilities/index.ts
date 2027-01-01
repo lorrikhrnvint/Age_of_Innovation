@@ -60,6 +60,7 @@ import shapeshifterTerrain from "./shapeshifterTerrain.js";
 import sheriff from "./sheriff.js";
 import spadesByScience from "./spadesByScience.js";
 import splitBuilding from "./splitBuilding.js";
+import splitBuildingSpecial from "./splitBuildingSpecial.js";
 import stackWorkshop from "./stackWorkshop.js";
 import startCityTile from "./startCityTile.js";
 import startNeutralInnovation from "./startNeutralInnovation.js";
@@ -78,7 +79,7 @@ import witchBoard from "./witchBoard.js";
  * 交出来的东西对不对，下面 registerAbility 运行时会查
  */
 type AbilityFactory = (kit: Kit) => AbilityFile;
-const FACTORIES = [bookColorGain, bountyHunter, bridgeSpadeDiscount, butterflyElf, cityTileFreeWorkshop, clawWhiteBean, divinerSeer, doubleBuilder, empress, explorer, extraBonusTile, geologist, ghost, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, magicianLevel, merfolkCity, monkMainCity, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFlexSwap, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, neutralInnovationBonus, octopus, passPerNeutralGain, returnBridge, riverBeans, riverTowerMove, scholarBridge, scholarExtra, scienceBonusPenalty, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, shapeshifterTerrain, sheriff, spadesByScience, splitBuilding, stackWorkshop, startCityTile, startNeutralInnovation, startRiverTower, startTrack, startWorkshopAnnex, theologianTrack, timeOfficial, timeWalker, treasureVault, twinElfIncome, witchBoard] as unknown as readonly AbilityFactory[];
+const FACTORIES = [bookColorGain, bountyHunter, bridgeSpadeDiscount, butterflyElf, cityTileFreeWorkshop, clawWhiteBean, divinerSeer, doubleBuilder, empress, explorer, extraBonusTile, geologist, ghost, godOfContract, godOfGold, gojoBlue, gojoInfiniteVoid, gojoLimitless, gojoPurple, gojoRed, gojoSixEyes, houseOfWisdom, magicianIncome, magicianLevel, merfolkCity, monkMainCity, myAnastasyaGift, myAnnexGift, myAnnexGiftfree, myDemonClan, myFlexSwap, myFreeGuild, myHomeWorkshop, myMadScienceTracks, myMadScientist, myOperaShow, myOperaShowTime, mySchoolToWorkshop, myUniversityIncome, myWaterCity, neutralInnovationBonus, octopus, passPerNeutralGain, returnBridge, riverBeans, riverTowerMove, scholarBridge, scholarExtra, scienceBonusPenalty, scienceDropPower, scienceIncomeNow, scienceShift, scienceSwap, scienceTrade, shapeshifterTerrain, sheriff, spadesByScience, splitBuilding, splitBuildingSpecial, stackWorkshop, startCityTile, startNeutralInnovation, startRiverTower, startTrack, startWorkshopAnnex, theologianTrack, timeOfficial, timeWalker, treasureVault, twinElfIncome, witchBoard] as unknown as readonly AbilityFactory[];
 
 /** 这个包里的全部能力文件交出来的能力，按文件名排序 */
 export const ABILITY_FILES: readonly AbilityFile[] = FACTORIES.map((file) => file(KIT));
