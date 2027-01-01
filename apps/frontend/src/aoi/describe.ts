@@ -298,7 +298,7 @@ export function describeMove(m: Move, n: Namer, noPay = false, events?: readonly
             return `船厂兑换：${SHIP_EXCHANGES[m.option].boxes} 箱 → ${SHIP_EXCHANGES[m.option].text}${pick}`;
         }
         case "shipMoveStart": return "船只移动（占这个回合的主行动，船厂面板下方盖叉）";
-        case "shipMove": return `把第 ${m.ship + 1} 艘船挪到 ${n.hex(m.to)}${m.power === true ? "（额外付 1 点能量多走 1 格）" : ""}`;
+        case "shipMove": return `把第 ${m.ship + 1} 艘船挪到 ${n.hex(m.to)}${m.power === true ? "（多走的格子每格付 1 点能量）" : ""}`;
         case "shipMoveEnd": return "结束船只移动（停在别人建筑上的船换成贸易标记）";
         case "riverCity": return `隔着 ${n.hex(m.river)}组成城市`;
         case "unlock": return `用解锁拿掉${actionSpaceName(m.space, n.diy === true, n.tiles === true, n.ships === true)}的叉`;

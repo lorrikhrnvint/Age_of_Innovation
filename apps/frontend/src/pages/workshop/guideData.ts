@@ -87,6 +87,10 @@ export const MODIFY_DOCS: Record<keyof Modifiers, { what: string; shape: string 
     extraScholars: { what: "学者守恒检查时额外计入的学者数量（如暂存在 player.ext 中的学者）", shape: "base 是数字；ctx.state、ctx.player" },
     reachOrigins: { what: "可达范围从哪些格子算起，额外再加几格（如机械师河流格上的塔）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player、ctx.geo" },
     bridgeAnchors: { what: "建桥时桥的一头还可以是哪些格子，额外再加几格（只对可以跨过陆地格的陆桥，付工具建桥不算）", shape: "base 是格子编号数组 HexId[]；ctx.state、ctx.player、ctx.geo、ctx.overLand 是不是陆桥、ctx.tool 是不是付工具建桥" },
+    powerAvailable: { what: "碗 III 里的能量现在能当几点用（默认就是碗 III 的指示物数）", shape: "base 是默认的点数；ctx.player 是这位玩家" },
+    powerSpend: { what: "付 n 点能量：返回付完以后的玩家，付不起返回 null（默认从碗 III 花、花掉的回碗 I）", shape: "base 是引擎照常规规矩算的付费结果（PlayerState 或 null）；ctx.player、ctx.amount 要付几点" },
+    powerSacrifice: { what: "牺牲能量 times 次：返回牺牲以后的玩家，牺牲不起返回 null（默认每次碗 II 里 1 个移出游戏、1 个进碗 III）", shape: "base 是引擎照常规规矩算的结果；ctx.player、ctx.times 牺牲几次" },
+    powerGained: { what: "获得若干点能量之后改自己身上的记录（特殊指示物优先移动这类规则）", shape: "base 是已经照能量碗流过以后的玩家；ctx.player、ctx.amount 获得了几点" },
 };
 
 /** 一步里会发生的事：每一种带什么。fields 照事件的类型一个不落（少写、写错名字编不过） */

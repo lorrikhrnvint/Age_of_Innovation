@@ -11,7 +11,7 @@ import { bridgesFor } from "./bridge.js";
 import { canFly } from "./flight.js";
 import { factionOf } from "./faction.js";
 import { flightFrom, groupHexes, hexDistance, isAdjacent, isEdgeHex, reachFrom, tunnelFrom } from "./map.js";
-import { sacrificePower } from "./power.js";
+import { sacrificePowerFor } from "./power.js";
 import { chronoPenalty } from "./chrono.js";
 import { chronoHexesOf, geometryOf, sailingValue, structuresOf } from "./reach.js";
 import { expansionOf } from "./rules.js";
@@ -188,7 +188,7 @@ const FINAL_PARTS = [
 export function endGame(state: GameState): Applied {
     const players = state.players.map((p) => {
         const sacrifices = Math.floor(p.power[1] / 2);
-        return sacrifices > 0 ? { ...p, power: sacrificePower(p.power, sacrifices)! } : p;
+        return sacrifices > 0 ? sacrificePowerFor(p, sacrifices)! : p;
     });
     const scores = finalScores({ ...state, players });
     const events: GameEvent[] = [];

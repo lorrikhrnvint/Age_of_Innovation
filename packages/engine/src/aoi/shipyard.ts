@@ -14,7 +14,7 @@ import { bonusTileDef } from "./content/bonusTiles.js";
 import { bonusTilesOf } from "./extension.js";
 import { innovationDef } from "./content/innovations.js";
 import { canGetShip, dockRiverHexes } from "./docks.js";
-import { gainPower } from "./power.js";
+import { gainPowerFor } from "./power.js";
 import { gainResources } from "./resources.js";
 import { shipsOf } from "./rules.js";
 import { SHIP_MOVE_SOURCE } from "./ships.js";
@@ -139,8 +139,9 @@ export function applyShipExchange(state: GameState, seat: Seat, option: ShipOpti
     switch (option) {
         case 1: {
             // 4 点能量：按能量碗的规则流动，碗装满了的部分作废（事件里写真正拿到的）
-            const { bowls, gained } = gainPower(player.power, 4);
-            player = { ...player, power: bowls };
+            const before = player.power[0] + player.power[1] + player.power[2];
+            player = gainPowerFor(player, 4);
+            const gained = player.power[0] + player.power[1] + player.power[2] - before;
             if (gained > 0) events.push({ type: "resources", seat, delta: { power: gained }, reason: "shipExchange" });
             break;
         }

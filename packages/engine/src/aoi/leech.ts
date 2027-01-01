@@ -5,7 +5,7 @@
 // 谁和这一格相邻，按建造、升级那一刻的桥算：同一回合后来才建的桥不算（endturn.ts 把当时的桥传进来）。
 import { structurePower } from "./city.js";
 import { modified } from "./extension.js";
-import { gainPower, leechOffer } from "./power.js";
+import { gainPowerFor, leechOffer } from "./power.js";
 import { isAdjacent, neighbors } from "./map.js";
 import { palaceModified } from "./palaceExtension.js";
 import { geometryOf } from "./reach.js";
@@ -104,7 +104,7 @@ export function settleLeeches(state: GameState, seat: Seat): Applied {
             const offer = leechOffer(d.power, player.power, player.vp, leechParamsOf(state, player).discount);
             if (offer === null) continue;
             if (offer.vpCost === 0) {
-                player = { ...player, power: gainPower(player.power, offer.power).bowls };
+                player = gainPowerFor(player, offer.power);
                 events.push({ type: "leech", seat, from: d.from, power: offer.power, vpCost: 0, accepted: true });
                 again = true; // 碗又变了：前面算过的再算一遍
                 continue;
@@ -135,7 +135,7 @@ export function leechDecisions(
         const offer = leechOffer(offered, p.power, p.vp, leechParamsOf(next, p).discount);
         if (offer === null) continue;
         if (offer.vpCost === 0) {
-            const gained = { ...p, power: gainPower(p.power, offer.power).bowls };
+            const gained = gainPowerFor(p, offer.power);
             next = { ...next, players: next.players.map((q) => (q.seat === seat ? gained : q)) };
             events.push({ type: "leech", seat, from: builder, power: offer.power, vpCost: 0, accepted: true });
             // 这一回合别的格子已经问过他、他还没回应的：碗变了，重新算
@@ -190,7 +190,7 @@ export function applyLeech(state: GameState, seat: Seat, accept: boolean): Appli
     const p = state.players[seat];
     // 照现在的碗和分数再算一遍（正常情况下和决策里写的一样）
     const offer = leechOffer(d.power, p.power, p.vp, leechParamsOf(state, p).discount) ?? { power: 0, vpCost: 0 };
-    const taken = { ...p, power: gainPower(p.power, offer.power).bowls, vp: p.vp - offer.vpCost };
+    const taken = { ...gainPowerFor(p, offer.power), vp: p.vp - offer.vpCost };
     const settled = settleLeeches({ ...state, players: state.players.map((q) => (q.seat === seat ? taken : q)), pending: rest }, seat);
     return {
         state: settled.state,

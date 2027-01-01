@@ -26,7 +26,7 @@ import { innovationCost, innovationCostVariants } from "./innovation.js";
 import { innovationBookDiscountOf } from "./content/bonusTiles.js";
 import { validateMove } from "./move.js";
 import { SHIP_OPTION_IDS, clearXOnly, shipExchangePicks, shipMoveXSources } from "./shipyard.js";
-import { spendPower } from "./power.js";
+import { payPower } from "./power.js";
 import { shipNextTo, shipReach, shipStepCost, shipTargets, shipsNextTo, shipsOnMap, validateShipMoveStart } from "./ships.js";
 import { bookPayChoices, SHIP_SKILL_SOURCE, validateShipSkillAction } from "./shipSkills.js";
 import { terrainDistance } from "./terrain.js";
@@ -297,7 +297,7 @@ function activeShipMoves(state: GameState, seat: Seat): Move[] {
         for (const target of shipTargets(state, seat, s.ship)) {
             const cost = shipStepCost(reach, target.steps);
             if (cost === 0) moves.push({ t: "shipMove", ship: s.ship, to: target.hex });
-            else if (spendPower(p.power, cost) !== null) moves.push({ t: "shipMove", ship: s.ship, to: target.hex, power: true });
+            else if (payPower(p, cost) !== null) moves.push({ t: "shipMove", ship: s.ship, to: target.hex, power: true });
         }
     }
     return moves;

@@ -20,7 +20,7 @@ import { BOX_MAX, MARKS_TOTAL, SHIPS_TOTAL } from "./constants.js";
 import { competencyDef } from "./content/competencies.js";
 import { settleLeeches } from "./leech.js";
 import { geometryOf, reachRange, sailingLevel } from "./reach.js";
-import { spendPower } from "./power.js";
+import { payPower } from "./power.js";
 import { shipsOf } from "./rules.js";
 import { shipUseScience, tradeBoxes } from "./shipSkills.js";
 import { checkFreeAction, type Applied } from "./turn.js";
@@ -259,7 +259,7 @@ export function shipTargets(state: GameState, seat: Seat, ship: number): ShipTar
     const from = p.shipPos?.[ship];
     if (from === undefined || !isRiver(state, from)) return [];
     const reach = shipReach(state, seat, ship);
-    // 免费额度剩下的 + 还能额外用能量多走的步数（85 版起每艘船至多额外付 1 点能量多走 1 格）
+    // 免费额度剩下的 + 还能额外用能量多走的步数（109 版起花几点能量就走几格；85~108 版每艘船至多额外付 1 点走 1 格）
     const max = reach.free + reach.power;
     const dist = riverDistances(state, from, max);
     const result: ShipTarget[] = [];
@@ -333,7 +333,7 @@ export interface ShipReach {
     free: number;
     /** 这艘船这次是否已经付过额外能量 */
     paid: boolean;
-    /** 这艘船还能额外付几点能量多走几格（85 版起最多 1，已付过则为 0） */
+    /** 这艘船还能额外付几点能量多走几格（109 版起就是碗 III 里现有的能量数；85~108 版最多 1，已付过则为 0） */
     power: number;
     /** 不能再动：上了别人的建筑，或者既没免费额度也不能再付能量了 */
     finished: boolean;
@@ -351,7 +351,12 @@ export function shipReach(state: GameState, seat: Seat, ship: number): ShipReach
     const total = fixed === undefined ? shipSteps(p, false, legacy) : fixed;
     const done = (turn.shipDone ?? []).includes(ship);
     const free = Math.max(0, total - walked);
-    const power = fixed !== undefined ? 0 : cv >= 85 ? (paid ? 0 : Math.min(1, Math.max(0, p.power[2]))) : Math.max(0, p.power[2]);
+    // 109 版起：不多收着付，碗 III 里有多少能量就能多走几格（花 X 点能量走 X 步）；85~108 版每艘船至多额外付 1 点走 1 格
+    const power = fixed !== undefined
+        ? 0
+        : cv >= 109
+            ? Math.max(0, p.power[2])
+            : cv >= 85 ? (paid ? 0 : Math.min(1, Math.max(0, p.power[2]))) : Math.max(0, p.power[2]);
     return { walked, total, free, paid, power, finished: done || (free === 0 && power === 0) };
 }
 
@@ -383,7 +388,7 @@ export function validateShipMove(
         if (power) return "bad-move"; // 用不着付能量
     } else if (power !== true) {
         return "bad-move"; // 这几格要付能量才够
-    } else if (spendPower(p.power, cost) === null) {
+    } else if (payPower(p, cost) === null) {
         return "insufficient-power";
     }
     if (target.trade) {
@@ -411,8 +416,8 @@ export function applyShipMove(
     const events: GameEvent[] = [{ type: "shipMoved", seat, ship, from, to }];
     let player: PlayerState = { ...p, shipPos: { ...p.shipPos, [ship]: to } };
     if (cost > 0) {
-        const bowls = spendPower(p.power, cost);
-        if (bowls !== null) player = { ...player, power: bowls };
+        const paid = payPower(p, cost);
+        if (paid !== null) player = { ...paid, shipPos: player.shipPos };
         events.push({ type: "resources", seat, delta: { power: -cost }, reason: "shipMove" });
     }
     const walk = { ...(turn.shipWalk ?? {}) };

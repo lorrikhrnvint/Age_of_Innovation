@@ -2166,3 +2166,45 @@ body:has(.aoi-root.table-mobile) { overflow: auto; }
     .cs-innov-cols, .cs-comp-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .cs-book-slots { grid-template-columns: 1fr; }
 }
+
+/* 女帝：挑第二块宫殿板块的弹框（每块一张卡，卡上是组件图鉴里的贴图） */
+.palace-pick-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.5);
+}
+.palace-pick-dialog {
+    max-width: min(92vw, 880px);
+    max-height: 84vh;
+    overflow: auto;
+    padding: 14px 16px 16px;
+    border-radius: 12px;
+    background: #1b2030;
+    color: #f3f1ea;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+.palace-pick-title { margin: 0 0 10px; font-weight: 600; font-size: 14px; }
+.palace-pick-cards { display: flex; flex-wrap: wrap; gap: 10px; }
+.palace-pick-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 158px;
+    padding: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.palace-pick-card:hover:not(:disabled) { border-color: #ffb648; background: rgba(255, 182, 72, 0.12); }
+.palace-pick-card:disabled { opacity: 0.7; cursor: default; }
+.palace-pick-art { width: 100%; height: 104px; object-fit: contain; }
+.palace-pick-name { font-weight: 600; font-size: 13px; }
+.palace-pick-effect { font-size: 11px; line-height: 1.35; opacity: 0.85; }

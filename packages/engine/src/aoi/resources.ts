@@ -1,5 +1,5 @@
 import { BOX_MAX } from "./constants.js";
-import { gainPower, spendPower } from "./power.js";
+import { gainPowerFor, payPower } from "./power.js";
 import type { BookColor, GameEvent, PlayerState, ResourceBundle } from "./types.js";
 
 /** 书以外的 9 种数量 */
@@ -48,21 +48,22 @@ export function gainResources(
         if (color === "gray") bookChoices += n;
         else books[color] += n;
     }
+    const base: PlayerState = {
+        ...p,
+        coins: p.coins + (bundle.coins ?? 0),
+        tools: p.tools + (bundle.tools ?? 0),
+        vp: p.vp + (bundle.vp ?? 0),
+        scholars: p.scholars + scholars,
+        scholarsInSupply: p.scholarsInSupply - scholars,
+        // 解锁的公共储备只有 9 个：这里先照加，applyMove 最后把超出储备的扣回去（unlock.ts 的 limitUnlocks）
+        unlocks: p.unlocks + (bundle.unlocks ?? 0),
+        // 箱子（船扩）最多 15 个，多的作废
+        boxes: Math.min((p.boxes ?? 0) + (bundle.boxes ?? 0), BOX_MAX),
+        books,
+    };
+    // 能量最后加：派系里"特殊指示物优先移动"这类规则要看加完以后的碗（Modifiers.powerGained）
     return {
-        player: {
-            ...p,
-            coins: p.coins + (bundle.coins ?? 0),
-            tools: p.tools + (bundle.tools ?? 0),
-            vp: p.vp + (bundle.vp ?? 0),
-            scholars: p.scholars + scholars,
-            scholarsInSupply: p.scholarsInSupply - scholars,
-            // 解锁的公共储备只有 9 个：这里先照加，applyMove 最后把超出储备的扣回去（unlock.ts 的 limitUnlocks）
-            unlocks: p.unlocks + (bundle.unlocks ?? 0),
-            // 箱子（船扩）最多 15 个，多的作废
-            boxes: Math.min((p.boxes ?? 0) + (bundle.boxes ?? 0), BOX_MAX),
-            power: gainPower(p.power, bundle.power ?? 0).bowls,
-            books,
-        },
+        player: gainPowerFor(base, bundle.power ?? 0),
         bookChoices,
         chronos: bundle.chronos ?? 0,
     };
@@ -126,8 +127,8 @@ export function payResources(p: PlayerState, whole: ResourceBundle): PlayerState
     const boxes = (p.boxes ?? 0) - (bundle.boxes ?? 0);
     if (coins < 0 || tools < 0 || vp < 0 || scholars < 0 || unlocks < 0 || boxes < 0) return null;
 
-    const power = spendPower(p.power, bundle.power ?? 0);
-    if (power === null) return null;
+    const afterPower = payPower(p, bundle.power ?? 0);
+    if (afterPower === null) return null;
 
     const books = { ...p.books };
     for (const [color, n] of Object.entries(bundle.books ?? {}) as [BookColor, number][]) {
@@ -137,8 +138,8 @@ export function payResources(p: PlayerState, whole: ResourceBundle): PlayerState
     }
 
     return {
-        ...p,
-        coins, tools, vp, scholars, unlocks, boxes, power, books,
+        ...afterPower,
+        coins, tools, vp, scholars, unlocks, boxes, books,
         scholarsInSupply: p.scholarsInSupply + (bundle.scholars ?? 0),
     };
 }

@@ -1,4 +1,5 @@
-import type { PowerBowls } from "./types.js";
+import { modified } from "./extension.js";
+import type { PlayerState, PowerBowls } from "./types.js";
 
 /** 最多还能获得多少能量：碗 I 每个指示物能走 2 步，碗 II 每个能走 1 步 */
 export function powerCapacity(bowls: PowerBowls): number {
@@ -30,6 +31,37 @@ export function sacrificePower(bowls: PowerBowls, times: number): PowerBowls | n
     const [b1, b2, b3] = bowls;
     if (b2 < times * 2) return null;
     return [b1, b2 - times * 2, b3 + times];
+}
+
+// ---------- 派系能改的四个地方 ----------
+// 默认就是上面三样。派系里有"一颗顶几点"的特殊指示物（利爪族那颗白色能量豆）时，
+// 靠 Modifiers 的 powerAvailable / powerSpend / powerSacrifice / powerGained 改，
+// 这里把"改"这一步套上去，出来的结果和原来一模一样
+
+/** 这位玩家碗 III 里的能量现在能当几点用（默认：碗 III 的指示物数） */
+export function powerAvailable(p: PlayerState): number {
+    return modified("powerAvailable", p, p.power[2], { player: p });
+}
+
+/** 付 n 点能量：付不起返回 null，付得起返回付完以后的这位玩家 */
+export function payPower(p: PlayerState, n: number): PlayerState | null {
+    if (n <= 0) return p;
+    const paid = spendPower(p.power, n);
+    return modified("powerSpend", p, paid === null ? null : { ...p, power: paid }, { player: p, amount: n });
+}
+
+/** 牺牲能量 times 次：牺牲不起返回 null，牺牲得起返回牺牲以后的这位玩家 */
+export function sacrificePowerFor(p: PlayerState, times: number): PlayerState | null {
+    if (times <= 0) return p;
+    const bowls = sacrificePower(p.power, times);
+    return modified("powerSacrifice", p, bowls === null ? null : { ...p, power: bowls }, { player: p, times });
+}
+
+/** 获得 amount 点能量：照能量碗的规矩流过以后，再问派系要不要动自己身上的记录 */
+export function gainPowerFor(p: PlayerState, amount: number): PlayerState {
+    if (amount <= 0) return p;
+    const moved = { ...p, power: gainPower(p.power, amount).bowls };
+    return modified("powerGained", p, moved, { player: p, amount });
 }
 
 /**
