@@ -47,41 +47,35 @@ describe("船只移动：什么时候能开", () => {
         const target = shipTargets(opened, seat, 1)[0];
         expect(validateMove(opened, seat, { t: "shipMove", ship: 1, to: target.hex })).toBeNull();
     });
-    it("一艘船能分几步走：免费额度走完以后，每艘船至多额外付 1 点能量多走 1 格", () => {
+    it("一艘船能分几步走：免费额度走完以后，花 X 点能量就能多走 X 格", () => {
         const opened = move(start({ power: [0, 0, 3] }), { t: "shipMoveStart" });
-        // 航行 1 级 + 最多 1 点能量：一次最远只能走到 2 步，不能一次花 2 点能量走 3 步
-        expect(shipTargets(opened, seat, 0).every((t) => t.steps <= 2)).toBe(true);
+        // 航行 1 级 + 碗 III 的 3 点能量：一次最远能走到 4 步（109 版起不再限"每艘船多走 1 格"）
+        expect(shipTargets(opened, seat, 0).every((t) => t.steps <= 4)).toBe(true);
+        expect(shipTargets(opened, seat, 0).some((t) => t.steps === 4)).toBe(true);
         const first = shipTargets(opened, seat, 0).find((t) => t.steps === 1 && !t.trade)!;
         const once = move(opened, { t: "shipMove", ship: 0, to: first.hex });
         expect(once.players[seat].shipPos![0]).toBe(first.hex);
         expect(once.turn!.shipWalk).toEqual({ 0: 1 });
-        // 航行 1 级：免费的 1 格走完了，再走一格要付 1 点能量
-        const next = shipTargets(once, seat, 0).find((t) => t.steps === 1 && !t.trade)!;
-        expect(validateMove(once, seat, { t: "shipMove", ship: 0, to: next.hex })).toBe("bad-move");
-        expect(validateMove(once, seat, { t: "shipMove", ship: 0, to: next.hex, power: true })).toBeNull();
-        const twice = move(once, { t: "shipMove", ship: 0, to: next.hex, power: true });
-        expect(twice.turn!.shipWalk).toEqual({ 0: 2 });
-        expect(twice.turn!.shipPower).toEqual([0]);
-        expect(twice.players[seat].power[2]).toBe(2);
-        // 碗 III 还有 2 点能量，但这艘船已经付过 1 点能量，不能再继续付能量多走
-        expect(shipReach(twice, seat, 0).power).toBe(0);
-        expect(shipReach(twice, seat, 0).finished).toBe(true);
-        expect(validateMove(twice, seat, { t: "shipMove", ship: 0, to: "D9", power: true })).toBe("action-taken");
-        // 另一艘船（1 号船）还没付过能量，仍可各自付 1 点能量多走 1 格
-        expect(shipReach(twice, seat, 1).power).toBe(1);
+        // 航行 1 级：免费的 1 格走完了，再走 2 格要付 2 点能量（不付能量走不了）
+        const far = shipTargets(once, seat, 0).find((t) => t.steps === 2 && !t.trade)!;
+        expect(validateMove(once, seat, { t: "shipMove", ship: 0, to: far.hex })).toBe("bad-move");
+        expect(validateMove(once, seat, { t: "shipMove", ship: 0, to: far.hex, power: true })).toBeNull();
+        const twice = move(once, { t: "shipMove", ship: 0, to: far.hex, power: true });
+        expect(twice.turn!.shipWalk).toEqual({ 0: 3 });
+        expect(twice.players[seat].power[2]).toBe(1);
+        // 碗 III 还剩 1 点能量：这艘船还能再花 1 点走 1 格
+        expect(shipReach(twice, seat, 0).power).toBe(1);
+        expect(shipReach(twice, seat, 0).finished).toBe(false);
     });
-    it("航行 0 级时每艘船至多付 1 点能量走 1 格；84 版老存档重放保留旧无限付能量规则", () => {
+    it("航行 0 级时全靠付能量走（花 X 点能量走 X 格）；84 版老存档重放保留旧规则", () => {
         let state = move(start({ sailing: 0, power: [0, 0, 2] }), { t: "shipMoveStart" });
-        const step0 = shipTargets(state, seat, 0).find((t) => t.steps === 1 && !t.trade)!;
-        expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: step0.hex })).toBe("bad-move");
-        expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: step0.hex, power: true })).toBeNull();
-        state = move(state, { t: "shipMove", ship: 0, to: step0.hex, power: true });
-        expect(state.players[seat].power[2]).toBe(1);
+        // 没有免费额度：一次走 2 格就是要付 2 点能量
+        const far = shipTargets(state, seat, 0).find((t) => t.steps === 2 && !t.trade)!;
+        expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: far.hex })).toBe("bad-move");
+        expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: far.hex, power: true })).toBeNull();
+        state = move(state, { t: "shipMove", ship: 0, to: far.hex, power: true });
+        expect(state.players[seat].power[2]).toBe(0);
         expect(shipReach(state, seat, 0).finished).toBe(true);
-        expect(validateMove(state, seat, { t: "shipMove", ship: 0, to: "D9", power: true })).toBe("action-taken");
-        // 1 号船仍可用剩余的 1 点能量走 1 格
-        const step1 = shipTargets(state, seat, 1).find((t) => t.steps === 1 && !t.trade)!;
-        expect(validateMove(state, seat, { t: "shipMove", ship: 1, to: step1.hex, power: true })).toBeNull();
 
         // 84 版老存档重放兼容：同一艘船可付 2 点能量走 2 格
         let legacy = move({ ...start({ sailing: 0, power: [0, 0, 2] }), contractVersion: 84 }, { t: "shipMoveStart" });

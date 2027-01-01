@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
     DISCIPLINES, FUTURIST_INCOME_IDS, FUTURIST_INCOME_ROUNDS, FUTURIST_PROFIT30, FUTURIST_PROFIT40, SCIENCE_KEY_THRESHOLD, addBundles, bridgeOptions, canPlaceSetupTower, chronoLeft, chronoOptions, canPlaceSetupWorkshop, decisionGroup, decisionRun, factionChoices, palaceChoices, scaleBundle, scienceCap, shipNextTo, shipsNextTo, factionModule, swapTowerOptions, travelMarkOptions, upgradeWorkshopOptions, validateMove,
-    type Decision, type DecisionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40,
+    type Decision, type DecisionChoice, type FactionChoice, type Discipline, type FuturistIncomeId, type FuturistProfit30, type FuturistProfit40, palaceTileIncome,
     type GameState, type HexId, type Move, type OrderStep, type Seat,
 } from "@aoi/engine/aoi";
 import { MyTurn } from "./ActionMenu.tsx";
@@ -9,9 +9,10 @@ import { BookStepper } from "./ActionRow.tsx";
 import type { MenuState } from "./actionMenu.ts";
 import { decisionTabs } from "./decisions.ts";
 import { describeBundle, describeDecision } from "./describe.ts";
+import { palaceArt } from "./assets.ts";
 import { winnerText } from "./FinalScoreSheet.tsx";
 import { PowerIcon } from "./icons.tsx";
-import { CITY_TILE_LABEL, DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, bonusTileLabel, reasonText, shipMoveXLabel } from "./labels.ts";
+import { CITY_TILE_LABEL, DISCIPLINE_NAME, FUTURIST_INCOME_LABEL, FUTURIST_PROFIT_LABEL, LIBELLAS_TILE_LABEL, bonusTileLabel, palaceEffect, palaceName, reasonText, shipMoveXLabel } from "./labels.ts";
 import { Art } from "./pieces.tsx";
 
 interface Props {
@@ -465,6 +466,14 @@ function DecisionControls({ state, d, hexName, send, onOpenCustomSetup }: {
             // 民间派系的专属决策：模块列出来的每个选项一个按钮；选项对着格子的，地图上也描了亮框，点格子也行。
             // 按钮上的字是能力自己写的，长短不一：一行放不下就换行（prompt-buttons-wrap），不截掉
             const choices = factionChoices(state, d);
+            // 女帝挑第二块宫殿板块：只写数字看不出是哪块，弹一个框，框里画出每块的贴图（组件图鉴里的图）与效果
+            if (d.key === "empressPick") {
+                return (
+                    <span className="prompt-buttons">
+                        <PalacePickDialog state={state} decisionId={d.id} choices={choices} send={send} />
+                    </span>
+                );
+            }
             return (
                 <span className="prompt-buttons prompt-buttons-wrap">
                     {choices.some((c) => c.hex !== undefined) && hint("也可以点地图上亮框的格子")}
@@ -585,6 +594,49 @@ function FuturistSetupPicker({ onDone }: {
  * 并列的待决定：一排按钮，点哪个先做哪个。来源相同、内容一样的合成一个。
  * 有一件事做到一半（用到一半的铲子、宫殿板块 15 开始了的那一份、做了一次的几次学科前进）时，别的按钮都是灰的
  */
+/** 女帝挑第二块宫殿板块用的弹框：每块剩余宫殿一张卡，卡上是组件图鉴里的贴图 + 名字 + 效果与收入 */
+function PalacePickDialog({ state, decisionId, choices, send }: {
+    state: GameState;
+    decisionId: string;
+    choices: FactionChoice[];
+    send?: (move: Move) => void;
+}) {
+    return (
+        <div className="palace-pick-backdrop">
+            <div className="palace-pick-dialog" role="dialog" aria-label="女帝：选第二块宫殿板块">
+                <p className="palace-pick-title">女帝：从剩下的宫殿板块里再挑 1 块（宫殿建好以后它的效果也生效）</p>
+                <div className="palace-pick-cards">
+                    {choices.map((c, i) => {
+                        const tile = typeof c.value === "number" ? c.value : -1;
+                        const pick = () => send?.({ t: "decide", id: decisionId, choice: { kind: "faction", value: c.value } });
+                        return (
+                            <button
+                                key={`${i}-${String(c.value)}`} type="button" className="palace-pick-card"
+                                disabled={send === undefined} onClick={pick}
+                            >
+                                {tile >= 0 && (
+                                    <Art
+                                        kind={palaceArt(state.options, tile)} id={tile}
+                                        alt={`${palaceName(tile)}：${palaceEffect(tile, state.options)}`}
+                                        className="palace-pick-art"
+                                    />
+                                )}
+                                <span className="palace-pick-name">{tile >= 0 ? palaceName(tile) : c.label}</span>
+                                {tile >= 0 && (
+                                    <span className="palace-pick-effect">
+                                        {palaceEffect(tile, state.options)}
+                                        {`；收入 ${describeBundle(palaceTileIncome(tile, state.options)) || "无"}`}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+        </div>
+    );
+}
+
 function DecisionTabs({ run, open, current, onFocus }: { run: Decision[]; open: Decision[]; current: Decision; onFocus?: (d: Decision) => void }) {
     const tabs = decisionTabs(run, open, current);
     return (

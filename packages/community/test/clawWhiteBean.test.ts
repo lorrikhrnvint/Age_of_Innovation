@@ -34,11 +34,16 @@ const pl = (state: GameState, seat: Seat) => state.players[seat];
 const whiteOf = (p: GameState["players"][number]) => Number((p.ext as Record<string, unknown> | undefined)?.clawWhite ?? 1);
 
 describe("利爪族：白色能量豆", () => {
-    it("开局白豆在碗 I", () => {
-        const id = registerRecord({ ...RECORD, abilities: [] });
+    it("开局白豆是额外的一颗（比常规多 1 颗），放在碗 I", () => {
+        const id = registerRecord(RECORD);
         const made = answerAll(placeAll(setsGame([id, "goblins"])).state).state;
         const seat = seatOf(made, id);
         expect(whiteOf(made.players[seat])).toBe(1);
+        // 对照：同一套摆法但不选这颗白豆，三个碗加起来应该正好少 1 颗
+        const plain = registerRecord({ ...RECORD, name: "利爪族对照", abilities: [] });
+        const base = answerAll(placeAll(setsGame([plain, "goblins"])).state).state;
+        const sum = (p: GameState["players"][number]) => p.power[0] + p.power[1] + p.power[2];
+        expect(sum(made.players[seat])).toBe(sum(base.players[seatOf(base, plain)]) + 1);
     });
 
     it("在碗 III 的一颗白豆当 3 点能量用", () => {
@@ -102,22 +107,22 @@ describe("利爪族：白色能量豆", () => {
         expect(whiteOf(done)).toBe(1);
     });
 
-    it("派系特殊行动：得 1 颗豆直接进碗 III，并再做一个主行动", () => {
+    it("派系特殊行动：从池外拿 1 颗豆放进碗 I，并再做一个主行动", () => {
         const { state, seat } = board([12, 0, 0], 1);
         const open = { ...state, turn: { ...state.turn!, mainActionDone: true } };
         expect(factionActions(open, seat).some((a) => a.action === "clawRite")).toBe(true);
         const after = applyMove(open, seat, { t: "factionAction", action: "clawRite" }).state;
-        expect(after.players[seat].power).toEqual([11, 0, 1]);
+        expect(after.players[seat].power).toEqual([13, 0, 0]);
         expect(after.players[seat].specialsUsed ?? []).toContain("faction");
         expect(after.turn?.mainActionDone).toBe(false);
         // 一轮一次：用过以后不再列出来
         expect(factionActions(after, seat).some((a) => a.action === "clawRite")).toBe(false);
     });
 
-    it("碗 I 空了就从碗 II 拿一颗放进碗 III", () => {
-        const { state, seat } = board([0, 1, 0], 2);
+    it("碗里一颗都没有时也从池外拿（放进碗 I）", () => {
+        const { state, seat } = board([0, 0, 0], 2);
         const after = applyMove(state, seat, { t: "factionAction", action: "clawRite" }).state;
-        expect(after.players[seat].power).toEqual([0, 0, 1]);
+        expect(after.players[seat].power).toEqual([1, 0, 0]);
         expect(whiteOf(after.players[seat])).toBe(2);
     });
 });

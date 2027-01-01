@@ -55,13 +55,15 @@ export default function ability(kit) {
         brick() {
             return {
                 lines: [
-                    "开局：1 颗白色能量豆，放在碗 I（12 颗能量豆里有一颗是白的）。",
+                    "开局：白色能量豆是额外的一颗（不占 12 颗），放在碗 I。",
                     `白豆在碗 III 时，花掉它算 ${WHITE_WORTH} 点能量（普通豆还是 1 颗算 1 点）；付得起的时候先用普通豆，白豆留着。`,
                     "获得能量时白豆优先往前走：在碗 I 就先进碗 II，在碗 II 就先进碗 III；走到碗 III 就不再动。",
                     "牺牲能量时白豆也优先往碗 III 走；白豆永远不会被牺牲（移出游戏的一定是普通豆）。",
-                    "派系特殊行动（每轮一次）：直接得 1 颗能量豆放进碗 III（碗 I 有就从碗 I 拿，没有就从碗 II 拿，都空就从供应堆拿），并再做一个主行动。",
+                    "派系特殊行动（每轮一次，占派系板上的八边形）：从池外拿 1 颗能量豆放进碗 I，并再做一个主行动。",
                 ],
                 ...kit.special.common,
+                // 角色卡（异蛇.png 750×508）左上的橙色八边形：中心约 (110, 175)，直径约 170
+                spot: { x: 0.147, y: 0.345, d: 0.227 },
                 status(player) {
                     const bowl = bowlOf(player);
                     const label = bowl === 1 ? "碗 I" : bowl === 2 ? "碗 II" : "碗 III";
@@ -101,14 +103,14 @@ export default function ability(kit) {
                         list(state, seat) {
                             if (state.phase !== "actions" || state.turn?.seat !== seat) return null;
                             if (kit.special.used(state.players[seat])) return null;
-                            return { label: "派系特殊行动：得 1 颗能量豆直接进碗 III，并再做一个主行动", main: false };
+                            return { label: "派系特殊行动：从池外拿 1 颗能量豆放进碗 I，并再做一个主行动", main: false };
                         },
                         apply(state, seat) {
                             const p = state.players[seat];
                             if (kit.special.used(p)) return { state, events: [] };
                             const [b1, b2, b3] = p.power;
-                            const from = b1 > 0 ? "碗 I" : b2 > 0 ? "碗 II" : "供应堆";
-                            const power = b1 > 0 ? [b1 - 1, b2, b3 + 1] : b2 > 0 ? [b1, b2 - 1, b3 + 1] : [b1, b2, b3 + 1];
+                            // 池外拿 1 颗，放进碗 I（不占供应堆的 12 颗，多了就是多一颗）
+                            const power = [b1 + 1, b2, b3];
                             let next = /** @type {GameState} */ ({
                                 ...state,
                                 players: state.players.map((q) => (q.seat === seat ? { ...q, power } : q)),
@@ -119,17 +121,22 @@ export default function ability(kit) {
                             /** @type {GameEvent[]} */
                             const events = [
                                 /** @type {GameEvent} */
-                                ({ type: "faction", seat, text: `利爪族：得 1 颗能量豆（从${from}拿）直接放进碗 III，并再做一个主行动` }),
+                                ({ type: "faction", seat, text: "利爪族：从池外拿 1 颗能量豆放进碗 I，并再做一个主行动" }),
                             ];
                             return { state: next, events };
                         },
                     },
                 },
-                // 开局摆放结束：白豆开局在碗 I（没记过就写上 1，存档里也看得出来）
+                // 开局摆放结束：白豆从供应堆外多拿 1 颗（13 颗里有一颗是白的），放在碗 I
                 setupDone(state, seat) {
                     const p = state.players[seat];
                     if (p === undefined || kit.ext.get(p, WHITE) !== undefined) return state;
-                    return kit.ext.set(state, seat, WHITE, 1);
+                    const [b1, b2, b3] = p.power;
+                    const added = /** @type {GameState} */ ({
+                        ...state,
+                        players: state.players.map((q) => (q.seat === seat ? { ...q, power: [b1 + 1, b2, b3] } : q)),
+                    });
+                    return kit.ext.set(added, seat, WHITE, 1);
                 },
             };
         },
