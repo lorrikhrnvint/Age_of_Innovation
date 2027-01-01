@@ -8,7 +8,7 @@ import { DISCIPLINES, SCIENCE_INCOME, SCIENCE_INCOME_LEVEL, SCIENCE_KEY_THRESHOL
 import { competencyDef } from "./content/competencies.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
-import { gainPower } from "./power.js";
+import { gainPowerFor } from "./power.js";
 import { gainResources } from "./resources.js";
 import type { Applied } from "./turn.js";
 import { CONTRACT_VERSION, type Discipline, type GameEvent, type GameState, type PlayerState, type RuleError, type Seat } from "./types.js";
@@ -61,12 +61,11 @@ export function advanceScience(
     const levelVp = palaceTilesOf(p).reduce((sum, tile) => sum + (palaceTileDef(tile, state.options).levelVp ?? 0), 0);
     const vp = levelVp * (to - from);
     let player: PlayerState = to > from
-        ? {
+        ? gainPowerFor({
             ...p,
             science: { ...p.science, [discipline]: to },
-            power: gainPower(p.power, gained).bowls,
             vp: p.vp + vp,
-        }
+        }, gained)
         : p;
     // 这一轮发收入时还不到 9 级，没拿到这门学科的收入；现在到了，补上
     const lateIncome = state.phase === "income" && state.turn !== null && from < SCIENCE_INCOME_LEVEL && to >= SCIENCE_INCOME_LEVEL;

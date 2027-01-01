@@ -122,6 +122,20 @@ export interface Modifiers {
     bridgeAnchors(base: readonly HexId[], ctx: {
         state: GameState; player: PlayerState; geo: MapGeometry; overLand: boolean; tool: boolean;
     }): readonly HexId[];
+    /**
+     * 碗 III 里的能量现在能当几点用（默认就是碗 III 的指示物数）。派系里要是有"一颗顶几点"的特殊指示物，
+     * 就在这里把它多出来的那几点加进 base。付能量的判定、列可选行动都看这一个数
+     */
+    powerAvailable(base: number, ctx: { player: PlayerState }): number;
+    /** 付 n 点能量：付完以后的玩家（碗、身上的记录都要改好）；付不起返回 null。base 是引擎照常规规矩算的 */
+    powerSpend(base: PlayerState | null, ctx: { player: PlayerState; amount: number }): PlayerState | null;
+    /** 牺牲能量 times 次：牺牲以后的玩家；牺牲不起返回 null。base 是引擎照常规规矩算的 */
+    powerSacrifice(base: PlayerState | null, ctx: { player: PlayerState; times: number }): PlayerState | null;
+    /**
+     * 获得 amount 点能量之后：玩家（base 已经照能量碗的规矩流过了）。
+     * 特殊指示物要"优先移动"这类规则在这里改自己身上的 ext
+     */
+    powerGained(base: PlayerState, ctx: { player: PlayerState; amount: number }): PlayerState;
     /** 建筑守恒检查时额外计入的该类型建筑数量（如暂存在玩家 ext 里的建筑，无需新增核心字段） */
     extraBuildings(base: number, ctx: { state: GameState; player: PlayerState; type: BuildingType }): number;
     /** 学者守恒检查时额外计入的学者数量（如暂存在玩家 ext 里的学者，无需新增核心字段） */

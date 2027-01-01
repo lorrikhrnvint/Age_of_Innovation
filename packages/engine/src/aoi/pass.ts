@@ -9,7 +9,7 @@ import { competencyDef } from "./content/competencies.js";
 import { factionOf } from "./faction.js";
 import { innovationPassVp } from "./innovation.js";
 import { palacePassVp } from "./palace.js";
-import { sacrificePower } from "./power.js";
+import { sacrificePowerFor } from "./power.js";
 import { bonusTilePassRewards } from "./rebuildExtra.js";
 import { isCoastal } from "./ships.js";
 import { structuresOn } from "./stack.js";
@@ -118,7 +118,7 @@ export function applyPass(state: GameState, seat: Seat, bonusTile: BonusTileId |
     // 最后一轮（第 6 轮）pass 以后不会再行动了：碗 II 里能牺牲的能量全部牺牲掉，碗 III 里的能量终局时能换分
     const sacrifices = Math.floor(player.power[1] / 2);
     if (state.round === LAST_ROUND && sacrifices > 0) {
-        player = { ...player, power: sacrificePower(player.power, sacrifices)! };
+        player = sacrificePowerFor(player, sacrifices)!;
     }
 
     // 4. 记下 pass 的先后，下一轮按这个顺序行动

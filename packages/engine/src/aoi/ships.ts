@@ -20,7 +20,7 @@ import { BOX_MAX, MARKS_TOTAL, SHIPS_TOTAL } from "./constants.js";
 import { competencyDef } from "./content/competencies.js";
 import { settleLeeches } from "./leech.js";
 import { geometryOf, reachRange, sailingLevel } from "./reach.js";
-import { spendPower } from "./power.js";
+import { payPower } from "./power.js";
 import { shipsOf } from "./rules.js";
 import { shipUseScience, tradeBoxes } from "./shipSkills.js";
 import { checkFreeAction, type Applied } from "./turn.js";
@@ -383,7 +383,7 @@ export function validateShipMove(
         if (power) return "bad-move"; // 用不着付能量
     } else if (power !== true) {
         return "bad-move"; // 这几格要付能量才够
-    } else if (spendPower(p.power, cost) === null) {
+    } else if (payPower(p, cost) === null) {
         return "insufficient-power";
     }
     if (target.trade) {
@@ -411,8 +411,8 @@ export function applyShipMove(
     const events: GameEvent[] = [{ type: "shipMoved", seat, ship, from, to }];
     let player: PlayerState = { ...p, shipPos: { ...p.shipPos, [ship]: to } };
     if (cost > 0) {
-        const bowls = spendPower(p.power, cost);
-        if (bowls !== null) player = { ...player, power: bowls };
+        const paid = payPower(p, cost);
+        if (paid !== null) player = { ...paid, shipPos: player.shipPos };
         events.push({ type: "resources", seat, delta: { power: -cost }, reason: "shipMove" });
     }
     const walk = { ...(turn.shipWalk ?? {}) };

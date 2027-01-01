@@ -22,7 +22,7 @@ import { milestones } from "./milestone.js";
 import { applyDevelopInnovation, validateDevelopInnovation } from "./innovation.js";
 import { recordBuilds } from "./leech.js";
 import { applyPass, validatePass } from "./pass.js";
-import { sacrificePower } from "./power.js";
+import { sacrificePowerFor } from "./power.js";
 import { applyPowerAction, validatePowerAction } from "./powerActions.js";
 import { autoAdvance } from "./round.js";
 import { actionPoints } from "./roundScore.js";
@@ -273,13 +273,13 @@ function validateSacrifice(state: GameState, seat: Seat, times: number): RuleErr
     const error = checkFreeConversion(state, seat);
     if (error !== null) return error;
     if (!Number.isInteger(times) || times < 1) return "bad-move";
-    if (sacrificePower(state.players[seat].power, times) === null) return "insufficient-power";
+    if (sacrificePowerFor(state.players[seat], times) === null) return "insufficient-power";
     return null;
 }
 
 function applySacrifice(state: GameState, seat: Seat, times: number): Applied {
     const players = state.players.map((p) =>
-        p.seat === seat ? { ...p, power: sacrificePower(p.power, times)! } : p,
+        p.seat === seat ? sacrificePowerFor(p, times)! : p,
     );
     return { state: { ...state, players }, events: [] };
 }
