@@ -1,9 +1,7 @@
 // @ts-check
 // 能力文件：特别版改造家的"拆开一座建筑"（DIY 民间派系的可选能力，不替换原版 splitBuilding）。
-//  - 主行动：和原版一样——宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊
-//  - 派系特殊行动（每轮一次，占派系板上的八边形）：拆两样原版拆不了的
-//      · 船厂 → 2 行会（码头标记留在原地，照旧算这块建筑下面的码头）
-//      · 大学 → 1 学校 1 行会（原版是 1 学校 1 工坊）
+//  - 主行动：和原版一样——宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊；另外多了船厂 → 2 行会（码头标记留在原地）
+//  - 派系特殊行动（每轮一次，占派系板上的八边形）：只有一样——大学 → 1 学校 1 行会（原版是 1 学校 1 工坊）
 //  - 其余规则和原版一致：两座留在同一格；这一格永久不能再拆分、升级、降级；拆掉的建筑回规划板、
 //    两座从规划板上拿走（要够数）；拆分算 2 次建造（发两条建成事件，邻居可以吸 2 次能量）；
 //    两座各算 1 座建筑；拆出学校时排"选能力板块"
@@ -31,14 +29,14 @@ export default function ability(kit) {
         university: ["school", "workshop"],
         school: ["guild", "workshop"],
         guild: ["workshop", "workshop"],
+        shipyard: ["guild", "guild"],
     };
 
     /**
-     * 八边形特殊行动额外能拆的两种（大学换成拆出行会；船厂原版拆不了）
+     * 八边形特殊行动只拆一样：大学 → 1 学校 1 行会（原版是 1 学校 1 工坊）
      * @type {Partial<Record<StructureType, readonly [BuildingType, BuildingType]>>}
      */
     const RITE = {
-        shipyard: ["guild", "guild"],
         university: ["school", "guild"],
     };
 
@@ -158,7 +156,7 @@ export default function ability(kit) {
 
     return {
         key: "splitBuildingSpecial",
-        label: "特别版改造家：主行动拆宫殿/大学/学校/行会成为两座（同原版）；派系特殊行动（每轮一次）拆 船厂→2 行会（保留码头标记）、大学→1 学校 1 行会",
+        label: "特别版改造家：主行动拆 宫殿/大学/学校/行会（同原版）+ 船厂→2 行会（保留码头标记）；派系特殊行动（每轮一次）只把大学拆成 1 学校 1 行会",
         from: "改造家（DIY·特别版）",
         category: "action",
         params: [],
@@ -166,16 +164,16 @@ export default function ability(kit) {
         brick() {
             return {
                 lines: [
-                    "主行动：把你的一座宫殿/大学/学校/行会拆成两座，两座留在同一格",
-                    "宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊",
-                    "派系特殊行动（每轮一次，占八边形）：船厂 → 2 行会（码头标记留在原地）；大学 → 1 学校 1 行会",
+                    "主行动：把你的一座宫殿/大学/学校/行会/船厂拆成两座，两座留在同一格",
+                    "宫殿 → 2 行会；大学 → 1 学校 1 工坊；学校 → 1 行会 1 工坊；行会 → 2 工坊；船厂 → 2 行会（码头标记留在原地）",
+                    "派系特殊行动（每轮一次，占八边形）：只能把大学拆成 1 学校 1 行会",
                     "拆过的格子永久不能再拆分、升级、降级",
                     "拆分算 2 次建造行动：邻居可以吸 2 次能量；拆出学校时拿一块能力板块",
                     "两座各算 1 座建筑（组城、按建筑数算分、终局连片都算两座）；吸能时这一格算一块地",
                 ],
                 ...kit.special.common,
                 status(player) {
-                    return [{ label: "派系特殊行动", value: kit.special.used(player) ? "这一轮用过了" : "这一轮还能用（拆船厂 / 大学）" }];
+                    return [{ label: "派系特殊行动", value: kit.special.used(player) ? "这一轮用过了" : "这一轮还能用（拆大学）" }];
                 },
                 actions: {
                     // 主行动：和原版一样的那几种
@@ -195,7 +193,7 @@ export default function ability(kit) {
                             return split(state, seat, hex, spot, "改造家");
                         },
                     },
-                    // 派系特殊行动（每轮一次）：拆船厂（保留码头标记）或把大学拆成 1 学校 1 行会
+                    // 派系特殊行动（每轮一次）：只把大学拆成 1 学校 1 行会
                     splitBuildingRite: {
                         list(state, seat) {
                             if (state.phase !== "actions" || state.turn?.seat !== seat) return null;
@@ -205,7 +203,7 @@ export default function ability(kit) {
                             }));
                             return options.length === 0
                                 ? null
-                                : { label: "派系特殊行动：拆开一座船厂或大学", main: true, options };
+                                : { label: "派系特殊行动：把大学拆成 1 学校 + 1 行会", main: true, options };
                         },
                         apply(state, seat, args) {
                             const p = state.players[seat];
