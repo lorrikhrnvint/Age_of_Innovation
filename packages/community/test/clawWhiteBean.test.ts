@@ -1,6 +1,6 @@
 // 利爪族（DIY）：一颗白色能量豆。
 //  开局放在碗 I；在碗 III 时花掉它算 3 点能量；获得能量、牺牲能量时它优先往前走；永远不会被牺牲。
-//  派系特殊行动（每轮一次，占八边形）：得 1 颗能量豆直接进碗 III，并再做一个主行动。
+//  派系特殊行动（每轮一次，占八边形）：得 1 颗能量豆直接进碗 III（不是碗 I），并再做一个主行动。
 //
 // 白豆的身份记在玩家 ext.clawWhite（在哪个碗），能量碗还是引擎的计数；
 // 付能量、牺牲、获得这三处走引擎的 Modifiers.powerAvailable / powerSpend / powerSacrifice / powerGained
@@ -107,22 +107,22 @@ describe("利爪族：白色能量豆", () => {
         expect(whiteOf(done)).toBe(1);
     });
 
-    it("派系特殊行动：从池外拿 1 颗豆放进碗 I，并再做一个主行动", () => {
+    it("派系特殊行动：从池外拿 1 颗豆放进碗 III，并再做一个主行动", () => {
         const { state, seat } = board([12, 0, 0], 1);
         const open = { ...state, turn: { ...state.turn!, mainActionDone: true } };
         expect(factionActions(open, seat).some((a) => a.action === "clawRite")).toBe(true);
         const after = applyMove(open, seat, { t: "factionAction", action: "clawRite" }).state;
-        expect(after.players[seat].power).toEqual([13, 0, 0]);
+        expect(after.players[seat].power).toEqual([12, 0, 1]);
         expect(after.players[seat].specialsUsed ?? []).toContain("faction");
         expect(after.turn?.mainActionDone).toBe(false);
         // 一轮一次：用过以后不再列出来
         expect(factionActions(after, seat).some((a) => a.action === "clawRite")).toBe(false);
     });
 
-    it("碗里一颗都没有时也从池外拿（放进碗 I）", () => {
+    it("碗里一颗都没有时也从池外拿（放进碗 III）", () => {
         const { state, seat } = board([0, 0, 0], 2);
         const after = applyMove(state, seat, { t: "factionAction", action: "clawRite" }).state;
-        expect(after.players[seat].power).toEqual([1, 0, 0]);
+        expect(after.players[seat].power).toEqual([0, 0, 1]);
         expect(whiteOf(after.players[seat])).toBe(2);
     });
 });

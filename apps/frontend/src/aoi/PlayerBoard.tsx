@@ -106,6 +106,12 @@ function wheelPos(home: Terrain, where: Terrain): { x: number; y: number } {
     const a = (k * 2 * Math.PI) / n;
     return { x: WHEEL.x + WHEEL.r * Math.sin(a), y: WHEEL.y - WHEEL.r * Math.cos(a) };
 }
+/** 利爪族的白色能量豆现在在哪个碗（1/2/3，记在玩家的 ext.clawWhite 里；没有这个能力就是 undefined） */
+function whiteBeanBowl(p: PlayerState): number | undefined {
+    const raw = p.ext?.clawWhite;
+    const n = typeof raw === "number" ? raw : Number(raw);
+    return n === 1 || n === 2 || n === 3 ? n : undefined;
+}
 /** 治安官还剩几颗魔力豆、放在哪些地形上（记在玩家的 ext.sheriffBeans 里） */
 function sheriffBeansOf(p: PlayerState): { where: Terrain; n: number }[] {
     const raw = p.ext?.sheriffBeans;
@@ -437,19 +443,29 @@ export function PlayerBoard({ p, name, isMe, options, income, incomeNote, bonus,
                 <TrackStep p={p} color={color} track="sailing" />
                 <TrackStep p={p} color={color} track="terraforming" />
 
-                {/* 能量碗：碗里的每个紫色圆片是一个能量，旁边写数量 */}
-                {p.power.map((n, k) => (
+                {/* 能量碗：碗里的每个紫色圆片是一个能量，旁边写数量；利爪族的白色能量豆画成白色的一颗 */}
+                {p.power.map((n, k) => {
+                    const white = whiteBeanBowl(p) === k + 1 && n > 0 ? n - 1 : -1;
+                    return (
                     <g key={k} className="pboard-bowl">
-                        <title>{`碗 ${["I", "II", "III"][k]}：${n} 个能量`}</title>
+                        <title>{`碗 ${["I", "II", "III"][k]}：${n} 个能量${white >= 0 ? "（其中 1 颗是白色能量豆）" : ""}`}</title>
                         {tokenSpots(n).map((t, i) => (
                             <g key={i}>
                                 <ellipse cx={BOWLS[k].x + t.x + 1.5} cy={BOWLS[k].y + t.y + 3} rx={11} ry={10} fill="rgba(0,0,0,.4)" />
-                                <circle cx={BOWLS[k].x + t.x} cy={BOWLS[k].y + t.y} r={11} fill="#7B4DB0" stroke="#2A1540" strokeWidth={2} />
+                                {i === white
+                                    ? (
+                                        <g className="pboard-bean-white">
+                                            <circle cx={BOWLS[k].x + t.x} cy={BOWLS[k].y + t.y} r={11} fill="#F7F4EA" stroke="#2A1540" strokeWidth={2} />
+                                            <circle cx={BOWLS[k].x + t.x} cy={BOWLS[k].y + t.y} r={11} fill="none" stroke="#C9C2A5" strokeWidth={1.2} />
+                                        </g>
+                                    )
+                                    : <circle cx={BOWLS[k].x + t.x} cy={BOWLS[k].y + t.y} r={11} fill="#7B4DB0" stroke="#2A1540" strokeWidth={2} />}
                             </g>
                         ))}
                         <text x={BOWLS[k].x} y={BOWLS[k].y + 74}>{n}</text>
                     </g>
-                ))}
+                    );
+                })}
 
                 {/* 能量变了：紫色小球沿弧线从一个碗飞到另一个碗 */}
                 <PowerFlow seat={p.seat} power={p.power} />
