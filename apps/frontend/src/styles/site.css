@@ -597,7 +597,7 @@ body:has(.site) { margin: 0; max-width: none; padding: 0; background: #0B1018; }
 .setup-map-select { flex: 1 1 200px; min-width: 0; height: 32px; font-size: 13px; }
 .setup-map-seed { flex: 1 1 160px; min-width: 0; height: 32px; font-size: 13px; }
 .setup-map-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding-top: 4px; }
-.setup-map-svg { width: 196px; height: auto; border-radius: 8px; border: 1px solid var(--line-strong); flex: none; display: block; }
+.setup-map-svg { width: 196px; height: auto; border-radius: 8px; border: 1px solid var(--line-strong); background: #ffffff; flex: none; display: block; }
 .setup-map-meta { display: grid; gap: 3px; flex: 1 1 180px; min-width: 0; font-size: 12.5px; }
 .setup-map-picker { display: grid; gap: 8px; }
 .setup-map-group { display: grid; gap: 5px; }

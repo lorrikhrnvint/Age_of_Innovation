@@ -6,7 +6,7 @@ import { parseMap, type HexId, type MapDef } from "@aoi/engine/aoi";
 import type { MapAnalysis } from "@aoi/community";
 import { TERRAIN_COLOR } from "../../../aoi/colors.ts";
 import { assetUrl } from "../../../aoi/assets.ts";
-import { HEX_R, HEX_W, boardLabels, facingCorner, hexCenter, hexPoints } from "../../../aoi/mapView.ts";
+import { HEX_R, HEX_W, boardLabels, facingCorner, hexCenter, hexPoints, outlinePath } from "../../../aoi/mapView.ts";
 
 const TILE_H = HEX_W * (248 / 214);
 
@@ -14,8 +14,8 @@ interface Props {
     def: MapDef;
     /** true 时用 7 色高精度贴图（编辑器画布）；false 时用轻快色块（卡片缩略图） */
     textured?: boolean;
-    /** 河流配色："bright" 为缩略图高对比亮蓝；"board" 与试玩/对局棋盘（MapBoard）完全一致 */
-    riverTone?: "bright" | "board";
+    /** 河流配色："light" 为缩略图纯白底高对比风格；"board" 与试玩/对局棋盘（MapBoard）完全一致 */
+    riverTone?: "light" | "board";
     /** 显示版图坐标编号（A1, A2…） */
     showLabels?: boolean;
     /** 体检结果：用于在编辑器里按开关高亮同色相邻红线、架桥点、河道违例 */
@@ -35,7 +35,7 @@ interface Props {
 export function MapPreviewSvg({
     def,
     textured = false,
-    riverTone = "bright",
+    riverTone = "light",
     showLabels = false,
     analysis = null,
     showBridges = false,
@@ -64,6 +64,15 @@ export function MapPreviewSvg({
     }, [def]);
 
     const labels = useMemo(() => (geo ? boardLabels(geo) : {}), [geo]);
+    const landOutline = useMemo(() => {
+        if (geo === null || !boardRiver) return "";
+        const landIds = geo.hexes.filter((h) => !h.river).map((h) => h.id);
+        return outlinePath(geo, landIds, HEX_R - 0.6);
+    }, [geo, boardRiver]);
+    const boardOuterOutline = useMemo(() => {
+        if (geo === null) return "";
+        return outlinePath(geo, geo.hexes.map((h) => h.id), HEX_R - 0.3);
+    }, [geo]);
 
     if (geo === null || geo.hexes.length === 0) {
         return <div className={className}>地图格式无法预览</div>;
@@ -174,40 +183,67 @@ export function MapPreviewSvg({
             onPointerCancel={interactive ? endGesture : undefined}
             onPointerLeave={interactive ? (e) => { if (e.pointerType !== "touch") endGesture(); } : undefined}
         >
-            <defs>
-                {boardRiver ? (
-                    <>
-                        <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="#1b4d5f" />
-                            <stop offset="50%" stopColor="#276e83" />
-                            <stop offset="100%" stopColor="#184556" />
-                        </linearGradient>
-                        <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#3595ae" />
-                            <stop offset="100%" stopColor="#216c84" />
-                        </linearGradient>
-                    </>
-                ) : (
-                    <>
-                        <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="#3bc8e8" />
-                            <stop offset="50%" stopColor="#62e3fa" />
-                            <stop offset="100%" stopColor="#2cb5d8" />
-                        </linearGradient>
-                        <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#9bf6ff" />
-                            <stop offset="55%" stopColor="#63e5fa" />
-                            <stop offset="100%" stopColor="#38c7e8" />
-                        </linearGradient>
-                    </>
-                )}
-            </defs>
+            {boardRiver && (
+                <defs>
+                    <linearGradient id={riverBgId} x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stopColor="#1b4d5f" />
+                        <stop offset="50%" stopColor="#276e83" />
+                        <stop offset="100%" stopColor="#184556" />
+                    </linearGradient>
+                    <linearGradient id={riverCellId} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="#3595ae" />
+                        <stop offset="100%" stopColor="#216c84" />
+                    </linearGradient>
+                </defs>
+            )}
 
-            <rect x={vbX} y={vbY} width={vbW} height={vbH} rx={textured ? 14 : 8} fill={`url(#${riverBgId})`} />
+            <rect
+                x={vbX}
+                y={vbY}
+                width={vbW}
+                height={vbH}
+                rx={textured ? 14 : 8}
+                fill={boardRiver ? `url(#${riverBgId})` : "#ffffff"}
+            />
+            {boardRiver && (
+                <g pointerEvents="none">
+                    {/* 原版地图外框风格：深木褐外缘 + 古铜描边 + 柔和内金线 */}
+                    <rect
+                        x={vbX + 2}
+                        y={vbY + 2}
+                        width={vbW - 4}
+                        height={vbH - 4}
+                        rx={12}
+                        fill="none"
+                        stroke="#4a3520"
+                        strokeWidth={4}
+                    />
+                    <rect
+                        x={vbX + 4}
+                        y={vbY + 4}
+                        width={vbW - 8}
+                        height={vbH - 8}
+                        rx={10}
+                        fill="none"
+                        stroke="#8c6a43"
+                        strokeWidth={2}
+                    />
+                    <rect
+                        x={vbX + 6.5}
+                        y={vbY + 6.5}
+                        width={vbW - 13}
+                        height={vbH - 13}
+                        rx={8}
+                        fill="none"
+                        stroke="rgba(235, 212, 162, 0.38)"
+                        strokeWidth={1}
+                    />
+                </g>
+            )}
 
-            {/* 底层：所有格子 */}
+            {/* 底层：先画河流格再画陆地格，确保白底缩略图蓝色虚线只分割河格、不被陆地实边杂叠 */}
             <g>
-                {geo.hexes.map((h) => {
+                {[...geo.hexes.filter((h) => h.river), ...geo.hexes.filter((h) => !h.river)].map((h) => {
                     const c = hexCenter(h.row, h.col);
                     const pts = hexPoints(c.x, c.y, HEX_R - 0.6);
                     const isCanalStart = canalFirst === h.id;
@@ -223,21 +259,24 @@ export function MapPreviewSvg({
                                 <>
                                     <polygon
                                         points={pts}
-                                        fill={`url(#${riverCellId})`}
+                                        fill={boardRiver ? `url(#${riverCellId})` : "#ffffff"}
                                         stroke={
                                             isCanalStart ? (boardRiver ? "#e0b3ff" : "#7c3aed")
                                                 : riverIssue ? (boardRiver ? "#f59e0b" : "#d97706")
-                                                    : boardRiver ? "rgba(190,238,248,0.22)" : "rgba(255,255,255,0.58)"
+                                                    : boardRiver ? "rgba(190,238,248,0.22)" : "#3b96d6"
                                         }
-                                        strokeWidth={isCanalStart ? (boardRiver ? 3.5 : 4) : riverIssue ? (boardRiver ? 3 : 3.2) : boardRiver ? 1.1 : 1.2}
+                                        strokeWidth={isCanalStart ? (boardRiver ? 3.5 : 4) : riverIssue ? (boardRiver ? 3 : 3.2) : boardRiver ? 1.1 : 2.2}
+                                        strokeDasharray={!boardRiver && !isCanalStart && !riverIssue ? "7 5" : undefined}
                                     />
-                                    <path
-                                        d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 5).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
-                                        fill="none"
-                                        stroke={boardRiver ? "rgba(215,248,255,0.22)" : textured ? "rgba(255,255,255,0.58)" : "rgba(255,255,255,0.52)"}
-                                        strokeWidth={boardRiver ? 1.5 : textured ? 1.8 : 2.1}
-                                        strokeLinecap="round"
-                                    />
+                                    {boardRiver && (
+                                        <path
+                                            d={`M ${(c.x - 14).toFixed(1)} ${(c.y - 2).toFixed(1)} Q ${(c.x - 5).toFixed(1)} ${(c.y - 8).toFixed(1)} ${(c.x + 4).toFixed(1)} ${(c.y - 2).toFixed(1)} T ${(c.x + 15).toFixed(1)} ${(c.y - 2).toFixed(1)}`}
+                                            fill="none"
+                                            stroke="rgba(215,248,255,0.22)"
+                                            strokeWidth={1.5}
+                                            strokeLinecap="round"
+                                        />
+                                    )}
                                 </>
                             ) : (
                                 <>
@@ -256,8 +295,8 @@ export function MapPreviewSvg({
                                     <polygon
                                         points={pts}
                                         fill="none"
-                                        stroke={no1Spade ? "#f59e0b" : "rgba(247,242,226,0.88)"}
-                                        strokeWidth={no1Spade ? 2.6 : textured ? 1.8 : 1.3}
+                                        stroke={no1Spade ? "#f59e0b" : boardRiver ? "rgba(247,242,226,0.88)" : "rgba(28,32,38,0.76)"}
+                                        strokeWidth={no1Spade ? 2.6 : textured ? 1.8 : 1.5}
                                     />
                                 </>
                             )}
@@ -291,6 +330,70 @@ export function MapPreviewSvg({
                     );
                 })}
             </g>
+
+            {/* 编辑页原版地图外边界与水陆岸线（深色礁岩描边 + 象牙白内缘 + 版图外轮廓古铜金框） */}
+            {boardRiver && landOutline !== "" && (
+                <g pointerEvents="none">
+                    <path
+                        d={landOutline}
+                        fill="none"
+                        stroke="rgba(16, 24, 28, 0.72)"
+                        strokeWidth={4.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <path
+                        d={landOutline}
+                        fill="none"
+                        stroke="rgba(247, 242, 226, 0.9)"
+                        strokeWidth={1.9}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </g>
+            )}
+            {boardRiver && boardOuterOutline !== "" && (
+                <g pointerEvents="none">
+                    <path
+                        d={boardOuterOutline}
+                        fill="none"
+                        stroke="rgba(34, 24, 14, 0.78)"
+                        strokeWidth={5.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <path
+                        d={boardOuterOutline}
+                        fill="none"
+                        stroke="#a88352"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </g>
+            )}
+
+            {/* 白底缩略图：仅版图最外边界用粗金线 */}
+            {!boardRiver && boardOuterOutline !== "" && (
+                <g pointerEvents="none">
+                    <path
+                        d={boardOuterOutline}
+                        fill="none"
+                        stroke="rgba(86, 56, 10, 0.55)"
+                        strokeWidth={5.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <path
+                        d={boardOuterOutline}
+                        fill="none"
+                        stroke="#e2b448"
+                        strokeWidth={3.2}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </g>
+            )}
 
             {/* 架桥点预览层 */}
             {showBridges && analysis && (

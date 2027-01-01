@@ -48,6 +48,8 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
     const reachById = new Map(reach.map((r) => [r.id, r]));
     const land = geo.hexes.filter((h) => !h.river);
     const rivers = geo.hexes.filter((h) => h.river);
+    const customLandOutline = isCustom ? outlinePath(geo, land.map((h) => h.id), HEX_R - 0.5) : "";
+    const customOuterOutline = isCustom ? outlinePath(geo, geo.hexes.map((h) => h.id), HEX_R - 0.3) : "";
     // 自制/随机地图：计算所有合法架桥点，用于在水岸绘制与官方版图类似的浅色石桥墩提示
     const customBridgePairs: [HexId, HexId][] = [];
     if (isCustom) {
@@ -116,7 +118,15 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                 <g aria-hidden className="custom-map-backdrop">
                     <rect
                         x={basinX} y={basinY} width={basinW} height={basinH} rx={12}
-                        fill="url(#custom-basin-grad)" stroke="#7c5d3b" strokeWidth={2.5}
+                        fill="url(#custom-basin-grad)" stroke="#4a3520" strokeWidth={4}
+                    />
+                    <rect
+                        x={basinX + 2} y={basinY + 2} width={basinW - 4} height={basinH - 4} rx={10}
+                        fill="none" stroke="#8c6a43" strokeWidth={2}
+                    />
+                    <rect
+                        x={basinX + 4.5} y={basinY + 4.5} width={basinW - 9} height={basinH - 9} rx={8}
+                        fill="none" stroke="rgba(235, 212, 162, 0.38)" strokeWidth={1}
                     />
                     {/* 程序化河流格 + 柔和波纹 */}
                     {rivers.map((h) => {
@@ -210,6 +220,48 @@ export function MapBoard({ geo, state, name, reach, targets, selected, onHexClic
                     );
                 })}
             </g>
+
+            {/* 第 2.5 层：自制/随机地图水陆岸线与版图外边界（与地图工坊编辑页完全一致） */}
+            {isCustom && customLandOutline !== "" && (
+                <g aria-hidden pointerEvents="none">
+                    <path
+                        d={customLandOutline}
+                        fill="none"
+                        stroke="rgba(16, 24, 28, 0.72)"
+                        strokeWidth={4.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <path
+                        d={customLandOutline}
+                        fill="none"
+                        stroke="rgba(247, 242, 226, 0.9)"
+                        strokeWidth={1.9}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </g>
+            )}
+            {isCustom && customOuterOutline !== "" && (
+                <g aria-hidden pointerEvents="none">
+                    <path
+                        d={customOuterOutline}
+                        fill="none"
+                        stroke="rgba(34, 24, 14, 0.78)"
+                        strokeWidth={5.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                    <path
+                        d={customOuterOutline}
+                        fill="none"
+                        stroke="#a88352"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                    />
+                </g>
+            )}
 
             {/* 第 3 层：城市轮廓。深色粗线 + 中间一道金线。隔河组成的城市（宫殿板块 14）把那格河也圈进去 */}
             <g aria-hidden className="city-outline">
