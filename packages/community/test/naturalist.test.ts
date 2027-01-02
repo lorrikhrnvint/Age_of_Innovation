@@ -336,3 +336,63 @@ describe("博物学家：两块回合奖励板块同时完整生效", () => {
         expect(publicActionBonusOf(pub.players[seat], pub.options)).toEqual({ coins: 1, beans: 1 });
     });
 });
+
+describe("博物学家：轮抽（Ban & pick）时预留的那块", () => {
+    /** 开一局普通轮抽（不全摆），停在第一次挑之前；换种子换到把博物学家摆进池子里 */
+    const draftStart = (): GameState => {
+        const id = register();
+        for (let i = 0; i < 40; i++) {
+            const made = createGame({
+                playerCount: 2, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" }, communityFactions: [id], ships: false,
+            }, `community-beside-${i}`);
+            if (made.board.draft?.faction.includes(id) === true) return made;
+        }
+        throw new Error("40 个种子里都没把博物学家摆进轮抽池");
+    };
+
+    /** 把人选/东西挑完，停在放初始建筑之前（want 是派系时优先把那个派系挑走） */
+    const finishDraft = (made: GameState, want?: FactionId): GameState => {
+        let state = made;
+        while (state.pending[0]?.kind === "draftPick") {
+            const d = state.pending[0];
+            const wanted = want === undefined ? undefined : d.options.find((o) => o.category === "faction" && o.id === want);
+            const first = wanted ?? d.options[0];
+            if (first === undefined) throw new Error("轮抽：没有能拿的东西");
+            state = applyMove(state, d.seat, { t: "decide", id: d.id, choice: { kind: "draftPick", item: first } }).state;
+        }
+        return state;
+    };
+
+    it("开局摆出来那一刻就已经抽好 1 块放在一边（不用等开局结束）", () => {
+        const id = register();
+        const made = draftStart();
+        const pool = made.board.draft;
+        expect(pool).not.toBeNull();
+        const beside = pool?.besideBonusTile;
+        expect(beside).toBeDefined();
+        // 这一块不在轮抽选项里（不能拿），也没被谁拿走
+        expect(pool?.bonusTile.includes(beside as BonusTileId)).toBe(false);
+        expect(pool?.picks.some((p) => p.bonusTile === beside)).toBe(false);
+        expect(made.players.some((p) => p.bonusTile === beside)).toBe(false);
+        expect(made.board.draft?.faction).toContain(id);
+    });
+
+    it("轮抽挑完、开局结束：这块归博物学家，版图和别人手上都没有", () => {
+        const id = register();
+        const made = draftStart();
+        const beside = made.board.draft?.besideBonusTile;
+        const state = answerAll(placeAll(finishDraft(made, id)).state).state;
+        const seat = seatOf(state, id);
+        expect(extraOf(state, seat)).toBe(beside);
+        expect(state.board.bonusTiles.some((t) => t.id === beside)).toBe(false);
+        expect(state.players.some((p) => p.bonusTile === beside && p.seat !== seat)).toBe(false);
+        expect(invariantErrors(state)).toEqual([]);
+    });
+
+    it("这局没有博物学家就不用预留（轮抽池里没有这一项）", () => {
+        const made = createGame({
+            playerCount: 2, mapId: "aoi-base", setupMode: { kind: "draft", order: "snake" }, ships: false,
+        }, "community");
+        expect(made.board.draft?.besideBonusTile).toBeUndefined();
+    });
+});

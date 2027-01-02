@@ -84,6 +84,7 @@ packages/community/
   - 对局中生效的被动/收入/触发/行动能力按单一职责原子化拆入对应分类（`income` / `build` / `city` / `science` / `action` / `pass` 等），凡可用通用积木表达的效果（如每轮固定收入 `income`）直接复用，不再塞进单派系大包能力文件。
   - 服务端 `builtinFactions.ts` 在启动时对未认领且未修改、但仍引用已下线旧积木的内置记录，通过 `replaces` 自动升级至原子化新版。
 - **唯一状态容器（`kit.ext`）**：派系自定义运行时状态一律存入 `player.ext[key]`（通过 `kit.ext.get` / `kit.ext.set` 读写），禁止在引擎 `GameState` / `PlayerState` / `HexState` 上新增单派系顶层字段。
+- **轮抽预留板块（`besideBonusTile`，110 版起）**：能力文件只能返回布尔开关 `besideBonusTile: true`（积木白名单字段，见 `load.ts` 的 `PART_KEYS`）；真正抽牌在引擎 `setup.ts` 建轮抽池时完成——从没摆进轮抽池的板块里抽 1 块写进 `BoardState.draft.besideBonusTile`（`DraftPool` 上唯一的通用新增字段，禁止再为单个派系加字段）。这一块不参与轮抽、不能被别人拿走；开局结束由能力的 `setupDone` 读回并写入 `player.ext`（如博物学家 `extraBonusTile`）。固定组合开局不生效，`contractVersion < 110` 一律不抽。
 - **唯一八边形状态源（`kit.special`）与热区归属**：派系特殊行动八边形是否已用统一通过 `kit.special.isUsed` / `kit.special.markUsed`（底层写入 `player.specialsUsed`）管理，自动兼容「过去与未来」扩展的解锁（Lock Breaker）与每轮清叉。八边形卡图热区（`spot`）挂在具体派系层（`FactionRecord.spot` / 派系装配层或单派系专属能力文件），**禁止**把某个具体派系的卡图坐标硬编码进通用可复用积木（如 `specialPick`、`specialRefill`、`scienceSwap`、`scienceShift`）。
 - **纯函数与沙箱限制**：能力 `.js` 文件必须通过 `abilityCheck`（`src/abilities/load.ts`）静态检查：
   - 禁止修改入参、使用全局变量/闭包可变状态、`Date`、`Math.random`、`eval` / `Function`、网络/存储 API。

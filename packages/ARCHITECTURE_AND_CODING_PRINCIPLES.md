@@ -28,7 +28,7 @@ packages/
    - 单个民间派系的状态一律存放在 `player.ext[key]`（通过 `kit.ext.get` / `kit.ext.set` 读写），不得新增类似 `state.beans`、`state.towers`、`player.stashed`、`player.lockedScholars`、`player.secondPalaceTile`、`hex.seer` 的顶层字段（既有旧字段仅作为 `@deprecated legacy <= 105` 只读回放兼容保留）。
    - 如确需引擎支持新的通用机制，必须抽象为**可复用的通用钩子**（如 `Modifiers`、`FactionModule`、`PalaceModule`、以及 5 类板块注册表 `tileExtension.ts`）：
      - 5 类板块与公共行动注册表（`tileExtension.ts`）：`InnovationModule`（`registerInnovation`）、`CompetencyModule`（`registerCompetency`）、`BonusTileModule`（`registerBonusTile`）、`BookActionModule`（`registerBookAction`）、`PowerActionModule`（`registerPowerAction`），统一按 `pool`（`"rebuild"` / `"custom"`）注入开局池与规则派发，同时支持声明式字段（`def`）与行为钩子（`onBonus` / `onTaken` / `onSpecial` / `onPass` / `passVp` / `actionVp` / `validate` / `apply`）与数据驱动文案/热区（`text` / `spot`）。
-     - 额外持有板块：`extraBonusTiles`、`extraPalaceTiles`、`draftExtra`
+     - 额外持有板块：`extraBonusTiles`、`extraPalaceTiles`、`draftExtra`、`besideBonusTile`（Ban & pick（轮抽）时替这个派系预留 1 块回合奖励板块：引擎开局就抽好、记在 `BoardState.draft.besideBonusTile`，轮抽里不能拿，开局结束时归它——博物学家用）
      - 拓扑与城市视图扩展：`virtualBridges`、`virtualCityHexes`、`reachOrigins`、`bridgeAnchors`
      - 守恒校验扩展：`extraBuildings`、`extraScholars`
      - 建造/升级/买铲约束：`canBuild`、`canUpgrade`、`toolSpades`、`lockedHexes`、`buildSpadeDiscount`、`spadeInstead`、`outpostBuild`
@@ -82,7 +82,7 @@ packages/
 
 ## 四、向后兼容与存档重放规范
 
-- 任何可能改变已有对局重放结果的规则或数据口径变更，**必须**递增 `CONTRACT_VERSION`（当前 `108`），并对旧版本存档（`(state.contractVersion ?? CONTRACT_VERSION) <= 105`）保留兼容分支。
+- 任何可能改变已有对局重放结果的规则或数据口径变更，**必须**递增 `CONTRACT_VERSION`（当前 `110`；110 = 轮抽时派系预留回合奖励板块 `draft.besideBonusTile`，109 及以前没有这一项，按版本分支关掉），并对旧版本存档（`(state.contractVersion ?? CONTRACT_VERSION) <= 105`）保留兼容分支。
 - 凡给 `Move` 或 `DecisionChoice` 新增字段（尤其是可选字段），**必须**同步更新 `apps/backend/src/rooms/moveSchema.ts` 并在 `apps/backend/test/moveSchema.test.ts` 补充原样 `MoveSchema.parse` 往返测试（TypeScript 结构化子类型不会拦截 Zod 漏配可选字段，漏配会导致联机时字段被 Zod 静默剥离）。
 - 修改或新增能力文件后，在 `packages/community` 运行 `npm run gen` 更新 `src/abilities/index.ts`。
 - 每次提交前必须通过：

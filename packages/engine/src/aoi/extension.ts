@@ -159,6 +159,11 @@ export interface FactionModule {
     setupDone?(state: GameState, seat: Seat): GameState;
     /** 轮抽开局时，各类轮抽池额外多摆几块（如女帝：{ palaceTile: 1 }）。固定组合开局不生效 */
     draftExtra?: Partial<Record<DraftCategory, number>>;
+    /**
+     * 轮抽开局（Ban & pick）时，额外单独抽 1 块回合奖励板块放在一边给这个派系（博物学家）：
+     * 画在轮抽的回合奖励板块那一栏末尾、和别人隔开一段、不能拿；抽到的那块记在 BoardState.draft.besideBonusTile
+     */
+    besideBonusTile?: boolean;
     /** @deprecated 请改用 draftExtra: { palaceTile: 1 }（保留以兼容旧模块） */
     palaceDraftExtra?: boolean;
     /**

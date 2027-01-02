@@ -1248,6 +1248,13 @@ body.dragging-y, body.dragging-y * { cursor: ns-resize !important; user-select: 
 /* 轮抽时派系板整张显示（12-10），不再裁成圆头像 */
 .draft .setup-faction { width: 120px; height: auto; border-radius: 4px; }
 .draft .setup-bonus { width: 40px; }
+/* 博物学家：轮抽里给它预留的那块（和别人隔开一段、不能拿） */
+.draft-beside { margin-left: 14px; }
+.draft-beside-box {
+    display: grid; justify-items: center; gap: 3px; padding: 3px;
+    border: 1px dashed rgba(255,255,255,.32); border-radius: 6px; background: rgba(255,255,255,.02);
+}
+.draft-beside-label { font-size: 10px; letter-spacing: .06em; color: var(--text-3); white-space: nowrap; }
 .draft .setup-palace { width: 110px; }
 .draft .draft-ship-skill { height: 92px; }
 .draft-all .draft-ship-skill { height: 84px; }

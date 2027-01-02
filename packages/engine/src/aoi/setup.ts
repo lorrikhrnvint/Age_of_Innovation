@@ -179,6 +179,16 @@ export function createGame(options: SetupOptions, seed: string, contractVersion 
                 planning: null, faction: null, bonusTile: null, palaceTile: null, shipSkill: null,
             })),
         };
+        // 博物学家（派系模块 besideBonusTile）：Ban & pick 时就先单独抽 1 块回合奖励板块放在一边，
+        // 它不是轮抽选项（不能拿），开局结束时归博物学家（extraBonusTile 能力读 board.draft.besideBonusTile）。
+        // 全摆轮抽时池子里没有剩下的，就从本局牌池里随机挑 1 块（和"全摆轮抽也要发"的老口径一致）
+        if (contractVersion >= 110 && laidFactions.some((id) => factionModule(id)?.besideBonusTile === true)) {
+            const taken = new Set(draft.bonusTile);
+            const free = bonusPool.filter((id) => !taken.has(id));
+            const [order] = shuffle(free.length > 0 ? free : [...bonusPool], seedFromString(`${seed}#besideBonusTile`));
+            const beside: BonusTileId | undefined = order[0];
+            if (beside !== undefined) draft = { ...draft, besideBonusTile: beside };
+        }
     }
 
     // 下面三样按原来的顺序洗（洗的顺序一变，同一个种子开出来的局就不一样了）
@@ -718,12 +728,13 @@ export function applyDraftPick(state: GameState, seat: Seat, item: DraftItem): G
     const shown = [
         ...pool.picks.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null),
         ...pool.bonusTile,
-    ];
-    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })), bonusTilesShown: shown };
+    ];    const board = { ...next.board, draft: leftover, bonusTiles: onBoard.map((id) => ({ id, coins: 1 })), bonusTilesShown: shown };
     const cv = state.contractVersion ?? CONTRACT_VERSION;
     if (state.options.customSetup === true && cv >= 89) {
         const picked = new Set(players.map((p) => p.bonusTile).filter((id): id is BonusTileId => id !== null));
-        const options = availableBonusTiles(state.options, cv).filter((id) => !picked.has(id));
+        // 博物学家旁边那块（besideBonusTile）是它的，不放进自主设置的选项里
+        const beside = pool.besideBonusTile;
+        const options = availableBonusTiles(state.options, cv).filter((id) => !picked.has(id) && id !== beside);
         return {
             ...next,
             rng,

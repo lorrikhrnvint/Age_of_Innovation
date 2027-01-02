@@ -104,6 +104,8 @@ export default function ability(kit) {
         if (draft !== null) {
             for (const pick of draft.picks) if (pick.bonusTile !== null) used.add(pick.bonusTile);
             for (const id of draft.bonusTile) used.add(id);
+            // Ban & pick 时预留的那块（博物学家旁边）
+            if (typeof draft.besideBonusTile === "string") used.add(draft.besideBonusTile);
         }
         for (const q of state.players) {
             if (q.bonusTile !== null) used.add(q.bonusTile);
@@ -123,9 +125,17 @@ export default function ability(kit) {
             return {
                 lines: [
                     "开局设置时，从本局没出现的回合奖励板块里抽 1 块放在角色板旁边，与手上的回合奖励板块同时生效（全摆轮抽时随机抽 1 块）。",
+                    "轮抽开局（Ban & pick）时，这块在挑派系那一刻就抽好、摆在轮抽的回合奖励板块那一栏末尾（和其他板块隔开一段，别人拿不走）。",
                     "每轮 pass 时：两块回合奖励板块的 pass 奖励一起结算，再将两块旧板放回场上换取 2 块新板（刚放回的两块不能选；第 6 轮只结算不换）。",
                 ],
+                besideBonusTile: true,
                 setupDone(state, seat) {
+                    // 轮抽开局时，这块在 Ban & pick 就抽好、放在一边了（引擎记在 board.draft.besideBonusTile）
+                    const draft = state.board.draft;
+                    const reserved = draft === null ? undefined : draft.besideBonusTile;
+                    if (typeof reserved === "string") {
+                        return setRaw(state, seat, { tile: reserved, held: state.players[seat].bonusTile, blocked: [] });
+                    }
                     const free = unusedTiles(state);
                     const pool = free.length > 0 ? free : tilePool(state);
                     if (pool.length === 0) return state;

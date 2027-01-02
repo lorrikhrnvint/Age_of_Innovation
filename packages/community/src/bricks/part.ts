@@ -32,6 +32,8 @@ export interface ModulePart {
     palaceDraftExtra?: boolean;
     /** 轮抽开局时给某类多摆几块（如女帝 { palaceTile: 1 }） */
     draftExtra?: FactionModule["draftExtra"];
+    /** Ban & pick 时额外单独抽 1 块回合奖励板块放在一边给这个派系（博物学家） */
+    besideBonusTile?: boolean;
     /** 建造时可以一次在一个地形格上放两座工坊（双筑人） */
     stackedBuild?: boolean;
     /** 一格两座自己同类建筑的格子，可以两座一起升级（双筑人） */
@@ -61,7 +63,7 @@ export interface PartAction {
 export type Brick = (params: Params) => ModulePart;
 
 /** 拼好的结果：模块里除了 def、text 以外的几样，加上能力说明和决策标题 */
-export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "draftExtra" | "stackedBuild" | "stackedUpgrade" | "outpostBuild"> & {
+export type Assembled = Pick<FactionModule, "setup" | "setupBefore" | "setupDone" | "afterMove" | "spadeInstead" | "roundStart" | "choices" | "applyChoice" | "modify" | "actions" | "applyAction" | "status" | "palaceDraftExtra" | "draftExtra" | "stackedBuild" | "stackedUpgrade" | "outpostBuild" | "besideBonusTile"> & {
     lines: string[];
     decisions: Record<string, string>;
     spot?: FactionText["spot"];
@@ -193,6 +195,7 @@ export function assemble(parts: ModulePart[]): Assembled {
         ...(parts.some((p) => p.stackedBuild === true) ? { stackedBuild: true } : {}),
         ...(parts.some((p) => p.stackedUpgrade === true) ? { stackedUpgrade: true } : {}),
         ...(parts.some((p) => p.outpostBuild === true) ? { outpostBuild: true } : {}),
+        ...(parts.some((p) => p.besideBonusTile === true) ? { besideBonusTile: true } : {}),
         ...(statuses.length > 0 ? { status: (player: PlayerState) => mergeRows(statuses.flatMap((f) => f(player))) } : {}),
     };
 }

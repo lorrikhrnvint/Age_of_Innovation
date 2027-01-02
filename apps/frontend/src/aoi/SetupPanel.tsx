@@ -186,10 +186,19 @@ function SetupChoices({ state, actor, name, send, onOpenCustomSetup }: Props) {
                         <ItemButton key={id} item={{ category: "faction", id }} can={can} pick={pick}><FactionCard id={id} options={state.options} /></ItemButton>
                     ))}
                 </DraftColumn>
-                <DraftColumn category="bonusTile" count={pool.bonusTile.length}>
+                <DraftColumn category="bonusTile" count={pool.bonusTile.length} keepOpen={pool.besideBonusTile !== undefined}>
                     {pool.bonusTile.map((id) => (
                         <ItemButton key={id} item={{ category: "bonusTile", id }} can={can} pick={pick}><BonusChip id={id} options={state.options} bare /></ItemButton>
                     ))}
+                    {/* 博物学家：Ban & pick 时留出的一块（放在末尾、和别人隔开一段、不能拿，开局结束时归博物学家） */}
+                    {pool.besideBonusTile !== undefined && (
+                        <li className="draft-beside">
+                            <div className="draft-beside-box" title="博物学家：这块放在它的角色板旁边，轮抽时不能拿，开局结束时归博物学家">
+                                <BonusChip id={pool.besideBonusTile} options={state.options} bare />
+                                <span className="draft-beside-label">博物学家</span>
+                            </div>
+                        </li>
+                    )}
                 </DraftColumn>
                 <DraftColumn category="palaceTile" count={pool.palaceTile.length}>
                     {pool.palaceTile.map((id) => (
@@ -243,7 +252,7 @@ const DRAFT_MAX_ROWS: Record<DraftItem["category"], number> = {
     shipSkill: 2,
 };
 
-function DraftColumn({ category, count, children }: { category: DraftItem["category"]; count: number; children: ReactNode }) {
+function DraftColumn({ category, count, keepOpen = false, children }: { category: DraftItem["category"]; count: number; keepOpen?: boolean; children: ReactNode }) {
     const maxRows = DRAFT_MAX_ROWS[category];
     const scrollRef = useRef<HTMLDivElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
@@ -343,7 +352,7 @@ function DraftColumn({ category, count, children }: { category: DraftItem["categ
                     </span>
                 )}
             </div>
-            {count === 0 ? (
+            {count === 0 && !keepOpen ? (
                 <p className="draft-empty">已全部选完</p>
             ) : (
                 <div
