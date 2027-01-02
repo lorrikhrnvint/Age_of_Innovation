@@ -1142,7 +1142,12 @@ function finishSetup(state: GameState): GameState {
         for (let i = 0; i < faction.scienceChoices; i++) {
             pending.push({ id: `setup-level-${seat}-${i}`, seat, kind: "scienceLevels", levels: 1 });
         }
-        if (faction.setup === "competency" || faction.setup === "university") {
+        // 开局要选能力板块：发明家/僧侣那种 "competency"/"university" 开局，或者开局摆放清单里摆出来的就是大学
+        // （111 版起：武僧放完大学照样送 1 块能力板块，和正常把学校/大学升出来时一样）
+        const module = factionModule(p.faction);
+        const setupUniversity = module?.setup?.main?.includes("university") === true || module?.setup?.late?.includes("university") === true;
+        if (faction.setup === "competency" || faction.setup === "university"
+            || ((state.contractVersion ?? CONTRACT_VERSION) >= 111 && setupUniversity)) {
             pending.push({ id: `setup-competency-${seat}`, seat, kind: "competency", options: competencyOptions(state, seat) });
         }
         // 河流守卫（过去与未来扩展）：免费建一座桥。排在沙漠的铲子前面，铲子就能用到桥对面

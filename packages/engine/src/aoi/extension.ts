@@ -178,6 +178,12 @@ export interface FactionModule {
      */
     outpostBuild?: boolean;
     /**
+     * 同一格再盖一座（小人族）：改造并建造时可以挑"自己已经有 1 座建筑、还没有第二座"的地形格，
+     * 在这一格再放 1 座工坊（terraformAndBuild 的 stack）：不改造地形、工坊的钱（或退 1 艘帆船抵费）照付。
+     * 建完这一格就是 HexState.second 有两座的状态，这一格永久不能再升级
+     */
+    secondWorkshop?: boolean;
+    /**
      * 任何人走完一步以后：看这一步的指令和事件，给奖励、排决策。seat 是这个模块的主人，step.actor 是走这一步的人。
      * 这里发生的事不算回合计分板块的行动分；在这里放了建筑、建了桥的话，自己调 updateCities 整理城市
      */

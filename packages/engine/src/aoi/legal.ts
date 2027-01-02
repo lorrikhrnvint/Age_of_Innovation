@@ -8,7 +8,7 @@ import { innovationDef } from "./content/innovations.js";
 import { palaceTileDef } from "./content/palaceTiles.js";
 import { palaceTilesOf } from "./palace.js";
 import { CONVERSIONS } from "./convert.js";
-import { canOutpostHere, buildSpadeDiscount } from "./build.js";
+import { canOutpostHere, canBuildHere, buildSpadeDiscount } from "./build.js";
 import { stackedUpgradeTargets } from "./upgrade.js";
 import { bridgeOptions } from "./bridge.js";
 import { factionOf, swapTowerOptions, upgradeWorkshopOptions } from "./faction.js";
@@ -19,7 +19,7 @@ import { competencyHasSpecial } from "./specialActions.js";
 import { chronoOptions, occupiedError } from "./chrono.js";
 import { travelMarkOptions } from "./rebuild.js";
 import { decisionGroup, focusDecision } from "./decide.js";
-import { bonusTilesOf, factionActions, factionChoices, factionModule } from "./extension.js";
+import { bonusTilesOf, factionActions, factionChoices, factionModule, isHexLocked } from "./extension.js";
 import { palaceActions, palaceChoices, palaceModified, palaceModule } from "./palaceExtension.js";
 import { canPlaceSetupTower, canPlaceSetupWorkshop, defaultCustomBonusTilesChoice, defaultCustomSetupChoice, setupPieceChoices } from "./setup.js";
 import { innovationCost, innovationCostVariants } from "./innovation.js";
@@ -318,12 +318,21 @@ function turnMoves(state: GameState, seat: Seat): Move[] {
     const stackedBuild = factionModule(state.players[seat].faction)?.stackedBuild === true;
     // 探险家（DIY）：建工坊时也可以挑一格"已经有别人一座建筑"的地形格，把自己的工坊当第二座放上去
     const outpostBuild = factionModule(state.players[seat].faction)?.outpostBuild === true;
+    // 小人族（DIY）：改造并建造时可以在"自己只有 1 座建筑"的那一格再盖 1 座工坊（这一格变两座）
+    const secondWorkshop = factionModule(state.players[seat].faction)?.secondWorkshop === true;
     for (const hex of landHexes(state)) {
         const h = state.hexes[hex];
         // 外派工坊：这一格里已经有别人的建筑，所以放在 occupiedError 之前看
         if (outpostBuild && p.buildingsLeft.workshop > 0 && canOutpostHere(state, seat, hex)
             && isInReach(state, seat, hex) && payResources(p, BUILD_WORKSHOP_COST) !== null) {
             moves.push({ t: "terraformAndBuild", hex, spades: 0, build: true, outpost: true });
+        }
+        // 同一格再盖一座：自己一座建筑、还没有第二座的格子（连"退 1 艘帆船抵费"的殖民一起列出来）
+        if (secondWorkshop && p.buildingsLeft.workshop > 0 && h.structure !== null && h.structure.owner === seat
+            && h.structure.neutral !== true && h.structure.outpost !== true && h.second === undefined
+            && !isHexLocked(state, hex) && canBuildHere(state, p, hex, "workshop")) {
+            if (payResources(p, BUILD_WORKSHOP_COST) !== null) moves.push({ t: "terraformAndBuild", hex, spades: 0, build: true, stack: true });
+            if (shipNextTo(state, seat, hex) !== null) moves.push({ t: "terraformAndBuild", hex, spades: 0, build: true, stack: true, shipPay: true });
         }
         if (occupiedError(state, seat, hex) !== null) continue;
         const distance = terrainDistance(h.terrain, p.homeTerrain);

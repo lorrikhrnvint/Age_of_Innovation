@@ -119,6 +119,20 @@ describe("武僧：开局", () => {
         expect(p.science.medicine).toBeGreaterThanOrEqual(1);
         expect(Object.values(p.books).reduce((a, b) => a + b, 0)).toBe(1);
     });
+
+    it("开局设置时放出来的大学同样送 1 块能力板块", () => {
+        const id = registerRecord(MONK);
+        const placed = placeAll(setsGame([id, "goblins"])).state;
+        const seat = seatOf(placed, id);
+        const decision = placed.pending.find((d): d is Extract<Decision, { kind: "competency" }> => d.kind === "competency" && d.seat === seat);
+        expect(decision).toBeDefined();
+        const state = answerAll(placed).state;
+        expect(state.players[seat].competencies).toHaveLength(1);
+        // 开局没放大学的派系不会多这一块
+        const plain = registerRecord(PLAIN);
+        const other = answerAll(placeAll(setsGame([plain, "goblins"])).state).state;
+        expect(other.players[seatOf(other, plain)].competencies).toHaveLength(0);
+    });
 });
 
 describe("武僧：不按城市拿城市奖励片", () => {

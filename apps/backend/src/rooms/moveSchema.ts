@@ -179,7 +179,7 @@ export const MoveSchema = z.discriminatedUnion("t", [
         t: z.literal("terraformAndBuild"), hex: HexId, spades: z.number().int().min(0).max(7), build: z.boolean(),
         flight: z.boolean().optional(), tunnel: z.boolean().optional(), shipPay: z.boolean().optional(),
         coinSpades: z.number().int().min(0).max(7).optional(), double: z.boolean().optional(), shipPay2: z.boolean().optional(),
-        outpost: z.literal(true).optional(),
+        outpost: z.literal(true).optional(), stack: z.literal(true).optional(),
     }),
     z.object({ t: z.literal("upgrade"), hex: HexId, to: z.enum(UPGRADE_TO), second: z.enum(["guild", "school", "palace"]).optional() }),
     z.object({ t: z.literal("advanceTrack"), track: z.enum(["sailing", "terraforming"]) }),

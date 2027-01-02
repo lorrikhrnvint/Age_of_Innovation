@@ -131,13 +131,29 @@ export function canOutpostHere(state: GameState, seat: Seat, hex: HexId): boolea
 
 export function validateTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
-    double = false, shipPay2 = false, outpost = false,
+    double = false, shipPay2 = false, outpost = false, stack = false,
 ): RuleError | null {
     const error = checkMainAction(state, seat);
     if (error !== null) return error;
     const p = state.players[seat];
     const h = state.hexes[hex];
     if (h === undefined) return "bad-move";
+    if (stack) {
+        // 同一格再盖一座（小人族）：不改造、不飞、不挖、不一次两座；这一格得是自己的一座建筑、还没有第二座
+        if (!build || spades !== 0 || flight || tunnel || double || shipPay2 || coinSpades !== 0) return "bad-move";
+        if (factionModule(state.players[seat].faction)?.secondWorkshop !== true) return "bad-move";
+        const own = h.structure;
+        if (own === null || own.owner !== seat || own.neutral === true || own.outpost === true) return "bad-move";
+        if (h.second !== undefined) return "bad-move";
+        if (isHexLocked(state, hex)) return "bad-move";
+        if (!canBuildHere(state, p, hex, "workshop")) return "bad-move";
+        // 这一格本来就是自己的一座建筑：不看"够不够得着"
+        if (p.buildingsLeft.workshop === 0) return "limit-reached";
+        // 船扩的殖民：旁边有自己的帆船时可以退一艘抵掉这一座工坊的花费
+        if (shipPay) return shipNextTo(state, seat, hex) === null ? "bad-move" : null;
+        if (payResources(p, BUILD_WORKSHOP_COST) === null) return "insufficient-resources";
+        return null;
+    }
     if (outpost) {
         // 外派工坊：不改造、不飞、不挖、不一次两座、不退船抵费（那几样都要动这一格的地形或这一格的船）
         if (!build || spades !== 0 || flight || tunnel || double || shipPay || shipPay2 || coinSpades !== 0) return "bad-move";
@@ -257,10 +273,39 @@ export function applyShipPayWorkshop(
  */
 export function applyTerraformAndBuild(
     state: GameState, seat: Seat, hex: HexId, spades: number, build: boolean, flight = false, tunnel = false, shipPay = false, coinSpades = 0,
-    double = false, shipPay2 = false, outpost = false,
+    double = false, shipPay2 = false, outpost = false, stack = false,
 ): Applied {
     const p = state.players[seat];
     const h = state.hexes[hex];
+    // 同一格再盖一座（小人族）：不改造地形，工坊落在这一格的第二座（付工坊的钱，或者退 1 艘帆船抵费）
+    if (stack) {
+        const nearShips = shipsNextTo(state, seat, hex);
+        const paidShips = shipPay && nearShips.length > 0 ? [nearShips[0]] : [];
+        const workshopCost = build && !shipPay ? BUILD_WORKSHOP_COST : {};
+        let player: PlayerState = payResources(p, workshopCost)!;
+        player = { ...player, buildingsLeft: { ...player.buildingsLeft, workshop: player.buildingsLeft.workshop - 1 } };
+        const second: Structure = { owner: seat, type: "workshop", neutral: false, annex: false, city: h.structure?.city ?? null };
+        let turn: TurnInfo = { ...state.turn!, mainActionDone: true, builtHexes: [...state.turn!.builtHexes, hex] };
+        let pending = state.pending;
+        const events: GameEvent[] = [{ type: "built", seat, hex, structure: "workshop", second: true }];
+        if (Object.keys(workshopCost).length > 0) events.push({ type: "resources", seat, delta: negateBundle(workshopCost), reason: "build" });
+        for (const ship of paidShips) {
+            const paid = applyShipPayWorkshop(state, seat, hex, ship, player, turn, pending, events, "");
+            player = paid.player;
+            if (paid.turn !== null) turn = paid.turn;
+            pending = paid.pending;
+        }
+        return {
+            state: {
+                ...state,
+                hexes: { ...state.hexes, [hex]: { ...h, second } },
+                players: state.players.map((q) => (q.seat === seat ? player : q)),
+                pending,
+                turn,
+            },
+            events,
+        };
+    }
     // 探险家的外派工坊：不改造地形，工坊当成这一格的第二座建筑放上去（付工坊的钱，别的什么都不动）
     if (outpost) {
         const paid = payResources(p, BUILD_WORKSHOP_COST)!;

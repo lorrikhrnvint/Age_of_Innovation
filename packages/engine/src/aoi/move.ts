@@ -96,7 +96,7 @@ function validateMoveKind(state: GameState, seat: Seat, move: Move): RuleError |
         case "shipMoveEnd": return validateShipMoveEnd(state, seat);
         case "riverCity": return validateRiverCity(state, seat, move.river);
         case "unlock": return validateUnlock(state, seat, move.space);
-        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2, move.outpost === true);
+        case "terraformAndBuild": return validateTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2, move.outpost === true, move.stack === true);
         case "upgrade": return validateUpgrade(state, seat, move.hex, move.to, move.second);
         case "endTurn": return validateEndTurn(state, seat);
         case "decide": return validateDecide(state, seat, move.id, move.choice);
@@ -225,7 +225,7 @@ function dispatch(state: GameState, seat: Seat, move: Move): Applied {
         case "shipMoveEnd": return applyShipMoveEnd(state, seat);
         case "riverCity": return applyRiverCity(state, seat, move.river);
         case "unlock": return applyUnlock(state, seat, move.space);
-        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2, move.outpost === true);
+        case "terraformAndBuild": return applyTerraformAndBuild(state, seat, move.hex, move.spades, move.build, move.flight, move.tunnel, move.shipPay, move.coinSpades, move.double, move.shipPay2, move.outpost === true, move.stack === true);
         case "upgrade": return applyUpgrade(state, seat, move.hex, move.to, move.second);
         case "endTurn": return applyEndTurn(state, seat);
         case "decide": return applyDecide(state, seat, move.choice);

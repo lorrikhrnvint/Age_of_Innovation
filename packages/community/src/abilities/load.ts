@@ -75,7 +75,9 @@ export function abilityNameProblems(key: string | null, taken: (key: string) => 
 
 /** 能力交出来的那一部分（ModulePart）里能写的几样。开局摆放（setup）是开局变体的事，能力文件不写 */
 const PART_FUNCTIONS = ["setupBefore", "afterMove", "spadeInstead", "setupDone", "roundStart", "status"] as const;
-const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "draftExtra", "stackedBuild", "stackedUpgrade", "outpostBuild", "spot", ...PART_FUNCTIONS];
+
+/** brick 返回的东西里认得的键（除 def、text）。写成表是为了引擎加了新的时这里编不过，提醒跟着加 */
+const PART_KEYS: readonly string[] = ["lines", "modify", "decisions", "actions", "palaceDraftExtra", "draftExtra", "stackedBuild", "stackedUpgrade", "outpostBuild", "secondWorkshop", "spot", ...PART_FUNCTIONS];
 
 /** 引擎让派系模块改的数（extension.ts 的 Modifiers）。写成表是为了引擎加了新的时这里编不过，提醒跟着加 */
 const MODIFIER_KEYS: Record<keyof Modifiers, true> = {
@@ -165,7 +167,7 @@ function partProblems(part: unknown): string[] {
             out.push(`draftExtra 要写成 { 类别: 正整数 }（类别：${categories.join("、")}）`);
         }
     }
-    for (const flag of ["stackedBuild", "stackedUpgrade", "outpostBuild"] as const) {
+    for (const flag of ["stackedBuild", "stackedUpgrade", "outpostBuild", "secondWorkshop"] as const) {
         if (part[flag] !== undefined && typeof part[flag] !== "boolean") out.push(`${flag} 要是 true 或 false`);
     }
     if (part.spot !== undefined) {
