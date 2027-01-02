@@ -402,11 +402,15 @@ export function shipSkillOnShipyard(state: GameState, seat: Seat, hex?: HexId): 
     const decisions: Decision[] = [];
     const ships = def.oneTime?.ships ?? 0;
     if (ships > 0) {
-        const geo = hex === undefined ? undefined : geometryOf(next);
-        const rivers = geo === undefined || hex === undefined
-            ? undefined
-            : neighbors(geo, hex).filter((n) => geo.byId[n]?.river === true).sort();
-        decisions.push(...shipDecisions(next, seat, ships, `shipSkill-${def.id}-ship-${state.version}`, rivers));
+        // 一次性给的帆船和别的船一样：放在"自己码头标记旁边的河格"。码头可以是这座刚建好的临河船厂
+        // （临河船厂自动带码头），也可以是之前就压着的别的码头标记（创新板块 25 起一个人可以有好几个码头），
+        // 所以这里取所有码头旁的河格，再加上这座船厂自己旁边的河格，而不是只认船厂那一格旁边
+        const rivers = new Set<HexId>(dockRiverHexes(next, seat));
+        if (hex !== undefined) {
+            const geo = geometryOf(next);
+            for (const n of neighbors(geo, hex)) if (geo.byId[n]?.river === true) rivers.add(n);
+        }
+        decisions.push(...shipDecisions(next, seat, ships, `shipSkill-${def.id}-ship-${state.version}`, [...rivers].sort()));
     }
     const books = def.oneTime?.books ?? 0;
     if (books > 0) decisions.push({ id: `shipSkill-${def.id}-books-${state.version}`, seat, kind: "bookColor", count: books });

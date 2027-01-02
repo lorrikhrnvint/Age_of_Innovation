@@ -141,6 +141,20 @@ describe("护宝人：收入时锁进藏宝库", () => {
         expect(colors).toEqual([{ id: `income-${state.round}-${spot.seat}`, seat: spot.seat, kind: "bookColor", count: 1 }]);
     });
 
+    it("船扩：船厂技能板块 09 收入发的那本书也算收入，可以锁（决策 id 带 -shipSkill 后缀）", () => {
+        const spot = incomeStart({ planning: "desert" });
+        const state = spot.state;
+        // 真实对局里这条决策由 collectIncome 排在护宝人后面
+        const skillBook = { id: `income-${state.round}-${spot.seat}-shipSkill`, seat: spot.seat, kind: "bookColor" as const, count: 1 };
+        const forged: GameState = { ...state, pending: [...state.pending, skillBook] };
+        // 能锁 1 本：不认这条决策时这一步最多只能锁 0 本（只有"不放法律学书"）
+        const at = walkTo(spot, forged, (label) => label.startsWith("1 法律学书"));
+        const locked = finishVault(spot, choose(spot, at.state, { count: 1 }));
+        expect(vaultOf(locked, spot.seat)?.books).toMatchObject({ law: 1 });
+        // 那本收入书跟着少掉：船厂技能那条选色决策被扣没了
+        expect(locked.pending.some((d) => d.kind === "bookColor" && d.seat === spot.seat)).toBe(false);
+    });
+
     it("锁学者：从个人供应区拿走（既不在手上、也不在供应堆），记进藏宝库", () => {
         const spot = incomeStart({ planning: "desert", bonusTile: "scholarSend", scholars: 1, scholarsInSupply: 6 });
         const at = walkTo(spot, spot.state, (label) => label.includes("学者"));

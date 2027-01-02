@@ -92,7 +92,7 @@ export default function ability(kit) {
     }
 
     /**
-     * 自己版图上有几座行会（中立建筑算放它的人的；拆过的格子两座都算）
+     * 自己版图上有几座行会（只数自己颜色的：白色（中立）行会不算；拆过的格子两座都按拥有者算）
      * @param {GameState} state
      * @param {Seat} seat
      */
@@ -100,7 +100,7 @@ export default function ability(kit) {
         let count = 0;
         for (const hex of Object.values(state.hexes)) {
             for (const structure of kit.engine.structuresOn(hex)) {
-                if (structure.owner === seat && structure.type === "guild") count += 1;
+                if (structure.owner === seat && structure.neutral !== true && structure.type === "guild") count += 1;
             }
         }
         return count;
@@ -135,7 +135,7 @@ export default function ability(kit) {
                 lines: [
                     "开局把 6 颗魔力豆分别放在个人面板上除家园地形外的 6 种地形上。豆只是标记：不是资源，也不算分",
                     "每建出 1 座宫殿、学校或大学（升级成的也算，开局摆放不算），可以移除 1 颗豆，拿那颗豆所在地形的东西",
-                    "红（荒地）1 工具 1 本书，并且以后买第 2 块创新板块不用多付那 1 本书；黄（沙漠）1 把铲子并接着做一次改造与建造；棕（平原）以后升改造轨少花 4 金币；黑（沼泽）2 能量 1 学者；蓝（湖泊）航行轨升 1 级；绿（森林）1 能量 + 四门学科各 1 级；灰（山脉）每段收入多 2 金币，有行会再多 1 金币",
+                    "红（荒地）1 工具 1 本书，并且以后买第 2 块创新板块不用多付那 1 本书；黄（沙漠）1 把铲子并接着做一次改造与建造；棕（平原）以后升改造轨少花 4 金币；黑（沼泽）2 能量 1 学者；蓝（湖泊）航行轨升 1 级；绿（森林）1 能量 + 四门学科各 1 级；灰（山脉）每段收入多 2 金币，版图上有自己颜色的行会再多 1 金币（白色行会不算）",
                     "白色（中立）的宫殿、学校、大学也算；船厂和丰碑不算",
                     "豆不移除就没有效果，一次建成问一次，也可以选“这次不移除”；豆用光了就没有了",
                 ],
@@ -168,7 +168,7 @@ export default function ability(kit) {
                         return { ...base, books };
                     },
                 },
-                // 灰（山脉）：每轮发收入之前多拿 2 金币，有行会再多 1 金币
+                // 灰（山脉）：每轮发收入之前多拿 2 金币，有自己颜色的行会再多 1 金币（白色行会不算）
                 roundStart(state, seat) {
                     if (flagsOf(state.players[seat]).mountain !== true) return { state, events: [] };
                     const coins = 2 + (guildsOf(state, seat) > 0 ? 1 : 0);
@@ -209,7 +209,7 @@ export default function ability(kit) {
                     const flags = flagsOf(player);
                     if (flags.plains === true) rows.push({ label: "棕色豆", value: "升改造轨少花 4 金币" });
                     if (flags.wasteland === true) rows.push({ label: "红色豆", value: "买第 2 块创新板块不用多付 1 本书" });
-                    if (flags.mountain === true) rows.push({ label: "灰色豆", value: "每段收入多 2 金币（有行会再多 1）" });
+                    if (flags.mountain === true) rows.push({ label: "灰色豆", value: "每段收入多 2 金币（有自己颜色的行会再多 1）" });
                     return rows;
                 },
                 decisions: {

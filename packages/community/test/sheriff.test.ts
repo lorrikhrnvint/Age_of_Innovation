@@ -228,6 +228,28 @@ describe("治安官：七种颜色的效果", () => {
         expect(income(withExt(withGuild, seat, { beans: {}, flags: { mountain: true } })))
             .toBe(income(withExt(withGuild, seat, { beans: {}, flags: {} })) + 3);
     });
+    it("灰（山脉）：白色（中立）行会不算自己颜色的行会，还是只多 2 金币", () => {
+        const id = register();
+        const made = placeAll(setsGame([id, "goblins"])).state;
+        const seat = seatOf(made, id);
+        const base = turnOf(withPlayer(made, seat, { coins: 40, tools: 12 }), seat);
+        const income = (state: GameState) => {
+            const before = state.players[seat].coins;
+            const after = startRound({ ...state, round: 2, pending: [] }).state;
+            return after.players[seat].coins - before;
+        };
+        // 摆一座白色（中立）行会：它不算自己的行会
+        const hex = firstFreeHome(base, seat);
+        const ask: GameState = { ...base, pending: [{ id: "n", seat, kind: "neutralBuilding", structure: "guild" } as Decision] };
+        const placed = applyMove(ask, seat, { t: "decide", id: "n", choice: { kind: "neutralBuilding", hex } }).state;
+        expect(placed.hexes[hex].structure?.neutral).toBe(true);
+        expect(income(withExt(placed, seat, { beans: {}, flags: { mountain: true } })))
+            .toBe(income(withExt(placed, seat, { beans: {}, flags: {} })) + 2);
+        // 同一格再变成自己颜色的行会（不是中立）：这才多 3
+        const own = withStructure(placed, hex, seat, "guild");
+        expect(income(withExt(own, seat, { beans: {}, flags: { mountain: true } })))
+            .toBe(income(withExt(own, seat, { beans: {}, flags: {} })) + 3);
+    });
 });
 
 describe("治安官：豆只是标记", () => {

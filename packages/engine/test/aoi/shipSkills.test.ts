@@ -8,7 +8,7 @@ import { describe, it, expect } from "vitest";
 import {
     SHIP_SKILLS, SHIP_SKILL_IDS, SHIP_SKILL_DRAW, SHIP_SKILL_DRAW_FIVE, SHIP_SKILL_SOURCE, collectIncome, drawShipSkills, scienceCap, shipPayBoxes, shipSkillDef, shipSkillIncome, shipUseScience, tradeBoxes,
     applyMove, createGame, getLegalMoves, validateMove, applyShipSkillPick, validateShipSkillPick,
-    geometryOf, neighbors,
+    geometryOf, neighbors, dockRiverHexes,
     type GameState, type Move, type PlayerState, type ShipSkillId,
 } from "../../src/aoi/index.ts";
 import { readyGame, seatOf, turnOf, withPlayer, withStructure } from "./fixtures.ts";
@@ -244,6 +244,33 @@ describe("船厂建好那一下：1x 的一次性奖励", () => {
         expect(state.pending.some((d) => d.kind === "shipPlace" && d.seat === seat)).toBe(true);
         expect(events.some((e) => e.type === "shipSkillUsed" && e.once === true)).toBe(true);
         expect(events.some((e) => e.type === "shipSkillUsed" && e.skill === "01")).toBe(true);
+    });
+    it("01：建好船厂送的那艘船也能放在自己别的码头标记旁的河格（不只船厂旁边那一段）", () => {
+        const base = readyGame();
+        const seat = seatOf(base, "plains");
+        const geo = geometryOf(base);
+        const yardRivers = new Set(neighbors(geo, "C7").filter((n) => geo.byId[n]?.river === true));
+        // 找另一座临河的空地形格：它旁边至少有一段河格不在船厂旁边
+        const other = Object.keys(geo.byId).sort().find((id) => id !== "C7"
+            && geo.byId[id].river !== true && base.hexes[id].structure === null
+            && neighbors(geo, id).some((n) => geo.byId[n]?.river === true && !yardRivers.has(n)));
+        expect(other).toBeDefined();
+        // 这位玩家早先已经有一个码头标记压在别的临河建筑上（创新板块 25 起可以有好几个码头）
+        let s = skill(turnOf(base, seat), seat, "01");
+        s = withStructure(s, "C7", seat, "guild");
+        s = withStructure(s, other!, seat, "workshop");
+        const p0 = s.players[seat];
+        s = withPlayer(s, seat, { docks: [other!], dock: other!, tools: p0.tools + 4, coins: p0.coins + 6, ships: 3, sailing: 1 });
+        const move: Move = { t: "upgrade", hex: "C7", to: "shipyard", paid: { tools: 4, coins: 6 } } as Move;
+        const { state, events } = applyMove(s, seat, move);
+        expect(events.some((e) => e.type === "shipSkillUsed" && e.skill === "01" && e.once === true)).toBe(true);
+        const d = state.pending.find((x) => x.kind === "shipPlace" && x.seat === seat);
+        expect(d).toBeDefined();
+        const options = d!.kind === "shipPlace" ? [...d!.options].sort() : [];
+        // 选项 = 所有码头旁的河格（老码头 + 这座临河船厂自动带的码头），参照 dockRiverHexes
+        expect(options).toEqual([...dockRiverHexes(state, seat)].sort());
+        // 至少有一格不在船厂旁边：老码头那一段河格也能放
+        expect(options.some((h) => !yardRivers.has(h))).toBe(true);
     });
     it("06：一次性航行 +2", () => {
         const base = readyGame();

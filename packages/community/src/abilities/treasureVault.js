@@ -93,10 +93,13 @@ export default function ability(kit) {
             if (color === "gray") continue; // 任选颜色的那几本算在下面的 gray 里（待决策队列上）
             books[color] = Math.max(0, Math.floor(Number(n) || 0));
         }
-        // 收入里"任选颜色"的书：引擎排的选色决策个数就是收入里那几本（别的来源的书不算收入）
+        // 收入里"任选颜色"的书：引擎排的选色决策个数就是收入里那几本（别的来源的书不算收入）。
+        // 船扩的船厂技能板块（09）在收入阶段另外发的那几本也算收入，决策 id 带 -shipSkill 后缀
         let gray = 0;
         for (const d of state.pending) {
-            if (d.kind === "bookColor" && d.seat === seat && d.id === `income-${state.round}-${seat}`) gray += d.count;
+            if (d.kind !== "bookColor" || d.seat !== seat) continue;
+            if (d.id !== `income-${state.round}-${seat}` && d.id !== `income-${state.round}-${seat}-shipSkill`) continue;
+            gray += d.count;
         }
         return {
             coins: Math.max(0, Math.floor(income.coins ?? 0)),
@@ -116,7 +119,9 @@ export default function ability(kit) {
         const p = state.players[seat];
         const income = kit.engine.incomeOf(p, state.options, state.bridges, state.hexes);
         const books = Object.values(income.books ?? {}).reduce((n, v) => n + Number(v ?? 0), 0);
-        return (income.coins ?? 0) + (income.tools ?? 0) + (income.scholars ?? 0) + books > 0;
+        // 船扩的船厂技能板块（09）收入阶段另外发 1 本任选颜色的书，也是收入
+        const skillBooks = kit.engine.shipSkillIncome(p).books ?? 0;
+        return (income.coins ?? 0) + (income.tools ?? 0) + (income.scholars ?? 0) + books + skillBooks > 0;
     };
 
     /**
@@ -173,10 +178,11 @@ export default function ability(kit) {
      */
     const takeIncomeBooks = (state, seat, n) => {
         if (n <= 0) return state;
-        const id = `income-${state.round}-${seat}`;
+        // 收入里的"任选颜色"的书：主收入那一份先扣，不够再扣船厂技能板块（船扩 09）在收入里发的那一份
+        const ids = [`income-${state.round}-${seat}`, `income-${state.round}-${seat}-shipSkill`];
         let take = n;
         const pending = state.pending.flatMap((d) => {
-            if (take <= 0 || d.id !== id || d.kind !== "bookColor") return [d];
+            if (take <= 0 || d.kind !== "bookColor" || !ids.includes(d.id)) return [d];
             const used = Math.min(take, d.count);
             take -= used;
             const left = d.count - used;

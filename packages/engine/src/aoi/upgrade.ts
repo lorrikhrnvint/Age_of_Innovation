@@ -194,7 +194,7 @@ export function applyUpgrade(state: GameState, seat: Seat, hex: HexId, to: Upgra
         { type: "resources", seat, delta: negateBundle(cost), reason: "upgrade" },
     ];
     if (to !== "palace") {
-        // 船扩：建好船厂的那一瞬间发一次船厂技能板块上的"1x"奖励（一次性帆船必须放在与该船厂相邻的河格）
+        // 船扩：建好船厂的那一瞬间发一次船厂技能板块上的"1x"奖励（一次性帆船照通常规则放在自己任意码头旁的河格）
         if (to === "shipyard") {
             const skill = shipSkillOnShipyard(upgraded, seat, hex);
             return { state: skill.state, events: [...events, ...skill.events] };

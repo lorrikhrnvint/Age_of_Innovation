@@ -82,7 +82,7 @@ packages/
 
 ## 四、向后兼容与存档重放规范
 
-- 任何可能改变已有对局重放结果的规则或数据口径变更，**必须**递增 `CONTRACT_VERSION`（当前 `108`），并对旧版本存档（`(state.contractVersion ?? CONTRACT_VERSION) <= 105`）保留兼容分支。
+- 任何可能改变已有对局重放结果的规则或数据口径变更，**必须**递增 `CONTRACT_VERSION`（当前 `112`；110 在 PR #32、111 在 PR #33 上，112 = 船厂技能 01 一次性帆船可放在任意码头旁、治安官灰豆只数自己颜色的行会、护宝人把船厂技能收入书也算收入可锁、利爪族卡面文案），并对旧版本存档（`(state.contractVersion ?? CONTRACT_VERSION) <= 105`）保留兼容分支。
 - 凡给 `Move` 或 `DecisionChoice` 新增字段（尤其是可选字段），**必须**同步更新 `apps/backend/src/rooms/moveSchema.ts` 并在 `apps/backend/test/moveSchema.test.ts` 补充原样 `MoveSchema.parse` 往返测试（TypeScript 结构化子类型不会拦截 Zod 漏配可选字段，漏配会导致联机时字段被 Zod 静默剥离）。
 - 修改或新增能力文件后，在 `packages/community` 运行 `npm run gen` 更新 `src/abilities/index.ts`。
 - 每次提交前必须通过：
